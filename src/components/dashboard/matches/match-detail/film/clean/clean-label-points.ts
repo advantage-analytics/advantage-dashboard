@@ -16,12 +16,20 @@
 
 import { playedOffVideo, settledEnding } from "./clean-checks";
 import { NOT_A_POINT } from "./not-a-point";
+import {
+  countedServeIndex,
+  splitPointStrokes,
+} from "@/lib/services/labels/apply";
 import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { POINT_TAIL_SECONDS } from "@/lib/services/labels/playback";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
 import { filledLanding } from "@/lib/services/labels/volley-link";
-import { isNonPointEnding, isServeStroke } from "@/lib/services/labels/session";
+import {
+  isNonPointEnding,
+  isServeStroke,
+  liveShotsInOrder,
+} from "@/lib/services/labels/session";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
   labelEnding,
@@ -540,16 +548,25 @@ export function toMatchPoints(
       videoTime !== null && end !== null
         ? Math.max(0, end - videoTime)
         : template.duration;
+    const serverIsPlayer1 =
+      row.server === null ? template.serverIsPlayer1 : row.server === "p1";
+    // The stored count holds only while the strokes it counted do: a point
+    // that took one in (added, combined) kept a length of 1 and read "Ace".
+    const sameRally =
+      original !== null &&
+      seededById.get(row.id)?.shots === row.shots &&
+      original.serverIsPlayer1 === serverIsPlayer1;
     const point: MatchPoint = {
       ...template,
       id: row.id,
       pointNumber: reshaped ? index + 1 : template.pointNumber,
       setNumber: row.setNumber ?? template.setNumber,
       gameNumber: row.gameNumber ?? template.gameNumber,
-      serverIsPlayer1:
-        row.server === null ? template.serverIsPlayer1 : row.server === "p1",
+      serverIsPlayer1,
       shots,
-      rallyLength: original ? template.rallyLength : shots.length,
+      rallyLength: sameRally
+        ? original.rallyLength
+        : playedLength(row, sideOf(serverIsPlayer1)),
       videoTime,
       duration,
       saved: original ? template.saved : false,
@@ -563,6 +580,15 @@ export function toMatchPoints(
     previous = point;
   }
   return out;
+}
+
+/**
+ * How many shots the rally ran, counted as a save counts them
+ * (`buildAppliedRows`): from the serve that counted, so no fault and no let.
+ */
+function playedLength(row: LabelPoint, server: LabelSide): number {
+  const { played } = splitPointStrokes(liveShotsInOrder(row, true), server);
+  return played.length - Math.max(countedServeIndex(played, server), 0);
 }
 
 function orderedLive(shots: readonly LabelShot[]): LabelShot[] {

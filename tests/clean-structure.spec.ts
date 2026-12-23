@@ -42,6 +42,7 @@ import {
 import { roomMarks } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { structureMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
+import { pointResultLabel } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { gameOverflow } from "@/lib/services/labels/game-shift";
 import { ADD_SHOT_AT_START } from "@/lib/services/labels/operations";
 import {
@@ -779,6 +780,69 @@ test.describe("Check match: a combined point's film", () => {
       // The point after them is as it was.
       expect([back[1].videoTime, back[1].duration]).toEqual([40, 4]);
     }
+  });
+});
+
+test.describe("Check match: a point's length follows its shots", () => {
+  /** Emon v Sivertsen, point 51: a fault, then a serve the analysis saw nobody return. */
+  const lone = pt({
+    id: "l",
+    resultType: "Service Winner",
+    rallyLength: 1,
+    videoTime: 10,
+    duration: 8,
+    shots: [
+      { ...shot("l1", 0, true, "First Serve", "Net", 10) },
+      shot("l2", 1, true, "Second Serve", "In", 14),
+    ],
+  });
+  const rally = pt({
+    id: "r",
+    resultType: "Forehand Error",
+    rallyLength: 2,
+    videoTime: 20,
+    duration: 8,
+    shots: [
+      shot("r1", 1, false, "Backhand", "In", 20),
+      shot("r2", 2, true, "Forehand", "In", 21),
+    ],
+  });
+  const label = (p: MatchPoint) => pointResultLabel(p, { isDerived: true });
+
+  test("untouched, a serve nobody returned is still an ace", () => {
+    const seeded = toLabelPoints([lone]);
+    const [back] = toMatchPoints(
+      seeded.map((r) => ({ ...r, checkedAt: "now" })),
+      seeded,
+      [lone],
+    );
+    expect(back.rallyLength).toBe(1);
+    expect(label(back)).toBe("Ace");
+  });
+
+  test("a missed return added after the serve: two shots, a service winner", () => {
+    const seeded = toLabelPoints([lone]);
+    const added = addShotRows(seeded, "l", "l2", "new");
+    if ("error" in added) throw new Error(added.error);
+    const out = callShotRows(added, "new", { result: "out" });
+    const [back] = toMatchPoints(out, seeded, [lone]);
+    // The fault is not counted, as a save does not count it.
+    expect(back.shots).toHaveLength(3);
+    expect(back.rallyLength).toBe(2);
+    expect(label(back)).toBe("Service Winner");
+  });
+
+  test("a lone serve combined with its rally counts both", () => {
+    const seeded = toLabelPoints([lone, rally]);
+    const plan = planPointCombine(seeded, "l", "below");
+    if ("error" in plan) throw new Error(plan.error);
+    const [back] = toMatchPoints(
+      applyPointCombine(seeded, plan.write),
+      seeded,
+      [lone, rally],
+    );
+    expect(back.rallyLength).toBe(3);
+    expect(label(back)).not.toBe("Ace");
   });
 });
 

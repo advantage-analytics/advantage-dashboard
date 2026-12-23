@@ -31,10 +31,9 @@ export function PersonAvatar({
         // should not compete with the page's first paint.
         loading="lazy"
         decoding="async"
-        className={cn(
-          "shrink-0 rounded-full bg-[var(--surface-subtle)] object-cover",
-          className,
-        )}
+        // No fill behind it: Safari lets one show round the edge, a pale ring
+        // on the dark film room (as `WorkspaceMark`).
+        className={cn("shrink-0 rounded-full object-cover", className)}
       />
     );
   }
