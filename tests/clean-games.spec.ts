@@ -286,3 +286,22 @@ test.describe("a set whose score the analysis lost is said once", () => {
     expect(left(lost(rows, [1]))).toBe(left() + 4);
   });
 });
+
+test("a game goes to its last point's winner, and is still asked about", () => {
+  // Game 2 stops at 15–40: Kim won its last point, so 1–1 before game 3.
+  const rows = set(["1111", "1222", "1111"]);
+  const { games } = labelScores(rows, true, null);
+  expect(games.map((g) => g.gamesBefore)).toEqual(["0–0", "1–0", "1–1"]);
+  expect(guideOf(rows, score(2, 1)).issues.map((g) => g.gameInSet)).toEqual([
+    2,
+  ]);
+  // Answered "It's right": the set adds up, so nothing is left to ask.
+  const right = rows.map((p) =>
+    p.gameNumber === 2 ? { ...p, dismissed: [GAME_RIGHT_KEY] } : p,
+  );
+  expect(guideOf(right, score(2, 1))).toEqual({
+    issues: [],
+    short: null,
+    mismatch: null,
+  });
+});

@@ -104,8 +104,9 @@ export function setCut(
         : [0, 0];
     const bands = games.filter((band) => band.setNumber === setNumber);
     for (const [i, band] of bands.entries()) {
-      if (band.outcome.kind === "unfinished") break;
-      tally[band.outcome.winner === "p1" ? 0 : 1] += 1;
+      // A cut moves whole games, so it is only read off games that finish.
+      if (band.outcome.kind === "unfinished" || !band.winner) break;
+      tally[band.winner === "p1" ? 0 : 1] += 1;
       if (tally[0] > want1 || tally[1] > want2) break;
       if (tally[0] !== want1 || tally[1] !== want2) continue;
       const after = bands.slice(i + 1);

@@ -892,6 +892,37 @@ test("compare mode: rows the film has no score for are scored from themselves", 
   expect(read.map((p) => p.gameNumber)).toEqual([1, 1, 1, 1]);
 });
 
+test("a match checked before shows the games as counted now", () => {
+  const row = (id: string, game: number, winner: "p1" | "p2") => ({
+    id,
+    status: "unchanged" as const,
+    setNumber: 1,
+    gameNumber: game,
+    server: "p1" as const,
+    winner,
+    ending: "winner" as const,
+  });
+  const scores = labelScores([row("a", 1, "p1"), row("b", 2, "p2")], true);
+  const film = ["a", "b"].map(
+    (id, i) =>
+      ({
+        id,
+        setNumber: 1,
+        gameNumber: i + 1,
+        serverIsPlayer1: true,
+        gameScore: "0-0",
+        gameScoreRaw: "0-0",
+        pointScoreRaw: "0-0",
+      }) as Parameters<typeof withMovedScores>[0][number],
+  );
+  const games = (recount: boolean) =>
+    withMovedScores(film, scores, scores, recount).map((p) => p.gameScore);
+  // Nothing moved: the analysis's own reading stands.
+  expect(games(false)).toEqual(["0-0", "0-0"]);
+  // A saved check's count is counted again.
+  expect(games(true)).toEqual(["0-0", "1-0"]);
+});
+
 test.describe("the point ended here", () => {
   const rally = () =>
     toLabelPoints([
