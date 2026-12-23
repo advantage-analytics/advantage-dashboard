@@ -267,8 +267,8 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
  * (`now` against `was`): elsewhere the analysis's score stands, as read.
  * With no `was` the rows are not the match's own (compare mode) and the film
  * has no score for any of them, so every one is written, the sets' too.
- * `recount` writes the games before each point everywhere: a match saved from
- * a check before holds that check's count, not the analysis's reading.
+ * `recount` writes the games before each point everywhere: a match an
+ * earlier check edited holds that check's count, not the analysis's reading.
  */
 export function withMovedScores(
   points: readonly MatchPoint[],

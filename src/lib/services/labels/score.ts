@@ -291,6 +291,23 @@ export function labelScores(
   return { points: pointScores, games: bands };
 }
 
+/**
+ * Whether a match may be counted from its first point: it opens at 0–0 in sets
+ * and games (`first`, stored as "0-0" or not read at all), or somebody said
+ * where it starts. A film that begins mid-match without a start would be
+ * counted from nothing, over the scores the analysis read.
+ */
+export function countsFromFirstPoint(
+  start: LabelStartScore | null,
+  first: { setScore: unknown; gameScore: unknown } | undefined,
+): boolean {
+  const zero = (score: unknown) => !score || score === "0-0";
+  return (
+    start !== null ||
+    (first !== undefined && zero(first.setScore) && zero(first.gameScore))
+  );
+}
+
 // ── Formatting ──────────────────────────────────────────────────────────────
 
 const CALLS = ["0", "15", "30", "40"] as const;

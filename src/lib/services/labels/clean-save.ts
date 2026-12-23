@@ -43,6 +43,7 @@ import {
   storeBackup,
   type LabelApplyBackup,
 } from "./apply-session";
+import { countsFromFirstPoint } from "./score";
 import type { LabelPoint, LabelStartScore } from "./session";
 
 type Row = Record<string, unknown>;
@@ -107,9 +108,9 @@ const OWN_COLUMNS: readonly string[] = [
 const GROUP_COLUMNS = ["set_number", "game_number"] as const;
 
 /**
- * The columns that turn on who won the games before a point. A match saved
- * from a check before holds that check's count here, not the analysis's
- * reading, so the next save that moves anything writes them wherever they
+ * The columns that turn on who won the games before a point. A match an
+ * earlier check edited holds that check's count here, not the analysis's
+ * reading (one it only ticked holds the analysis's still), so the next save that moves anything writes them wherever they
  * are not what the rows count to now: a count that was wrong when it was
  * stored would read the same in both builds and stay.
  */
@@ -296,12 +297,17 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     }
   }
 
-  const savedBefore = published.points.some((row) =>
-    flagsOf(row).some(
-      (flag) => flag === SELF_CLEANED_FLAG || flag === SELF_EDITED_FLAG,
-    ),
+  const byNumber = [...published.points].sort(
+    (a, b) => Number(a.point_number) - Number(b.point_number),
   );
-  if (savedBefore && (insertPoints.size > 0 || patches.size > 0)) {
+  const first = byNumber[0];
+  const countedBefore =
+    published.points.some((row) => flagsOf(row).includes(SELF_EDITED_FLAG)) &&
+    countsFromFirstPoint(
+      start,
+      first && { setScore: first.set_score, gameScore: first.game_score },
+    );
+  if (countedBefore && (insertPoints.size > 0 || patches.size > 0)) {
     for (const point of builtAfter.points) {
       const stored = storedPoint.get(point.labelPointId);
       if (!stored) continue;
@@ -377,9 +383,6 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   const order = builtAfter.points.map((p) => pointId(p.labelPointId));
   const placed = new Set(order);
   let anchor: string | null = null;
-  const byNumber = [...published.points].sort(
-    (a, b) => Number(a.point_number) - Number(b.point_number),
-  );
   for (const stored of byNumber) {
     const id = stored.id as string;
     if (deleting.has(id)) continue;

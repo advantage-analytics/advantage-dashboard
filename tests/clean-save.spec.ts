@@ -19,7 +19,10 @@ import {
 import type { AdminClient } from "@/lib/supabase/admin";
 import { packRows, unpackRows } from "@/lib/services/labels/clean-save-wire";
 import { applyLabelPointPatch } from "@/lib/services/labels/edit";
-import type { LabelPoint } from "@/lib/services/labels/session";
+import type {
+  LabelPoint,
+  LabelStartScore,
+} from "@/lib/services/labels/session";
 
 import { pt } from "./fixtures/film-point";
 
@@ -637,24 +640,38 @@ test("a save replaces the games an earlier check counted wrong", () => {
   expect(right).toBe("1-0"); // the server of game 2 is player 2
   // As an earlier save left it, when game 1 was nobody's.
   for (const p of second) p.game_score = "0-0";
-  const save = (ticked: string) =>
+  const save = (corrected: string, start: LabelStartScore | null = null) =>
     planCleanSave({
       matchId: MATCH,
       published,
       before,
       after: before.map((x) =>
-        x.id === ticked ? { ...x, winner: "p2" as const } : x,
+        x.id === corrected ? { ...x, winner: "p2" as const } : x,
       ),
       adScoring: true,
       bestOf: 3,
-      start: null,
+      start,
       newId: () => "n",
     });
   const scoreOf = (p: ReturnType<typeof save>, id: string) =>
     p.updatePoints.find((u) => u.id === id)?.patch.game_score;
   // Never checked before: the stored score is the analysis's own, and stands.
   expect(scoreOf(save("s7"), "s6")).toBeUndefined();
-  // Checked before: it is that check's count, and is counted again.
+  // Only ticked before: that save wrote no score.
   published.points[0].flags = ["self_cleaned"];
+  expect(scoreOf(save("s7"), "s6")).toBeUndefined();
+  // Edited before: it is that check's count, and is counted again.
+  published.points[0].flags = ["self_edited"];
   expect(scoreOf(save("s7"), "s6")).toBe(right);
+  // A film that begins at 3–2 is never counted again from nothing...
+  for (const p of published.points) p.game_score = "3-2";
+  expect(scoreOf(save("s7"), "s6")).toBeUndefined();
+  // ...only from where somebody said it starts.
+  const from: LabelStartScore = {
+    sets: [0, 0],
+    games: [3, 2],
+    points: [0, 0],
+    server: "p1",
+  };
+  expect(scoreOf(save("s7", from), "s6")).toBe("3-3");
 });
