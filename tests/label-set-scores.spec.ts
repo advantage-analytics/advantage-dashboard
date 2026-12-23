@@ -112,8 +112,8 @@ test.describe("labelSetScores", () => {
     ]);
   });
 
-  test("a game the points leave short counts for nobody — not its last point's winner — and is listed with its call", () => {
-    // 30–40 under no-ad scoring, then a full game: p1 has 1 game, not 2.
+  test("a game the points leave short counts for its last point's winner, and is listed with its call", () => {
+    // 30–40 under no-ad scoring, then a full game of p1's.
     ids = 0;
     const points = [
       won(1, 1, "p1"),
@@ -128,7 +128,7 @@ test.describe("labelSetScores", () => {
     expect(labelSetScores(points, games)).toEqual([
       {
         setNumber: 1,
-        games: [1, 0],
+        games: [1, 1],
         firstPointId: "pt-1",
         lastPointId: "pt-9",
         unfinished: [
@@ -139,7 +139,7 @@ test.describe("labelSetScores", () => {
     ]);
   });
 
-  test("a game with rows past its end counts for who it was settled for, and is listed with the extra", () => {
+  test("a game with rows past its end counts for its last point's winner, and is listed with the extra", () => {
     // p1 settles game 1 on the fourth point; two more rows go p2's way.
     ids = 0;
     const points = [
@@ -153,7 +153,7 @@ test.describe("labelSetScores", () => {
     expect(labelSetScores(points, games)).toEqual([
       {
         setNumber: 1,
-        games: [1, 1],
+        games: [0, 2],
         firstPointId: "pt-1",
         lastPointId: "pt-10",
         unfinished: [],
@@ -168,14 +168,14 @@ test.describe("labelSetScores", () => {
     const sets = setsOf(points);
     expect(sets[0].firstPointId).toBe("pt-2");
     // Set 2 deleted whole: the tally has one set — and game 1, three
-    // points now, is short of settled.
+    // points now, is short of settled but still p1's.
     const oneSet = points.map((p) =>
       p.setNumber === 2 ? { ...p, status: "deleted" as const } : p,
     );
     expect(setsOf(oneSet)).toEqual([
       {
         setNumber: 1,
-        games: [1, 1],
+        games: [2, 1],
         firstPointId: "pt-2",
         lastPointId: "pt-12",
         unfinished: [
@@ -582,7 +582,7 @@ test.describe("labelSetScores with a start score", () => {
     expect(sets[0].overflow).toEqual([]);
     // Without the start the same three rows leave game 1 short at 40–0.
     const plain = labelSetScores(points, labelScores(points, true).games);
-    expect(plain[0].games).toEqual([0, 1]);
+    expect(plain[0].games).toEqual([1, 1]);
     expect(plain[0].unfinished.map((g) => g.score)).toEqual(["40–0"]);
   });
 
@@ -610,7 +610,7 @@ test.describe("labelSetScores with a start score", () => {
         matchScore: entered,
         videoEndsEarly: null,
       })?.labelled,
-    ).toBe("0–1");
+    ).toBe("1–1");
   });
 
   test("null is the beginning of the match: nothing changes", () => {

@@ -2,12 +2,12 @@
  * The match's set scores as the labelled points make them, held against the
  * score that was entered: the "Score doesn't add up" chip's arithmetic. Pure,
  * over `score.ts`: a set's games are its `LabelGameBand`s counted for their
- * `outcome`, so the rows that draw the scoreboard draw the tally.
+ * `winner`, so the rows that draw the scoreboard draw the tally.
  *
- * Only a game the points settle counts — one left unfinished (30–40 and then
- * the next game's rows) adds to neither side, and one with rows past its end
- * counts for who it was settled for. Each set lists those two kinds, so the
- * chip can say why its pair falls short.
+ * A game counts for whoever won its last point, whether or not its points add
+ * up. Each set still lists the games that don't — left unfinished (30–40 and
+ * then the next game's rows), or with rows past their end — so the chip can
+ * say where a wrong pair may come from.
  *
  * The entered score is a set total (`matches.score`, else
  * `label_sessions.final_score`), so a disagreement is placed at a set: `scoreMismatch`
@@ -53,9 +53,9 @@ export interface LabelSetScore {
 }
 
 /**
- * Tally each set's games for who the points settled them for. A game left
- * unfinished — no counted point yet, or short of settled — adds to neither
- * side and is listed; a set appears once it has a live point with a set and
+ * Tally each set's games for who won their last point. A game with no counted
+ * point adds to neither side; one left unfinished or run over is counted and
+ * listed. A set appears once it has a live point with a set and
  * game number. Sets come back in set-number order. The first game's set — the
  * first set on the video — opens at `start.games` when the video starts
  * mid-match (null: at 0–0, as every later set).
@@ -88,7 +88,8 @@ export function labelSetScores(
   for (const band of games) {
     const set = sets.get(band.setNumber);
     if (!set) continue;
-    const { outcome } = band;
+    const { outcome, winner } = band;
+    if (winner) set.games[sideIndex(winner)] += 1;
     if (outcome.kind === "unfinished") {
       set.unfinished.push({
         setNumber: band.setNumber,
@@ -98,7 +99,6 @@ export function labelSetScores(
       });
       continue;
     }
-    set.games[sideIndex(outcome.winner)] += 1;
     if (outcome.kind === "overflow") {
       set.overflow.push({
         setNumber: band.setNumber,

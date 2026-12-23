@@ -484,6 +484,18 @@ test.describe("the checks' questions", () => {
     expect(ended.asks).toBe(true);
   });
 
+  test("an ending the question names is not named again in its answer", () => {
+    const ending = hint(
+      "ending_stale",
+      "Service winner by Stephenson?",
+      "Make it a service winner",
+    );
+    expect(ending.label).toBe("Service winner by Stephenson?");
+    expect(ending.actions.map((a) => a.label)).toEqual(["Yes"]);
+    // Asked, so its answers keep their room and the other one is "No".
+    expect(ending.asks).toBe(true);
+  });
+
   test("a statement keeps its own words", () => {
     const two = hint(
       "serve_after_serve_in",
@@ -493,6 +505,16 @@ test.describe("the checks' questions", () => {
     expect(two.actions[0].label).toBe("Split here");
     expect(two.asks).toBe(false);
   });
+});
+
+test("a score never breaks at its hyphen: the line beside it gives way", () => {
+  const tones = readFileSync(`${FILM}/point-list-tone.ts`, "utf8");
+  const scores = tones.match(/^    score: `.*$/gm) ?? [];
+  expect(scores).toHaveLength(2);
+  for (const score of scores) {
+    expect(score).toContain("shrink-0");
+    expect(score).toContain("whitespace-nowrap");
+  }
 });
 
 test("opening a point keeps its row in place unless its shots would not fit", () => {
@@ -547,6 +569,11 @@ test.describe("a game header while cleaning", () => {
     // The question once took their place: `bandEnd(...) || <score and server>`.
     expect(list).not.toMatch(/tools\.bandEnd\([^)]*\)\)\s*\|\|/);
     expect(list).toContain("{group.serverName} serves");
+  });
+
+  test("the question's answers sit above the faded score, which would take their clicks", () => {
+    const question = clean.slice(clean.indexOf('data-game-question=""'));
+    expect(question.match(/className="([^"]*)"/)?.[1]).toContain("z-[1]");
   });
 
   test("pressing the flag or the question only ever looks: a move is a labelled link", () => {

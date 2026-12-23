@@ -958,11 +958,12 @@ function bandModule() {
 test.describe("game bands", () => {
   test("one band above the first live point of each game: set, game in set, games before, server", () => {
     const html = renderConsole({ ...SAVES, operations: spies().operations });
-    // Game 1 stops at 15–15, so it is nobody's and its band says so; the
+    // Game 1 stops at 15–15 and its band says so, though its last point gives
+    // it to Lee; the
     // last game of the session is still being played, so its band does not.
     expect(bands(html)).toEqual([
       "Set 1 · Game 1 0–0 · Lee serves · Unfinished · 15–15",
-      "Set 1 · Game 2 0–0 · Vargas serves",
+      "Set 1 · Game 2 1–0 · Vargas serves",
     ]);
     // Above its game's first live point: band 1, points 1–2, band 2, point 4.
     const at = (attr: string) => html.indexOf(attr);

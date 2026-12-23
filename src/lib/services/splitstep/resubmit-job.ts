@@ -150,7 +150,10 @@ import {
   MAX_TOTAL_ATTEMPTS,
 } from "@/lib/data/match-analysis";
 import { byClass } from "@/components/dashboard/matches/analysis-failure-copy";
-import { readCorrectedAdScoring } from "@/lib/services/labels/ad-scoring";
+import {
+  ownerCorrectedScoring,
+  readCorrectedAdScoring,
+} from "@/lib/services/labels/ad-scoring";
 import { readJobUploadState } from "@/lib/services/labels/upload-edits-session";
 
 // Defined in match-analysis.ts so client code can classify with them (this
@@ -772,7 +775,7 @@ export async function resubmitJob(params: {
     corrected.edits.nextAnalysis?.end ?? parent.end_time_seconds,
   );
   const effectiveAdScoring = retryAdScoring({
-    corrected: correctedResult.data,
+    corrected: correctedResult.data ?? ownerCorrectedScoring(match.format),
     parent: parent.ad_scoring,
     format: match.format?.ad_scoring,
     onLine: match.event_entry_id !== null,

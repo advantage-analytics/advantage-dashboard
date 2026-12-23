@@ -45,6 +45,10 @@ import {
 import { sessionScoreMismatch } from "@/lib/services/labels/set-scores";
 import { drawsGhosts } from "@/lib/services/labels/marks-state";
 import {
+  nextLiveStroke,
+  withFilledLanding,
+} from "@/lib/services/labels/volley-link";
+import {
   ADD_SHOT_AT_START,
   switchedHitter,
 } from "@/lib/services/labels/operations";
@@ -100,6 +104,7 @@ export function CleanRail({
   playingShotId,
   selectedShotId,
   guide,
+  matchScore = null,
   onCheckedOn,
   onSelectPoint,
   onSelectShot,
@@ -121,6 +126,8 @@ export function CleanRail({
   selectedShotId: string | null;
   /** What is left to check (`cleanGuide`); null where nothing may change. */
   guide: CleanGuide | null;
+  /** The score entered on the match; only ever read. */
+  matchScore?: MatchScore | null;
   /** ⌘↩ checked this point: go on to the next. */
   onCheckedOn: (pointId: string) => void;
   onSelectPoint: (pointId: string) => void;
@@ -299,6 +306,7 @@ export function CleanRail({
     onUndoSave,
     ballEnds,
     strip,
+    matchScore,
   });
   const ballEndsRef = useRef(ballEnds);
   useEffect(() => {
@@ -513,10 +521,14 @@ export function CleanRail({
           serveSide: serveSideByOrder(s.rows, point.id),
           hitterFar: s.hitterFar(shot.id),
         };
-        const ways = directionOptions(shot, hands, guess);
-        const now = ways.indexOf(placementLabel(shot, hands) ?? "");
+        const read = withFilledLanding(
+          shot,
+          nextLiveStroke(point, shot.id, ghosts),
+        );
+        const ways = directionOptions(read, hands, guess);
+        const now = ways.indexOf(placementLabel(read, hands) ?? "");
         const way = ways[(now + 1) % ways.length];
-        const patch = way ? directionPatch(shot, way, hands, guess) : null;
+        const patch = way ? directionPatch(read, way, hands, guess) : null;
         take();
         if (patch) s.patchShot(shot.id, patch);
         return;

@@ -24,7 +24,10 @@ import {
 import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
 import { errorSplitJudged } from "@/lib/data/error-split";
-import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
+import {
+  ownerCorrectedScoring,
+  readFormatAdScoring,
+} from "@/lib/services/labels/ad-scoring";
 import { seatCrestUrls, type MatchCrestEmbeds } from "@/lib/data/match-crests";
 import { PROGRAM_CRESTS_BUCKET } from "@/lib/data/teams-server";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
@@ -365,6 +368,7 @@ export function transformDbMatchToMatch(
       errorsJudgedAt: row.errors_judged_at,
     }),
     adScoring: readFormatAdScoring(row.format),
+    scoringCorrected: ownerCorrectedScoring(row.format) !== null,
     // A finished cleaning: every reader, a share link included, may know
     // that much. Who cleaned it is the signed-in loader's to add.
     cleanedBy: row.cleaned_at ? { you: false, name: null } : null,

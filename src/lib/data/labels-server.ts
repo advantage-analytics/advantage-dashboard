@@ -43,7 +43,6 @@ import {
 } from "@/lib/services/labels/session";
 import {
   readJobAdScoring,
-  readFormatAdScoring,
   resolveLabelAdScoring,
   type JobScoringRow,
 } from "@/lib/services/labels/ad-scoring";
@@ -124,7 +123,7 @@ interface DbMatch {
   score?: unknown;
   /**
    * `matches.format` (jsonb): its `ad_scoring` is the scoring's last
-   * fallback (`readFormatAdScoring`, ad-scoring.ts), and `play_on_lets` is read by
+   * fallback (`resolveLabelAdScoring`, ad-scoring.ts), and `play_on_lets` is read by
    * `readPlayOnLets`.
    */
   format?: unknown;
@@ -1058,7 +1057,7 @@ export function buildLabelSession(
     adScoring: resolveLabelAdScoring(
       session.ad_scoring,
       job?.ad_scoring,
-      readFormatAdScoring(match?.format),
+      match?.format,
     ),
     marksEnabled: session.marks_enabled,
     playOnLets: readPlayOnLets(match?.format),

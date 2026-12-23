@@ -43,6 +43,7 @@ import {
   storeBackup,
   type LabelApplyBackup,
 } from "./apply-session";
+import { countsFromFirstPoint } from "./score";
 import type { LabelPoint, LabelStartScore } from "./session";
 
 type Row = Record<string, unknown>;
@@ -107,6 +108,20 @@ const OWN_COLUMNS: readonly string[] = [
 const GROUP_COLUMNS = ["set_number", "game_number"] as const;
 
 /**
+ * The columns that turn on who won the games before a point. A match an
+ * earlier check edited holds that check's count here, not the analysis's
+ * reading (one it only ticked holds the analysis's still), so the next save that moves anything writes them wherever they
+ * are not what the rows count to now: a count that was wrong when it was
+ * stored would read the same in both builds and stay.
+ */
+const GAME_COUNT_COLUMNS = [
+  "set_score",
+  "game_score",
+  "is_set_point",
+  "is_match_point",
+] as const satisfies readonly (keyof AppliedPointRow)[];
+
+/**
  * A guess a person has now looked at is no longer a guess, and a score the
  * analysis could not read is counted once its point is cleaned.
  */
@@ -131,6 +146,11 @@ export interface CleanSaveInput {
   /** The rows as cleaned. */
   after: readonly LabelPoint[];
   adScoring: boolean;
+  /**
+   * The scoring the stored points were counted with, where the check changed
+   * it: the points whose score reads another way are then written too.
+   */
+  adScoringBefore?: boolean;
   bestOf: number;
   start: LabelStartScore | null;
   /** An id for a point or shot the cleaning made. */
@@ -209,10 +229,10 @@ function removable(row: LabelPoint | undefined): boolean {
 
 export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   const { matchId, published, adScoring, bestOf, start, newId } = input;
-  const build = (points: readonly LabelPoint[]) =>
-    buildAppliedRows({ points, adScoring, bestOf, start });
-  const builtBefore = build(input.before);
-  const builtAfter = build(input.after);
+  const build = (points: readonly LabelPoint[], ad: boolean) =>
+    buildAppliedRows({ points, adScoring: ad, bestOf, start });
+  const builtBefore = build(input.before, input.adScoringBefore ?? adScoring);
+  const builtAfter = build(input.after, adScoring);
   const was = index(builtBefore.points);
   const now = index(builtAfter.points);
 
@@ -276,6 +296,27 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       const stored = storedPoint.get(point.labelPointId);
       if (!stored) continue;
       const moved = diff(GROUP_COLUMNS, stored, point);
+      if (Object.keys(moved).length > 0) {
+        Object.assign(patch(point.labelPointId), moved);
+      }
+    }
+  }
+
+  const byNumber = [...published.points].sort(
+    (a, b) => Number(a.point_number) - Number(b.point_number),
+  );
+  const first = byNumber[0];
+  const countedBefore =
+    published.points.some((row) => flagsOf(row).includes(SELF_EDITED_FLAG)) &&
+    countsFromFirstPoint(
+      start,
+      first && { setScore: first.set_score, gameScore: first.game_score },
+    );
+  if (countedBefore && (insertPoints.size > 0 || patches.size > 0)) {
+    for (const point of builtAfter.points) {
+      const stored = storedPoint.get(point.labelPointId);
+      if (!stored) continue;
+      const moved = diff(GAME_COUNT_COLUMNS, stored, point);
       if (Object.keys(moved).length > 0) {
         Object.assign(patch(point.labelPointId), moved);
       }
@@ -347,9 +388,6 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   const order = builtAfter.points.map((p) => pointId(p.labelPointId));
   const placed = new Set(order);
   let anchor: string | null = null;
-  const byNumber = [...published.points].sort(
-    (a, b) => Number(a.point_number) - Number(b.point_number),
-  );
   for (const stored of byNumber) {
     const id = stored.id as string;
     if (deleting.has(id)) continue;
@@ -515,6 +553,29 @@ async function must(
   if (error) throw new Error(`${what}: ${error.message}`);
 }
 
+async function writeFormat(
+  db: AdminClient,
+  matchId: string,
+  format: Row | null,
+) {
+  await must(
+    db.from("matches").update({ format }).eq("id", matchId),
+    "The scoring was not saved",
+  );
+}
+
+/** The format as it was, when the points then fail; a failure is only logged. */
+async function putFormatBack(
+  db: AdminClient,
+  matchId: string,
+  format: Row | null,
+  tag: string,
+) {
+  await writeFormat(db, matchId, format).catch((error) =>
+    console.error(`[${tag}] format not put back`, { matchId, error }),
+  );
+}
+
 /** The stored rows with their patches laid over them, whole. */
 function patched(
   table: "points" | "shots",
@@ -580,10 +641,12 @@ export async function writeCleanSave(params: {
    * the points: each is a round trip the save then does not wait on.
    */
   beside?: { jobId: string | null; matchStats: Row[] };
+  /** The match's format as stored and as this save makes it (`withCorrectedScoring`). */
+  format?: { before: Row | null; after: Row };
 }): Promise<CleanSaveResult> {
-  const { db, matchId, plan, published } = params;
+  const { db, matchId, plan, published, format } = params;
   if (plan.problems.length > 0) return { ok: false, error: plan.problems[0] };
-  if (isEmptyPlan(plan)) {
+  if (isEmptyPlan(plan) && !format) {
     return {
       ok: true,
       changed: 0,
@@ -621,6 +684,7 @@ export async function writeCleanSave(params: {
     // And its forced/unforced tag (`point_error_tags`), for Undo.
     errorTags: published.errorTags ?? [],
     matchStats,
+    ...(format ? { format: format.before } : {}),
   };
   const ms: Record<string, number> = {};
   let mark = Date.now();
@@ -638,6 +702,9 @@ export async function writeCleanSave(params: {
 
   lap("backup");
   try {
+    // First, and put back if the points then fail: a match is never left
+    // counted one way and filed the other.
+    if (format) await writeFormat(db, matchId, format.after);
     await writeRows(db, matchId, {
       newPoints: plan.insertPoints,
       points: patched("points", published.points, plan.updatePoints),
@@ -649,6 +716,9 @@ export async function writeCleanSave(params: {
   } catch (err) {
     // Nothing was written, so this backup is of no save: an undo must not
     // find it.
+    if (format) {
+      await putFormatBack(db, matchId, format.before, "clean:save");
+    }
     await db.storage.from(RESULTS_BUCKET).remove([backupKey]);
     return {
       ok: false,
@@ -724,8 +794,15 @@ export async function undoCleanSave(params: {
     return { ok: false, error: "There is nothing saved to undo." };
   }
   // Only a match that still reads as cleaned: once the first save is undone
-  // there is nothing left to take back, whatever older backups remain.
+  // there is nothing left to take back, whatever older backups remain. A save
+  // that changed the scoring alone marks no point: it stands while the points
+  // are the ones it was made on. A rebuild since then made new ones.
+  const standing = new Set(now.points.map((p) => p.id));
+  const scoringStands =
+    backup.format !== undefined &&
+    backup.points.some((p) => standing.has(p.id));
   if (
+    !scoringStands &&
     !now.points.some((p) =>
       flagsOf(p).some(
         (flag) => flag === SELF_CLEANED_FLAG || flag === SELF_EDITED_FLAG,
@@ -736,7 +813,20 @@ export async function undoCleanSave(params: {
   }
   const keptPoints = new Set(backup.points.map((p) => p.id as string));
   const keptShots = new Set(backup.shots.map((s) => s.id as string));
+  // The scoring goes back with the points, where the save changed it: first,
+  // and put back again if the points then stay as they are.
+  let formatNow: Row | null | undefined;
   try {
+    if (backup.format !== undefined) {
+      const { data, error: unread } = await db
+        .from("matches")
+        .select("format")
+        .eq("id", matchId)
+        .maybeSingle<{ format: Row | null }>();
+      if (unread) throw new Error(unread.message);
+      await writeFormat(db, matchId, backup.format);
+      formatNow = data?.format ?? null;
+    }
     await writeRows(db, matchId, {
       points: backup.points,
       shots: backup.shots,
@@ -748,6 +838,9 @@ export async function undoCleanSave(params: {
         .filter((id) => !keptShots.has(id)),
     });
   } catch (err) {
+    if (formatNow !== undefined) {
+      await putFormatBack(db, matchId, formatNow, "clean:undo");
+    }
     return {
       ok: false,
       error: `Not undone. Nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
