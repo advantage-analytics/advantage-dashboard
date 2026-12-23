@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { MatchPoint } from "@/lib/data/match-points-server";
+import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
   applyLabelPointPatch,
   applyLabelShotPatch,
@@ -52,7 +52,10 @@ import {
 } from "@/lib/services/labels/game-shift";
 import type { LabelMarks } from "@/lib/services/labels/marks";
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
-import { volleyLinkWrites } from "@/lib/services/labels/volley-link";
+import {
+  nextLiveStroke,
+  volleyLinkWrites,
+} from "@/lib/services/labels/volley-link";
 import {
   applyPointMove,
   applyShotDelete,
@@ -122,6 +125,7 @@ import {
   readsAsAdScoring,
   toLabelPoints,
   toMatchPoints,
+  withAirLanding,
   withMovedScores,
 } from "./clean-label-points";
 import { roomMarks } from "./clean-flags";
@@ -183,6 +187,8 @@ export interface CleanSession {
   placeShot(shotId: string, end: "contact" | "landing", at: CourtPoint): void;
   /** Whether the shot's hitter is at the far end (`hitterFarAt`). */
   hitterFar(shotId: string): boolean | null;
+  /** The shot as the court draws it: before a volley, landed at its hit. */
+  courtShot(film: MatchShot): MatchShot;
   /**
    * The court's net clicked: the shot went into it at `x` across the court.
    * It is called Net, lands on the net line, and the point ends there.
@@ -1592,6 +1598,16 @@ export function useCleanSession(
     hitterFar: useCallback(
       (shotId) => hitterFarAt(rows, shotId, startScore),
       [rows, startScore],
+    ),
+    courtShot: useCallback(
+      (film) => {
+        const point = pointOfShot(rows, film.id);
+        const shot = point?.shots.find((s) => s.id === film.id);
+        return point && shot
+          ? withAirLanding(film, shot, nextLiveStroke(point, shot.id, false))
+          : film;
+      },
+      [rows],
     ),
     setChecked: useCallback(
       (pointId, isChecked) => {

@@ -14,7 +14,9 @@ import {
   serveSidesOf,
   toLabelPoints,
   toMatchPoints,
+  withAirLanding,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import { placeShotRows } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { labelScores } from "@/lib/services/labels/score";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
@@ -59,6 +61,73 @@ const point = pt({
   ],
   wonByPlayer1: true,
   resultType: "Backhand Winner",
+});
+
+test.describe("a ball taken out of the air", () => {
+  // Johnson v Hong, point 22: the analysis stores no landing before a volley.
+  const before = shot(3, true, "Backhand", "In", {
+    contactX: -2,
+    contactY: 1,
+    landingX: null,
+    landingY: null,
+    zone: null,
+  });
+  const rows = (last: string) =>
+    toLabelPoints([
+      pt({
+        id: "p1",
+        shots: [
+          shot(1, true, "First Serve", "In"),
+          shot(2, false, "Forehand", "In"),
+          before,
+          shot(4, false, last, "In", { contactX: 2.14, contactY: 17.45 }),
+        ],
+        wonByPlayer1: false,
+        resultType: "Forehand Winner",
+      }),
+    ])[0].shots;
+
+  for (const stroke of ["Volley", "Overhead"]) {
+    test(`before a ${stroke} it reads as landed where that was hit`, () => {
+      const [, , row, next] = rows(stroke);
+      const drawn = withAirLanding(before, row, next);
+      expect([drawn.landingX, drawn.landingY]).toEqual([2.14, 17.45]);
+      expect(drawn.zone).not.toBeNull();
+      // Drawn, never stored: the row still has no bounce.
+      expect(row.landingX).toBeNull();
+    });
+  }
+
+  test("before a groundstroke, or with a landing of its own, it is left alone", () => {
+    const [, , row, next] = rows("Forehand");
+    expect(withAirLanding(before, row, next)).toBe(before);
+    const [, , air, volley] = rows("Volley");
+    const bounced = { ...air, landingX: 1, landingY: 20 };
+    expect(withAirLanding(before, bounced, volley)).toBe(before);
+    expect(withAirLanding(before, air, null)).toBe(before);
+  });
+
+  test("placing the volley's hit moves it, with nothing stored before it", () => {
+    const [row] = toLabelPoints([
+      pt({
+        id: "p1",
+        shots: [
+          shot(1, true, "First Serve", "In"),
+          shot(2, false, "Forehand", "In"),
+          before,
+          shot(4, false, "Volley", "In", { contactX: 2.14, contactY: 17.45 }),
+        ],
+        wonByPlayer1: false,
+        resultType: "Volley Winner",
+      }),
+    ]);
+    const [placed] = placeShotRows([row], row.shots[3].id, "contact", {
+      x: -1.5,
+      y: 16,
+    });
+    const drawn = withAirLanding(before, placed.shots[2], placed.shots[3]);
+    expect([drawn.landingX, drawn.landingY]).toEqual([-1.5, 16]);
+  });
 });
 
 test.describe("toLabelPoints / toMatchPoints", () => {
