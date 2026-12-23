@@ -1,15 +1,11 @@
 /**
- * Which analyzed matches this device has already opened.
+ * Which analyzed matches the viewer has already opened.
  *
- * There is no `viewed_at` column, so "new" is tracked client-side rather than
- * with a migration — a match id lands here the moment its report page mounts,
- * and stays until removed by hand. `localStorage`, not `sessionStorage`: the
- * whole point of "New" is that it survives the visit where a report finished,
- * not just the tab that was open when it did.
- *
- * A match a viewer has never opened is new by definition — there is nothing to
- * migrate from a fresh install, so an empty set correctly marks everything
- * unseen rather than everything seen.
+ * The account remembers (`match_report_views`, `lib/data/report-views.ts`).
+ * This browser's `localStorage` is kept beside it for two jobs only: clearing
+ * a dot at once, before the list's server rows are read again, and standing in
+ * when the account's rows could not be read. It was the only memory until
+ * 2026-12-22, so a new device or cleared site data brought every dot back.
  */
 
 import { useEffect, useState } from "react";
@@ -65,23 +61,37 @@ export function markReportSeen(matchId: string): void {
     window.dispatchEvent(new Event(SEEN_EVENT));
 }
 
+const without = (ids: readonly string[], opened: readonly string[]) => {
+  const drop = new Set(opened);
+  return ids.filter((id) => !drop.has(id));
+};
+
 /**
- * Which of these ids are unseen, resolved after mount.
+ * Which of these ids are unseen: opened neither on the account (`openedIds`)
+ * nor in this browser.
  *
- * Starts empty rather than reading `localStorage` during the initial render —
- * the server has no localStorage, so seeding this from it would render one
- * "New" count during SSR and a different one the instant hydration's effect
- * ran, which React reports as a mismatch.
+ * The first render uses `openedIds` alone, so the server and the browser agree
+ * and the dots are there from the first paint; `localStorage`, which the
+ * server cannot read, is applied after mount. With no `openedIds` (null: the
+ * read failed) the first render marks nothing, and this browser's memory
+ * decides after mount.
  */
 export function useUnseenReportIds(
   candidateIds: readonly string[],
+  openedIds: readonly string[] | null = null,
 ): Set<string> {
   const key = candidateIds.join(",");
-  const [unseen, setUnseen] = useState<Set<string>>(() => new Set());
+  const openedKey = openedIds?.join(",") ?? "";
+  const [unseen, setUnseen] = useState<Set<string>>(
+    () => new Set(openedIds ? without(candidateIds, openedIds) : []),
+  );
 
   useEffect(() => {
-    const sync = () =>
-      setUnseen(new Set(unseenReportIds(key ? key.split(",") : [])));
+    const candidates = without(
+      key ? key.split(",") : [],
+      openedKey ? openedKey.split(",") : [],
+    );
+    const sync = () => setUnseen(new Set(unseenReportIds(candidates)));
     sync();
     // Re-read when a report is opened here, in another tab, or when this page
     // is shown again after being kept alive in the background.
@@ -93,8 +103,8 @@ export function useUnseenReportIds(
       window.removeEventListener("storage", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-    // key is a stable join of candidateIds — re-derives whenever the id set changes.
-  }, [key]);
+    // Both keys are stable joins — re-derives whenever either id set changes.
+  }, [key, openedKey]);
 
   return unseen;
 }

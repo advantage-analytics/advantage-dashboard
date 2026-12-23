@@ -321,6 +321,7 @@ test.describe("queuedAt, vendorStartedAt and reservedSeconds", () => {
 
   test("every key is present so a live patch clears a stale clock", () => {
     expect(Object.keys(jobTimingFields({})).sort()).toEqual([
+      "completedAt",
       "queuedAt",
       "reservedSeconds",
       "vendorStartedAt",

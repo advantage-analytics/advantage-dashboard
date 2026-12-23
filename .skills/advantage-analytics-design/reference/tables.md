@@ -138,7 +138,9 @@ master-detail split is retired; its detail is the peek drawer below.
    and no track is added. It needs no shared column to be found: it is the only
    blue in the row, and a lone blue mark is seen wherever it sits. It sits where
    the eye already is — people scan names — with room on every side, which is
-   what the gutter could not give it. (The activity tray's 6px dot is a
+   what the gutter could not give it. Opened is remembered on the account
+   (`match_report_views`), not in the browser, so a dot never comes back on
+   another device (2026-12-22). (The activity tray's 6px dot is a
    different mark on a different surface and is unchanged.)
    _Supersedes (2026-09-22): "a 5px `--blue` dot absolutely positioned in the
    row's own left padding (the `-mx-4 px-4` gutter, outside every grid cell),
@@ -199,8 +201,7 @@ master-detail split is retired; its detail is the peek drawer below.
    the gap it sits in. It keeps its words through the fold. Engaged trigger uses the nav-active
    grammar (surface-subtle wash + ink-900, no border/dot/count). Lifecycle
    pills stay independent of the panel — a filter cut is not a lifecycle
-   bucket. Pagination reads against the filtered set ("4 of 4 in this
-   filter") plus an escape link to the full library.
+   bucket. The count reads against the full list ("4 of 59").
 7. **Status pills are a view switcher, not a filter.** A fixed 3–4 set (All ·
    New · In progress · Estimates), 26px, hairline border, **no counts, no
    dots**; active = `--border-medium` + surface-subtle + ink-900. Counts live
@@ -287,6 +288,14 @@ master-detail split is retired; its detail is the peek drawer below.
    sanctioned combination. _(Erratum: an earlier v3 DataTable spec called for
    hairlines between every row — 8a's site-wide lock above supersedes that for
    every dense result list.)_
+   **One scroll, no pages** (Matches, 2026-12-22, design owner's pick). The
+   rows are already in the browser, so "Older matches" / "Newer matches"
+   links only swapped ten rows under a scroll that had not moved. The column
+   names stay under the dashboard header while the rows pass, with a hairline
+   across the card only while held; the footer is the count alone
+   ("59 matches"). A sticky header needs a card that is not a scroll box, so
+   the sideways scroll applies only below the table's minimum width
+   (`LIST_CARD_OVERFLOW`).
 10. **A table-level action lives INSIDE a column, never beside the
     headings.** As a flex sibling in the header row it takes a column's worth
     of the row and pushes every heading off the cells beneath it — the

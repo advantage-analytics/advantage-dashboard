@@ -9,6 +9,7 @@ import {
   loadVerificationPending,
   withVerificationPending,
 } from "@/lib/data/match-verification-server";
+import { loadOpenedReportIds } from "@/lib/data/report-views";
 import { WidgetBoundary } from "@/components/dashboard/loading/widget-boundary";
 import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
@@ -171,6 +172,11 @@ export default async function MatchesPage({
     supabase,
     rows.map((row) => row.id),
   );
+  // Which reports this account has opened, for the unread dots; also beside.
+  const opened = loadOpenedReportIds(
+    supabase,
+    rows.map((row) => row.id),
+  );
   const enriched = withVerificationPending(
     isTeam
       ? withRosterProfiles(
@@ -198,7 +204,7 @@ export default async function MatchesPage({
   const scope = isTeam ? "team" : "personal";
   const canUpload = !isTeam || canUploadForProgram(workspace.active);
   const scopeKey = `${user.id}:${workspace.active.id}`;
-  // Counted already, so the fallback draws the first page at its real size.
+  // Counted already, so the fallback draws the rows it is about to receive.
   const shape = matchesListShape(
     matches.map((m) => m.date),
     drafts.map((d) => d.matchDate),
@@ -213,6 +219,7 @@ export default async function MatchesPage({
           >
             <MatchesResolvedTitle
               enriched={enriched}
+              opened={opened}
               scope={scope}
               canUpload={canUpload}
             />
@@ -222,6 +229,7 @@ export default async function MatchesPage({
           <Suspense fallback={<MatchesSkeleton scope={scope} shape={shape} />}>
             <MatchesResolvedContent
               enriched={enriched}
+              opened={opened}
               drafts={drafts}
               userId={user.id}
               scope={scope}
@@ -237,14 +245,17 @@ export default async function MatchesPage({
 
 async function MatchesResolvedTitle({
   enriched,
+  opened,
   scope,
   canUpload,
 }: {
   enriched: Promise<DisplayMatch[]>;
+  opened: Promise<string[] | null>;
   scope: "team" | "personal";
   canUpload: boolean;
 }) {
-  const readyMatches = (await enriched).map((m) => ({
+  const [matches, openedIds] = await Promise.all([enriched, opened]);
+  const readyMatches = matches.map((m) => ({
     id: m.id,
     status: m.analysis?.status,
     practice: isPracticeMatch(m.matchType),
@@ -255,11 +266,13 @@ async function MatchesResolvedTitle({
       scope={scope}
       canUpload={canUpload}
       readyMatches={readyMatches}
+      openedIds={openedIds}
     />
   );
 }
 async function MatchesResolvedContent({
   enriched,
+  opened,
   drafts,
   userId,
   scope,
@@ -267,18 +280,24 @@ async function MatchesResolvedContent({
   opponentCut,
 }: {
   enriched: Promise<DisplayMatch[]>;
+  opened: Promise<string[] | null>;
   drafts: Awaited<ReturnType<typeof listMatchDrafts>>;
   userId: string;
   scope: "team" | "personal";
   scopeKey: string;
   opponentCut: Promise<OpponentMatchesCut | null>;
 }) {
-  const [matches, cut] = await Promise.all([enriched, opponentCut]);
+  const [matches, cut, openedIds] = await Promise.all([
+    enriched,
+    opponentCut,
+    opened,
+  ]);
   return (
     <MatchesPageContent
       key={scopeKey}
       opponentCut={cut}
       matches={matches}
+      openedIds={openedIds}
       drafts={drafts}
       userId={userId}
       scope={scope}

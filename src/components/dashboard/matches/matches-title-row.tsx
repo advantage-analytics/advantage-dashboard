@@ -18,6 +18,7 @@ import {
 export function MatchesTitleRow({
   scope,
   readyMatches,
+  openedIds = null,
   canUpload = true,
 }: {
   scope: "personal" | "team";
@@ -29,6 +30,8 @@ export function MatchesTitleRow({
     practice?: boolean;
     scouting?: boolean;
   }[];
+  /** Reports opened on this account; null when that could not be read. */
+  openedIds?: readonly string[] | null;
 }) {
   const [dateText, setDateText] = useState("");
   useEffect(() => {
@@ -45,7 +48,7 @@ export function MatchesTitleRow({
   const analyzedIds = (readyMatches ?? [])
     .filter((m) => !m.status || isAnalysisReady(m.status))
     .map((m) => m.id);
-  const unseen = useUnseenReportIds(analyzedIds);
+  const unseen = useUnseenReportIds(analyzedIds, openedIds);
 
   // A team's line counts what the program has recorded, so a match still in
   // analysis or one that failed counts. A personal line counts what is analyzed.
