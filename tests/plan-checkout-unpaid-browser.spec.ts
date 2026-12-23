@@ -434,3 +434,52 @@ test("a declined card stays on the form, as before", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText("Your card was declined.");
   expect(server.confirms).toEqual([]);
 });
+
+// ── The purchase with nothing lost ──────────────────────────────────────────
+// Every case above starts from a payment whose answer went missing. These two
+// are the journey most people take: pick, pay once, done. One session is
+// made, the form is mounted on it, Stripe (mocked) says paid, and the server's
+// confirmation is what the parent is handed.
+
+test("a first plan, paid first time: one session, confirmed, and the parent is told", async ({
+  page,
+}) => {
+  const server = await open(page, "/?plan");
+  server.confirm = PLAN_PAID;
+  await page.getByRole("button", { name: /Continue to pay/ }).click();
+  await page.getByLabel("Card number").fill("4242");
+  await pay(page).click();
+
+  await expect
+    .poll(() => state(page))
+    .toEqual({
+      open: false,
+      pending: false,
+      // The dialog hands on what was bought, not the subscription's status.
+      done: { kind: "plan", plan: "player", period: "monthly" },
+    });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(server.checkouts).toEqual([
+    { kind: "plan", plan: "player", period: "monthly" },
+  ]);
+  expect(await secrets(page)).toEqual(["secret_1"]);
+  expect(new Set(server.confirms)).toEqual(new Set(["cs_test_session0001"]));
+});
+
+test("an extra hour, paid first time: one session, confirmed, and the parent is told", async ({
+  page,
+}) => {
+  const server = await open(page);
+  server.confirm = PAID;
+  await page.getByRole("button", { name: /Continue to pay/ }).click();
+  await page.getByLabel("Card number").fill("4242");
+  await pay(page).click();
+
+  await expect
+    .poll(() => state(page))
+    .toEqual({ open: false, pending: false, done: PAID.body });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(server.checkouts).toEqual([{ kind: "hours", hours: 1 }]);
+  expect(await secrets(page)).toEqual(["secret_1"]);
+  expect(new Set(server.confirms)).toEqual(new Set(["cs_test_session0001"]));
+});
