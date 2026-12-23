@@ -5,6 +5,7 @@ import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/
 import {
   addShotRows,
   callShotRows,
+  checkPointRows,
   deleteShotRows,
   insertPointRows,
   splitRows,
@@ -136,6 +137,90 @@ test("a checked point is flagged and loses its guess, and nothing else moves", (
   expect(p.changed).toBe(0);
   expect(p.cleaned).toBe(1);
   expect(p.moved).toBe(false);
+});
+
+/** The match with `p2` netted by p1 at the end, and no ending stored for it. */
+function planUnended(
+  edit: (rows: LabelPoint[]) => LabelPoint[],
+  cleaned = false,
+) {
+  const source = match().map((p) =>
+    p.id === "p2"
+      ? {
+          ...p,
+          resultType: "",
+          wonByPlayer1: false,
+          cleaned,
+          shots: p.shots!.map((s, i) =>
+            i === 2 ? { ...s, result: "Net" } : s,
+          ),
+        }
+      : p,
+  );
+  const before = toLabelPoints(source);
+  const published = stored(before);
+  const row = published.points.find((p) => p.id === "p2")!;
+  row.result_type = null;
+  row.flags = ["result_type_unknown", ...(cleaned ? ["self_cleaned"] : [])];
+  return planCleanSave({
+    matchId: MATCH,
+    published,
+    before,
+    after: edit(before),
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "new",
+  });
+}
+
+test("a check saves the ending the analysis never stored", () => {
+  const p = planUnended((r) => rows(checkPointRows(r, "p2", "now")));
+  expect(p.problems).toEqual([]);
+  expect(p.updatePoints).toEqual([
+    {
+      id: "p2",
+      patch: {
+        result_type: "Forehand Unforced Error",
+        flags: ["self_cleaned"],
+      },
+    },
+  ]);
+  // A statistic reads it, so the stats are rebuilt.
+  expect(p.moved).toBe(true);
+});
+
+test("an ending said without a tick is saved as an edit", () => {
+  const p = planUnended((r) =>
+    r.map((x) =>
+      x.id === "p2"
+        ? applyLabelPointPatch(x, { ending: "error", ended_by: "p1" })
+        : x,
+    ),
+  );
+  expect(p.updatePoints).toEqual([
+    {
+      id: "p2",
+      patch: { result_type: "Forehand Unforced Error", flags: ["self_edited"] },
+    },
+  ]);
+});
+
+test("a point with no ending, left alone, keeps its unknown mark", () => {
+  expect(isEmptyPlan(planUnended((r) => r))).toBe(true);
+});
+
+test("a point checked before its ending was saved gets it with the next save", () => {
+  const p = planUnended((r) => r, true);
+  expect(p.updatePoints).toEqual([
+    {
+      id: "p2",
+      patch: {
+        result_type: "Forehand Unforced Error",
+        flags: ["self_cleaned"],
+      },
+    },
+  ]);
 });
 
 test("a point unticked after an earlier save is no longer checked", () => {

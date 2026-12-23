@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
+  filledEndings,
   toLabelPoints,
   toMatchPoints,
   withMovedScores,
@@ -10,6 +11,7 @@ import {
   addShotRows,
   boundaryRows,
   callShotRows,
+  answerLastShotRows,
   checkPointRows,
   combineGameRows,
   deleteShotRows,
@@ -543,6 +545,62 @@ test.describe("Check match: a checked point says how it ended", () => {
     const rows = checkPointRows(seeded, "u", "now");
     if ("error" in rows) throw new Error(rows.error);
     expect(rows[0]).toEqual({ ...seeded[0], checkedAt: "now" });
+  });
+
+  test("a last ball in that would overturn the winner is asked about first", () => {
+    const seeded = toLabelPoints([unnamed("In")]);
+    const refused = checkPointRows(seeded, "u", "now");
+    expect(refused).toMatchObject({ asks: true });
+    for (const [answer, ending, winner] of [
+      ["in", "winner", "p1"],
+      ["out", "error", "p2"],
+      ["net", "error", "p2"],
+    ] as const) {
+      const rows = checkPointRows(
+        answerLastShotRows(seeded, "u", "u3", answer),
+        "u",
+        "now",
+      );
+      if ("error" in rows) throw new Error(rows.error);
+      expect(rows[0]).toMatchObject({ checkedAt: "now", ending, winner });
+    }
+  });
+
+  test("a point short of a second serve is refused, with nothing to ask", () => {
+    const fault = {
+      ...unnamed("In"),
+      shots: [shot("u1", 1, true, "First Serve", "Out", 10)],
+    };
+    expect(checkPointRows(toLabelPoints([fault]), "u", "now")).toMatchObject({
+      asks: false,
+    });
+  });
+
+  test("a point checked before has its ending filled in, and the film says so", () => {
+    const source = [{ ...unnamed("Net"), cleaned: true }];
+    const seeded = toLabelPoints(source);
+    expect(seeded[0]).toMatchObject({ ending: "error", winner: "p2" });
+    expect(seeded[0].checkedAt).not.toBeNull();
+    expect(filledEndings(seeded, source)).toEqual(["u"]);
+    expect(toMatchPoints(seeded, seeded, source)[0].resultType).toBe(
+      "Forehand Error",
+    );
+  });
+
+  test("one whose shots disagree with its winner is to check again", () => {
+    for (const last of ["In", ""]) {
+      const source = [{ ...unnamed(last), cleaned: true }];
+      const seeded = toLabelPoints(source);
+      expect(seeded[0].checkedAt).toBeNull();
+      expect(seeded[0].ending).toBeNull();
+      expect(filledEndings(seeded, source)).toEqual([]);
+      expect(toMatchPoints(seeded, seeded, source)[0]).toBe(source[0]);
+    }
+    const [lost] = toLabelPoints([
+      { ...unnamed("Net"), wonByPlayer1: true, cleaned: true },
+    ]);
+    expect(lost.checkedAt).toBeNull();
+    expect(lost.winner).toBe("p1");
   });
 
   test("unticking never asks for anything", () => {

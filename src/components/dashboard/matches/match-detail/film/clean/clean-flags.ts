@@ -40,6 +40,9 @@ export type CleanFlagInput = Pick<
 /** What the guide says of a point whose winner the analysis guessed. */
 export const GUESSED_STOP = "Winner was guessed";
 
+/** What the guide says of a point with nothing to show for how it ended. */
+export const NO_ENDING_STOP = "No ending yet";
+
 /** A set whose score the analysis lost, as the list says it once. */
 export interface UnreadScore {
   set: number;
@@ -188,9 +191,22 @@ export function cleanGuide(
       ? [stopAt(point.id, GUESSED_STOP)]
       : [];
   });
+  // Nor does a point with no ending say how it was won. Its check fills that
+  // in, or asks; until then it is one to check like the rest.
+  for (const stop of guessed) named.add(stop.pointId);
+  const unended = input.rows
+    .filter(
+      (row) =>
+        row.ending === null &&
+        row.checkedAt === null &&
+        row.status !== "deleted" &&
+        !named.has(row.id),
+    )
+    .map((row) => stopAt(row.id, NO_ENDING_STOP));
   const stops = [
     ...flagged,
     ...guessed,
+    ...unended,
     ...(games.mismatch && lastRow && lastRow.checkedAt === null
       ? [stopAt(lastRow.id, scoreStopLabel(games.mismatch))]
       : []),
