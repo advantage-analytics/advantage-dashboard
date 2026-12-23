@@ -282,6 +282,12 @@ export interface DetailsStepContentProps {
    * stable object: this step is `memo()`'d.
    */
   teamProgram?: { name: string; crestUrl: string | null } | null;
+  /**
+   * `DuplicateMatchNotice`, when this upload looks like a match already on
+   * file: drawn first, with the step's other notices, so it is seen before
+   * anything is typed.
+   */
+  duplicateNotice?: React.ReactNode;
 }
 
 /** A required field's "still missing" line, under the field, in form red. */
@@ -1069,6 +1075,7 @@ function DetailsStepContentImpl({
   flaggedMissing = "",
   scouting = null,
   teamProgram = null,
+  duplicateNotice = null,
 }: DetailsStepContentProps) {
   const flagged = useMemo(
     () => new Set(flaggedMissing ? flaggedMissing.split("|") : []),
@@ -1762,6 +1769,8 @@ function DetailsStepContentImpl({
           </span>
         </div>
       )}
+
+      {duplicateNotice}
 
       {offer && !line && (
         <OfferStrip

@@ -1063,6 +1063,21 @@ to put a testable seam.
 > `20260930083017_cancel_processing_job_queued_only.sql`, both applied live
 > 2026-09-30.
 
+> **Extended 2026-12-22: an admin may cancel somebody else's queued job, from
+> `claude/cancel-duplicate-jerry-shi-matches-4e9cd8`.** Admin › Matches offers
+> "Cancel" on a queued row. Two new files under `lib/services/splitstep/` and
+> no change to a frozen one: `admin-cancel.ts` is the athlete's ladder with
+> "owns the job" replaced by `users.is_admin` (checked per call, before any
+> read), and `vendor-delete.ts` is the same `DELETE`, read by the route's own
+> `readVendorDelete`. The order is unchanged — the vendor first, our row only
+> once the vendor no longer holds the job, never on a 409, a 5xx or no answer —
+> and `cancel_processing_job` runs for the job's creator, whose reservation it
+> is. It then calls `release_processing_quota()` as well, because the cancel
+> RPC marks the reservation released without returning BOUGHT hours
+> (`video_credit_spends`). The athlete's own cancel does not yet; fixing the
+> RPC is the open item. No migration. Unchanged: what is sent to the vendor,
+> what a started job bills, and what is computed.
+
 > **A reviewed exception, added 2026-10-02: pilot individuals at 10 hours, from
 > `claude/admin-pilot-individuals-auth-c53e82`.** Owner decision: new users
 > 2h a month, pilot individuals (`users.individual_pilot`, managed from

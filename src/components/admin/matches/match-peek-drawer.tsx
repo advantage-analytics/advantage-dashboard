@@ -8,6 +8,7 @@ import {
 } from "@/components/admin/admin-cells";
 import { PeekDrawerFrame } from "@/components/dashboard/matches/match-drawer";
 import { CopyButton } from "@/components/admin/matches/copy-button";
+import { CancelAnalysisButton } from "@/components/admin/matches/cancel-analysis-button";
 import { ResubmitButton } from "@/components/admin/matches/resubmit-button";
 import { useStartLabelling } from "@/components/admin/labels/start-labelling-button";
 import {
@@ -63,6 +64,19 @@ export function resubmittableJobId(
 }
 
 /**
+ * The job a Cancel would take out of the queue: set only while the row's
+ * analysis is `queued` (the vendor holds it and has not started). The row and
+ * the side panel both ask this, as with Resubmit.
+ */
+export function cancellableJobId(
+  row: Pick<AdminMatchRow, "analysis">,
+): string | null {
+  return row.analysis.status === "queued" && row.analysis.jobId
+    ? row.analysis.jobId
+    : null;
+}
+
+/**
  * The 30-day views sentence; null when the count is not measured, so the
  * drawer says nothing rather than printing a lone dash.
  */
@@ -109,6 +123,7 @@ export function MatchPeekDrawer({
 }) {
   const title = `${row.player} vs ${row.opponent}`;
   const failedJobId = resubmittableJobId(row);
+  const cancelJobId = cancellableJobId(row);
   const views = viewsSentence(row.views);
   return (
     <PeekDrawerFrame
@@ -156,6 +171,16 @@ export function MatchPeekDrawer({
         {failedJobId ? (
           // Keyed by the job: stepping to another failed match starts clean.
           <ResubmitButton key={failedJobId} jobId={failedJobId} />
+        ) : null}
+
+        {cancelJobId ? (
+          <CancelAnalysisButton
+            key={cancelJobId}
+            jobId={cancelJobId}
+            reservedSeconds={row.analysis.reservedSeconds}
+            workspace={workspaceName(row)}
+            variant="panel"
+          />
         ) : null}
 
         {row.labelJobId ? (

@@ -19,10 +19,12 @@ import {
 } from "@/components/admin/admin-cells";
 import {
   MatchPeekDrawer,
+  cancellableJobId,
   resubmittableJobId,
   videoHoursLabel,
   workspaceName,
 } from "@/components/admin/matches/match-peek-drawer";
+import { CancelAnalysisButton } from "@/components/admin/matches/cancel-analysis-button";
 import { ResubmitButton } from "@/components/admin/matches/resubmit-button";
 import { DRAWER_ATTR } from "@/components/dashboard/matches/match-drawer";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
@@ -366,6 +368,9 @@ export function MatchesPageContent({
           )
         )
           return;
+        // A confirm opened from the rail ("Cancel this analysis?") is an
+        // alert dialog in a portal: its arrow keys are not the list's.
+        if (target.closest('[role="alertdialog"]')) return;
         if (target.closest("[data-radix-popper-content-wrapper]")) return;
       }
       if (event.key === "Escape") {
@@ -574,6 +579,7 @@ function MatchRow({
 }) {
   const against = row.opponent.trim();
   const failedJobId = resubmittableJobId(row);
+  const cancelJobId = cancellableJobId(row);
   return (
     <div
       id={rowDomId(row.id)}
@@ -616,6 +622,13 @@ function MatchRow({
           <MatchStatus row={row} />
         </span>
         {failedJobId ? <ResubmitButton jobId={failedJobId} /> : null}
+        {cancelJobId ? (
+          <CancelAnalysisButton
+            jobId={cancelJobId}
+            reservedSeconds={row.analysis.reservedSeconds}
+            workspace={workspaceName(row)}
+          />
+        ) : null}
       </span>
       <VideoHours seconds={row.videoSeconds} />
       <UploadedAt at={row.uploadedAt} fresh={fresh} />
