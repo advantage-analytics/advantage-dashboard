@@ -42,43 +42,6 @@ export function shotDirection(shot: MatchShot): string | null {
 }
 
 /**
- * Which end of the court the shot's hitter stands at, as the court is drawn:
- * true for the top half. Read off where the shot was hit; with no hit placed
- * yet, off the same player's other hits in the point, else off the other
- * player's (they stand across the net). Null when the point places nobody.
- *
- * `topOf` says whether a database position draws in the top half
- * (`toCourtPercent`'s y under 50).
- */
-export function hitterAtTop(
-  shot: Pick<MatchShot, "id" | "isPlayer1" | "contactX" | "contactY">,
-  pointShots: readonly Pick<
-    MatchShot,
-    "id" | "isPlayer1" | "contactX" | "contactY"
-  >[],
-  topOf: (x: number, y: number) => boolean,
-): boolean | null {
-  const top = (s: Pick<MatchShot, "contactX" | "contactY">) =>
-    s.contactX == null || s.contactY == null
-      ? null
-      : topOf(s.contactX, s.contactY);
-  const own = top(shot);
-  if (own !== null) return own;
-  let same = 0;
-  let across = 0;
-  for (const other of pointShots) {
-    if (other.id === shot.id) continue;
-    const at = top(other);
-    if (at === null) continue;
-    // The other player's hit at the top puts this hitter at the bottom.
-    const votesTop = other.isPlayer1 === shot.isPlayer1 ? at : !at;
-    if (votesTop) same += 1;
-    else across += 1;
-  }
-  return same === across ? null : same > across;
-}
-
-/**
  * What a click on the court places: the hit on the hitter's own half, the
  * landing on the other, since that is where each can be. `flip` (Shift) asks
  * for the other one: a ball into the net comes down on the hitter's side.

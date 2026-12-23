@@ -111,6 +111,7 @@ import {
 } from "./clean-store";
 import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { landingForCall } from "./clean-direction";
+import { carryEnds, hitterFarAt, landingAcross } from "./clean-ends";
 import { GAME_RIGHT_KEY } from "./clean-games";
 import {
   readsAsAdScoring,
@@ -175,6 +176,8 @@ export interface CleanSession {
   /** Who won and how, as the shots say it. */
   settlePoint(pointId: string): void;
   placeShot(shotId: string, end: "contact" | "landing", at: CourtPoint): void;
+  /** Whether the shot's hitter is at the far end (`hitterFarAt`). */
+  hitterFar(shotId: string): boolean | null;
   /**
    * The court's net clicked: the shot went into it at `x` across the court.
    * It is called Net, lands on the net line, and the point ends there.
@@ -554,16 +557,36 @@ export function callShotRows(
  * now read the ball out, in the net or back in, the point follows as it does
  * for a call: a miss takes the one or two strokes after it, and a ball put
  * back in gives them back.
+ *
+ * A hit also says which end both players are at, so the shots after it in the
+ * game follow (`carryEnds`), and a hit moved across the net keeps its ball
+ * going over it (`landingAcross`).
  */
 export function placeShotRows(
   rows: readonly LabelPoint[],
   shotId: string,
   end: "contact" | "landing",
   at: { x: number; y: number },
+  startScore: LabelStartScore | null = null,
 ): LabelPoint[] {
   const shot = pointOfShot(rows, shotId)?.shots.find((s) => s.id === shotId);
   if (!shot) return [...rows];
-  const patch = positionPatch(labelShotValues(shot), end, at);
+  const placed = placedRows(rows, shot, end, at);
+  return end === "contact" ? carryEnds(placed, shotId, startScore) : placed;
+}
+
+function placedRows(
+  rows: readonly LabelPoint[],
+  shot: LabelShot,
+  end: "contact" | "landing",
+  at: { x: number; y: number },
+): LabelPoint[] {
+  const shotId = shot.id;
+  const across = end === "contact" ? landingAcross(shot, at.y) : null;
+  const patch: LabelShotPatch = {
+    ...across,
+    ...positionPatch({ ...labelShotValues(shot), ...across }, end, at),
+  };
   if (!("result" in patch) || patch.result === shot.result) {
     return patchShotRows(rows, shotId, patch);
   }
@@ -1544,8 +1567,13 @@ export function useCleanSession(
       [commit],
     ),
     placeShot: useCallback(
-      (shotId, end, at) => commit((r) => placeShotRows(r, shotId, end, at)),
-      [commit],
+      (shotId, end, at) =>
+        commit((r) => placeShotRows(r, shotId, end, at, startScore)),
+      [commit, startScore],
+    ),
+    hitterFar: useCallback(
+      (shotId) => hitterFarAt(rows, shotId, startScore),
+      [rows, startScore],
     ),
     setChecked: useCallback(
       (pointId, isChecked) => {

@@ -1937,6 +1937,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     );
   const placeCleanShot = canPlace ? p.clean?.session.placeShot : undefined;
   const netCleanShot = canPlace ? p.clean?.session.netShot : undefined;
+  const cleanHitterFar = canPlace ? p.clean?.session.hitterFar : undefined;
   // The court follows the film like the room's own, until a shot is picked
   // in the list: then it shows that shot alone, its hit and its landing, to
   // read or move.
@@ -1947,15 +1948,19 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     if (!placeCleanShot || !cleanPoint || !pickedShot || !CourtOverlay)
       return undefined;
     // The court's own orientation for the point (`pointMarks`): the camera
-    // frame never rotates; any other source reads it from the shots.
+    // frame never rotates; any other source reads it from the shots, and
+    // where none is placed, from where the game so far left the hitter.
+    const hitterFar = cleanHitterFar?.(pickedShot.id) ?? null;
     const youLow =
       courtView === "camera"
         ? true
-        : (youAreAtLowEnd(cleanPoint.shots ?? [], sides.you.isPlayer1) ?? true);
+        : (youAreAtLowEnd(cleanPoint.shots ?? [], sides.you.isPlayer1) ??
+          (hitterFar === null ||
+            hitterFar !== (pickedShot.isPlayer1 === sides.you.isPlayer1)));
     return (
       <CourtOverlay
         shots={[pickedShot]}
-        pointShots={cleanPoint.shots ?? undefined}
+        hitterFar={hitterFar}
         originals={NO_ORIGINALS}
         selectedId={pickedShot.id}
         target={cleanTarget}
@@ -1969,6 +1974,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     CourtOverlay,
     placeCleanShot,
     netCleanShot,
+    cleanHitterFar,
     pickedShot,
     cleanTarget,
     courtView,

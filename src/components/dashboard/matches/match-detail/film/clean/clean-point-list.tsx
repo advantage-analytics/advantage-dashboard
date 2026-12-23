@@ -2120,6 +2120,7 @@ function CleanShotRow({
       session.rows.find((point) => point.id === shot.labelPointId)?.shots ?? [],
     ballEnds,
     serveSide: serveSideByOrder(session.rows, shot.labelPointId),
+    hitterFar: session.hitterFar(shot.id),
   });
   const may = (action: RailAction) => allows({ permissions }, action);
   const patch = (values: LabelShotPatch | null) => {

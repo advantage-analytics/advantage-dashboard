@@ -6,12 +6,7 @@ import type { MatchShot } from "@/lib/data/match-points-server";
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 
 import { fromCourtPercent, toCourtPercent } from "../film-court";
-import {
-  cleanCallOf,
-  courtClickEnd,
-  hitterAtTop,
-  type CourtPoint,
-} from "./clean-edits";
+import { cleanCallOf, courtClickEnd, type CourtPoint } from "./clean-edits";
 
 /**
  * Clean match (prototype): the court card's overlay in clean mode, drawn to
@@ -40,7 +35,7 @@ type Pct = { x: number; y: number };
 
 export function CleanCourtOverlay({
   shots,
-  pointShots,
+  hitterFar,
   originals,
   selectedId,
   target = "landing",
@@ -51,8 +46,8 @@ export function CleanCourtOverlay({
 }: {
   /** The point's shots as edited. */
   shots: readonly MatchShot[];
-  /** Every shot of the point: where the hitter stands is read off them. */
-  pointShots?: readonly MatchShot[];
+  /** The selected shot's hitter is past the net (`hitterFarAt`); null: unknown. */
+  hitterFar: boolean | null;
   /** The same shots as the analysis read them, for the ghosts. */
   originals: ReadonlyMap<string, MatchShot>;
   selectedId: string | null;
@@ -91,13 +86,9 @@ export function CleanCourtOverlay({
     net: true,
   });
   const selected = shots.find((s) => s.id === selectedId) ?? null;
-  const hitterTop = selected
-    ? hitterAtTop(
-        selected,
-        pointShots ?? shots,
-        (x, y) => toCourtPercent(x, y, youLow).y < 50,
-      )
-    : null;
+  // The far end is drawn at the top when you are low, else at the bottom.
+  const hitterTop =
+    selected === null || hitterFar === null ? null : hitterFar === youLow;
   const endAt = (p: Pct, flip: boolean): End =>
     courtClickEnd(p.y < 50, hitterTop, flip, target);
 
