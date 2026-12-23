@@ -104,6 +104,7 @@ export function CleanRail({
   playingShotId,
   selectedShotId,
   guide,
+  matchScore = null,
   onCheckedOn,
   onSelectPoint,
   onSelectShot,
@@ -125,6 +126,8 @@ export function CleanRail({
   selectedShotId: string | null;
   /** What is left to check (`cleanGuide`); null where nothing may change. */
   guide: CleanGuide | null;
+  /** The score entered on the match; only ever read. */
+  matchScore?: MatchScore | null;
   /** ⌘↩ checked this point: go on to the next. */
   onCheckedOn: (pointId: string) => void;
   onSelectPoint: (pointId: string) => void;
@@ -303,6 +306,7 @@ export function CleanRail({
     onUndoSave,
     ballEnds,
     strip,
+    matchScore,
   });
   const ballEndsRef = useRef(ballEnds);
   useEffect(() => {

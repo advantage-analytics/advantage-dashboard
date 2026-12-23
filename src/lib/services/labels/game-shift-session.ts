@@ -24,11 +24,7 @@ import {
 import { enteredScore, matchTiebreakSet } from "./set-scores";
 import { NO_SET_CUT, planSetCut } from "./set-cut";
 import type { AdminClient } from "@/lib/supabase/admin";
-import {
-  readJobAdScoring,
-  readFormatAdScoring,
-  resolveLabelAdScoring,
-} from "./ad-scoring";
+import { readJobAdScoring, resolveLabelAdScoring } from "./ad-scoring";
 import {
   FROZEN,
   defaultLabelWriteDependencies,
@@ -246,7 +242,7 @@ async function runGamePlan(
   const adScoring = resolveLabelAdScoring(
     session.ad_scoring,
     job.data?.ad_scoring,
-    readFormatAdScoring(match.data?.format),
+    match.data?.format,
   );
   const matchScore = parseMatchScore(match.data?.score ?? null);
   const tiebreakSet = matchTiebreakSet(

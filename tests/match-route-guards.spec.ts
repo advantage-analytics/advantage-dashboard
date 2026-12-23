@@ -61,6 +61,8 @@ function harness(
     program?: Read;
     /** The viewer runs the schedule of this program, in its workspace. */
     runsScheduleOf?: string;
+    /** `mayChangeScoring`: may check the match, and nobody is reviewing it. */
+    mayChangeScoring?: boolean;
   } = {},
 ) {
   const calls: string[] = [];
@@ -146,6 +148,12 @@ function harness(
     },
     "@/lib/services/matches/release-storage-purge-claim": {
       releaseStoragePurgeClaims: async () => {},
+    },
+    "@/lib/services/labels/scoring-change": {
+      mayChangeScoring: async () => {
+        calls.push("mayChangeScoring");
+        return scenario.mayChangeScoring ?? false;
+      },
     },
     "@/lib/data/match-analysis": { resolveAnalysisStatus, retryWouldRun },
     "@/lib/matches/match-type": { isScoutingMatch },
@@ -355,6 +363,35 @@ test("PATCH refuses ad scoring when no retry could run", async () => {
       error: null,
     },
   });
+  expect((await h.PATCH(FORMAT_PATCH)).status).toBe(400);
+  expect(h.calls).not.toContain("update:matches");
+});
+
+const COMPLETED_JOB: Read = {
+  data: { status: "completed", derivation_version: "v1" },
+  error: null,
+};
+
+test("GET offers Scoring on an analysed match to who may check it, and PATCH still refuses it", async () => {
+  const offered = async (scenario: Parameters<typeof harness>[0]) =>
+    (
+      (await harness(scenario).GET()).body as {
+        canChangeScoring: boolean;
+      }
+    ).canChangeScoring;
+  const may = { jobs: COMPLETED_JOB, mayChangeScoring: true };
+  expect(await offered(may)).toBe(true);
+  expect(await offered({ jobs: COMPLETED_JOB })).toBe(false);
+  // Verified by Advantage: locked, whoever asks.
+  expect(
+    await offered({ ...may, match: { ...personalMatch, verified: true } }),
+  ).toBe(false);
+  // Nothing analysed yet: nothing to count again, and nothing is read for it.
+  const none = harness({ mayChangeScoring: true });
+  await none.GET();
+  expect(none.calls).not.toContain("mayChangeScoring");
+
+  const h = harness(may);
   expect((await h.PATCH(FORMAT_PATCH)).status).toBe(400);
   expect(h.calls).not.toContain("update:matches");
 });

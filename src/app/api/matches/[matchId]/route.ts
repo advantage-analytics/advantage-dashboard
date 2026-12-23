@@ -12,6 +12,7 @@ import {
   retryWouldRun,
   type RetryCandidateRow,
 } from "@/lib/data/match-analysis";
+import { mayChangeScoring } from "@/lib/services/labels/scoring-change";
 import { isUuid } from "@/lib/services/match-video/access";
 import { isPlainObject } from "@/lib/services/match-video/http";
 import {
@@ -485,6 +486,13 @@ export async function GET(
     );
   }
 
+  // Analysed and still its owner's to check: the scoring can change, and the
+  // points are counted again (`changeMatchScoring`). Never through PATCH.
+  const canChangeScoring =
+    analysis?.status === "completed" &&
+    match.verified !== true &&
+    (await mayChangeScoring(matchId));
+
   const active = workspace?.active;
   const runsSchedule =
     active?.kind === "team" &&
@@ -502,6 +510,7 @@ export async function GET(
     match,
     analysis,
     awaitingRetry: retryRead.awaitingRetry,
+    canChangeScoring,
     event,
     canAttach,
     canDetach,
