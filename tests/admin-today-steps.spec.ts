@@ -235,3 +235,21 @@ test("the Labels board's flag counts are one step and count every flag", async (
   for (const [n, id] of ids.entries())
     expect({ ...counts.get(id) }).toEqual({ amber: n, grey: n + 10 });
 });
+
+test("a long list of matches never sends more than twelve flag reads at once", async () => {
+  const ids = Array.from({ length: 300 }, (_, n) => uuid(n));
+  const { db, steps } = steppedClient({
+    points: ids.map((id) => ({ id, match_id: id, flags: ["winner_disputed"] })),
+  });
+  const { readPointFlags } = modules(db).load(
+    "src/lib/data/point-flags-server.ts",
+  ) as unknown as {
+    readPointFlags: (
+      db: unknown,
+      ids: string[],
+    ) => Promise<Map<string, string[][]>>;
+  };
+
+  expect((await readPointFlags(db, ids)).size).toBe(300);
+  expect(steps.map((step) => step.length)).toEqual([12]);
+});

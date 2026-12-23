@@ -7,6 +7,9 @@ import type { AdminClient } from "@/lib/supabase/admin";
  */
 const MATCHES_PER_READ = 5;
 
+/** Reads in flight at once; a longer list gets bigger groups, not more reads. */
+const MAX_READS = 12;
+
 /**
  * The flag codes of every flagged point, one entry a point, by match. Points
  * with no flags are left out by the query, and a match with none has no entry.
@@ -20,9 +23,10 @@ export async function readPointFlags(
   matchIds: readonly string[],
 ): Promise<Map<string, string[][]>> {
   const ids = [...new Set(matchIds)];
+  const size = Math.max(MATCHES_PER_READ, Math.ceil(ids.length / MAX_READS));
   const groups: string[][] = [];
-  for (let at = 0; at < ids.length; at += MATCHES_PER_READ)
-    groups.push(ids.slice(at, at + MATCHES_PER_READ));
+  for (let at = 0; at < ids.length; at += size)
+    groups.push(ids.slice(at, at + size));
 
   const pages = await Promise.all(
     groups.map((group) =>
