@@ -47,8 +47,8 @@ import {
   dayLabel,
   droppedDetailsLine,
   eventContextLine,
+  formatDiffersLine,
   formatLine,
-  formatPhrase,
   surname,
 } from "@/lib/matches/edit-match-copy";
 import {
@@ -1303,31 +1303,6 @@ export function EditMatchDialog({
                   <p className="flex-1">{droppedDetails}</p>
                 </div>
               )}
-              {pendingLine?.formatDiffers && !pendingLine.lineupMismatch && (
-                <div className={`${noteStripCls} ${noticeEnterCls}`}>
-                  <Info
-                    className={`${noteIconCls} text-[var(--ink-700)]`}
-                    strokeWidth={1.5}
-                    aria-hidden
-                  />
-                  <p className="flex-1">
-                    The {pendingLine.eventKind} is set to{" "}
-                    {formatPhrase({
-                      bestOf: pendingLine.eventBestOf,
-                      adScoring: pendingLine.eventAdScoring,
-                      playOnLets: null,
-                    })}
-                    ; this match {analyzed ? "was analyzed" : "is recorded"} as{" "}
-                    {formatPhrase({
-                      bestOf: match.format?.best_of ?? 3,
-                      adScoring: match.format?.ad_scoring ?? null,
-                      playOnLets: null,
-                    })}
-                    . The match keeps its format, and the line shows the score
-                    as entered.
-                  </p>
-                </div>
-              )}
               {pendingLine?.eventKind === "tournament" && (
                 <div className="grid grid-cols-2 gap-x-4">
                   <EventRoundField
@@ -1360,6 +1335,25 @@ export function EditMatchDialog({
               )}
               <div className="flex flex-col gap-1 text-[12px] leading-[1.5] text-[var(--ink-600)]">
                 {formatSentence && <span>{formatSentence}</span>}
+                {/* On the format's own lines, never a second grey bar under
+                    the one above: it explains the line before it. */}
+                {pendingLine?.formatDiffers && !pendingLine.lineupMismatch && (
+                  <span>
+                    {formatDiffersLine(
+                      pendingLine.eventKind,
+                      {
+                        bestOf: pendingLine.eventBestOf,
+                        adScoring: pendingLine.eventAdScoring,
+                        playOnLets: null,
+                      },
+                      {
+                        bestOf: match.format?.best_of ?? 3,
+                        adScoring: match.format?.ad_scoring ?? null,
+                        playOnLets: null,
+                      },
+                    )}
+                  </span>
+                )}
                 {pendingLine ? (
                   <span>
                     Saving makes this the result for{" "}

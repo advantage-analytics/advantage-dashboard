@@ -117,6 +117,25 @@ test.describe("over the limit — shrunk in the tab when it can be", () => {
     ).toContain("can't compress this video");
   });
 
+  test("one grey notice however much there is to say", () => {
+    // A phone's 4K HEVC, a few frames short of 30: the average joins the
+    // frame rate's row, and only what this tab will do is a grey bar.
+    for (const size of [{}, big]) {
+      const result = evaluateVideoProbe(
+        probe({
+          ...size,
+          videoCodec: "hevc",
+          fps: 30,
+          averageFps: 29.94,
+          canConvert: true,
+        }),
+      );
+      expect(result.notices).toHaveLength(1);
+      expect(result.notices?.[0]).toContain("Keep the tab open");
+      expect(result.notes?.[0]).toContain("29.94 fps");
+    }
+  });
+
   test("an oversize HEVC file is told once, not twice", () => {
     const result = evaluateVideoProbe(
       probe({ ...big, videoCodec: "hevc", canConvert: true }),
@@ -288,7 +307,7 @@ test.describe("frame-rate boundary", () => {
     expect(formatProbeFps(input)).toBe("29.2 fps");
   });
 
-  test("the three tiers: refused under 29.5, a grey notice up to 29.97, silent from 29.97", () => {
+  test("the three tiers: refused under 29.5, a note on the row up to 29.97, silent from 29.97", () => {
     // The constants are the spec; the literals are here so a silent change
     // to either one fails this test.
     expect(MIN_CONTAINER_AVERAGE_FPS).toBe(29.5);
@@ -302,7 +321,7 @@ test.describe("frame-rate boundary", () => {
 
     // Jobs 45ff4bd7 (29.94) and b74a1e04 (29.95) live here, as do the four
     // phone recordings measured 2026-09-29 (29.74–29.94): accepted with one
-    // grey notice that names the average and says why it isn't 30 — no
+    // note that names the average and says why it isn't 30 — no
     // warning, which would turn the requirement row yellow, and no second fps
     // line on top of it.
     for (const averageFps of [29.96, 29.95, 29.94, 29.8, 29.74, 29.5]) {
@@ -310,10 +329,10 @@ test.describe("frame-rate boundary", () => {
       const result = evaluateVideoProbe(input);
       expect(result.success, `${averageFps}`).toBe(true);
       expect(result.warnings, `${averageFps}`).toBeUndefined();
-      expect(result.notices, `${averageFps}`).toEqual([
+      expect(result.notes, `${averageFps}`).toEqual([
         `Averages ${averageFps} fps. Dropping a few frames is normal for phone recordings.`,
       ]);
-      expect(result.notes, `${averageFps}`).toBeUndefined();
+      expect(result.notices, `${averageFps}`).toBeUndefined();
       expect(formatProbeFps(input)).toBe(`${averageFps} fps`);
     }
 
@@ -358,7 +377,7 @@ test.describe("frame-rate boundary", () => {
     expect(result.success).toBe(true);
     expect(result.error).toBeUndefined();
     expect(result.warnings).toBeUndefined();
-    expect(result.notices?.[0]).toContain("29.94 fps");
+    expect(result.notes?.[0]).toContain("29.94 fps");
     expect(formatProbeFps(p)).toBe("29.94 fps");
     expect(effectiveFps(p)).toBe(30);
 
@@ -391,14 +410,14 @@ test.describe("frame-rate boundary", () => {
     expect(formatProbeFps(p)).toBe("29.2 fps");
   });
 
-  test("with no sampled rate, an average in the 29.5–29.97 band is accepted with the one notice", () => {
+  test("with no sampled rate, an average in the 29.5–29.97 band is accepted with the one note", () => {
     const p = probe({ fps: null, averageFps: 29.94 });
     const result = evaluateVideoProbe(p);
 
     expect(result.success).toBe(true);
     expect(result.warnings).toBeUndefined();
-    expect(result.notices).toHaveLength(1);
-    expect(result.notices?.[0]).toContain("29.94 fps");
+    expect(result.notes).toHaveLength(1);
+    expect(result.notes?.[0]).toContain("29.94 fps");
     expect(formatProbeFps(p)).toBe("29.94 fps");
   });
 

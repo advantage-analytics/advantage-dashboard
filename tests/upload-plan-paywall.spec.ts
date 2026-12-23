@@ -313,8 +313,9 @@ test.describe("wiring", () => {
     expect(steps).not.toContain('href="/dashboard/settings/plan"');
 
     const content = read("FileStepContent.tsx");
+    // `tests/one-grey-bar.spec.ts` renders the slot with every note on.
     expect(content).toMatch(
-      /\{hoursNote \?\?\s*\(isVideo && warnings\.length === 0 && notices\.length === 0 &&/,
+      /<NoticeSlot[\s\S]*?warnings\.length === 0 && hoursNote,\s*isVideo && warnings\.length === 0 &&/,
     );
     // Under the drop zone too, before a file is picked.
     expect(content.indexOf("{hoursNote}")).toBeGreaterThan(

@@ -20,7 +20,10 @@ import {
   checkIntroLead,
   showsCheckIntro,
 } from "@/lib/data/check-intro";
-import { ownsPersonalMatch } from "@/lib/data/match-verification";
+import {
+  ownsPersonalMatch,
+  WRONG_GAME_NOTE,
+} from "@/lib/data/match-verification";
 import { cn } from "@/lib/utils";
 
 function subscribe(onChange: () => void) {
@@ -33,21 +36,18 @@ function subscribe(onChange: () => void) {
 }
 
 /**
- * The first-check notice (canvas "Check, verify, flag", board First time):
- * the wizard's grey note strip, one line, above the report's numbers. No
- * tour and no panel. It retires once the Check room has been opened on this
- * browser (`writeCheckIntroSeen`, in the report's `openCleaning`), and the
- * server render never draws it (the flag is the browser's), so it cannot
- * flash for someone who has already been in.
+ * How many points the notice below counts, or null when it is not on screen.
+ * `StatisticsView` asks too: while this bar is up, its own grey notes stay
+ * down, so the page never shows two.
  */
-export function CheckFirstNotice() {
-  const { meta, actions } = useMatchReport();
+export function useCheckFirstCount(): number | null {
+  const { meta } = useMatchReport();
   const { match } = useMatchData();
   const viewerId = useOptionalWorkspace()?.viewer.id;
   const seen = useSyncExternalStore(subscribe, readCheckIntroSeen, () => true);
   const toCheck = match.toCheck;
-  if (
-    !showsCheckIntro({
+  return typeof toCheck === "number" &&
+    showsCheckIntro({
       canCheck: meta.canClean,
       owner: ownsPersonalMatch(viewerId, {
         createdBy: match.createdBy,
@@ -56,11 +56,23 @@ export function CheckFirstNotice() {
       }),
       toCheck,
       seen,
-    }) ||
-    typeof toCheck !== "number"
-  ) {
-    return null;
-  }
+    })
+    ? toCheck
+    : null;
+}
+
+/**
+ * The first-check notice (canvas "Check, verify, flag", board First time):
+ * the wizard's grey note strip, one line, above the report's numbers. No
+ * tour and no panel. It retires once the Check room has been opened on this
+ * browser (`writeCheckIntroSeen`, in the report's `openCleaning`), and the
+ * server render never draws it (the flag is the browser's), so it cannot
+ * flash for someone who has already been in.
+ */
+export function CheckFirstNotice() {
+  const { actions, meta } = useMatchReport();
+  const toCheck = useCheckFirstCount();
+  if (toCheck === null) return null;
   return (
     <div
       className={cn(noteStripCls, "shrink-0")}
@@ -71,7 +83,9 @@ export function CheckFirstNotice() {
         <span className="font-medium text-[var(--ink-900)]">
           {checkIntroLead(toCheck)}
         </span>{" "}
-        {CHECK_INTRO_REST}
+        {/* This bar stands in for Statistics' own notes, so it carries the
+            one that must never go unsaid. */}
+        {meta.foldUnreconciled ? WRONG_GAME_NOTE : CHECK_INTRO_REST}
       </span>
       <button
         type="button"
