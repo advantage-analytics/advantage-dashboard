@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   excludeAutoTodoWorkspaceAction,
   includeAutoTodoWorkspaceAction,
@@ -37,7 +36,6 @@ export interface AutoTodoExclusion {
 
 /** The live panel on Admin › Labels: the settings card, saved as it changes. */
 export function AutoTodoPanel({ panel }: { panel: AutoTodoPanelData }) {
-  const router = useRouter();
   const [enabled, setEnabled] = useState(panel.enabled);
   // Follow the server's value when a refresh brings a different one (another
   // admin's change), the render-time way rather than in an effect.
@@ -61,7 +59,8 @@ export function AutoTodoPanel({ panel }: { panel: AutoTodoPanelData }) {
         setError(result.error);
         return;
       }
-      router.refresh();
+      // No `router.refresh()`: the action revalidates this page, so its answer
+      // already carries the fresh render.
     });
   }
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Clock } from "lucide-react";
 import { cancelQueuedAnalysisAction } from "@/app/admin/matches/cancel-action";
 import { CANCEL_DIALOG_COPY } from "@/components/dashboard/matches/match-detail/cancel-analysis-dialog";
@@ -42,7 +41,6 @@ export function CancelAnalysisButton({
   workspace: string;
   variant?: "row" | "panel";
 }) {
-  const router = useRouter();
   const noteId = useId();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -63,7 +61,8 @@ export function CancelAnalysisButton({
         return;
       }
       setOpen(false);
-      router.refresh();
+      // No `router.refresh()`: the action revalidates this page, so its answer
+      // already carries the fresh render.
     });
 
   return (

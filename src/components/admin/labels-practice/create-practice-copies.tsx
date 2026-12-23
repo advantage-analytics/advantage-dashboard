@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { AdvSelect } from "@/components/ui/adv-select";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { Labeller } from "@/lib/services/labels/assign-session";
@@ -37,7 +36,6 @@ export function CreatePracticeCopies({
     labellerIds: string[];
   }) => Promise<CreatePracticeCopiesResult>;
 }) {
-  const router = useRouter();
   const sets = Object.keys(pointsBySet)
     .map(Number)
     .sort((a, b) => a - b);
@@ -75,7 +73,8 @@ export function CreatePracticeCopies({
       }
       setOutcomes(result.copies);
       setChosen(new Set());
-      router.refresh();
+      // No `router.refresh()`: the action revalidates this page, so its answer
+      // already carries the fresh render.
     });
   }
 

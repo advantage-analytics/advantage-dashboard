@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { resubmitFailedAnalysisAction } from "@/app/admin/matches/resubmit-action";
 import { actionRejected } from "@/lib/ui/action-rejected";
@@ -41,7 +40,6 @@ export function ResubmitButton({
   align?: "start" | "end";
   className?: string;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [sent, setSent] = useState(false);
   const [refusal, setRefusal] = useState<{
@@ -65,7 +63,8 @@ export function ResubmitButton({
         return;
       }
       setSent(true);
-      router.refresh();
+      // No `router.refresh()`: the action revalidates this page, so its answer
+      // already carries the fresh render.
     });
   };
 

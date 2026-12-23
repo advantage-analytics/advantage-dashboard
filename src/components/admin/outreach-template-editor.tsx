@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { AdvSelect } from "@/components/ui/adv-select";
 import {
   ConfirmDialog,
@@ -68,7 +67,6 @@ export function OutreachTemplateEditor({
   recipients: { id: string; label: string }[];
   initialRecipientId: string | null;
 }) {
-  const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, startLoad] = useTransition();
@@ -190,7 +188,6 @@ export function OutreachTemplateEditor({
           updatedAt: new Date().toISOString(),
         });
         if (previewId) renderPreview(current, previewId);
-        router.refresh();
       }
     });
   }
@@ -225,7 +222,6 @@ export function OutreachTemplateEditor({
       if (result.ok) {
         setDraft(null); // reloads the built-in copy
         setPreview(null);
-        router.refresh();
       }
     });
   }

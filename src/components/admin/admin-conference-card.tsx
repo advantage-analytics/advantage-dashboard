@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { TEXT_ACTION } from "@/components/admin/admin-people-card";
 import { ConferenceMark } from "@/components/admin/conference-mark";
 import {
@@ -77,7 +76,6 @@ export function AdminConferenceCard({
    */
   variant?: "card" | "fact";
 }) {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startMove] = useTransition();
 
@@ -101,7 +99,8 @@ export function AdminConferenceCard({
         setError(result.error);
         return;
       }
-      router.refresh();
+      // No `router.refresh()`: the action revalidates this page, so its answer
+      // already carries the fresh render.
     });
   };
 

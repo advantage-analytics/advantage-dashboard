@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Landmark } from "lucide-react";
 
 import { payAffiliates } from "@/app/admin/affiliates/actions";
@@ -94,7 +93,6 @@ const READINESS: Record<PayoutReadiness, string> = {
 };
 
 export function AffiliatePayout({ rows }: { rows: readonly PayoutBoardRow[] }) {
-  const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -130,7 +128,8 @@ export function AffiliatePayout({ rows }: { rows: readonly PayoutBoardRow[] }) {
       ];
       setOutcome(lines.join(" "));
       setConfirming(false);
-      router.refresh();
+      // No `router.refresh()`: the action revalidates this page, so its answer
+      // already carries the fresh render.
     });
   };
 

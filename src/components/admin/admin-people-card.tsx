@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { CircleCheck } from "lucide-react";
 import { SettingsUnderlineInput } from "@/components/dashboard/settings/settings-card";
 import { SettingsButton } from "@/components/dashboard/settings/settings-button";
@@ -248,7 +247,6 @@ export function AdminPeopleList({
   /** The program's latest claim, or null for one nobody has ever claimed. */
   claim: AdminTeamClaim | null;
 }) {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -320,7 +318,8 @@ export function AdminPeopleList({
         return;
       }
       setNote(result.warning ?? done);
-      router.refresh();
+      // No `router.refresh()`: the action revalidates this page, so its answer
+      // already carries the fresh render.
     });
   };
 
@@ -351,7 +350,8 @@ export function AdminPeopleList({
       setEmail("");
       setCompose(null);
       setNote(result.warning ?? `Invitation sent to ${address}.`);
-      router.refresh();
+      // No `router.refresh()`: the action revalidates this page, so its answer
+      // already carries the fresh render.
     });
   };
 

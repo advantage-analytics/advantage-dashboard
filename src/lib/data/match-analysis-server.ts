@@ -72,11 +72,18 @@ interface JobRow {
 }
 
 /** A row of the viewer's own, as the table read selects it. */
-type OwnJobRow = Omit<JobRow, "hasVideo" | "hasResults" | "uploadedByOther"> & {
+export type OwnJobRow = Omit<
+  JobRow,
+  "hasVideo" | "hasResults" | "uploadedByOther"
+> & {
   /** Read ONLY to become `hasVideo` / `hasResults`: keys never leave here. */
   video_object_key: string | null;
   results_object_key: string | null;
 };
+
+/** The `processing_jobs` columns an `OwnJobRow` is read from. */
+export const OWN_JOB_COLUMNS =
+  "id, match_id, created_by, status, upload_progress_percent, error_message, error_category, error_code, error_step, video_object_key, results_object_key, resubmitted_from_job_id, billable_seconds, external_job_id, created_at, updated_at, derivation_version, submitted_at, queued_ack_at, vendor_started_at";
 
 function fromOwnRow({
   video_object_key,
@@ -157,6 +164,12 @@ export async function loadMatchAnalysis(
      * With no signed-in user `match_analysis_states()` would answer nothing.
      */
     allJobsReadable?: boolean;
+    /**
+     * These matches' job rows (`OWN_JOB_COLUMNS`), when the caller has already
+     * read them: nothing is queried again. Service-role callers only, with
+     * `allJobsReadable`. Any order.
+     */
+    jobRows?: readonly OwnJobRow[];
   } = {},
 ): Promise<Map<string, MatchAnalysis>> {
   const out = new Map<string, MatchAnalysis>();
@@ -201,13 +214,13 @@ export async function loadMatchAnalysis(
   }
 
   const [{ data, error }, shared] = await Promise.all([
-    supabase
-      .from("processing_jobs")
-      .select(
-        "id, match_id, created_by, status, upload_progress_percent, error_message, error_category, error_code, error_step, video_object_key, results_object_key, resubmitted_from_job_id, billable_seconds, external_job_id, created_at, updated_at, derivation_version, submitted_at, queued_ack_at, vendor_started_at",
-      )
-      .in("match_id", matchIds)
-      .order("created_at", { ascending: false }),
+    options.jobRows
+      ? { data: options.jobRows, error: null }
+      : supabase
+          .from("processing_jobs")
+          .select(OWN_JOB_COLUMNS)
+          .in("match_id", matchIds)
+          .order("created_at", { ascending: false }),
     options.allJobsReadable
       ? Promise.resolve({ data: null, error: null })
       : supabase.rpc("match_analysis_states", { p_match_ids: matchIds }),
