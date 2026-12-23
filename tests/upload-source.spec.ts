@@ -237,6 +237,9 @@ const stepModule = (() => {
       // A server action. Nothing in this file awaits it.
       if (id === "@/lib/workspace/actions")
         return { setActiveWorkspaceInPlace: async () => true };
+      // The switch's rejection handler; never called while the switch works.
+      if (id === "@/lib/ui/action-rejected")
+        return { actionRejected: () => ({ ok: false, error: "" }) };
       if (id === "@/components/dashboard/workspace-provider")
         return { useWorkspace: () => context };
       // A photo-or-initials circle. Its own render logic isn't under test

@@ -66,6 +66,7 @@ import { providers, type Provider } from "@/lib/providers";
 import { providerKindOrNull, type ProviderId } from "@/lib/services/upload";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { setActiveWorkspaceInPlace } from "@/lib/workspace/actions";
+import { actionRejected } from "@/lib/ui/action-rejected";
 import {
   canUploadForProgram,
   explainVideoRefusal,
@@ -419,7 +420,14 @@ function SourceStepContentImpl({
       setSwitchingTo(workspace.id);
       startTransition(async () => {
         try {
-          const switched = await setActiveWorkspaceInPlace(workspace.id);
+          // A rejection inside a transition would swap the page for the error
+          // screen; a switch that could not happen stays where it was.
+          const switched = await setActiveWorkspaceInPlace(workspace.id).catch(
+            (error: unknown) => {
+              actionRejected(error);
+              return false;
+            },
+          );
           if (!switched) setOpenForOnTeam(false);
         } finally {
           setSwitchingTo(null);
