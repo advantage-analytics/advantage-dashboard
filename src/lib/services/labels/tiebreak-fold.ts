@@ -118,8 +118,8 @@ export function tiebreakFolds(
         : { p1: 0, p2: 0 };
     const level = setTiebreakGames(entered, setNumber);
     for (let i = 0; i < inSet.length; i += 1) {
-      const { outcome } = inSet[i];
-      if (outcome.kind !== "unfinished") won[outcome.winner] += 1;
+      const { winner } = inSet[i];
+      if (winner) won[winner] += 1;
       if (won.p1 !== level || won.p2 !== level) continue;
       const next = inSet[i + 1];
       if (next && next.gameType === "game") {

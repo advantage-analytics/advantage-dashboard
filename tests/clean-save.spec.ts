@@ -20,7 +20,10 @@ import {
 import type { AdminClient } from "@/lib/supabase/admin";
 import { packRows, unpackRows } from "@/lib/services/labels/clean-save-wire";
 import { applyLabelPointPatch } from "@/lib/services/labels/edit";
-import type { LabelPoint } from "@/lib/services/labels/session";
+import type {
+  LabelPoint,
+  LabelStartScore,
+} from "@/lib/services/labels/session";
 
 import { pt } from "./fixtures/film-point";
 
@@ -77,16 +80,20 @@ function match(): MatchPoint[] {
 }
 
 /** The match as stored: what a publish of these rows wrote, plus what a label row never carries. */
-function stored(before: readonly LabelPoint[]) {
+function stored(
+  before: readonly LabelPoint[],
+  adScoring = true,
+  flags = ["winner_guessed"],
+) {
   const built = buildAppliedRows({
     points: before,
-    adScoring: true,
+    adScoring,
     bestOf: 3,
   });
   const points: Row[] = built.points.map((p) => ({
     id: p.labelPointId,
     ...pointInsertRow(MATCH, p),
-    flags: ["winner_guessed"],
+    flags,
   }));
   const shots: Row[] = built.points.flatMap((p) =>
     p.shots.map((s, i) => ({
@@ -521,6 +528,8 @@ test("rows survive the trip to the server", () => {
 function fakeDb(
   tables: Record<string, unknown[]> = {},
   backup: unknown = null,
+  /** What `write_match_rows` answers with, when it refuses. */
+  refusal: string | null = null,
 ) {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const removed: string[] = [];
@@ -536,13 +545,23 @@ function fakeDb(
     for (const op of ["select", "eq", "in", "order", "limit", "range"]) {
       chain[op] = () => chain;
     }
+    chain.maybeSingle = async () => ({
+      data: tables[table]?.[0] ?? null,
+      error: null,
+    });
+    chain.update = (args: Record<string, unknown>) => {
+      calls.push({ name: `update ${table}`, args });
+      return chain;
+    };
     return chain;
   };
   const db = {
     from: builder,
     rpc: async (name: string, args: Record<string, unknown>) => {
       calls.push({ name, args });
-      return { data: true, error: null };
+      return refusal && name === "write_match_rows"
+        ? { data: null, error: { message: refusal } }
+        : { data: true, error: null };
     },
     storage: {
       from: () => ({
@@ -689,4 +708,210 @@ test("undo refuses a match that no longer reads as cleaned", async () => {
   const result = await undoCleanSave({ db, matchId: MATCH });
   expect(result.ok).toBe(false);
   expect(named(calls)).not.toContain("write_match_rows");
+});
+
+/** Eight points of one game, to 40–40 and on: ad, filed as no-ad. */
+function deuceGame() {
+  const winners = [true, true, true, false, false, false, true, false];
+  return winners.map((won, i) =>
+    pt({
+      id: `d${i + 1}`,
+      pointNumber: i + 1,
+      videoTime: i * 10,
+      serverIsPlayer1: true,
+      wonByPlayer1: won,
+      resultType: "Ace",
+      shots: [],
+    }),
+  );
+}
+function filedNoAd() {
+  const before = toLabelPoints(deuceGame());
+  const published = stored(before, false, []);
+  const base = {
+    matchId: MATCH,
+    published,
+    before,
+    after: before,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  };
+  return { points: published.points, base };
+}
+const NO_AD = { best_of: 3, ad_scoring: false };
+const AD = { best_of: 3, ad_scoring: true, scoring_corrected: true };
+
+test("ad instead of no-ad, and nothing else: the points past 40–40 are counted again", () => {
+  const { base } = filedNoAd();
+  const p = planCleanSave({ ...base, adScoring: true, adScoringBefore: false });
+  expect(p.problems).toEqual([]);
+  expect(p.moved).toBe(true);
+  const last = p.updatePoints.find((u) => u.id === "d8")!;
+  expect(last.patch.point_score).toMatch(/ad/i);
+  // The score a point was played at is not an edit to the point.
+  expect(p.changed).toBe(0);
+  expect(p.updatePoints.map((u) => u.id)).not.toContain("d1");
+  // Told only the new scoring, the plan would find nothing to write.
+  expect(isEmptyPlan(planCleanSave({ ...base, adScoring: true }))).toBe(true);
+});
+
+test("a change of scoring and a check that fills an ending are saved together", () => {
+  const { base } = filedNoAd();
+  const published = structuredClone(base.published);
+  published.points.find((p) => p.id === "d8")!.result_type = null;
+  const before = base.before.map((p) =>
+    p.id === "d8" ? { ...p, ending: null } : p,
+  );
+  const after = before.map((p) =>
+    p.id === "d8" ? { ...p, ending: "ace" as const, checkedAt: "now" } : p,
+  );
+  const p = planCleanSave({
+    ...base,
+    published,
+    before,
+    after,
+    adScoring: true,
+    adScoringBefore: false,
+  });
+  expect(p.problems).toEqual([]);
+  const { patch } = p.updatePoints.find((u) => u.id === "d8")!;
+  expect(patch.result_type).toBe("Ace");
+  expect(patch.point_score).toMatch(/ad/i);
+  expect(patch.flags).toEqual(["self_cleaned", "self_edited"]);
+});
+
+test("the scoring is written with the points, and put back if they fail", async () => {
+  const { points, base } = filedNoAd();
+  const save = (db: AdminClient) =>
+    writeCleanSave({
+      db,
+      matchId: MATCH,
+      plan: planCleanSave({ ...base, adScoring: true, adScoringBefore: false }),
+      published: { points, shots: [], bookmarks: [] },
+      format: { before: NO_AD, after: AD },
+    });
+  const formats = (calls: { name: string; args: Row }[]) =>
+    calls.filter((c) => c.name === "update matches").map((c) => c.args.format);
+
+  const good = fakeDb();
+  expect((await save(good.db)).ok).toBe(true);
+  expect(formats(good.calls)).toEqual([AD]);
+  // Never the score the player entered.
+  for (const c of good.calls) {
+    if (c.name === "update matches") expect(c.args).not.toHaveProperty("score");
+  }
+
+  const bad = fakeDb({}, null, "timed out");
+  expect((await save(bad.db)).ok).toBe(false);
+  expect(formats(bad.calls)).toEqual([AD, NO_AD]);
+});
+
+/** A match whose one save changed the scoring, its points as `now`. */
+function scoringSaved(points: Row[], now: Row[]) {
+  const key = `label-backups/${MATCH}/none/2026-12-22T00-00-00-000Z.json`;
+  return fakeDb(
+    {
+      processing_jobs: [{ id: "job", label_backup_keys: [key] }],
+      points: now,
+      shots: [],
+      matches: [{ format: AD }],
+    },
+    {
+      kind: "label-apply-backup",
+      version: 1,
+      matchId: MATCH,
+      sessionId: null,
+      points,
+      shots: [],
+      bookmarks: [],
+      matchStats: [],
+      format: NO_AD,
+    },
+  );
+}
+
+test("undo puts the scoring back with the points", async () => {
+  const { points } = filedNoAd();
+  const { db, calls } = scoringSaved(points, points);
+  // No point reads as cleaned: the save changed the scoring alone.
+  expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(true);
+  expect(calls.find((c) => c.name === "update matches")!.args).toEqual({
+    format: NO_AD,
+  });
+});
+
+test("undo never puts a scoring change's points over ones rebuilt since", async () => {
+  const { points } = filedNoAd();
+  const rebuilt = points.map((p) => ({ ...p, id: `new-${p.id}` }));
+  const { db, calls } = scoringSaved(points, rebuilt);
+  expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(false);
+  expect(named(calls)).not.toContain("write_match_rows");
+});
+
+/**
+ * Game 1 stops at 30–40 with the receiver winning its last point, then a
+ * second game: the games before game 2 are 0–1 by the last point.
+ */
+function shortGame() {
+  const won = [true, true, false, false, false, true, true];
+  const before = toLabelPoints(
+    won.map((wonByPlayer1, i) =>
+      pt({
+        id: `s${i + 1}`,
+        pointNumber: i + 1,
+        videoTime: (i + 1) * 100,
+        gameNumber: i < 5 ? 1 : 2,
+        serverIsPlayer1: i < 5,
+        wonByPlayer1,
+        resultType: "Winner",
+        shots: [],
+      }),
+    ),
+  );
+  const published = stored(before);
+  return { before, published };
+}
+
+test("a save replaces the games an earlier check counted wrong", () => {
+  const { before, published } = shortGame();
+  const second = published.points.filter((p) => p.game_number === 2);
+  const right = second[0].game_score;
+  expect(right).toBe("1-0"); // the server of game 2 is player 2
+  // As an earlier save left it, when game 1 was nobody's.
+  for (const p of second) p.game_score = "0-0";
+  const save = (corrected: string, start: LabelStartScore | null = null) =>
+    planCleanSave({
+      matchId: MATCH,
+      published,
+      before,
+      after: before.map((x) =>
+        x.id === corrected ? { ...x, winner: "p2" as const } : x,
+      ),
+      adScoring: true,
+      bestOf: 3,
+      start,
+      newId: () => "n",
+    });
+  const scoreOf = (p: ReturnType<typeof save>, id: string) =>
+    p.updatePoints.find((u) => u.id === id)?.patch.game_score;
+  // Never checked before: the stored score is the analysis's own, and stands.
+  expect(scoreOf(save("s7"), "s6")).toBeUndefined();
+  // Only ticked before: that save wrote no score.
+  published.points[0].flags = ["self_cleaned"];
+  expect(scoreOf(save("s7"), "s6")).toBeUndefined();
+  // Edited before: it is that check's count, and is counted again.
+  published.points[0].flags = ["self_edited"];
+  expect(scoreOf(save("s7"), "s6")).toBe(right);
+  // A film that begins at 3–2 is never counted again from nothing...
+  for (const p of published.points) p.game_score = "3-2";
+  expect(scoreOf(save("s7"), "s6")).toBeUndefined();
+  // ...only from where somebody said it starts.
+  const from: LabelStartScore = {
+    sets: [0, 0],
+    games: [3, 2],
+    points: [0, 0],
+    server: "p1",
+  };
+  expect(scoreOf(save("s7", from), "s6")).toBe("3-3");
 });

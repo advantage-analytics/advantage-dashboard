@@ -561,7 +561,7 @@ function buildShotRows(
 
 /**
  * Sets won before each set, p1/p2, from the set tallies: a set counts for
- * whoever won more of its settled games, on top of the sets already won
+ * whoever won more of its games, on top of the sets already won
  * before the video started (`start.sets`).
  */
 function setsWonBefore(

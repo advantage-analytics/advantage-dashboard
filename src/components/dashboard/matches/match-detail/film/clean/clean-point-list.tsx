@@ -95,7 +95,7 @@ import {
   type LabelGame,
 } from "@/lib/services/labels/operations";
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
-import { gameKey } from "@/lib/services/labels/score";
+import { countsFromFirstPoint, gameKey } from "@/lib/services/labels/score";
 import {
   isMissedResult,
   isServeStroke,
@@ -104,12 +104,14 @@ import {
   type LabelPoint,
   type LabelShot,
   type LabelSide,
+  type MatchScore,
 } from "@/lib/services/labels/session";
 import {
   labellerCall,
   playedOnResult,
 } from "@/lib/services/labels/shot-derived";
 import { hintDismissKey } from "@/lib/services/labels/suggestions";
+import { withFilledLanding } from "@/lib/services/labels/volley-link";
 import { cn } from "@/lib/utils";
 
 import { reducedMotionNow } from "../film-motion";
@@ -159,7 +161,10 @@ import {
   type CleanGuide,
   type UnreadScore,
 } from "./clean-flags";
+import { withAirLanding } from "./clean-label-points";
 import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
+import { asksAboutAd, NO_AD_KEY } from "./clean-scoring";
+import { CleanScoringStrip } from "./clean-scoring-strip";
 import type { CleanSession } from "./use-clean-session";
 
 /** The cleaning list's width: the console's rail less its time and positions. */
@@ -249,6 +254,7 @@ export function useCleanTools({
   onUndoSave,
   ballEnds,
   strip,
+  matchScore,
 }: {
   on: boolean;
   session: CleanSession;
@@ -274,6 +280,8 @@ export function useCleanTools({
   ballEnds?: ReadonlyMap<string, { x: number; y: number }>;
   /** Compare mode's strip, or the last refusal, under the header. */
   strip: React.ReactNode;
+  /** The score entered on the match: only ever read. */
+  matchScore: MatchScore | null;
 }): { tools: PointListTools; context: CleanContext } {
   const { rows, points, marks, scores, adScoring, startScore } = session;
   const { moveGameBoundary, dismissSuggestion } = session;
@@ -333,6 +341,16 @@ export function useCleanTools({
         : null,
     [on, canDrag, rows, adScoring, startScore, scores.games, marks],
   );
+
+  // Ad or no-ad: asked about where the points say the match was filed wrong,
+  // and changed at any time from the ⋯.
+  const mayScore = canDrag && !verified && session.compare === null;
+  const { setAdScoring } = session;
+  const asksAd = useMemo(
+    () => mayScore && asksAboutAd(rows, adScoring, startScore),
+    [mayScore, rows, adScoring, startScore],
+  );
+  const firstPointId = rows.find((r) => r.status !== "deleted")?.id;
 
   // A game's header in the air and the point it would land above, as the
   // console's rail plans it (`gameDropPoints`): the gap nearest the cursor,
@@ -419,6 +437,10 @@ export function useCleanTools({
           canUndo={session.canUndo}
           onUndo={session.undo}
           changed={session.changed}
+          adScoring={adScoring}
+          onScoring={
+            mayScore ? (ad) => setAdScoring(ad, matchScore) : undefined
+          }
           startSet={startScore !== null}
           startsLate={startsAfterLoveAll(session.source[0])}
           onSetStart={() => setStartEditing(true)}
@@ -440,6 +462,19 @@ export function useCleanTools({
       strip: (
         <>
           {strip}
+          {mayScore ? (
+            <CleanScoringStrip
+              asks={asksAd}
+              adScoring={adScoring}
+              changed={session.scoringChanged}
+              onAnswer={(ad) => {
+                if (ad) setAdScoring(true, matchScore);
+                else if (firstPointId)
+                  dismissSuggestion(firstPointId, NO_AD_KEY);
+              }}
+              onUndo={session.undo}
+            />
+          ) : null}
           {startScore !== null && !startEditing ? (
             <div className={RAIL_TONE_CLASS.dark}>
               <LabelStartScoreLine
@@ -569,8 +604,10 @@ export function useCleanTools({
             <span
               data-game-question=""
               // From past the game's name to the row's end: longer words are cut,
-              // never drawn over the name.
-              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
+              // never drawn over the name. Raised: the score and server it
+              // replaces come after it, and faded out they still took its
+              // clicks ("It’s right" could not be pressed).
+              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] z-[1] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
             >
               <Flag
                 className="size-3 shrink-0"
@@ -727,6 +764,12 @@ export function useCleanTools({
     moveGameBoundary,
     dismissSuggestion,
     guide,
+    adScoring,
+    asksAd,
+    firstPointId,
+    matchScore,
+    mayScore,
+    setAdScoring,
   ]);
 
   const context = useMemo<CleanContext>(
@@ -814,10 +857,7 @@ function HeaderIcon({
 function startsAfterLoveAll(
   first: Pick<MatchPoint, "setScore" | "gameScore"> | undefined,
 ): boolean {
-  const zero = (score: string | null | undefined) => !score || score === "0-0";
-  return (
-    first !== undefined && !(zero(first.setScore) && zero(first.gameScore))
-  );
+  return first !== undefined && !countsFromFirstPoint(null, first);
 }
 
 /** A key in the header's hint: the tray's keycap, a shade quieter. */
@@ -860,6 +900,8 @@ function CleanHeader({
 function SessionMenu({
   canEdit,
   changed,
+  adScoring,
+  onScoring,
   startSet,
   startsLate,
   onSetStart,
@@ -871,6 +913,9 @@ function SessionMenu({
 }: {
   canEdit: boolean;
   changed: number;
+  adScoring: boolean;
+  /** Absent where the scoring is not this viewer's to change. */
+  onScoring?: (adScoring: boolean) => void;
   startSet: boolean;
   /** The film's first point is not at 0–0: only then is a start worth asking. */
   startsLate: boolean;
@@ -913,6 +958,23 @@ function SessionMenu({
         </button>
       }
     >
+      {onScoring ? (
+        <>
+          <FilmDarkMenuLabel>Scoring</FilmDarkMenuLabel>
+          <FilmDarkMenuItem
+            label="Ad"
+            chosen={adScoring}
+            onSelect={pick(() => onScoring(true))}
+          />
+          <FilmDarkMenuItem
+            label="No-ad"
+            description="One point at 40–40"
+            chosen={!adScoring}
+            onSelect={pick(() => onScoring(false))}
+          />
+          <FilmDarkMenuDivider />
+        </>
+      ) : null}
       <FilmDarkMenuItem
         label="Keyboard shortcuts"
         onSelect={pick(onShowShortcuts)}
@@ -1841,7 +1903,7 @@ function endedHereHint(
   const called = `You called this ${shot.result === "net" ? "in the net" : "out"}, so the point is over`;
   return serve !== -1
     ? ask(
-        "Start a new point at the next serve?",
+        "New point at the next serve?",
         "Yes, new point",
         `${called}, but a serve follows.${between}`,
       )
@@ -1930,6 +1992,9 @@ type CleanHintEdit = Required<
 const YES: Partial<Record<string, string>> = {
   second_serve_as_first: "Yes, second serve",
   first_serve_after_let: "Yes, first serve",
+  // "Service winner by Hong?" has named the ending already: saying it again
+  // in the answer cut both of them short.
+  ending_stale: "Yes",
 };
 
 /**
@@ -2289,8 +2354,16 @@ function CleanShotRow({
   // In the watching list's own words, so nothing is renamed as it turns.
   const side = shot.hitter;
   const placed = film
-    ? shotRowCells(film, number, "", null, side ? hands[side] : null).placement
+    ? shotRowCells(
+        withAirLanding(film, shot, next),
+        number,
+        "",
+        null,
+        side ? hands[side] : null,
+      ).placement
     : null;
+  // Its direction is picked from where it reads now, a volley's hit included.
+  const read = withFilledLanding(shot, next);
   const direction = placed && placed !== UNMEASURED ? placed : null;
   // An empty call the next shot settles: it played the ball, so it was in.
   const result = playedOnResult(shot, next, point.ending);
@@ -2380,13 +2453,13 @@ function CleanShotRow({
         options={
           may("positions")
             ? () =>
-                directionOptions(shot, hands, guess()).map((d) => ({
+                directionOptions(read, hands, guess()).map((d) => ({
                   value: d,
                   label: d,
                 }))
             : null
         }
-        onPick={(value) => patch(directionPatch(shot, value, hands, guess()))}
+        onPick={(value) => patch(directionPatch(read, value, hands, guess()))}
       />
       <ValueMenu
         {...cell}

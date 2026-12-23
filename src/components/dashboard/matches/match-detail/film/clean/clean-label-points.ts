@@ -20,6 +20,7 @@ import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { POINT_TAIL_SECONDS } from "@/lib/services/labels/playback";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
+import { filledLanding } from "@/lib/services/labels/volley-link";
 import { isNonPointEnding, isServeStroke } from "@/lib/services/labels/session";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
@@ -304,11 +305,14 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
  * (`now` against `was`): elsewhere the analysis's score stands, as read.
  * With no `was` the rows are not the match's own (compare mode) and the film
  * has no score for any of them, so every one is written, the sets' too.
+ * `recount` writes the games before each point everywhere: a match an
+ * earlier check edited holds that check's count, not the analysis's reading.
  */
 export function withMovedScores(
   points: readonly MatchPoint[],
   was: LabelScores | null,
   now: LabelScores,
+  recount = false,
 ): MatchPoint[] {
   const games = (scores: LabelScores) =>
     new Map(scores.games.map((g) => [`${g.setNumber}-${g.gameNumber}`, g]));
@@ -336,7 +340,7 @@ export function withMovedScores(
     }
     if (
       gameAfter &&
-      (gameAfter !== gameBefore || point.gameScoreRaw === null)
+      (recount || gameAfter !== gameBefore || point.gameScoreRaw === null)
     ) {
       // The rows count player 1 first; the film's points, the server.
       const pair = gameAfter.split("–");
@@ -387,6 +391,29 @@ function toMatchShot(shot: LabelShot, original: MatchShot): MatchShot {
     contactY: shot.contactY,
     landingX: shot.landingX,
     landingY: shot.landingY,
+  };
+}
+
+/**
+ * A shot as Check match shows it, `next` being the live stroke after it: one
+ * taken out of the air with no landing of its own landed where the volley or
+ * overhead met it (`filledLanding`), as the console draws it, so its direction
+ * reads and its dot is there to move. Only drawn: nothing is stored, and the
+ * film being watched never shows a bounce that did not happen.
+ */
+export function withAirLanding(
+  film: MatchShot,
+  shot: LabelShot,
+  next: LabelShot | null,
+): MatchShot {
+  const at = filledLanding(shot, next);
+  if (!at) return film;
+  const values = { ...labelShotValues(shot), landing_x: at.x, landing_y: at.y };
+  return {
+    ...film,
+    landingX: at.x,
+    landingY: at.y,
+    zone: shotPlacement(values) ?? film.zone,
   };
 }
 

@@ -34,7 +34,10 @@ import {
   SELF_CLEANED_FLAG,
   SELF_EDITED_FLAG,
 } from "./derivation/flags";
-import { readCorrectedAdScoring } from "@/lib/services/labels/ad-scoring";
+import {
+  ownerCorrectedScoring,
+  readCorrectedAdScoring,
+} from "@/lib/services/labels/ad-scoring";
 import { readAllPages } from "@/lib/data/admin-range-read";
 import { one } from "@/lib/data/embed";
 import { relinkToNearest } from "@/lib/services/matches/nearest-relink";
@@ -151,8 +154,8 @@ export interface MatchRow {
  * match record is the fallback for a job that predates the column, then ad.
  * Same order as `initialTopIsPlayer1` below and the submit/resubmit paths.
  *
- * A labeller's correction (`readCorrectedAdScoring`) beats both: a person has
- * said how the match was really played. It does not change which rally the
+ * A labeller's correction (`readCorrectedAdScoring`), or the owner's made in
+ * Check match (`ownerCorrectedScoring`), beats both: a person has said how the match was really played. It does not change which rally the
  * fold puts in which game, only what the pressure flags, the point flags and
  * the segmentation count at 40-40.
  */
@@ -177,7 +180,7 @@ export async function readJobAndMatch(
       ok: true;
       job: StoredJobRow;
       match: MatchRow;
-      /** `readCorrectedAdScoring`; null when no labeller has set it. */
+      /** A person's correction, a labeller's first; null with none. */
       correctedAdScoring: boolean | null;
     }
   | {
@@ -254,7 +257,7 @@ export async function readJobAndMatch(
     ok: true,
     job: job as StoredJobRow,
     match,
-    correctedAdScoring: corrected.data,
+    correctedAdScoring: corrected.data ?? ownerCorrectedScoring(match.format),
   };
 }
 

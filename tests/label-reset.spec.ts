@@ -584,13 +584,23 @@ test.describe("the session's ad scoring", () => {
     expect(resolveLabelAdScoring(null, null)).toBe(true);
     expect(resolveLabelAdScoring(null, undefined)).toBe(true);
     // The match's format only when neither the session nor the job says.
-    expect(resolveLabelAdScoring(null, null, false)).toBe(false);
-    expect(resolveLabelAdScoring(null, undefined, false)).toBe(false);
+    expect(resolveLabelAdScoring(null, null, { ad_scoring: false })).toBe(
+      false,
+    );
+    expect(resolveLabelAdScoring(null, undefined, { ad_scoring: false })).toBe(
+      false,
+    );
     expect(resolveLabelAdScoring(null, null, null)).toBe(true);
-    expect(resolveLabelAdScoring(null, true, false)).toBe(true);
-    expect(resolveLabelAdScoring(true, null, false)).toBe(true);
+    expect(resolveLabelAdScoring(null, true, { ad_scoring: false })).toBe(true);
+    expect(resolveLabelAdScoring(true, null, { ad_scoring: false })).toBe(true);
     // The job wins over the match where they disagree (PR #297).
-    expect(resolveLabelAdScoring(null, false, true)).toBe(false);
+    expect(resolveLabelAdScoring(null, false, { ad_scoring: true })).toBe(
+      false,
+    );
+    // Its owner's correction comes before the job, after the labeller.
+    const corrected = { ad_scoring: true, scoring_corrected: true };
+    expect(resolveLabelAdScoring(null, false, corrected)).toBe(true);
+    expect(resolveLabelAdScoring(false, true, corrected)).toBe(false);
   });
 
   test("the match's format is read as a boolean or not at all", () => {

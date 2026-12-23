@@ -159,7 +159,7 @@ test.describe("the prompt above point 1", () => {
     );
     expect(text(html)).toContain("Does the video start mid-match?");
     expect(text(html)).toContain(
-      "Set 1 adds up to 0–0, but the record says 6–3.",
+      "Set 1 adds up to 1–0, but the record says 6–3.",
     );
     expect(html).toContain(">Set the starting score<");
     expect(html).toContain(">It starts at 0–0<");
@@ -170,7 +170,7 @@ test.describe("the prompt above point 1", () => {
   test("not when the set adds up, a start is saved, or the rail is read-only", () => {
     const agrees = {
       ...labelSessionFixture(),
-      matchScore: { player1: [0], player2: [0] },
+      matchScore: { player1: [1], player2: [0] },
     };
     expect(black(agrees)).not.toContain("data-start-score-prompt");
     expect(black(withStart())).not.toContain("data-start-score-prompt");
