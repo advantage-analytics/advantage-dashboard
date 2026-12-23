@@ -106,7 +106,13 @@ import {
 } from "@/lib/services/labels/session";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
 
-import type { VendorCalls } from "./clean-checks";
+import {
+  endingCheck,
+  playedOffVideo,
+  settledEnding,
+  winnerMovedByCheck,
+  type VendorCalls,
+} from "./clean-checks";
 import type { CourtPoint } from "./clean-edits";
 import {
   dropCleaning,
@@ -124,10 +130,12 @@ import {
 } from "./clean-ends";
 import { GAME_RIGHT_KEY } from "./clean-games";
 import {
+  filledEndings,
   readsAsAdScoring,
   toLabelPoints,
   toMatchPoints,
   withAirLanding,
+  withCheckedEnding,
   withMovedScores,
 } from "./clean-label-points";
 import { roomMarks } from "./clean-flags";
@@ -204,7 +212,28 @@ export interface CleanSession {
    * It is called Net, lands on the net line, and the point ends there.
    */
   netShot(shotId: string, x: number): void;
-  setChecked(pointId: string, checked: boolean): void;
+  /**
+   * Tick a point, or untick it. False when the tick was refused: the point
+   * has no ending and its strokes cannot say one, so its question is asked
+   * and `answerLastShot` completes the tick.
+   */
+  setChecked(pointId: string, checked: boolean): boolean;
+  /**
+   * How the last ball landed, answered: its call, and the ending with it.
+   * True when that completed a tick `setChecked` had refused.
+   */
+  answerLastShot(
+    pointId: string,
+    shotId: string,
+    result: "in" | "out" | "net",
+  ): boolean;
+  /**
+   * The last step ticked this point and gave it to the other player, off its
+   * strokes. Null once anything else is done.
+   */
+  winnerMoved: LabelPoint | null;
+  /** Points checked earlier whose missing ending was filled in; saved by Done. */
+  filledIn: readonly string[];
   switchPlayers(pointId: string): void;
   resetShot(shotId: string): void;
   resetPoint(pointId: string): void;
@@ -429,32 +458,73 @@ function settleEnding(rows: readonly LabelPoint[], id: string): LabelPoint[] {
 /**
  * A point ticked as checked, or unticked. A checked point says how it ended:
  * one the analysis left with no ending (`result_type_unknown`) takes it from
- * its strokes as they stand (`deriveEnding`), the way every call does, so a
+ * its strokes as they stand (`settledEnding`), the way every call does, so a
  * check never saves a point with nothing to show for it. Where the strokes
- * cannot say either, the check is refused and says what is missing.
+ * cannot say either, the check is refused: `asks` when the point has the
+ * question that answers it (`endingCheck`).
  */
 export function checkPointRows(
   rows: readonly LabelPoint[],
   pointId: string,
   checkedAt: string | null,
-): LabelPoint[] | { error: string } {
+): LabelPoint[] | { error: string; asks: boolean } {
   const point = rows.find((p) => p.id === pointId);
-  if (!point) return { error: "That point is not in this match." };
+  if (!point) {
+    return { error: "That point is not in this match.", asks: false };
+  }
   const tick = (list: readonly LabelPoint[]) =>
     replace(list, pointId, (p) => ({ ...p, checkedAt }));
   if (checkedAt === null || isNonPointEnding(point.ending)) return tick(rows);
   if (point.ending !== null && point.winner !== null) return tick(rows);
-  const settled = settleEnding(rows, pointId);
-  const now = settled.find((p) => p.id === pointId)!;
-  if (now.ending === null || now.winner === null) {
-    return {
-      // The point just ticked: "this point", never a number the list
-      // does not show.
-      error:
-        "This point has no ending yet. Call its last shot in, out or net, then check it.",
-    };
+  if (playedOffVideo(point)) return tick(rows);
+  if (settledEnding(point) === null) {
+    // The point just ticked: "this point", never a number the list does
+    // not show.
+    return endingCheck(point, NO_CALLS)?.kind === "last_shot"
+      ? {
+          error: "Say how the last shot landed to check this point.",
+          asks: true,
+        }
+      : {
+          error:
+            "This point has no ending yet. Call its last shot in, out or net, then check it.",
+          asks: false,
+        };
   }
-  return tick(settled);
+  return tick(settleEnding(rows, pointId));
+}
+
+/** The last ball called by the answer to its question, and the ending read off it. */
+export function answerLastShotRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  shotId: string,
+  result: "in" | "out" | "net",
+): LabelPoint[] {
+  return settleEnding(
+    callShotRows(rows, shotId, { result, result_called: true }),
+    pointId,
+  );
+}
+
+/**
+ * Kept rows read again: ones kept before a checked point's missing ending was
+ * filled in take it now. Each row is read once, so one the history holds in
+ * several steps stays one object, and an untouched one still reads as such.
+ */
+function keptRowsReader(): (rows: LabelPoint[]) => LabelPoint[] {
+  const points = new Map<LabelPoint, LabelPoint>();
+  const lists = new Map<LabelPoint[], LabelPoint[]>();
+  const read = (row: LabelPoint) => {
+    let next = points.get(row);
+    if (!next) points.set(row, (next = withCheckedEnding(row)));
+    return next;
+  };
+  return (rows) => {
+    let next = lists.get(rows);
+    if (!next) lists.set(rows, (next = rows.map(read)));
+    return next;
+  };
 }
 
 /** A point split at a shot, as the console splits it, endings read again. */
@@ -1266,6 +1336,8 @@ export function useCleanSession(
   keepAs: string | null = null,
   /** The vendor's calls on the match's own shots (`loadVendorCalls`). */
   sourceCalls: VendorCalls = NO_CALLS,
+  /** Verified by Advantage: nothing here is the reader's to save. */
+  verified = false,
 ): CleanSession {
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
@@ -1307,16 +1379,28 @@ export function useCleanSession(
         // what the edits are against.
         const moved =
           kept.truth === null && (kept.matchAd ?? matchAd) !== matchAd;
+        const again = kept.truth
+          ? (list: LabelPoint[]) => list
+          : keptRowsReader();
+        const step = (s: Step): Step => ({ ...s, rows: again(s.rows) });
+        const steps = readHistory(
+          kept.history,
+          matchAd,
+          kept.matchAd,
+          kept.startScore,
+        );
         setStart(
           startOf(
-            moved ? toLabelPoints(source) : kept.seeded,
+            moved ? toLabelPoints(source) : again(kept.seeded),
             kept.truth,
             kept.calls,
           ),
         );
-        setHistory(
-          readHistory(kept.history, matchAd, kept.matchAd, kept.startScore),
-        );
+        setHistory({
+          past: steps.past.map(step),
+          now: step(steps.now),
+          future: steps.future.map(step),
+        });
         setStartScore(kept.startScore);
       }
       setLooked(keepAs);
@@ -1363,12 +1447,15 @@ export function useCleanSession(
     matchAd,
   ]);
 
+  // The point whose tick waits on its question; any other step lets it go.
+  const waitingRef = useRef<string | null>(null);
   const commit = useCallback(
     (
       next: (rows: LabelPoint[]) => LabelPoint[],
       /** Another scoring from this step on; left out, it stays as it is. */
       scoring?: boolean,
     ) => {
+      waitingRef.current = null;
       setNotice(null);
       setHistory((h) => {
         const edited = next(h.now.rows);
@@ -1442,6 +1529,15 @@ export function useCleanSession(
         );
   }, [rows, seeded, source, truth, adScoring, matchAd, startScore, scores]);
   const { checked, total } = useMemo(() => labelProgress(rows), [rows]);
+  const filledIn = useMemo(
+    () => (truth || verified ? [] : filledEndings(seeded, source)),
+    [truth, verified, seeded, source],
+  );
+  const lastStep = history.past.at(-1);
+  const winnerMoved = useMemo(
+    () => (lastStep ? winnerMovedByCheck(lastStep.rows, rows) : null),
+    [lastStep, rows],
+  );
   const baseline = useMemo(
     () => (truth ? agreement(seeded, truth) : null),
     [seeded, truth],
@@ -1504,7 +1600,6 @@ export function useCleanSession(
     }).length;
   }, [rows, seeded]);
 
-  const lastStep = history.past.at(-1);
   const scoringChanged = useMemo(
     () =>
       lastStep && lastStep.adScoring !== adScoring
@@ -1525,7 +1620,11 @@ export function useCleanSession(
     total,
     // A change of scoring alone is a change too.
     changed: adScoring === matchAd ? changed : Math.max(1, changed),
-    unsaved: truth === null && (rows !== seeded || adScoring !== matchAd),
+    unsaved:
+      truth === null &&
+      (rows !== seeded || adScoring !== matchAd || filledIn.length > 0),
+    winnerMoved,
+    filledIn,
     saved,
     compare: yours && baseline ? { yours, analysis: baseline } : null,
     startCompare: useCallback(
@@ -1736,13 +1835,38 @@ export function useCleanSession(
     ),
     setChecked: useCallback(
       (pointId, isChecked) => {
-        operate((r) =>
-          checkPointRows(
+        let asks = false;
+        const done = operate((r) => {
+          const next = checkPointRows(
             r,
             pointId,
             isChecked ? new Date().toISOString() : null,
-          ),
-        );
+          );
+          if ("error" in next) asks = next.asks;
+          return next;
+        });
+        waitingRef.current = asks ? pointId : null;
+        return done;
+      },
+      [operate],
+    ),
+    answerLastShot: useCallback(
+      (pointId, shotId, result) => {
+        const waited = waitingRef.current === pointId;
+        let ticked = false;
+        operate((r) => {
+          const answered = answerLastShotRows(r, pointId, shotId, result);
+          if (!waited) return answered;
+          const next = checkPointRows(
+            answered,
+            pointId,
+            new Date().toISOString(),
+          );
+          if ("error" in next) return answered;
+          ticked = true;
+          return next;
+        });
+        return ticked;
       },
       [operate],
     ),

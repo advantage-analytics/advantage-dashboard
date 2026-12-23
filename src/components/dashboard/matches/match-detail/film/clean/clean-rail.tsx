@@ -60,6 +60,7 @@ import {
   type MatchScore,
 } from "@/lib/services/labels/session";
 
+import { CleanCheckStrip } from "./clean-check-strip";
 import { CleanCompareStrip, useStartCompare } from "./clean-compare-strip";
 import type { PointListTools } from "../point-list";
 import {
@@ -162,6 +163,7 @@ export function CleanRail({
   );
   const {
     setChecked,
+    answerLastShot,
     resetShot,
     resetPoint,
     switchPlayers,
@@ -173,6 +175,41 @@ export function CleanRail({
     combinePoints,
     dismissSuggestion,
   } = session;
+  // Read by the two below, which must not change as the film moves on: every
+  // row of the list holds one of them.
+  const placeRef = useRef({ openPointId, onCheckedOn });
+  useEffect(() => {
+    placeRef.current = { openPointId, onCheckedOn };
+  });
+  /**
+   * A point's tick. Refused for want of an ending, the point opens on the
+   * question that settles it, still to check; true when it took.
+   */
+  const checkPoint = useCallback(
+    (pointId: string, checked: boolean): boolean => {
+      const done = setChecked(pointId, checked);
+      onChecked(pointId, checked && done);
+      if (!done && placeRef.current.openPointId !== pointId) {
+        onSelectPoint(pointId);
+      }
+      return done;
+    },
+    [setChecked, onChecked, onSelectPoint],
+  );
+  // ⌘↩ asked instead of ticking: the answer goes on to the next point, as the
+  // tick would have.
+  const goOnRef = useRef<string | null>(null);
+  const answerPoint = useCallback(
+    (...answer: Parameters<CleanSession["answerLastShot"]>) => {
+      const [pointId] = answer;
+      const goesOn = goOnRef.current === pointId;
+      goOnRef.current = null;
+      if (!answerLastShot(...answer)) return;
+      onChecked(pointId, true);
+      if (goesOn) placeRef.current.onCheckedOn(pointId);
+    },
+    [answerLastShot, onChecked],
+  );
   const operations = useMemo<LabelRowOperations>(() => {
     // What `cleanPermissions` never allows a reviewer stays a no-op, for
     // the type.
@@ -196,16 +233,13 @@ export function CleanRail({
       onShiftGameOverflow: shiftGameOverflow,
       onSplitPoint: splitPoint,
       onCombinePoints: combinePoints,
-      onSetChecked: (pointId, checked) => {
-        setChecked(pointId, checked);
-        onChecked(pointId, checked);
-      },
+      onSetChecked: checkPoint,
       onAskResetShot: (shotId) => resetShot(shotId),
       onAskResetPoint: resetPoint,
       onSwitchPlayers: switchPlayers,
     };
   }, [
-    setChecked,
+    checkPoint,
     resetShot,
     resetPoint,
     switchPlayers,
@@ -217,7 +251,6 @@ export function CleanRail({
     combinePoints,
     dismissSuggestion,
     onSelectShot,
-    onChecked,
   ]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -245,6 +278,8 @@ export function CleanRail({
     names,
     guide,
     onCheckedOn,
+    checkPoint,
+    answerPoint,
     verified,
   });
   useEffect(() => {
@@ -262,18 +297,27 @@ export function CleanRail({
       names,
       guide,
       onCheckedOn,
+      checkPoint,
+      answerPoint,
       verified,
     };
   });
   const strip = useMemo(
     () => (
-      <CleanCompareStrip
-        session={session}
-        message={compare.message}
-        onGoToPoint={onSelectPoint}
-      />
+      <>
+        <CleanCompareStrip
+          session={session}
+          message={compare.message}
+          onGoToPoint={onSelectPoint}
+        />
+        <CleanCheckStrip
+          session={session}
+          names={names}
+          onGoToPoint={onSelectPoint}
+        />
+      </>
     ),
-    [session, compare.message, onSelectPoint],
+    [session, names, compare.message, onSelectPoint],
   );
   const onShowShortcuts = useCallback(() => setSheetOpen(true), []);
   const onExport = useCallback(
@@ -299,6 +343,7 @@ export function CleanRail({
     guide,
     onSelectPoint,
     onSelectShot,
+    onAnswerLastShot: answerPoint,
     onFold: onChecked,
     onShowShortcuts,
     onCompare: compare.start,
@@ -367,9 +412,10 @@ export function CleanRail({
         if (!e.repeat && !latest.current.verified) {
           const checks = !point.checkedAt;
           // Worked out first: the rows below are still the ones before it.
-          const { operations: ops, onCheckedOn: goOn } = latest.current;
-          ops.onSetChecked(point.id, checks);
-          if (checks) goOn(point.id);
+          const { checkPoint: check, onCheckedOn: goOn } = latest.current;
+          const done = check(point.id, checks);
+          goOnRef.current = done ? null : point.id;
+          if (checks && done) goOn(point.id);
         }
         return;
       }
@@ -438,6 +484,7 @@ export function CleanRail({
             calls: s.calls,
             onCallShot: s.callShot,
             onSettlePoint: s.settlePoint,
+            onAnswerLastShot: latest.current.answerPoint,
             operations: latest.current.operations,
           }),
           point,

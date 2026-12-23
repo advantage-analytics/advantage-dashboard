@@ -112,7 +112,7 @@ test.describe("Check match shortcuts", () => {
       'lower === "c"',
       'lower === "x"',
       'lower === "r"',
-      "ops.onSetChecked",
+      "check(point.id, checks)",
     ]) {
       expect(RAIL, handled).toContain(handled);
     }

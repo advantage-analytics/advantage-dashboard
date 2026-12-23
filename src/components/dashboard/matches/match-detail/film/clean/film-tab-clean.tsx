@@ -67,6 +67,7 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
     match.adScoring ?? null,
     match.id,
     vendorCalls,
+    Boolean(match.verification),
   );
   const kit: CleanKit = { session, ui: CLEAN_UI, onRoomOpen: setRoomIsOpen };
   return <FilmRoom {...props} cleanKit={kit} />;
