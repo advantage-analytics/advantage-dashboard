@@ -112,9 +112,10 @@ export function uploadWizardHarness(
      * What the `saveMatchDraft` server action answers. `"refused"` is the
      * null it returns for no workspace context, no signed-in user, or a
      * database/RLS error — the branch `saveDraft()` reports as `false`.
-     * Defaults to a successful write.
+     * `"dropped"` and `"stale"` reject instead: a lost connection, and a
+     * deploy that retired the action. Defaults to a successful write.
      */
-    draftSave?: "saved" | "refused";
+    draftSave?: "saved" | "refused" | "dropped" | "stale";
     /** Collects what the save hands `createProcessingJob`, then the upload. */
     processingJobs?: Record<string, unknown>[];
     /** The form a previous visit autosaved, as localStorage hands it back. */
@@ -516,6 +517,8 @@ export function uploadWizardHarness(
     "@/lib/wizard/actions": {
       saveMatchDraft: async (draft: { id: string }) => {
         draftSaves.push(draft);
+        if (options.draftSave === "dropped" || options.draftSave === "stale")
+          throw new TypeError(options.draftSave);
         return options.draftSave === "refused"
           ? null
           : { id: draft.id, updatedAt: "2026-09-12T00:00:00.000Z" };
@@ -527,10 +530,14 @@ export function uploadWizardHarness(
         draftDeletesForMatch.push(matchId);
       },
     },
-    // Save draft's handler for a call that rejects outright; the stubbed
-    // actions above never do.
+    // Save draft's handler for a call that rejects outright. The real one
+    // needs Next's error class and PostHog; this keeps its one rule, that a
+    // retired action answers its own sentence over the caller's.
     "@/lib/ui/action-rejected": {
-      actionRejected: () => ({ ok: false, error: "Rejected." }),
+      actionRejectedWith: (sentence: string) => (error: Error) => ({
+        ok: false,
+        error: error.message === "stale" ? "Stale page." : sentence,
+      }),
     },
     // Pure: the rule a draft's match is reused by (T20).
     "@/lib/wizard/draft-target": draftTarget,

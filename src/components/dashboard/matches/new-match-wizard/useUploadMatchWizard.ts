@@ -145,7 +145,7 @@ import {
   saveMatchDraft,
 } from "@/lib/wizard/actions";
 import { draftTargetMatchId } from "@/lib/wizard/draft-target";
-import { actionRejected } from "@/lib/ui/action-rejected";
+import { actionRejectedWith } from "@/lib/ui/action-rejected";
 import {
   playedSets,
   scoreSetsFrom,
@@ -1013,6 +1013,9 @@ function getDefaultFormData(
     time: getCurrentTime(),
   };
 }
+
+const DRAFT_NOT_SAVED =
+  "We couldn't save your draft. Your answers are still here — try again.";
 
 export function useUploadMatchWizard({
   open,
@@ -2062,18 +2065,17 @@ export function useUploadMatchWizard({
         // no signed-in user, an RLS refusal, a database error — reaches the
         // person as the same sentence, because the answer is the same one:
         // nothing durable was written, the answers are still here, try again.
-        setDraftSaveError(
-          "We couldn't save your draft. Your answers are still here — try again.",
-        );
+        setDraftSaveError(DRAFT_NOT_SAVED);
         return false;
       }
       setDraftId(saved.id);
       setDraftSaveError(null);
       return true;
     } catch (error) {
-      // The call itself failed — a dropped connection, or a deploy that
-      // retired the action under this open tab. Same place, its own sentence.
-      setDraftSaveError(actionRejected(error).error);
+      // The call itself failed. A dropped connection says to try again, never
+      // to reload: a reload loses the picked file. Only a deploy that retired
+      // the action under this open tab asks for one, since no retry can work.
+      setDraftSaveError(actionRejectedWith(DRAFT_NOT_SAVED)(error).error);
       return false;
     } finally {
       setDraftSaving(false);

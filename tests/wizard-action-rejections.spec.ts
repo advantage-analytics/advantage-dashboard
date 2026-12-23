@@ -32,13 +32,31 @@ function resolveModule(specifier: string): string | null {
   return null;
 }
 
+function parse(fileName: string, text: string): ts.SourceFile {
+  return ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
+}
+
+/** Every call in `source` to a function named in `names`. */
+function callsTo(
+  source: ts.SourceFile,
+  names: Set<string>,
+): ts.CallExpression[] {
+  const calls: ts.CallExpression[] = [];
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      names.has(node.expression.text)
+    )
+      calls.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return calls;
+}
+
 function isServerActionModule(file: string): boolean {
-  const source = ts.createSourceFile(
-    file,
-    readFileSync(file, "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  const source = parse(file, readFileSync(file, "utf8"));
   const first = source.statements[0];
   return (
     !!first &&
@@ -70,7 +88,11 @@ function isHandled(call: ts.CallExpression): boolean {
       }
       return false;
     }
-    if (ts.isAwaitExpression(parent) || ts.isParenthesizedExpression(parent)) {
+    if (ts.isParenthesizedExpression(parent)) {
+      node = parent;
+      continue;
+    }
+    if (ts.isAwaitExpression(parent)) {
       // Awaited: handled if a `try` with a `catch` encloses it.
       for (let up: ts.Node = parent; up; up = up.parent) {
         if (ts.isFunctionLike(up)) break;
@@ -82,10 +104,6 @@ function isHandled(call: ts.CallExpression): boolean {
         )
           return true;
       }
-      if (ts.isParenthesizedExpression(parent)) {
-        node = parent;
-        continue;
-      }
       return false;
     }
     // Returned to the caller, which owns the promise.
@@ -95,17 +113,14 @@ function isHandled(call: ts.CallExpression): boolean {
   }
 }
 
-function wizardActionCalls(): { file: string; line: number; text: string }[] {
-  const unhandled: { file: string; line: number; text: string }[] = [];
+/** The wizard's server-action calls, and which of them nothing handles. */
+function wizardActionCalls(): { seen: number; unhandled: string[] } {
+  let seen = 0;
+  const unhandled: string[] = [];
   for (const name of readdirSync(WIZARD)) {
     if (!/\.tsx?$/.test(name)) continue;
     const file = path.join(WIZARD, name);
-    const source = ts.createSourceFile(
-      file,
-      readFileSync(file, "utf8"),
-      ts.ScriptTarget.Latest,
-      true,
-    );
+    const source = parse(file, readFileSync(file, "utf8"));
     const actions = new Set<string>();
     for (const statement of source.statements) {
       if (
@@ -122,64 +137,35 @@ function wizardActionCalls(): { file: string; line: number; text: string }[] {
         if (!element.isTypeOnly) actions.add(element.name.text);
       }
     }
-    if (actions.size === 0) continue;
-    const visit = (node: ts.Node) => {
-      if (
-        ts.isCallExpression(node) &&
-        ts.isIdentifier(node.expression) &&
-        actions.has(node.expression.text) &&
-        !isHandled(node)
-      ) {
-        const { line } = source.getLineAndCharacterOfPosition(node.getStart());
-        unhandled.push({
-          file: name,
-          line: line + 1,
-          text: node.expression.text,
-        });
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
+    for (const call of callsTo(source, actions)) {
+      seen++;
+      if (isHandled(call)) continue;
+      const { line } = source.getLineAndCharacterOfPosition(call.getStart());
+      unhandled.push(`${name}:${line + 1} ${call.expression.getText()}`);
+    }
   }
-  return unhandled;
+  return { seen, unhandled };
 }
 
 test("every wizard server-action call handles its rejection", () => {
-  expect(wizardActionCalls()).toEqual([]);
-});
-
-test("the check finds the wizard's server actions at all", () => {
-  // Guards the check above against passing because it found nothing.
-  const details = readFileSync(
-    path.join(WIZARD, "DetailsStepContent.tsx"),
-    "utf8",
-  );
-  expect(details).toMatch(/from "@\/lib\/wizard\/actions"/);
-  expect(
-    isServerActionModule(path.join(ROOT, "src/lib/wizard/actions.ts")),
-  ).toBe(true);
+  const { seen, unhandled } = wizardActionCalls();
+  // Guards against passing because it found nothing.
+  expect(seen).toBeGreaterThan(0);
+  expect(unhandled).toEqual([]);
 });
 
 test("a fire-and-forget lookup is not handled", () => {
-  const source = ts.createSourceFile(
+  const source = parse(
     "x.ts",
     `void lookup(a).then((rows) => set(rows));
      void lookup(a).then((rows) => set(rows), actionRejected);
      async function f() { const { saved } = await lookup(a); }
      async function g() { try { await lookup(a); } catch {} }`,
-    ts.ScriptTarget.Latest,
-    true,
   );
-  const verdicts: boolean[] = [];
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "lookup"
-    )
-      verdicts.push(isHandled(node));
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  expect(verdicts).toEqual([false, true, false, true]);
+  expect(callsTo(source, new Set(["lookup"])).map(isHandled)).toEqual([
+    false,
+    true,
+    false,
+    true,
+  ]);
 });

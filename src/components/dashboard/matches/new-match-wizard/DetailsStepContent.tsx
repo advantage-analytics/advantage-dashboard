@@ -1595,17 +1595,14 @@ function DetailsStepContentImpl({
   const saveProfile = async () => {
     if (admin) return;
     setSavingProfile("saving");
-    const saved = await saveMyStyle({
+    const { saved } = await saveMyStyle({
       hand: playerHand,
       backhand: playerBackhand,
-    }).then(
-      (result) => result.saved,
-      (error: unknown) => {
-        // The button goes back to idle, so the person can try again.
-        actionRejected(error);
-        return false;
-      },
-    );
+    }).catch((error: unknown) => {
+      // The button goes back to idle, so the person can try again.
+      actionRejected(error);
+      return { saved: false };
+    });
     setSavingProfile(saved ? "saved" : "idle");
     if (saved) onInputChange("playerStyleSource", "profile");
   };
