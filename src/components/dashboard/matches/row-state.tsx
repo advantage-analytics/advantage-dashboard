@@ -1,6 +1,8 @@
 import { Flag, ListChecks } from "lucide-react";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { AnalysisProgressTrack } from "./analysis-progress-track";
+import { StepMark } from "@/components/dashboard/shared/vertical-steps";
+import { sinceLabel, type MatchChange } from "@/lib/data/match-change";
 import {
   AnalysisStatusLine,
   STATUS_LINE_INDENT,
@@ -21,6 +23,47 @@ import {
   VERIFIED_BY_ADVANTAGE,
   type MatchVerification,
 } from "@/lib/data/match-verification";
+
+const CHANGE_WORD: Record<Exclude<MatchChange["kind"], "job">, string> = {
+  report: "Report ready",
+  verified: "Verified",
+  checked: "Checked",
+};
+
+/**
+ * The Analysis cell while the list is ordered by "Recently updated": what
+ * happened to the match and how long ago, so the order explains itself. A job
+ * under way or stopped keeps `RowLifecycle`'s own words.
+ */
+export function RowChange({
+  change,
+}: {
+  change: MatchChange & { kind: keyof typeof CHANGE_WORD };
+}): React.JSX.Element {
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-[11px] leading-none whitespace-nowrap text-[var(--ink-700)]">
+      {change.kind === "report" ? (
+        <StepMark state="done" size="compact" />
+      ) : change.kind === "verified" ? (
+        <VerifiedMark size={14} />
+      ) : (
+        <ListChecks
+          className="size-3.5 shrink-0"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      )}
+      <span className="min-w-0 truncate">{CHANGE_WORD[change.kind]}</span>
+      {/* An hour can turn between the server's render and the browser's. */}
+      <span
+        className="tabular shrink-0 text-[var(--ink-600)]"
+        suppressHydrationWarning
+      >
+        {sinceLabel(change.at)}
+      </span>
+    </span>
+  );
+}
 
 /**
  * Analysis status in the Matches table. Settled rows name their outcome;

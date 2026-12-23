@@ -4,7 +4,7 @@ import {
   TABLE_CARD_PADDING,
   TABLE_HEADER_PAD,
 } from "@/components/dashboard/shared/table-header";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { DraftCard } from "./draft-card";
@@ -17,13 +17,15 @@ import {
   LIST_ROW_FRAME,
   listColumnLabels,
   listGridCols,
+  LIST_CARD_OVERFLOW,
   LIST_MIN_WIDTH,
+  TEAM_LIST_CARD_OVERFLOW,
   TEAM_LIST_MIN_WIDTH,
   datesNeedYear,
 } from "./match-list-layout";
 import { cn } from "@/lib/utils";
 
-export type SortField = "date" | "opponent" | "event" | "result";
+export type SortField = "date" | "updated" | "opponent" | "event" | "result";
 export type SortDir = "asc" | "desc";
 
 interface MatchesGridProps {
@@ -37,10 +39,12 @@ interface MatchesGridProps {
    */
   foldedDrafts?: ReadonlyMap<string, DraftRowData>;
   newMatchId?: string | null;
-  /** Match ids never opened on this device — draws the blue "New" pill. */
+  /** Match ids never opened on this account — draws the unread dot. */
   unseenIds?: Set<string>;
   /** Which wizard a draft resumes in. */
   scope?: "personal" | "team";
+  /** Rows say what last changed and when ("Recently updated" order). */
+  showChange?: boolean;
   /**
    * Drawn in place of the cards and in the table body when neither `matches`
    * nor `drafts` lists anything: a listed draft is an answer to give.
@@ -55,6 +59,7 @@ export function MatchesGrid({
   newMatchId,
   unseenIds,
   scope = "personal",
+  showChange = false,
   empty,
 }: MatchesGridProps): React.JSX.Element {
   /* Which layout shows is a width question, so Tailwind answers it rather than
@@ -66,7 +71,7 @@ export function MatchesGrid({
 
      Both layouts sit in the tree. `hidden` is display:none, so the inactive one
      costs no paint and stays out of both the accessibility tree and the tab
-     order; pagination caps the duplication at ten rows. */
+     order. */
   // The Date track widens for the whole card, not per row, so the columns keep
   // one x across the list — see `DATE_COL_WITH_YEAR`. A date needs the year
   // whenever it is not from the current year, which is the exact rule each
@@ -110,34 +115,26 @@ export function MatchesGrid({
         ) : null}
       </div>
 
-      <div className="hidden lg:block">
+      <div className="@container hidden lg:block">
         {/* The whole table lives in one card (Platform Audit Pb2): surface-card,
             the Roster's 2px 24px 8px chrome — the 52px row is the vertical
             rhythm and the card should not add a second one — no hairline
             under the header, and rows that carry a rounded inset hover instead
             of dividers (SKILL 8a). */}
-        <div className="surface-card overflow-x-auto" style={cardStyle}>
+        <div
+          data-matches-table=""
+          className={cn(
+            "surface-card",
+            scope === "personal" ? LIST_CARD_OVERFLOW : TEAM_LIST_CARD_OVERFLOW,
+          )}
+          style={cardStyle}
+        >
           <div
             className={
               scope === "personal" ? LIST_MIN_WIDTH : TEAM_LIST_MIN_WIDTH
             }
           >
-            {/* Column headers — flush at the card inset, no hairline underneath. */}
-            <div
-              className={cn(LIST_ROW_FRAME, TABLE_HEADER_PAD)}
-              style={listGridCols(scope)}
-              role="row"
-            >
-              {listColumnLabels(scope).map((label, i) => (
-                <span
-                  key={label || `col-${i}`}
-                  className="eyebrow-sm min-w-0 truncate"
-                  role="columnheader"
-                >
-                  {label}
-                </span>
-              ))}
-            </div>
+            <ColumnNames scope={scope} />
             {/* Rows — no per-item entrance tween. Content must never depend on an
               animation frame to become visible; PageTransition already carries
               the route-level entrance. */}
@@ -150,6 +147,7 @@ export function MatchesGrid({
                   key={match.id}
                   match={match}
                   scope={scope}
+                  showChange={showChange}
                   isNew={match.id === newMatchId}
                   unseen={unseenIds?.has(match.id)}
                   hasDraft={foldedDrafts?.has(match.id) ?? false}
@@ -160,6 +158,63 @@ export function MatchesGrid({
             </div>
           </div>
         </div>
+      </div>
+    </>
+  );
+}
+
+/** `--header-h`, as a number: an observer's margin cannot read a variable. */
+const HEADER_HEIGHT = 44;
+
+/**
+ * The column names, held under the dashboard header while the list scrolls under
+ * them: with no pages, a reader forty rows down still needs to know which
+ * number is which. Flush at the card inset with no hairline at rest
+ * (`tables.md` rule 9); once held, a hairline across the whole card separates
+ * them from the rows passing beneath.
+ */
+function ColumnNames({ scope }: { scope: "personal" | "team" }) {
+  const restRef = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    const rest = restRef.current;
+    if (!rest) return;
+    // Held once its resting place has gone under the dashboard header.
+    const watcher = new IntersectionObserver(
+      ([entry]) =>
+        setHeld(
+          !!entry &&
+            !entry.isIntersecting &&
+            entry.boundingClientRect.top < HEADER_HEIGHT,
+        ),
+      { rootMargin: `-${HEADER_HEIGHT}px 0px 0px 0px` },
+    );
+    watcher.observe(rest);
+    return () => watcher.disconnect();
+  }, []);
+  return (
+    <>
+      <div ref={restRef} aria-hidden="true" className="-mb-px h-px" />
+      <div
+        role="row"
+        data-held={held || undefined}
+        className={cn(
+          LIST_ROW_FRAME,
+          TABLE_HEADER_PAD,
+          "sticky top-[var(--header-h)] z-10 -mx-6 bg-[var(--surface-card)] px-6 transition-shadow duration-[var(--duration-hover)]",
+          held && "shadow-[0_1px_0_var(--border-hairline)]",
+        )}
+        style={listGridCols(scope)}
+      >
+        {listColumnLabels(scope).map((label) => (
+          <span
+            key={label}
+            className="eyebrow-sm min-w-0 truncate"
+            role="columnheader"
+          >
+            {label}
+          </span>
+        ))}
       </div>
     </>
   );

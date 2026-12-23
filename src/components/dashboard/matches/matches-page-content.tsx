@@ -2,7 +2,14 @@
 import { SortTrigger } from "@/components/dashboard/shared/list-toolbar-trigger";
 import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
 
-import { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import {
+  useState,
+  useMemo,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+} from "react";
 import { useSearchParams, usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { GalleryHorizontalEnd } from "lucide-react";
@@ -44,12 +51,13 @@ import {
   type FilterPanelSection,
 } from "./matches-filter-panel";
 import { LifecycleChips, type LifecycleValue } from "./lifecycle-chips";
-import { MATCHES_PAGE_SIZE, matchesListShape } from "./match-list-layout";
+import { compareByLastChange } from "@/lib/data/match-change";
+import { restoreListScroll } from "./list-scroll";
+import { matchesListShape } from "./match-list-layout";
 import { rememberMatchesShape } from "./matches-shape-memory";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { isProgramStaff } from "@/lib/workspace/types";
 import { foldDrafts, matchIdsWithJob } from "@/lib/wizard/draft-target";
-import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 function providerName(id: string): string {
   return providers.find((p) => p.id === id)?.name ?? id;
@@ -57,6 +65,8 @@ function providerName(id: string): string {
 
 interface MatchesPageContentProps {
   matches: DisplayMatch[];
+  /** Reports opened on this account; null when that could not be read. */
+  openedIds?: readonly string[] | null;
   /** The viewer's saved drafts in this workspace, newest first. */
   drafts?: DraftRowData[];
   /** Signed-in user, for the live job subscription. Absent = no subscription. */
@@ -267,11 +277,10 @@ const FILTER_GROUPS: {
   },
 ];
 
-const PAGE_SIZE = MATCHES_PAGE_SIZE;
-
 /* ─── Sort dropdown ─── */
 const SORT_OPTIONS: { field: SortField; label: string }[] = [
   { field: "date", label: "Date" },
+  { field: "updated", label: "Recently updated" },
   { field: "event", label: "Event" },
   { field: "opponent", label: "Opponent" },
   { field: "result", label: "Result" },
@@ -299,13 +308,16 @@ function SortDropdown({
         ? "A–Z"
         : "Z–A";
   // One quiet phrase, the canvas register: "Newest first" for the default date
-  // sort, "{Field} A–Z" for the text fields.
+  // sort, "{Field} A–Z" for the text fields. "Recently updated" is a phrase
+  // already, and has no useful reverse.
   const sortPhrase =
-    sortField === "date"
-      ? sortDir === "asc"
-        ? "Oldest first"
-        : "Newest first"
-      : `${activeLabel} ${dirLabel}`;
+    sortField === "updated"
+      ? activeLabel
+      : sortField === "date"
+        ? sortDir === "asc"
+          ? "Oldest first"
+          : "Newest first"
+        : `${activeLabel} ${dirLabel}`;
 
   // The chosen row is marked by FloatMenu's blue check, as on Schedule. Its
   // second line carries the direction the old ↑/↓ glyph did, and that
@@ -331,7 +343,9 @@ function SortDropdown({
           <FloatMenuItem
             key={opt.field}
             label={opt.label}
-            description={chosen ? chosenNote : undefined}
+            description={
+              chosen && opt.field !== "updated" ? chosenNote : undefined
+            }
             chosen={chosen}
             onSelect={() => {
               onSort(opt.field);
@@ -427,6 +441,7 @@ function rosterNames(m: DisplayMatch): string[] {
 
 export function MatchesPageContent({
   matches: serverMatches,
+  openedIds = null,
   drafts: allDrafts = NO_DRAFTS,
   userId,
   scope = "personal",
@@ -568,8 +583,7 @@ export function MatchesPageContent({
     () => matches.filter(hasReadableReport).map((m) => m.id),
     [matches],
   );
-  const unseenIds = useUnseenReportIds(readyMatchIds);
-  const [page, setPage] = useState(() => Number(searchParams.get("page")) || 1);
+  const unseenIds = useUnseenReportIds(readyMatchIds, openedIds);
 
   // Track newly created match for highlight animation
   const [newMatchId, setNewMatchId] = useState<string | null>(null);
@@ -705,6 +719,7 @@ export function MatchesPageContent({
   // Sort matches
   const sorted = useMemo(() => {
     const copy = [...filtered];
+    if (sortField === "updated") return copy.sort(compareByLastChange);
     copy.sort((a, b) => {
       // A scouting match has no result to rank, so the Result sort leaves it
       // out of the order: after every decided row, in either direction.
@@ -749,20 +764,11 @@ export function MatchesPageContent({
     return copy;
   }, [filtered, sortField, sortDir]);
 
-  // Pagination
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paginatedMatches = sorted.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE,
-  );
-  const rangeStart = sorted.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
-  const rangeEnd = Math.min(safePage * PAGE_SIZE, sorted.length);
-
-  // Reset page when filters/query/lifecycle change
-  useEffect(() => {
-    setPage(1);
-  }, [search, rosterPlayer, opponentCut, filters, lifecycle]);
+  // Back from a report: to the row it was opened from.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (rootRef.current) restoreListScroll(rootRef.current);
+  }, []);
 
   // Sync state to URL
   const isInitialMount = useRef(true);
@@ -777,7 +783,6 @@ export function MatchesPageContent({
     if (opponentCut) params.set(OPPONENT_MATCHES_PARAM, opponentCut.profileId);
     if (sortField !== "date") params.set("sort", sortField);
     if (sortDir !== "desc") params.set("dir", sortDir);
-    if (page > 1) params.set("page", String(page));
     if (lifecycle !== "all") params.set("lifecycle", lifecycle);
     for (const f of filters) params.append(f.key, f.value);
     // `?messages=open` is the shell's support dialog, not this page's state:
@@ -798,7 +803,6 @@ export function MatchesPageContent({
     opponentCut,
     sortField,
     sortDir,
-    page,
     filters,
     lifecycle,
     pathname,
@@ -806,10 +810,11 @@ export function MatchesPageContent({
 
   function toggleSort(field: SortField) {
     if (sortField === field) {
+      if (field === "updated") return;
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     } else {
       setSortField(field);
-      setSortDir(field === "date" ? "desc" : "asc");
+      setSortDir(field === "date" || field === "updated" ? "desc" : "asc");
     }
   }
 
@@ -947,7 +952,7 @@ export function MatchesPageContent({
     listedDrafts.length > 0 ? ` · ${draftCount(listedDrafts.length)}` : "";
 
   return (
-    <div className="flex flex-col gap-[18px]">
+    <div ref={rootRef} className="flex flex-col gap-[18px]">
       {/* Toolbar — the view pills left; Filters and the sort right. Nothing
           else lives in this row (19g). Wraps on medium screens. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -1006,12 +1011,13 @@ export function MatchesPageContent({
 
       {/* Table / Grid */}
       <MatchesGrid
-        matches={paginatedMatches}
+        matches={sorted}
         drafts={listedDrafts}
         foldedDrafts={foldedDrafts}
         scope={scope}
         newMatchId={newMatchId}
         unseenIds={unseenIds}
+        showChange={sortField === "updated"}
         // A cut that leaves nothing keeps the table — headers and card — and
         // says so in its body (see `TableEmptyBody`).
         empty={
@@ -1041,43 +1047,13 @@ export function MatchesPageContent({
         }
       />
 
-      {/* Footer — the range in micro type, and the way to the rest of the list
-          as one quiet blue link (Platform Audit Pb2). "Older" because the list
-          is newest-first; "Newer" appears once there is something newer to go
-          back to. No rule of its own: whitespace separates it from the card. */}
+      {/* Footer — how many, in micro type, and so where the list ends. Every
+          row is already here, so the list is one scroll with no pages. */}
       {sorted.length > 0 && (
-        <nav className="flex items-center gap-2" aria-label="Pages">
-          <span className="text-micro tabular">
-            {rangeStart}–{rangeEnd} of {sorted.length}
-            {listedDraftsNote}
-          </span>
-          <div className="flex-1" />
-          {safePage > 1 && (
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className={TEXT_ACTION_CLASS}
-            >
-              Newer matches
-            </button>
-          )}
-          {safePage > 1 && safePage < totalPages && (
-            <span
-              className="size-[3px] rounded-full"
-              style={{ background: "var(--ink-300)" }}
-              aria-hidden="true"
-            />
-          )}
-          {safePage < totalPages && (
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className={TEXT_ACTION_CLASS}
-            >
-              Older matches
-            </button>
-          )}
-        </nav>
+        <p data-matches-footer="" className="text-micro tabular">
+          {sorted.length} {sorted.length === 1 ? "match" : "matches"}
+          {listedDraftsNote}
+        </p>
       )}
     </div>
   );

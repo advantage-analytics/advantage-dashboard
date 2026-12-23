@@ -18,8 +18,10 @@ import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { PlayerMark } from "@/components/ui/player-mark";
 import { StatePill } from "@/components/ui/state-pill";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
-import { RowLifecycle } from "./row-state";
+import { lastChange } from "@/lib/data/match-change";
+import { RowChange, RowLifecycle } from "./row-state";
 import { EventCell } from "./event-cell";
+import { rememberListScroll } from "./list-scroll";
 import { cn } from "@/lib/utils";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
@@ -86,7 +88,7 @@ interface MatchCardListProps {
   match: DisplayMatch;
   /** Highlights briefly right after this match was created, this session. */
   isNew?: boolean;
-  /** Never opened on this device — draws the unread dot after the opponent's name. */
+  /** Never opened on this account — draws the unread dot after the opponent's name. */
   unseen?: boolean;
   /**
    * A saved upload fills this match (a draft folded onto it by `foldDrafts`) —
@@ -99,6 +101,8 @@ interface MatchCardListProps {
    */
   continueHref?: string | null;
   scope?: "personal" | "team";
+  /** The list is ordered by "Recently updated": say what changed, and when. */
+  showChange?: boolean;
 }
 
 /** The row's DOM id, so a discarded draft can hand focus to its neighbour. */
@@ -113,11 +117,13 @@ export function MatchCardList({
   hasDraft = false,
   continueHref = null,
   scope = "personal",
+  showChange = false,
 }: MatchCardListProps): React.JSX.Element {
   const router = useRouter();
   const isWin = match.score.winner === "player1";
   const href = `/dashboard/matches/${match.id}`;
   const isTeam = scope === "team";
+  const change = showChange ? lastChange(match) : null;
   // A practice session records no result: its Result cell is the em dash, its
   // empty Event cell reads "Practice".
   const isPractice = isPracticeMatch(match.matchType);
@@ -170,12 +176,14 @@ export function MatchCardList({
           window.open(href, "_blank", "noopener");
           return;
         }
+        rememberListScroll(event.currentTarget);
         router.push(href);
       }}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
+          rememberListScroll(event.currentTarget);
           router.push(href);
         }
       }}
@@ -277,23 +285,27 @@ export function MatchCardList({
           row's own link back into the wizard. */}
       <div className={cn("flex min-w-0 items-center gap-3.5", ROW_TRAIL_PAD)}>
         <div className="row-lifecycle grid min-w-0 flex-1 items-center">
-          <RowLifecycle
-            analysis={match.analysis}
-            verification={match.verification}
-            verificationPending={match.verificationPending}
-            // Only the player who filed a personal match checks it.
-            check={
-              !isTeam && match.canManage && !isScouting
-                ? {
-                    toCheck: match.toCheck ?? null,
-                    checked: match.checked === true,
-                  }
-                : undefined
-            }
-            label={[match.player2.name, match.tournamentName]
-              .filter(Boolean)
-              .join(", ")}
-          />
+          {change && change.kind !== "job" ? (
+            <RowChange change={{ kind: change.kind, at: change.at }} />
+          ) : (
+            <RowLifecycle
+              analysis={match.analysis}
+              verification={match.verification}
+              verificationPending={match.verificationPending}
+              // Only the player who filed a personal match checks it.
+              check={
+                !isTeam && match.canManage && !isScouting
+                  ? {
+                      toCheck: match.toCheck ?? null,
+                      checked: match.checked === true,
+                    }
+                  : undefined
+              }
+              label={[match.player2.name, match.tournamentName]
+                .filter(Boolean)
+                .join(", ")}
+            />
+          )}
         </div>
         {continueHref && (
           <Link

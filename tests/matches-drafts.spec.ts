@@ -379,7 +379,7 @@ function listedRows(page: Page) {
 
 /** The table's own card; the cards below `lg` are a separate layout. */
 function tableCard(page: Page) {
-  return page.locator(".surface-card.overflow-x-auto");
+  return page.locator("[data-matches-table]");
 }
 
 function strip(page: Page) {
@@ -387,7 +387,7 @@ function strip(page: Page) {
 }
 
 function footer(page: Page) {
-  return page.getByRole("navigation", { name: "Pages" });
+  return page.locator("[data-matches-footer]");
 }
 
 test.describe("the counts add up to the rows on screen", () => {
@@ -397,7 +397,7 @@ test.describe("the counts add up to the rows on screen", () => {
     await open(page);
     await expect(listedRows(page)).toHaveCount(3);
     await expect(strip(page)).toHaveCount(0);
-    await expect(footer(page)).toContainText("1–2 of 2 · 1 draft");
+    await expect(footer(page)).toContainText("2 matches · 1 draft");
   });
 
   test("a search no draft answers leaves only the matches it found", async ({
@@ -408,7 +408,7 @@ test.describe("the counts add up to the rows on screen", () => {
     await expect(row(page, "m-plain")).toHaveCount(1);
     await expect(row(page, "d-new")).toHaveCount(0);
     await expect(strip(page)).toHaveText("1 of 2");
-    await expect(footer(page)).toHaveText("1–1 of 1");
+    await expect(footer(page)).toHaveText("1 match");
   });
 
   test("a search a draft answers keeps it and counts it", async ({ page }) => {
@@ -416,7 +416,7 @@ test.describe("the counts add up to the rows on screen", () => {
     await openCut(page, "?q=Fall");
     await expect(listedRows(page)).toHaveCount(3);
     await expect(strip(page)).toHaveText("2 of 2 · 1 draft");
-    await expect(footer(page)).toContainText("1–2 of 2 · 1 draft");
+    await expect(footer(page)).toContainText("2 matches · 1 draft");
   });
 
   test("a search only a draft answers says so, with no empty sentence", async ({
@@ -489,7 +489,7 @@ test.describe("a workspace with drafts and no matches keeps the list", () => {
     });
   }
 
-  test("nothing claims the list is empty, and no footer pages nothing", async ({
+  test("nothing claims the list is empty, and no footer counts nothing", async ({
     page,
   }) => {
     await openCut(page, "?draftsOnly=1");
