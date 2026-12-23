@@ -40,6 +40,59 @@ export type CleanFlagInput = Pick<
 /** What the guide says of a point whose winner the analysis guessed. */
 export const GUESSED_STOP = "Winner was guessed";
 
+/** A set whose score the analysis lost, as the list says it once. */
+export interface UnreadScore {
+  set: number;
+  /** Every point of the set, rather than a stretch of it. */
+  whole: boolean;
+  /** Winners still estimated: not checked yet. */
+  left: number;
+}
+
+/**
+ * Where the analysis stopped reading the score (`score_frozen`), so guessed
+ * who won every point: by the first game of each set it touches, and the
+ * points it is said for. A set with none left to check says nothing. A point
+ * the cleaner added was never the analysis's to read, so it does not make a
+ * whole set "part of" one.
+ */
+export function unreadScores(
+  rows: readonly LabelPoint[],
+  source: readonly {
+    id: string;
+    scoreFrozen?: boolean;
+    winnerGuessed?: boolean;
+  }[],
+): { byGame: ReadonlyMap<string, UnreadScore>; pointIds: ReadonlySet<string> } {
+  const pointIds = new Set(
+    source.filter((p) => p.scoreFrozen && p.winnerGuessed).map((p) => p.id),
+  );
+  const byGame = new Map<string, UnreadScore>();
+  if (pointIds.size === 0) return { byGame, pointIds };
+  const sets = new Map<number, LabelPoint[]>();
+  for (const row of rows) {
+    if (row.status === "deleted" || row.setNumber === null) continue;
+    const held = sets.get(row.setNumber);
+    if (held) held.push(row);
+    else sets.set(row.setNumber, [row]);
+  }
+  const known = new Set(source.map((p) => p.id));
+  for (const [set, points] of sets) {
+    const lost = points
+      .filter((p) => pointIds.has(p.id))
+      .sort((a, b) => a.pointIndex - b.pointIndex);
+    const left = lost.filter((p) => p.checkedAt === null).length;
+    const key = lost[0] ? gameKey(lost[0]) : null;
+    if (left === 0 || key === null) continue;
+    byGame.set(key, {
+      set,
+      whole: points.every((p) => pointIds.has(p.id) || !known.has(p.id)),
+      left,
+    });
+  }
+  return { byGame, pointIds };
+}
+
 export function cleanFlagStops(
   { rows, scores, marks, adScoring, startScore, calls }: CleanFlagInput,
   matchScore: MatchScore | null,

@@ -295,7 +295,10 @@ function follow(shot: LabelShot, end: End, place: Place): VolleyLinkWrite[] {
  *
  * `before` is that stroke before the patch; `point` is its point AFTER the
  * patch (the updated rows). `landingOnly` leaves the next stroke's contact where
- * it is. Empty when nothing follows.
+ * it is. `always` moves the other end even when the two were already apart:
+ * Check match, where the analysis stores a predicted bounce and a measured hit
+ * that never agree, and placing either end means both. Empty when nothing
+ * follows.
  */
 export function volleyLinkWrites({
   point,
@@ -304,6 +307,7 @@ export function volleyLinkWrites({
   patch,
   ghosts = true,
   landingOnly = false,
+  always = false,
 }: {
   point: Pick<LabelPoint, "shots">;
   shotId: string;
@@ -311,6 +315,7 @@ export function volleyLinkWrites({
   patch: LabelShotPatch;
   ghosts?: boolean;
   landingOnly?: boolean;
+  always?: boolean;
 }): VolleyLinkWrite[] {
   const live = liveShotsInOrder(point, ghosts);
   const at = live.findIndex((shot) => shot.id === shotId);
@@ -329,7 +334,7 @@ export function volleyLinkWrites({
       // A cleared (or half-set) contact leaves the landing where it is; an
       // empty landing reads the contact without a write; ends already apart
       // stay apart.
-      if (contact && landing && (!was || samePlace(was, landing))) {
+      if (contact && landing && (always || !was || samePlace(was, landing))) {
         writes.push(...follow(previous, "landing", contact));
       }
     } else if ("stroke" in patch && !isAirStroke(before.stroke)) {
@@ -374,7 +379,7 @@ export function volleyLinkWrites({
     const landing = placeOf(shot, "landing");
     const contact = placeOf(next, "contact");
     const was = placeOf(before, "landing");
-    if (landing && (!contact || !was || samePlace(was, contact))) {
+    if (landing && (always || !contact || !was || samePlace(was, contact))) {
       writes.push(...follow(next, "contact", landing));
     }
   }

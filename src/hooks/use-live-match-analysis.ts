@@ -74,6 +74,7 @@ export interface LiveJobRow {
   submitted_at?: string | null;
   queued_ack_at?: string | null;
   vendor_started_at?: string | null;
+  completed_at?: string | null;
   billable_seconds?: number | null;
 }
 
@@ -105,6 +106,7 @@ export type LiveAnalysisPatch = Pick<
   | "startedAt"
   | "queuedAt"
   | "vendorStartedAt"
+  | "completedAt"
   | "reservedSeconds"
 > & {
   /**

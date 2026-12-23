@@ -78,6 +78,8 @@ export interface DisplayMatch {
    */
   toCheck?: number | null;
   checked?: boolean;
+  /** When that check was saved, ISO (`matches.cleaned_at`). */
+  checkedAt?: string;
   /**
    * The score names no winner: level on sets with no stored winner (a
    * practice set stopped at 4-4, a match halted at a set all). `score.winner`
@@ -178,6 +180,7 @@ export function transformDbMatch(
     verificationPending: false,
     toCheck: row.to_check ?? null,
     checked: Boolean(row.cleaned_at),
+    checkedAt: row.cleaned_at ?? undefined,
     round: row.round ?? undefined,
     matchContext: matchContextCaption(row.result),
     duration: formatMatchDuration(row.duration),

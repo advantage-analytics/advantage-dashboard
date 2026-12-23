@@ -64,20 +64,27 @@ export function listColumnLabels(scope: "personal" | "team"): string[] {
 export const LIST_ROW_FRAME = "grid items-center gap-x-4";
 
 /**
- * Ten rows a page. The frame's footer is a range and one quiet "Older matches"
- * link (Platform Audit Pb2) — no page-size control, so the size is a constant
- * rather than a preference.
+ * The table scrolls sideways only in a box narrower than its own minimum width
+ * plus the card's 48px of padding. Anywhere wider it must not be a scroll
+ * container at all: `position: sticky` holds to the nearest one, and the
+ * column names have to hold to the page. Goes on the card, inside an
+ * `@container`.
  */
-export const MATCHES_PAGE_SIZE = 10;
+export const LIST_CARD_OVERFLOW = "@max-[852px]:overflow-x-auto";
+export const TEAM_LIST_CARD_OVERFLOW = "@max-[968px]:overflow-x-auto";
 
-/** What the loading skeleton needs to draw the first page at its real size. */
+/**
+ * The list is one scroll with no pages, so the skeleton stops at more rows
+ * than a tall window shows rather than drawing a whole season of bars.
+ */
+const SKELETON_MAX_ROWS = 20;
+
+/** What the loading skeleton needs to draw the list at its real size. */
 export interface MatchesListShape {
-  /** Draft rows plus the first page's match rows. */
+  /** Draft rows plus match rows, at most `SKELETON_MAX_ROWS`. */
   rows: number;
   /** The Date track widens for the whole card — see `DATE_COL_WITH_YEAR`. */
   needsYear: boolean;
-  /** A second page exists, so the footer carries its "Older matches" link. */
-  paged: boolean;
 }
 
 /**
@@ -102,19 +109,14 @@ export function datesNeedYear(
   return matchDates.some(differs) || draftDays.some(differs);
 }
 
-/**
- * The first, unfiltered page's shape, from the dates alone. `matchDates` must
- * already be newest first — the list's default order.
- */
+/** The unfiltered list's shape, from the dates alone. */
 export function matchesListShape(
   matchDates: string[],
   draftDays: (string | null)[],
 ): MatchesListShape {
-  const firstPage = matchDates.slice(0, MATCHES_PAGE_SIZE);
   return {
-    rows: draftDays.length + firstPage.length,
-    needsYear: datesNeedYear(firstPage, draftDays),
-    paged: matchDates.length > MATCHES_PAGE_SIZE,
+    rows: Math.min(draftDays.length + matchDates.length, SKELETON_MAX_ROWS),
+    needsYear: datesNeedYear(matchDates, draftDays),
   };
 }
 
