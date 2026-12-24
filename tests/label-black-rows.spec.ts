@@ -1314,7 +1314,7 @@ test.describe("the black shots well", () => {
           edited.lastIndexOf("<div", edited.indexOf("data-shot-tray")),
         ),
       ),
-    ).toBe("Split here X Add shot A Reset shot R Delete ⌫");
+    ).toBe("Split here X Add shot A Reset shot R Delete delete");
     // No In · Out · Net toggle: the call is the Result cell's menu now.
     expect(edited).not.toContain("data-shot-call");
 
@@ -1611,7 +1611,9 @@ test.describe("the black shots well", () => {
     ).toBe("Forced Unforced E");
     expect(
       text(row.slice(row.lastIndexOf("<div", row.indexOf("data-shot-tray")))),
-    ).toBe("Split here X Add shot A Reset shot R Forced Unforced E Delete ⌫");
+    ).toBe(
+      "Split here X Add shot A Reset shot R Forced Unforced E Delete delete",
+    );
     // Two real buttons, neither pressed while unmarked, both naming E.
     for (const [kind, label] of [
       ["forced", "Forced error"],
@@ -1626,7 +1628,7 @@ test.describe("the black shots well", () => {
       expect(button).toContain("shrink-0");
     }
     // The key hint: the same keycap Check match draws.
-    expect(row).toMatch(/<kbd[^>]*bg-white\/\[0\.1\][^>]*>E<\/kbd>/);
+    expect(row).toMatch(/<kbd[^>]*bg-white\/\[0\.08\][^>]*>E<\/kbd>/);
 
     // The stored kind is the pressed one.
     for (const kind of ["forced", "unforced"] as const) {

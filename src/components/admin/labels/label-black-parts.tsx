@@ -3,6 +3,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { KeyLegend } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { railAmber } from "./label-rail-tone";
 
@@ -23,15 +24,19 @@ export const ACCEPT_KEY = "Y";
 export const REFUSE_KEY = "N";
 
 const KEY_CAP_TONE = {
-  dark: "bg-white/[0.1] text-white/65 shadow-[inset_0_-1px_0_rgba(255,255,255,0.08)]",
+  dark: "bg-white/[0.08] text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)] group-hover/keys:text-white",
   /** On the blue primary button, where the dark cap's ink would sink. */
   primary:
-    "bg-white/20 text-white shadow-[inset_0_-1px_0_rgba(255,255,255,0.14)]",
+    "bg-white/20 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.2)]",
 } as const;
+
+/** Typed marks that hang below the line: lifted to sit mid-key. */
+const HANGS = new Set(["]", "[", "/", ";"]);
 
 /**
  * A shortcut as keycaps, one per key: "⇧A" is Shift, then A. The one chip of
- * the label console and Check match, so a key looks the same in both.
+ * the label console and Check match, so a key looks the same in both. A
+ * hairline all round draws the key; the fill alone blurred into the rail.
  */
 export function KeyCaps({
   keys,
@@ -55,7 +60,11 @@ export function KeyCaps({
             KEY_CAP_TONE[tone],
           )}
         >
-          {key}
+          {HANGS.has(key) ? (
+            <span className="-translate-y-[0.5px]">{key}</span>
+          ) : (
+            <KeyLegend className="size-2.5">{key}</KeyLegend>
+          )}
         </kbd>
       ))}
     </span>

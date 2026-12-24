@@ -13,16 +13,24 @@ import {
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-checks";
 import {
   cleanGuide,
+  GUESSED_STOP,
   NO_ENDING_STOP,
   roomMarks,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
-import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import {
+  toLabelPoints,
+  toMatchPoints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import {
   cleanHints,
   volleyKeyAction,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/next-call";
-import { patchShotRows } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import {
+  callShotRows,
+  patchShotRows,
+  placeShotRows,
+} from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { labelScores } from "@/lib/services/labels/score";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
@@ -351,4 +359,83 @@ test("the open point asks it, and its answers are the two volleys", () => {
   // On another picked shot they are that shot's own keys.
   expect(volleyKeyAction(hint, "f", "v4")).toBeNull();
   expect(volleyKeyAction(null, "f", null)).toBeNull();
+});
+
+test.describe("a guessed winner is settled by the last ball", () => {
+  // The analysis guessed p2 (the last hitter) had it, its ball in at 5 m.
+  const rally: Spec[] = [
+    ["First Serve", true, "In", 17],
+    ["Backhand", false, "In", 5],
+  ];
+  // Hit from the far baseline: a placed landing needs both ends to be called.
+  const hit = (p: LabelPoint): LabelPoint => ({
+    ...p,
+    shots: p.shots.map((s) =>
+      s.id === "s2" ? { ...s, contactX: 0, contactY: 22 } : s,
+    ),
+  });
+  const guessed = hit(point(rally, {}, false));
+  const asks = (p: LabelPoint) =>
+    cleanGuide(
+      {
+        rows: [p],
+        scores: labelScores([p], true, null),
+        marks: roomMarks([guessed]),
+        adScoring: true,
+        startScore: null,
+        calls: {},
+        source: [{ id: "m", winnerGuessed: true }] as never,
+      },
+      null,
+      { p1: "Johnson", p2: "Hong" },
+      null,
+    ).stops.some((stop) => "label" in stop && stop.label === GUESSED_STOP);
+
+  test("asked while it is only the analysis's word", () => {
+    expect(asks(guessed)).toBe(true);
+    // A nudge that stays in says nothing new.
+    const [nudged] = placeShotRows([guessed], "s2", "landing", { x: 1, y: 6 });
+    expect(nudged.shots[1].result).toBe("in");
+    expect(asks(nudged)).toBe(true);
+  });
+
+  test("a landing placed out gives the point, and nothing is asked", () => {
+    const [out] = placeShotRows([guessed], "s2", "landing", { x: 0, y: -1.5 });
+    expect(out.shots[1].result).toBe("out");
+    expect(out.winner).toBe("p1");
+    expect(asks(out)).toBe(false);
+    // Nor does its row still say "Winner estimated".
+    const film = pt({ id: "m", shots: [], winnerGuessed: true });
+    const guess = (p: LabelPoint) =>
+      toMatchPoints([p], [guessed], [film])[0].winnerGuessed;
+    expect(guess({ ...guessed })).toBe(true);
+    expect(guess(out)).toBe(false);
+    expect(guess({ ...guessed, checkedAt: "now" })).toBe(false);
+  });
+
+  test("so does a call, in or missed", () => {
+    for (const result of ["in", "net"] as const) {
+      const [called] = callShotRows([guessed], "s2", {
+        result,
+        result_called: true,
+      });
+      expect(asks(called), result).toBe(false);
+    }
+  });
+
+  test("a miss placed again, still a miss; not one only turned with the ends", () => {
+    const missed = hit(
+      point([rally[0], ["Backhand", false, "Out", -2]], {}, true),
+    );
+    expect(asks(missed)).toBe(true);
+    const [again] = placeShotRows([missed], "s2", "landing", { x: 0, y: -3 });
+    expect(asks(again)).toBe(false);
+    const turned = {
+      ...missed,
+      shots: missed.shots.map((s) =>
+        s.id === "s2" ? { ...s, landingY: 25.77 } : s,
+      ),
+    };
+    expect(asks(turned)).toBe(true);
+  });
 });

@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { advButton } from "@/lib/ui/adv-button";
+import { cn } from "@/lib/utils";
 
 import { ChangedWord } from "./clean-shot-motion";
 
@@ -12,8 +13,9 @@ import { ChangedWord } from "./clean-shot-motion";
  * The bar under the room's list (Match Cleaning canvas, "Clean match,
  * distilled", 2026-12-16): one line and one button, in one place from start
  * to finish. Watching, how many points to check and Clean match; cleaning,
- * what is left and Done. Watching a match with nothing to check, the room
- * draws no bar, and Clean match is the player's More menu's.
+ * what is left and Done. Watching a match that is all checked, it stays: "All
+ * checked" and a quiet Edit point, which opens Check match on the open point
+ * (user, 2026-12-24). A match Verified by Advantage draws no bar.
  *
  * Done ends the cleaning. With something to save (`saves`) it reads Save
  * progress, or Finish cleaning once nothing is left to check, and saves
@@ -31,6 +33,7 @@ const SAVE_HINT =
 export function CleanBar({
   words,
   cleaning,
+  pointOpen,
   verified,
   onNext,
   onStart,
@@ -45,6 +48,8 @@ export function CleanBar({
   /** What is left to do (`guideWords`); null when all is checked. */
   words: string | null;
   cleaning: boolean;
+  /** A point is open, so all checked the button edits that point. */
+  pointOpen: boolean;
   /** Advantage checked it: nothing here may change. */
   verified: boolean;
   /** Cleaning: the line itself goes to the next point to check, as `]` does. */
@@ -64,6 +69,8 @@ export function CleanBar({
   // Undo asks once more in place: the room is fullscreen, where a browser
   // dialog does not show. Looking away takes the question back.
   const [sure, setSure] = useState(false);
+  // All checked, nothing asks to be done: the way back in is not the accent.
+  const allChecked = !cleaning && words === null;
   return (
     <div
       data-clean-bar={cleaning ? "cleaning" : "watching"}
@@ -149,14 +156,23 @@ export function CleanBar({
           onClick={cleaning ? onDone : onStart}
           disabled={saving}
           aria-busy={saving || undefined}
-          className={advButton("primary", "sm")}
+          className={
+            allChecked
+              ? cn(
+                  advButton("outline", "sm"),
+                  "border-transparent bg-white/10 text-white hover:bg-white/[0.16]",
+                )
+              : advButton("primary", "sm")
+          }
         >
           {saving
             ? "Saving…"
             : !cleaning
-              ? saved && words !== null
-                ? "Keep checking"
-                : "Check match"
+              ? allChecked && pointOpen
+                ? "Edit point"
+                : saved && !allChecked
+                  ? "Keep checking"
+                  : "Check match"
               : saves
                 ? words === null
                   ? "Finish checking"

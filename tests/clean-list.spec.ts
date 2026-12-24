@@ -451,9 +451,10 @@ test.describe("Check match: in the room", () => {
   const room = readFileSync(`${FILM}/film-fullscreen.tsx`, "utf8");
   const rail = readFileSync(`${FILM}/clean/clean-rail.tsx`, "utf8");
 
-  test("the bar is drawn while there is something to check, say or undo, or cleaning", () => {
+  test("the bar is drawn for whoever may check, and while cleaning, saving or undoing", () => {
     expect(room).toContain("(cleaning ||");
-    expect(room).toContain("guide?.words ||");
+    // The guide is there for whoever may check: all checked, the bar stays.
+    expect(room).toContain("guide ||");
     // A save just landed, an undo is running, or one of them was refused.
     expect(room).toContain("p.clean?.justSaved ||");
     expect(room).toContain("p.clean?.saveError)");

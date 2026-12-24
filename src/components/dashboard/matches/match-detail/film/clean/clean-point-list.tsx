@@ -36,7 +36,10 @@ import {
   type PointHint,
   pointHints,
 } from "@/components/admin/labels/label-black-mark";
-import { RAIL_PRESS } from "@/components/admin/labels/label-black-parts";
+import {
+  KeyCaps,
+  RAIL_PRESS,
+} from "@/components/admin/labels/label-black-parts";
 import {
   settleWellOnArrival,
   settleWellOnReach,
@@ -495,19 +498,21 @@ export function useCleanTools({
       hint: verified ? null : (
         <span
           data-clean-hint=""
-          className="flex min-w-0 items-center gap-2.5 text-[11px] text-white/45"
+          className="flex min-w-0 items-center gap-3.5 text-[11px] text-white/55"
         >
-          <span className="inline-flex shrink-0 items-center gap-1">
-            <HintKey>]</HintKey>
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            <KeyCaps keys="]" />
             Next to check
           </span>
           <button
             type="button"
             onClick={onShowShortcuts}
             aria-label="Keyboard shortcuts"
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-cell)] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            className="group/keys inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
           >
-            <HintKey>?</HintKey>
+            <span className="inline-flex gap-0.5">
+              <KeyCaps keys="⌘/" />
+            </span>
             Keys
           </button>
         </span>
@@ -959,18 +964,6 @@ function startsAfterLoveAll(
   first: Pick<MatchPoint, "setScore" | "gameScore"> | undefined,
 ): boolean {
   return first !== undefined && !countsFromFirstPoint(null, first);
-}
-
-/** A key in the header's hint: the tray's keycap, a shade quieter. */
-function HintKey({ children }: { children: React.ReactNode }) {
-  return (
-    <kbd
-      aria-hidden="true"
-      className="inline-flex h-4 min-w-4 items-center justify-center rounded-[var(--radius-cell)] bg-white/[0.1] px-[3px] font-sans text-[10px] leading-none font-medium text-white/65"
-    >
-      {children}
-    </kbd>
-  );
 }
 
 /** Undo and the ⋯, beside the list's own count and collapse. */

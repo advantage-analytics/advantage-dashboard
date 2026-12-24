@@ -48,6 +48,7 @@ import {
   storeBackup,
   type LabelApplyBackup,
 } from "./apply-session";
+import { winnerSettledByHand } from "./ending-derived";
 import { countsFromFirstPoint } from "./score";
 import type { LabelPoint, LabelStartScore } from "./session";
 import { GAME_RIGHT_KEY } from "./suggestions";
@@ -480,6 +481,13 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       patch(stored.id as string).flags = next;
     }
   };
+  // A guessed winner the last ball's call settles, that call the one already
+  // stored: no column moves, but the guess is a person's word now.
+  for (const p of input.after) {
+    const stored = storedPoint.get(p.id);
+    if (!stored || !flagsOf(stored).includes("winner_guessed")) continue;
+    if (winnerSettledByHand(p)) touched.add(p.id);
+  }
   let cleaned = 0;
   let edited = 0;
   for (const [id, stored] of storedPoint) {

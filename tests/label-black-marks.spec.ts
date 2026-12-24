@@ -1035,8 +1035,8 @@ test.describe("the hints read off the rows, with their answers", () => {
       )
         .replace(/<[^>]+>/g, "|")
         .replace(/\|+/g, "|");
-    expect(row("Let")).toContain("|Let|Y|Fault|⇧|Y|No|N|");
-    expect(row("Fault")).toContain("|Let|⇧|Y|Fault|Y|No|N|");
+    expect(row("Let")).toContain("|Let|Y|Fault|shift|Y|No|N|");
+    expect(row("Fault")).toContain("|Let|shift|Y|Fault|Y|No|N|");
   });
 
   test("“No placement” is grey, and waits for the amber question: the well asks one thing at a time", () => {

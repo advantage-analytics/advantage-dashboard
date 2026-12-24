@@ -643,6 +643,7 @@ export function CleanRail({
   return (
     <CleanListContext value={context}>
       <LabelShortcutsDialog
+        dark
         open={sheetOpen}
         groups={shortcutGroups}
         description="These ten do most of the checking. Shot keys act on the shot you picked."

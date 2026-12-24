@@ -40,3 +40,21 @@ test("asking to undo takes the line, and looking away gives it back", async ({
   await undo.click();
   await expect(page.locator("body")).toHaveAttribute("data-undone", "yes");
 });
+
+test("a match all checked keeps its bar, with Edit point for the open point", async ({
+  page,
+}) => {
+  await page.goto(`${origin}?state=checked`);
+  await expect(page.getByText("All checked")).toBeVisible();
+  const edit = page.getByRole("button", { name: "Edit point" });
+  await expect(edit).toBeVisible();
+  await edit.click();
+  await expect(page.locator("body")).toHaveAttribute("data-started", "yes");
+});
+
+test("all checked with no point open, the button does not promise one", async ({
+  page,
+}) => {
+  await page.goto(`${origin}?state=checked-none`);
+  await expect(page.locator("[data-clean-action]")).toHaveText("Check match");
+});
