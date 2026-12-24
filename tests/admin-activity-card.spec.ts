@@ -118,9 +118,10 @@ test("every one of the 32 program_audit_log_action_check values has a label", ()
     "match.detached",
     "match.round_changed",
     "pilot.eligibility_changed",
+    "pilot.hours_changed",
   ];
 
-  expect(LIVE_ACTIONS).toHaveLength(32);
+  expect(LIVE_ACTIONS).toHaveLength(33);
 
   for (const action of LIVE_ACTIONS) {
     const label = ADMIN_ACTIVITY_LABELS[action];

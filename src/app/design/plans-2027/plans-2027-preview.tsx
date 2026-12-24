@@ -18,7 +18,9 @@ import {
   type FormData,
   type VideoProbeSummary,
 } from "@/components/dashboard/matches/new-match-wizard/types";
+import { advButton } from "@/lib/ui/adv-button";
 import { PlanSettings } from "@/components/dashboard/settings/plan-settings";
+import { FreeMatchWelcomeDialog } from "@/components/dashboard/free-match-welcome-dialog";
 import { PlanMeterPill } from "@/components/dashboard/beta-header-meter";
 import { PlanHomeCard } from "@/components/dashboard/home-feed/pilot-card";
 import { PersonalUsageCard } from "@/components/dashboard/settings/personal-usage-card";
@@ -340,6 +342,7 @@ type State =
   | DialogState
   | { kind: "file"; label: string; plan: "free" | "player"; pastDue?: boolean }
   | { kind: "pill"; label: string }
+  | { kind: "welcome"; label: string }
   | { kind: "home"; label: string }
   | { kind: "usage"; label: string }
   | { kind: "team-hours"; label: string }
@@ -707,6 +710,10 @@ const STATES: Record<string, State> = {
     plan: "player",
     pastDue: true,
   },
+  "free-match-welcome": {
+    kind: "welcome",
+    label: "Welcome dialog — a Free player whose free match is unused",
+  },
   "header-pill": {
     kind: "pill",
     label: "Header pill — every plan and team state",
@@ -764,6 +771,7 @@ export function Plans2027Preview({
     return <FileStepState plan={chosen.plan} pastDue={chosen.pastDue} />;
   }
   if (chosen.kind === "pill") return <PillStates label={chosen.label} />;
+  if (chosen.kind === "welcome") return <WelcomeState />;
   if (chosen.kind === "home") return <HomeStates label={chosen.label} />;
   if (chosen.kind === "usage") return <UsageStates label={chosen.label} />;
   if (chosen.kind === "team-hours") {
@@ -987,6 +995,22 @@ function Case({ name, children }: { name: string; children: React.ReactNode }) {
   );
 }
 
+function WelcomeState() {
+  const [open, setOpen] = useState(true);
+  return (
+    <main className="min-h-screen bg-white p-10">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={advButton("outline", "sm")}
+      >
+        Open the dialog
+      </button>
+      <FreeMatchWelcomeDialog open={open} onOpenChange={setOpen} />
+    </main>
+  );
+}
+
 /** The real pill with fixed hours. Hover one for its tooltip. */
 function PillStates({ label }: { label: string }) {
   const cases: {
@@ -994,6 +1018,11 @@ function PillStates({ label }: { label: string }) {
     workspace: AllowanceWorkspace;
     hours: React.ComponentProps<typeof PlanMeterPill>["hours"];
   }[] = [
+    {
+      name: "Free, free match unused",
+      workspace: WS_FREE,
+      hours: { remainingSeconds: 0, capSeconds: 0, freeMatchSeconds: 2 * H },
+    },
     {
       name: "Free, no hours",
       workspace: WS_FREE,
@@ -1117,14 +1146,24 @@ function HomeStates({ label }: { label: string }) {
       }),
     },
     {
-      name: "Free, first month still to take",
+      name: "Free, free match unused",
       view: homeCardView({
         ...personal,
         standing: standing(WS_FREE),
         usedSeconds: 0,
         capSeconds: 0,
         analyzed: 4,
-        firstMonthEligible: true,
+        freeMatchOpen: true,
+      }),
+    },
+    {
+      name: "Free, free match used",
+      view: homeCardView({
+        ...personal,
+        standing: standing(WS_FREE),
+        usedSeconds: 0,
+        capSeconds: 0,
+        analyzed: 5,
       }),
     },
     {
@@ -1152,7 +1191,20 @@ function HomeStates({ label }: { label: string }) {
       }),
     },
     {
-      name: "A team with no plan",
+      name: "A team with no plan, as staff",
+      view: homeCardView({
+        standing: standing(WS_NO_PLAN),
+        owner: "Northfield University",
+        programId: PROGRAM_ID,
+        usedSeconds: 0,
+        capSeconds: 0,
+        analyzed: 12,
+        today: TODAY,
+        canManage: true,
+      }),
+    },
+    {
+      name: "A team with no plan, as a player",
       view: homeCardView({
         standing: standing(WS_NO_PLAN),
         owner: "Northfield University",

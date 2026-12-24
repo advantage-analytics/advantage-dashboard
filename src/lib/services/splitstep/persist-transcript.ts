@@ -31,6 +31,7 @@ import { RESULTS_BUCKET } from "./config";
 import {
   HAND_LABELLED_FLAG,
   LET_REPLAYED_FLAG,
+  GAME_SETTLED_FLAG,
   SELF_CLEANED_FLAG,
   SELF_EDITED_FLAG,
 } from "./derivation/flags";
@@ -490,6 +491,7 @@ export async function persistTranscript(params: {
         HAND_LABELLED_FLAG,
         SELF_CLEANED_FLAG,
         SELF_EDITED_FLAG,
+        GAME_SETTLED_FLAG,
       ]) {
         const { count: labelledCount, error: labelledError } = await supabase
           .from("points")

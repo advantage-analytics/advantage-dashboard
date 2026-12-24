@@ -287,6 +287,7 @@ async function Banner({
           capSeconds: used.capSeconds,
           analyzed,
           today: utcToday(),
+          canManage: isProgramStaff(active),
         })}
       />
     );

@@ -18,6 +18,7 @@ import { HeaderSlotProvider } from "@/components/dashboard/header-slot";
 import { WorkspaceSync } from "@/components/dashboard/workspace-sync";
 import { ProgramStatusSync } from "@/components/dashboard/program-status-sync";
 import { BetaWelcome } from "@/components/dashboard/beta-welcome-dialog";
+import { FreeMatchWelcome } from "@/components/dashboard/free-match-welcome-dialog";
 import { FirstMatchFeedback } from "@/components/dashboard/feedback/first-match-feedback";
 import { SupportDialogMount } from "@/components/dashboard/support/support-dialog-mount";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
@@ -209,6 +210,10 @@ export function DashboardShell({
                     cannot shrink a flex item below its min-content height, so
                     tall pages keep scrolling in normal flow. */}
                     <main className="flex flex-1 flex-col">
+                      {/* The welcome from January 1. Outside the check below
+                        because it has to know a visit went through the
+                        wizard; it keeps itself off the same pages. */}
+                      <FreeMatchWelcome />
                       {/* Once per account, and never over the upload wizard
                         or the sample match: a task you're inside is not
                         interrupted by news about the account — nor by a

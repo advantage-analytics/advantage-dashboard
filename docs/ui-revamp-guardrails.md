@@ -1269,6 +1269,21 @@ to put a testable seam.
 > `reserveQuota()` as the only authority. `tests/video-allowance.spec.ts` and
 > `tests/plan-fields.spec.ts` pin the windows and the reads.
 
+> **A reviewed exception, 2026-12-23: a school pilot's own hours.** Asked for
+> by the owner in session. From January 1, 2027 a running team pilot's monthly
+> cap is `program_pilot_hours` for that team (1 to 75; no row is 75), set in
+> Admin › Pilots (`20261224044207_school_pilot_hours.sql`). Frozen files:
+>
+> - `allowance.ts` — `allowanceFor()`'s pilot branch reads it, never above the
+>   standard figure, so the meter and the reservation agree.
+> - `resubmit-job.ts` — an automatic retry reads it with the pilot columns.
+> - `quota.ts`, `hours-left-server.ts` — the header's figure also says whether
+>   the free match is unused. Display only.
+>
+> Unchanged: what is sent to the vendor, how much is billed, the reservation
+> functions, plans, player pilots and every hour before January 1.
+> `tests/school-pilot-hours.spec.ts` pins it.
+
 **Never invent vendor behaviour.** If the API docs do not say it, ask. The
 payload carries a live credential to an athlete's video; a guess is not free.
 

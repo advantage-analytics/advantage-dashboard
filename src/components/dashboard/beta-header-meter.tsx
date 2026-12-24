@@ -213,7 +213,11 @@ type PillHours = Pick<HoursLeft, "remainingSeconds" | "capSeconds"> &
   Partial<
     Pick<
       HoursLeft,
-      "creditSeconds" | "grantedSeconds" | "nextCreditExpiresAt" | "resetsOn"
+      | "creditSeconds"
+      | "grantedSeconds"
+      | "nextCreditExpiresAt"
+      | "resetsOn"
+      | "freeMatchSeconds"
     >
   >;
 

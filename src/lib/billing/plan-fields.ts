@@ -24,7 +24,10 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingTable } from "@/lib/data/season-points-cache";
-import { isMissingColumn } from "@/lib/supabase/missing-function";
+import {
+  isMissingColumn,
+  isMissingRelationship,
+} from "@/lib/supabase/missing-function";
 import {
   isCollegePlanId,
   isPlanTerm,
@@ -59,6 +62,33 @@ export async function withHoursFrom<
   return first.error && isMissingColumn(first.error)
     ? read(PROGRAM_PLAN_REF_COLUMNS)
     : first;
+}
+
+/** What a `programs` select adds to read the team's own pilot hours. */
+const PILOT_HOURS_EMBED = ", program_pilot_hours(monthly_hours)";
+
+/** `program_pilot_hours` as a `programs` select embeds it: one row or none. */
+export type PilotHoursEmbed =
+  { monthly_hours: number } | { monthly_hours: number }[] | null | undefined;
+
+/**
+ * Run a `programs` read with the team's pilot hours embedded, so they cost no
+ * request of their own, and without them when this database does not have
+ * `program_pilot_hours` yet (`20261224044207_school_pilot_hours`): every pilot
+ * then has the standard 75. Any other error is the first read's, so hours that
+ * could not be read never pass for 75.
+ */
+export async function withPilotHours<
+  T extends { error: { code?: string } | null },
+>(read: (embed: string) => PromiseLike<T>): Promise<T> {
+  const first = await read(PILOT_HOURS_EMBED);
+  return first.error && isMissingRelationship(first.error) ? read("") : first;
+}
+
+/** The hours in that embed, or null for a team on the standard 75. */
+export function pilotHoursOf(embed: PilotHoursEmbed): number | null {
+  const row = Array.isArray(embed) ? embed[0] : embed;
+  return row?.monthly_hours ?? null;
 }
 
 /**

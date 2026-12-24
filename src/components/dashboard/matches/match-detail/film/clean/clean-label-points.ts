@@ -16,6 +16,7 @@
 
 import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { playedOffVideo, settledEnding } from "./clean-checks";
+import { isUnseen } from "./clean-unseen";
 import { NOT_A_POINT } from "./not-a-point";
 import { winnerVouched } from "@/lib/services/labels/ending-derived";
 import {
@@ -26,6 +27,7 @@ import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { POINT_TAIL_SECONDS } from "@/lib/services/labels/playback";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
+import { GAME_RIGHT_KEY } from "@/lib/services/labels/suggestions";
 import { filledLanding } from "@/lib/services/labels/volley-link";
 import {
   isNonPointEnding,
@@ -259,7 +261,7 @@ export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
       statusBeforeDelete: null,
       checkedAt: point.cleaned ? SAVED_CHECK : null,
       note: null,
-      dismissed: [],
+      dismissed: point.gameSettled ? [GAME_RIGHT_KEY] : [],
       gameStartLocked: false,
       seed: {
         set_number: point.setNumber,
@@ -314,7 +316,8 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
     case "not_a_point":
       return NOT_A_POINT;
     default:
-      return fallback;
+      // Nothing of it was seen, so not what the analysis called it either.
+      return playedOffVideo(point) ? "" : fallback;
   }
 }
 
@@ -530,7 +533,8 @@ export function toMatchPoints(
       ? starts.length > 0
         ? Math.min(...starts)
         : template.videoTime
-      : (first ?? template.videoTime);
+      : // One with no shot at all is nowhere on the film.
+        (first ?? (shots.length === 0 ? null : template.videoTime));
     const ends = covered.map((span) => span.end);
     // A stroke the cleaner deletes off the end takes its stretch of film
     // with it, as in the labelling console: the point then runs to its last
@@ -574,6 +578,7 @@ export function toMatchPoints(
       gameNumber: row.gameNumber ?? template.gameNumber,
       serverIsPlayer1,
       shots,
+      offVideo: isUnseen(row),
       rallyLength: sameRally
         ? original.rallyLength
         : playedLength(row, sideOf(serverIsPlayer1)),

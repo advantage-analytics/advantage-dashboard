@@ -1656,7 +1656,9 @@ export function FilmRoom({
     !clean.unsaved &&
     clean.compare === null &&
     (match.scoringCorrected === true ||
-      clean.source.some((point) => point.cleaned || point.cleanEdited));
+      clean.source.some(
+        (point) => point.cleaned || point.cleanEdited || point.gameSettled,
+      ));
   const undoCleaning = useCallback(async () => {
     if (!undoSaveAction || !clean) return;
     setCleanSave({ busy: false, error: null, undoing: true });

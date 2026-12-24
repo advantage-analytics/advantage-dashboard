@@ -64,6 +64,9 @@ export function hintDismissKey(code: string): string {
   return `hint:${code}`;
 }
 
+/** A person said the game is right as it stands; kept on its first point. */
+export const GAME_RIGHT_KEY = hintDismissKey("game_right");
+
 /** "Point ended here" on the stroke `shotId`, as `dismissed` stores it. */
 export function pointEndedKey(shotId: string): string {
   return `point_ended:${shotId}`;

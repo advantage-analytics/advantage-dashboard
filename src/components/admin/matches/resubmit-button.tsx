@@ -97,7 +97,7 @@ export function ResubmitButton({
             <>
               {" "}
               <Link
-                href="/admin/pilots"
+                href="/admin/pilots?view=players"
                 className="font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
               >
                 Add hours

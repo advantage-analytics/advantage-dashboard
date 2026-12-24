@@ -144,6 +144,19 @@ import {
 } from "./clean-ends";
 import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
 import {
+  canSeeAgain,
+  cantSeeGameRows,
+  cantSeePointRows,
+  isUnseen,
+  isUnseenGame,
+  seeRows,
+  winGameRows,
+  winPointRows,
+  liveIn,
+  replace,
+  settlePointEnding,
+} from "./clean-unseen";
+import {
   filledEndings,
   readsAsAdScoring,
   toLabelPoints,
@@ -166,6 +179,12 @@ import { pointsMoved, recountRows } from "./clean-scoring";
  * walk a history this browser keeps (`clean-store.ts`), so a reload picks the
  * cleaning up where it stood.
  */
+/** The mark can't come off once a save has dropped the shots under it. */
+const SHOTS_GONE = {
+  error:
+    "This was saved without its shots. Undo the last save to bring them back.",
+};
+
 export interface CleanSession {
   /** The console's rows, as edited. */
   rows: LabelPoint[];
@@ -321,6 +340,18 @@ export interface CleanSession {
   insertPoint(anchorPointId: string, position: "before" | "after"): void;
   /** Compare mode: how the rows agree with the analyst's final labels. */
   compare: { yours: Agreement; analysis: Agreement } | null;
+  /**
+   * "Can't see this point": its shots left out, its winner kept, and it is
+   * checked. Said of one already marked, the mark comes off again.
+   * True when it is now marked.
+   */
+  toggleUnseenPoint(pointId: string): boolean;
+  /** The same for the whole game of `pointId`. */
+  toggleUnseenGame(pointId: string): boolean;
+  /** Who won a point (`winPointRows`): the count follows. */
+  winPoint(pointId: string, side: LabelSide): void;
+  /** Who won the game of `pointId` (`winGameRows`): the count follows. */
+  winGame(pointId: string, side: LabelSide): void;
   /** Start again from the analysis an analyst labelled, scored against their labels. */
   startCompare(
     analysis: LabelPoint[],
@@ -424,14 +455,6 @@ function pointOfShot(rows: readonly LabelPoint[], shotId: string) {
   return rows.find((p) => p.shots.some((s) => s.id === shotId)) ?? null;
 }
 
-function replace(
-  rows: readonly LabelPoint[],
-  id: string,
-  next: (point: LabelPoint) => LabelPoint,
-): LabelPoint[] {
-  return rows.map((p) => (p.id === id ? next(p) : p));
-}
-
 /** A shot change, with the point's ending following it as the console's does. */
 function withShotChange(
   rows: readonly LabelPoint[],
@@ -498,11 +521,7 @@ function withVolleyLink(
 
 /** A point's ending, ended-by and winner as its strokes now read (`deriveEnding`). */
 function settleEnding(rows: readonly LabelPoint[], id: string): LabelPoint[] {
-  return replace(rows, id, (p) => {
-    const now = deriveEnding(p, false);
-    const patch = now ? endingPatchTo(p, now) : null;
-    return patch ? applyLabelPointPatch(p, patch) : p;
-  });
+  return replace(rows, id, settlePointEnding);
 }
 
 /**
@@ -1467,7 +1486,18 @@ export function shiftRows(
   fromPointId: string,
   start: LabelStartScore | null = null,
 ): LabelPoint[] | { error: string } {
-  const plan = planGameShift(rows, adScoring, fromPointId, null, start);
+  return shiftPlanned(rows, rows, adScoring, fromPointId, start);
+}
+
+/** The shift planned on `planOn`, written to `rows`. */
+function shiftPlanned(
+  rows: readonly LabelPoint[],
+  planOn: readonly LabelPoint[],
+  adScoring: boolean,
+  fromPointId: string,
+  start: LabelStartScore | null,
+): LabelPoint[] | { error: string } {
+  const plan = planGameShift(planOn, adScoring, fromPointId, null, start);
   if ("error" in plan) return plan;
   return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
 }
@@ -1482,15 +1512,7 @@ export function moveLeftoverRows(
   fromPointId: string,
   start: LabelStartScore | null = null,
 ): LabelPoint[] | { error: string } {
-  const plan = planGameShift(
-    unlocked(rows),
-    adScoring,
-    fromPointId,
-    null,
-    start,
-  );
-  if ("error" in plan) return plan;
-  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+  return shiftPlanned(rows, unlocked(rows), adScoring, fromPointId, start);
 }
 
 /**
@@ -2054,6 +2076,60 @@ export function useCleanSession(
     movePointToGame: useCallback(
       (pointId, to) => {
         operate((r) => movePointRows(r, pointId, to));
+      },
+      [operate],
+    ),
+    toggleUnseenPoint: useCallback(
+      (pointId) => {
+        const point = rows.find((p) => p.id === pointId);
+        if (point && isUnseen(point)) {
+          if (!canSeeAgain([point])) return operate(() => SHOTS_GONE);
+          commit((r) => seeRows(r, [pointId], seeded));
+          return false;
+        }
+        return operate((r) =>
+          cantSeePointRows(r, pointId, new Date().toISOString()),
+        );
+      },
+      [commit, operate, rows, seeded],
+    ),
+    toggleUnseenGame: useCallback(
+      (pointId) => {
+        const point = rows.find((p) => p.id === pointId);
+        if (!point) return false;
+        const key = gameKey(point);
+        const live = liveIn(rows, key);
+        if (isUnseenGame(live)) {
+          if (!canSeeAgain(live)) return operate(() => SHOTS_GONE);
+          const ids = live.map((p) => p.id);
+          commit((r) => seeRows(r, ids, seeded));
+          return false;
+        }
+        return operate((r) =>
+          cantSeeGameRows(r, key, new Date().toISOString()),
+        );
+      },
+      [commit, operate, rows, seeded],
+    ),
+    winPoint: useCallback(
+      (pointId, side) => {
+        operate((r) => winPointRows(r, pointId, side));
+      },
+      [operate],
+    ),
+    winGame: useCallback(
+      (pointId, side) => {
+        operate((r) => {
+          const point = r.find((p) => p.id === pointId);
+          if (!point) return { error: "That point is not in this match." };
+          return winGameRows(
+            r,
+            gameKey(point),
+            side,
+            crypto.randomUUID(),
+            new Date().toISOString(),
+          );
+        });
       },
       [operate],
     ),
