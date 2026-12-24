@@ -49,7 +49,7 @@ import {
   OverviewUploadPanel,
 } from "./proposed-overview-lean";
 import { OverviewPlace } from "./proposed-overview-three";
-import { DialogDirection } from "./proposed-dialogs";
+import { DialogDirection, ListWithDetails } from "./proposed-dialogs";
 import {
   MineCard,
   MinePublished,
@@ -428,6 +428,36 @@ const SCENES: Record<string, () => ReactNode> = {
         ),
       ]),
     ),
+  ),
+  ...Object.fromEntries(
+    (
+      [
+        "working",
+        "long",
+        "edit",
+        "menu",
+        "published",
+        "published-edit",
+        "labeller",
+        "labeller-edit",
+        "labeller-ready",
+        "labeller-sent",
+      ] as const
+    ).map((kind) => [
+      `dialog-tabs-${kind}`,
+      () => (
+        <ListWithDetails
+          kind={kind}
+          frame={(children) =>
+            kind.startsWith("labeller") ? (
+              <LabelFrame>{children}</LabelFrame>
+            ) : (
+              <AdminPage className="gap-8">{children}</AdminPage>
+            )
+          }
+        />
+      ),
+    ]),
   ),
   "overview-working-g-e": () => <OverviewCard state="working" where="inside" />,
   "overview-published-g-e": () => (

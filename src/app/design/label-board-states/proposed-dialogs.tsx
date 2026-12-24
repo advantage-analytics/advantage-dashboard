@@ -1,12 +1,15 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ArrowUpDown, ChevronRight } from "lucide-react";
+import { ArrowUpDown, Check, ChevronRight } from "lucide-react";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 import { formatPair } from "@/lib/services/labels/set-scores";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
+import { farSideOf } from "@/components/admin/labels/label-upload-card";
+import { formatMatchDayMedium } from "@/lib/data/match-day";
 import { FACES } from "./faces";
+import { FilmStill } from "./film-still";
 import {
   Film,
   SIDES,
@@ -18,7 +21,17 @@ import {
   uploadFacts,
   type Reading,
 } from "./proposed-overview";
-import { GameStrip, MatchFields, offText } from "./proposed-overview-lean";
+import {
+  Block,
+  Changeable,
+  GameStrip,
+  LINK,
+  MatchFields,
+  Stacked,
+  VideoBlock,
+  offText,
+  typeText,
+} from "./proposed-overview-lean";
 import {
   Board,
   Buttons,
@@ -267,19 +280,64 @@ function VideoFirst({ r, kind, name, about }: Shown) {
 // ── D: what is left ────────────────────────────────────────────────────────
 
 /** Every kind of work left, once. A row opens labelling at the first of them. */
+function LeftRows({ r }: { r: Reading }) {
+  const rows =
+    r.state === "working"
+      ? leftRows(r)
+      : [
+          ["Points", `${r.live.points}`],
+          ["Points changed by hand", `${r.live.changed}`],
+          ["Shots", `${r.live.shots}`],
+          [
+            "Forced and unforced errors",
+            `${r.live.forced} and ${r.live.unforced}`,
+          ],
+        ].map(([what, where]) => ({ tone: null, what, where }));
+  return (
+    <ul className="-mx-3 flex flex-col">
+      {rows.map(({ tone, what, where }) => {
+        const text = (
+          <>
+            <span className="shrink-0 text-[var(--ink-900)]">{what}</span>
+            <span className="min-w-0 flex-1 truncate text-right text-[var(--ink-600)] tabular-nums">
+              {where}
+            </span>
+          </>
+        );
+        const line = "flex h-10 w-full items-center gap-3 px-3 text-[13px]";
+        return (
+          <li key={what + tone} className={tone ? undefined : line}>
+            {tone ? (
+              <button
+                type="button"
+                className={cn(
+                  line,
+                  "cursor-pointer rounded-[var(--radius-button)] text-left hover:bg-[var(--surface-subtle)]",
+                )}
+              >
+                <span
+                  role="img"
+                  aria-label={tone === "fix" ? "To fix" : "Worth a look"}
+                  className={cn("size-3 shrink-0 rounded-[3px]", TILE[tone])}
+                />
+                {text}
+                <ChevronRight
+                  className="size-3.5 shrink-0 text-[var(--ink-400)]"
+                  strokeWidth={1.8}
+                  aria-hidden
+                />
+              </button>
+            ) : (
+              text
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function ListFirst({ r, kind, name, about }: Shown) {
-  const done = kind === "published";
-  const rows = done
-    ? [
-        ["Points", `${r.live.points}`],
-        ["Points changed by hand", `${r.live.changed}`],
-        ["Shots", `${r.live.shots}`],
-        [
-          "Forced and unforced errors",
-          `${r.live.forced} and ${r.live.unforced}`,
-        ],
-      ].map(([what, where]) => ({ tone: null, what, where }))
-    : leftRows(r);
   return (
     <>
       <div className="flex flex-col gap-5 p-6 pb-3">
@@ -288,42 +346,196 @@ function ListFirst({ r, kind, name, about }: Shown) {
           <CloseButton />
         </div>
         <Says r={r} kind={kind} />
-        <ul className="-mx-3 flex flex-col">
-          {rows.map((row) => (
-            <li key={row.what + row.tone}>
-              <button
-                type="button"
-                className="flex h-10 w-full cursor-pointer items-center gap-3 rounded-[var(--radius-button)] px-3 text-left text-[13px] hover:bg-[var(--surface-subtle)]"
-              >
-                {row.tone ? (
-                  <span
-                    role="img"
-                    aria-label={row.tone === "fix" ? "To fix" : "Worth a look"}
-                    className={cn(
-                      "size-3 shrink-0 rounded-[3px]",
-                      TILE[row.tone],
-                    )}
-                  />
-                ) : null}
-                <span className="shrink-0 text-[var(--ink-900)]">
-                  {row.what}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-right text-[var(--ink-600)] tabular-nums">
-                  {row.where}
-                </span>
-                {row.tone ? (
-                  <ChevronRight
-                    className="size-3.5 shrink-0 text-[var(--ink-400)]"
-                    strokeWidth={1.8}
-                    aria-hidden
-                  />
-                ) : null}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <LeftRows r={r} />
       </div>
       <Foot kind={kind} />
+    </>
+  );
+}
+
+// ── D with its details ─────────────────────────────────────────────────────
+
+export type TabsCase = Case | "published-edit";
+
+/** The still, and beside it each end: who starts there, and how they play. */
+function Ends({ r, open }: { r: Reading; open: boolean }) {
+  const far = farSideOf(r.upload) ?? "p2";
+  const near = far === "p1" ? "p2" : "p1";
+  const hands = new Map(uploadFacts(r).map(([k, v]) => [k, v]));
+  return (
+    <div className="flex items-stretch gap-5 pb-5">
+      <FilmStill className="block w-[232px] shrink-0 rounded-[var(--radius-element)]" />
+      <div className="flex min-w-0 flex-1 flex-col justify-between">
+        {(
+          [
+            ["Far end", far],
+            ["Near end", near],
+          ] as const
+        ).map(([end, side]) => (
+          <div key={end} className="flex min-w-0 flex-col gap-0.5">
+            <p className="truncate text-[13px] text-[var(--ink-900)]">
+              {r.names[side]}
+              <span className="text-[var(--ink-600)]">
+                , {end.toLowerCase()}
+              </span>
+            </p>
+            <Changeable value={hands.get(r.names[side]) ?? ""} edit={open} />
+          </div>
+        ))}
+        {open ? (
+          <button type="button" className={cn(LINK, "w-fit")}>
+            Switch players
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Everything entered about the match, cut to the width of the list. */
+function DetailsTab({ r, menu }: { r: Reading; menu?: boolean }) {
+  const open = r.state !== "published";
+  const free = open && !r.upload.onScheduledLine;
+  const facts = new Map(uploadFacts(r).map((f) => [f[0], f]));
+  return (
+    <div className="flex flex-col">
+      <Ends r={r} open={open} />
+      <Block title="Match">
+        <div className="grid grid-cols-3 gap-x-5 gap-y-4">
+          {["Score", "Scoring", "Format", "Let serves", "Court"].map((key) => {
+            const [, value, edit] = facts.get(key)!;
+            const locked = key === "Format" || key === "Court" ? !free : false;
+            return (
+              <div key={key} className="relative">
+                <Stacked label={key} value={value} edit={edit && !locked} />
+                {menu && key === "Scoring" ? (
+                  <div
+                    role="menu"
+                    className="absolute top-11 left-0 z-10 flex w-40 flex-col rounded-[var(--radius-dropdown)] border border-[var(--border-card)] bg-[var(--surface-card)] p-1 text-[13px] shadow-[var(--shadow-dropdown)]"
+                  >
+                    {["Ad", "No-ad"].map((option) => (
+                      <span
+                        key={option}
+                        role="menuitemradio"
+                        aria-checked={option === value}
+                        className="flex h-8 items-center justify-between rounded-[6px] px-2.5"
+                      >
+                        {option}
+                        {option === value ? (
+                          <Check
+                            className="size-3.5 text-[var(--blue)]"
+                            strokeWidth={2}
+                            aria-hidden
+                          />
+                        ) : null}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </Block>
+      {r.viewer === "admin" ? (
+        <Block title="Event">
+          <div className="grid grid-cols-[1.75fr_0.65fr_1fr_0.75fr] gap-x-5">
+            {(
+              [
+                ["Opponent or tournament", r.upload.event ?? "Not entered"],
+                ["Round", r.upload.round ?? "Not entered"],
+                ["Played", formatMatchDayMedium(r.upload.playedAt ?? "")],
+                ["Type", typeText(r.upload.matchType)],
+              ] as const
+            ).map(([label, value]) => (
+              <Stacked key={label} label={label} value={value} edit={free} />
+            ))}
+          </div>
+        </Block>
+      ) : null}
+      <VideoBlock r={r} open={open} wide />
+    </div>
+  );
+}
+
+/** What is left, and the match's details, as two tabs of one dialog. */
+export function ListWithDetails({
+  kind,
+  frame,
+}: {
+  kind: TabsCase;
+  frame: (children: ReactNode) => ReactNode;
+}) {
+  const editing = kind.endsWith("edit") || kind === "menu";
+  const base: Case = kind === "published-edit" ? "published" : kind;
+  const [r] = useState(() => {
+    const it = read(
+      base === "published"
+        ? "published"
+        : base === "labeller-ready"
+          ? "ready"
+          : "working",
+      isLabeller(base) ? "labeller" : "admin",
+    );
+    return base === "long" ? longMatch(it) : it;
+  });
+  const name = isLabeller(base)
+    ? "Your match"
+    : `${r.names.p1} vs ${r.names.p2}`;
+  const tabs = [
+    base === "published" ? "Published" : "Left to do",
+    "Match details",
+  ];
+  return (
+    <>
+      {frame(<Board r={r} kind={base} />)}
+      <div className="fixed inset-0 z-40 bg-black/50" aria-hidden />
+      {/* Held from the top, so the tabs stay put when the length changes. */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={name}
+        className="fixed top-[72px] left-1/2 z-50 flex w-[560px] -translate-x-1/2 flex-col rounded-[var(--radius-card)] bg-[var(--surface-card)] shadow-lg"
+      >
+        <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-3">
+          <Heading name={name} about={aboutOf(base)} />
+          <CloseButton />
+        </div>
+        <div
+          role="tablist"
+          aria-label="Match"
+          className="flex gap-6 border-b border-[var(--border-card)] px-6"
+        >
+          {tabs.map((tab, i) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={(i === 1) === editing}
+              className="-mb-px cursor-pointer border-b-2 border-transparent py-2.5 text-[13px] text-[var(--ink-600)] hover:text-[var(--ink-900)] aria-selected:border-[var(--blue)] aria-selected:font-medium aria-selected:text-[var(--ink-900)]"
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+        <div
+          role="tabpanel"
+          className={cn(
+            "flex flex-col gap-4 px-6 pt-5",
+            editing ? "pb-6" : "pb-3",
+          )}
+        >
+          {editing ? (
+            <DetailsTab r={r} menu={kind === "menu"} />
+          ) : (
+            <>
+              <Says r={r} kind={base} />
+              <LeftRows r={r} />
+            </>
+          )}
+        </div>
+        <Foot kind={base} />
+      </div>
     </>
   );
 }

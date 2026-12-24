@@ -372,7 +372,7 @@ function Panel({
   );
 }
 
-const typeText = (type: string | null) =>
+export const typeText = (type: string | null) =>
   MATCH_TYPE_OPTIONS.find((o) => o.value === type)?.label ??
   type ??
   "Not entered";
@@ -547,7 +547,7 @@ export function MatchFields({
   );
 }
 
-function Block({
+export function Block({
   title,
   aside,
   children,
@@ -570,7 +570,7 @@ function Block({
 }
 
 /** A value on its own, with the arrow only where it can be changed. */
-function Changeable({ value, edit }: { value: string; edit?: boolean }) {
+export function Changeable({ value, edit }: { value: string; edit?: boolean }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-[var(--ink-900)] tabular-nums">
       <span className="truncate">{value}</span>
@@ -585,7 +585,7 @@ function Changeable({ value, edit }: { value: string; edit?: boolean }) {
   );
 }
 
-function Stacked({
+export function Stacked({
   label,
   value,
   edit,
@@ -609,7 +609,7 @@ const FILE_SECONDS = 4680;
  * The analysed stretch drawn on the file it was cut from, with each end's time
  * and score under it: four rows of times said as one picture.
  */
-function VideoBlock({
+export function VideoBlock({
   r,
   open,
   wide,
