@@ -1007,10 +1007,10 @@ test.describe("a flag jump lands on the point's review step", () => {
       /stepToFlag\.current\(key === "\]" \? 1 : -1, "score"\)/,
     );
     expect(consoleSource).toMatch(
-      /if \(!flag\) return;\s*lastFlagPointId\.current = flag\.pointId;\s*findGap\(flag\.pointId, \{ arm: true, list: kind \}\);/,
+      /if \(!flag\) return;\s*lastFlagPointId\.current = flag\.pointId;\s*flagWalk\.current = kind;\s*findGap\(flag\.pointId, \{ arm: true, list: kind \}\);/,
     );
     expect(consoleSource).toMatch(
-      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*findGap\(pointId, \{ arm: true, list \}\);/,
+      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true, list \}\);/,
     );
     expect(consoleSource).toContain("onGoToPoint={railHandlers.goToFlag}");
     // "Find the gap", the overview's open-on-point and a clicked row do not.
@@ -1020,8 +1020,8 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(consoleSource).toMatch(
       /jumpAfterOpen\.current = \(pointId\) => \{[\s\S]{0,160}findGap\(pointId\);/,
     );
-    // Only those two: a corrected point stays put, never jumping on itself.
-    expect(consoleSource.match(/arm: true/g)).toHaveLength(2);
+    // And the walk those two start (`walkOnFrom`), on from a finished point.
+    expect(consoleSource.match(/arm: true/g)).toHaveLength(3);
     // The old block focus and the older target are gone.
     expect(consoleSource).not.toContain("reviewFocusTarget");
     expect(consoleSource).not.toContain("focusItem");
@@ -1232,7 +1232,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(stepFlag).toContain("lastFlagPointId.current = flag.pointId;");
     // The header's flag rows land on a flag too.
     expect(consoleSource).toMatch(
-      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*findGap\(pointId, \{ arm: true, list \}\);/,
+      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true, list \}\);/,
     );
     // A row click, or ← / →, lets it go.
     const body = (name: string) => {
@@ -1301,7 +1301,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     });
   });
 
-  test("the armed slot's row is drawn stronger in the rail", () => {
+  test("the armed slot's row says so, and Y and N are its answers", () => {
     const row = readFileSync(
       "src/components/admin/labels/label-black-shot-row.tsx",
       "utf8",
@@ -1310,9 +1310,6 @@ test.describe("a flag jump lands on the point's review step", () => {
       "const armed = edit.armedSlotAfterShotId === suggestion.afterShotId;",
     );
     expect(row).toContain('data-slot-armed={armed ? "" : undefined}');
-    expect(row).toContain(
-      'armed ? "bg-[rgb(252,211,77)]/[0.16]" : QUESTION_GROUND',
-    );
   });
 });
 
@@ -1927,6 +1924,22 @@ test.describe("Publish with errors still unmarked", () => {
   });
 });
 
+test("a point answered or checked on a walk goes on to the next flag of the same list", () => {
+  const source = readFileSync(
+    "src/components/admin/labels/label-console.tsx",
+    "utf8",
+  );
+  const body = source.slice(source.indexOf("  function walkOnFrom("));
+  const fn = body.slice(0, body.indexOf("\n  }\n"));
+  // Only from the point the walk landed on, and never back onto it.
+  expect(fn).toContain("lastFlagPointId.current !== pointId) return false;");
+  expect(fn).toContain(
+    "flagStops[list].filter((stop) => stop.pointId !== pointId)",
+  );
+  expect(fn).toContain("findGap(next.pointId, { arm: true, list });");
+  expect(source).toContain("if (walkOnFrom(expanded.id)) return;");
+});
+
 test("a point with nothing left to ask shows the whole court; a spin key at a missing-shot slot is the stroke before it", () => {
   const source = readFileSync(
     "src/components/admin/labels/label-console.tsx",
@@ -1935,7 +1948,7 @@ test("a point with nothing left to ask shows the whole court; a spin key at a mi
   // Auto-advance's "done": no stroke selected, no slot armed, so the court
   // panel draws the whole point rather than the half the last click left.
   expect(source).toMatch(
-    /if \(verdict === "advance"\) landOnStepRef\.current\(expanded, step\);[\s\S]{0,260}else \{\s+setArmedSlot\(null\);\s+setPlacement\(NO_PLACEMENT\);\s+\}/,
+    /if \(verdict === "advance"\) landOnStepRef\.current\(expanded, step\);[\s\S]{0,260}else if \(!walkOnRef\.current\(expanded\.id\)\) \{\s+setArmedSlot\(null\);\s+setPlacement\(NO_PLACEMENT\);\s+\}/,
   );
   // 1–4 with a slot armed and nothing selected: the stroke the slot follows.
   expect(source).toContain("? findShot(points, armedSlot.afterShotId)");

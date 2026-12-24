@@ -766,7 +766,7 @@ test.describe("the black shots well", () => {
     expect(html).not.toContain("data-add-shot");
   });
 
-  test("the gap's Add shot wears A while A adds there", () => {
+  test("the gap's Add wears A, and its No N, while those keys answer it", () => {
     const { BlackShotsWell } = well();
     const html = (selectedShotId: string | null, gap: boolean) =>
       renderToStaticMarkup(
@@ -793,16 +793,28 @@ test.describe("the black shots well", () => {
           },
         } as never),
       );
-    const wears = (markup: string, attr: string) => {
+    const wears = (markup: string, attr: string, key = "A") => {
       const at = markup.indexOf(attr);
       expect(at, attr).toBeGreaterThan(-1);
-      return /<kbd[^>]*>A</.test(
+      return new RegExp(`<kbd[^>]*>${key}<`).test(
         markup.slice(at, markup.indexOf("</button>", at)),
       );
     };
     expect(wears(html(null, true), "data-suggestion-add")).toBe(true);
     expect(wears(html("w-serve", true), "data-suggestion-add")).toBe(true);
     expect(wears(html("w-return", true), "data-suggestion-add")).toBe(false);
+    // N is one row's at a time: the point's own question before the gap's.
+    const gapNo = (selected: string | null) => {
+      const markup = html(selected, true);
+      const row = markup.slice(markup.indexOf("data-shot-suggestion="));
+      const own = /data-point-hint/.test(markup);
+      return { own, n: wears(row, "data-suggestion-dismiss", "N") };
+    };
+    for (const selected of [null, "w-serve"]) {
+      const { own, n } = gapNo(selected);
+      expect(n, String(selected)).toBe(!own);
+    }
+    expect(gapNo("w-return").n).toBe(false);
   });
 
   test("a point with no shots keeps its Add shot, in a writable session alone", () => {

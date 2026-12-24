@@ -448,6 +448,11 @@ export function BlackShotsWell({
           edit={edit}
           arrive={arrive()}
           addKey={suggestion.afterShotId === addsAfter}
+          refuseKey={
+            armed
+              ? suggestion.afterShotId === edit.armedSlotAfterShotId
+              : suggestion.afterShotId === addsAfter && !shown?.dismissKey
+          }
         />,
       );
     }
@@ -1181,10 +1186,10 @@ function openShotSuggestions(
 
 /**
  * A suggested stroke: two strokes in a row by one player, so the other's is
- * probably missing between them. A yellow row on the stroke row's tracks
- * (`ROW_GRID`); the sentence is what truncates. Its time and player are what
- * "Add shot" will write (`planAddedShot`); when that rule refuses there is no
- * row.
+ * probably missing between them. Drawn as the shot it would add: faint, on the
+ * stroke row's tracks (`ROW_GRID`) and a little shorter, with only the "+" and
+ * the question in amber. Its time and player are what "Add" will write
+ * (`planAddedShot`); when that rule refuses there is no row.
  */
 function BlackSuggestedShot({
   suggestion,
@@ -1192,6 +1197,7 @@ function BlackSuggestedShot({
   edit,
   arrive,
   addKey,
+  refuseKey,
 }: {
   suggestion: ShotSuggestion;
   point: LabelPoint;
@@ -1199,6 +1205,8 @@ function BlackSuggestedShot({
   arrive?: number;
   /** A adds the shot here: the button wears it. */
   addKey: boolean;
+  /** N dismisses this one: its No wears it. */
+  refuseKey: boolean;
 }) {
   const arrival = rowArrival(arrive);
   const plan = planAddedShot(point, suggestion.afterShotId);
@@ -1212,8 +1220,7 @@ function BlackSuggestedShot({
     ? `A shot by ${name} is probably missing here`
     : "A shot is probably missing here";
   const where = time ? ` at ${time}` : "";
-  // A flag jump landed on this slot: the court panel is asking for its "Add
-  // shot", and the row says so with a stronger ground.
+  // A flag jump landed on this slot: Y adds it.
   const armed = edit.armedSlotAfterShotId === suggestion.afterShotId;
   return (
     <div
@@ -1223,9 +1230,8 @@ function BlackSuggestedShot({
       style={arrival.style}
       className={cn(
         ROW_GRID,
+        "h-[28px] cursor-default text-white/50",
         arrival.className,
-        "cursor-default",
-        armed ? "bg-[rgb(252,211,77)]/[0.16]" : QUESTION_GROUND,
       )}
     >
       <Plus
@@ -1234,36 +1240,30 @@ function BlackSuggestedShot({
         strokeWidth={2}
         aria-hidden="true"
       />
-      <span
-        className="mono tabular min-w-0 truncate text-[10px]"
-        style={{ color: AMBER_SUGGESTION_INK }}
-      >
+      <span className="mono tabular min-w-0 truncate text-[10px]">
         {time ?? <Dash label="No time" />}
       </span>
-      <span
-        className="min-w-0 truncate text-[11px]"
-        style={{ color: AMBER_SUGGESTION_INK }}
-      >
+      <span className="min-w-0 truncate">
         {name ?? <Dash label="No player" />}
       </span>
       <ChromeTooltip label={words} side="top" wrap>
         <span
           data-suggestion-text=""
-          className="col-[4/6] min-w-0 truncate text-[11px] font-medium"
+          className="min-w-0 truncate font-medium"
           style={{ color: AMBER_SUGGESTION_INK }}
         >
-          Missing shot?
+          Missing?
         </span>
       </ChromeTooltip>
       {operations ? (
         <span
           data-suggestion-actions=""
-          className="col-[6/-1] flex min-w-0 items-center justify-end gap-1"
+          className="col-[5/-1] -mr-[6px] flex min-w-0 items-center justify-end gap-1"
         >
           <BlackTextAction
             answer
             small
-            ink="amber"
+            ink="plain"
             data-suggestion-add=""
             aria-label={
               name
@@ -1275,7 +1275,7 @@ function BlackSuggestedShot({
               operations.onAddShot(point.id, suggestion.afterShotId);
             }}
           >
-            Add shot
+            Add
             {armed ? (
               <AcceptKeyChip />
             ) : addKey ? (
@@ -1285,16 +1285,16 @@ function BlackSuggestedShot({
           <BlackTextAction
             answer
             small
-            ink="quiet"
+            ink="muted"
             data-suggestion-dismiss=""
-            aria-label={`Dismiss the suggested shot${where}`}
+            aria-label={`No missing shot${where}`}
             onClick={(event) => {
               event.stopPropagation();
               operations.onDismissSuggestion(point.id, suggestion.key);
             }}
           >
-            Dismiss
-            {armed ? <AcceptKeyChip letter={REFUSE_KEY} /> : null}
+            No
+            {refuseKey ? <AcceptKeyChip letter={REFUSE_KEY} /> : null}
           </BlackTextAction>
         </span>
       ) : null}

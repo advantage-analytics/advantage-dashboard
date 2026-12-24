@@ -165,7 +165,7 @@ function Around({ children }: { children: ReactNode }) {
 const BOARDS: [string, string, (asked: boolean) => ReactNode][] = [
   [
     "now",
-    "Now",
+    "Built, from C",
     (asked) => (
       <BlackShotsWell
         point={POINT}

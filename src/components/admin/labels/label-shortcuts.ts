@@ -43,12 +43,12 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
       {
         keys: ["N"],
         action: "No to the question",
-        note: "Or dismiss it",
+        note: "Or dismiss it, a missing shot too",
       },
       {
         keys: ["⌘", "enter"],
         action: "Check the point",
-        note: "And go to the next one",
+        note: "And go to the next one, or the next flag when you jumped to one",
       },
       { keys: ["↑", "↓"], action: "Previous or next shot" },
       { keys: ["←", "→"], action: "Previous or next point" },

@@ -506,7 +506,10 @@ test.describe("E: forced or unforced, on the stroke that ended the point in an e
       errorKindShotId(rallyPoint({ result: "in" }, STORED_WINNER)),
     ).toBeNull();
     const missedReturn = rallyPoint({}, { ending: "service_winner" });
-    missedReturn.shots = missedReturn.shots.filter((s) => s.id !== "e-return");
+    missedReturn.shots = [
+      missedReturn.shots[0],
+      { ...missedReturn.shots[2], hitter: "p2" },
+    ];
     expect(errorKindShotId(missedReturn)).toBeNull();
     // With no ending stored, the strokes say the same thing.
     expect(errorKindShotId({ ...missedReturn, ending: null })).toBeNull();
@@ -679,7 +682,11 @@ test.describe("L: a serve's let", () => {
       source.indexOf("    refuseKey.current = () => {"),
     );
     const fn = body.slice(0, body.indexOf("\n    };\n"));
-    expect(fn).toContain(": askedHint()?.dismissKey;");
+    expect(fn).toContain("askedHint()?.dismissKey ??");
+    // Else the "Missing?" row A would fill.
+    expect(fn).toContain(
+      "missingShotAt(expanded, liveMarks, placement.shotId)?.key",
+    );
     // An armed "Missing shot?" slot is what is asked, so N is its Dismiss.
     expect(fn).toContain("const slot = armedHere();");
     // With nothing asked on the point, N is the No of the row Y takes.

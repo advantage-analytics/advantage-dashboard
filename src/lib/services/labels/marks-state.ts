@@ -2121,12 +2121,15 @@ export function reviewItemQuestion(
     }
   }
   if (item.id === 4) {
-    for (const { mark } of item.members) {
+    // Its open members' words while any is open: a call already answered does
+    // not name what is still asked beside it.
+    const asked = openOrAll(item.members, (member) => member.state);
+    for (const { mark } of asked) {
       if (mark.code === "last_call_overruled") {
         return lastCallQuestion(mark.params.vendorCall);
       }
     }
-    const forGame = item.members.find(
+    const forGame = asked.find(
       ({ mark }) => mark.code === "last_ball_against_game",
     )?.mark;
     if (forGame?.code === "last_ball_against_game") {

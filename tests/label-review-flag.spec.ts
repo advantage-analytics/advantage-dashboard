@@ -25,6 +25,7 @@ import {
   REVIEW_ITEMS,
   reviewChip,
   reviewFlag,
+  reviewItemQuestion,
   type ReviewFlag,
   type ReviewItem,
   type ReviewItemId,
@@ -909,8 +910,8 @@ test.describe("state", () => {
 
   test.describe("Ending and winner disagree", () => {
     const NAMES = { p1: "Ace", p2: "Goodman" };
-    // Live point 31's shape: the strokes derive this very service winner, so
-    // "Different ending?" has nothing to say.
+    // The strokes derive this very service winner, so "Different ending?" has
+    // nothing to say; the point names the returner as its server.
     const returnMissed = () =>
       point({
         checkedAt: CHECKED_AT,
@@ -921,6 +922,7 @@ test.describe("state", () => {
         shots: [
           forehand({
             id: "s-serve",
+            hitter: "p2",
             stroke: "first_serve",
             result: "in",
             videoTime: 1,
@@ -1016,6 +1018,21 @@ test.describe("state", () => {
         { write: "dismiss", keys: ["hint:ending_contradicts_winner"] },
       ]);
     });
+  });
+
+  test("an answered call does not name what is still asked beside it", () => {
+    const item = (call: "open" | "settled") => ({
+      id: 4 as const,
+      question: "How did the last ball end?",
+      members: [
+        { mark: sample("last_call_overruled"), state: call },
+        { mark: sample("ending_stale"), state: "open" as const },
+      ],
+    });
+    expect(reviewItemQuestion(item("open"))).toBe("Was the last ball out?");
+    expect(reviewItemQuestion(item("settled"))).toBe(
+      "How did the last ball end?",
+    );
   });
 
   test("a checked point stays open while its ending cannot be true of its winner", () => {

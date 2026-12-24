@@ -53,6 +53,27 @@ export function openMissingShot(point: LabelPoint, marks: LabelMarks) {
 }
 
 /**
+ * The open "Missing shot?" suggestion A would fill: the one after the selected
+ * stroke, or with none selected the point's first.
+ */
+export function missingShotAt(
+  point: LabelPoint,
+  marks: LabelMarks,
+  selectedShotId: string | null,
+) {
+  if (selectedShotId === null) return openMissingShot(point, marks);
+  return (
+    marks.suggestions.find(
+      (s) =>
+        s.kind === "missing_shot" &&
+        s.pointId === point.id &&
+        s.afterShotId === selectedShotId &&
+        suggestionState(s, point) === "open",
+    ) ?? null
+  );
+}
+
+/**
  * The stroke an open member's inline suggestion row sits under in the well,
  * if it has one: "Missing shot?" at its first open slot, "Did the point end
  * here?" at the ball called out, "Second serve?", "Serve after a serve in play"

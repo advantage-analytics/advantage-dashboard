@@ -98,7 +98,10 @@ import {
   type ReplayWindow,
   stepKeyOf,
 } from "@/lib/services/labels/review-flow";
-import { openMissingShot } from "@/lib/services/labels/review-target";
+import {
+  missingShotAt,
+  openMissingShot,
+} from "@/lib/services/labels/review-target";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
   amberFirstItem,
@@ -1104,6 +1107,9 @@ export function LabelConsole({
   // Let go when the labeller clicks or selects in another point, or drives
   // the film a point on (`stepFilm`).
   const lastFlagPointId = useRef<string | null>(null);
+  // The list that jump was walking, amber or grey: a point answered or checked
+  // while it is still the one landed on goes on to the next in that list.
+  const flagWalk = useRef<FlagList | null>(null);
   // The stroke the last step landed on (`landOnStep`). Once its question is
   // answered and nothing is left to ask, the court lets go of the stroke;
   // a shot key pressed then is still about it (`keyShot`), not the serve.
@@ -3399,6 +3405,7 @@ export function LabelConsole({
     findGap,
     goToFlag: (pointId: string, list: FlagList = "score") => {
       lastFlagPointId.current = pointId;
+      flagWalk.current = list;
       findGap(pointId, { arm: true, list });
     },
     pullGamePoints,
@@ -3681,6 +3688,7 @@ export function LabelConsole({
     const active = document.activeElement as HTMLElement | null;
     if (active?.closest?.(JUMP_BLURS_SELECTOR)) active.blur();
     lastFlagPointId.current = pointId;
+    flagWalk.current = null;
     setErrorPromptClosed(true);
     setErrorsFinished(false);
     setAskedErrorPointId(pointId);
@@ -3700,6 +3708,25 @@ export function LabelConsole({
       ghosts,
     );
     if (film) playFilmWindow(film);
+  }
+
+  /**
+   * On to the next flag of the list being walked, once `pointId` is done with.
+   * False when it is not the point the walk landed on, or none is left.
+   */
+  function walkOnFrom(pointId: string): boolean {
+    const list = flagWalk.current;
+    if (list === null || lastFlagPointId.current !== pointId) return false;
+    const next = stepFlag(
+      flagStops[list].filter((stop) => stop.pointId !== pointId),
+      points,
+      pointId,
+      1,
+    );
+    if (!next) return false;
+    lastFlagPointId.current = next.pointId;
+    findGap(next.pointId, { arm: true, list });
+    return true;
   }
 
   /** The asked error answered: marked, and on to the next one still to mark. */
@@ -3753,6 +3780,8 @@ export function LabelConsole({
       const checks = expanded.checkedAt === null;
       void setChecked(expanded.id, checks);
       if (!checks) return;
+      // On a walk through the flags, the next one in the same list.
+      if (walkOnFrom(expanded.id)) return;
       // On to the next point, its first stroke in hand.
       const at = points.findIndex((p) => p.id === expanded.id);
       const next = points.slice(at + 1).find((p) => p.status !== "deleted");
@@ -3777,6 +3806,7 @@ export function LabelConsole({
       const flag = stepFlag(flagStops[kind], points, from, direction);
       if (!flag) return;
       lastFlagPointId.current = flag.pointId;
+      flagWalk.current = kind;
       findGap(flag.pointId, { arm: true, list: kind });
     };
     stepShot.current = (direction) => {
@@ -4148,7 +4178,11 @@ export function LabelConsole({
               s.pointId === slot.pointId &&
               s.afterShotId === slot.afterShotId,
           )?.key
-        : askedHint()?.dismissKey;
+        : (askedHint()?.dismissKey ??
+          // Else the "Missing?" row A would fill, whose No wears the key.
+          (liveMarks
+            ? missingShotAt(expanded, liveMarks, placement.shotId)?.key
+            : undefined));
       if (!key) {
         // Nothing asked on the point itself: the row between points Y takes.
         const row = slot || askedHint() ? null : acceptRow.current?.refuse;
@@ -4769,14 +4803,16 @@ export function LabelConsole({
   // rows (the optimistic apply, in the same commit as the click), the open
   // point's step is read again. Another question still open on the point
   // lands straight away (`landOnStep`: its stroke or slot, the court armed,
-  // its replay); nothing open stays on the corrected point, the court back
-  // on the whole point with no stroke selected — the next flagged point is
-  // `]`'s to reach, never the console's own. Never from a
+  // its replay); nothing open goes on to the next flag of the list being
+  // walked (`walkOnFrom`), and with none left stays on the corrected point,
+  // the court back on the whole point with no stroke selected. Never from a
   // refresh the labeller did not cause (`pendingAdvance` is null then),
   // never once they have selected something of their own (review mode off),
   // and never under a confirm or an open menu.
   const landOnStepRef = useRef(landOnStep);
   landOnStepRef.current = landOnStep;
+  const walkOnRef = useRef(walkOnFrom);
+  walkOnRef.current = walkOnFrom;
   useEffect(() => {
     const pending = pendingAdvance.current;
     if (!pending || !expanded || pending.pointId !== expanded.id) return;
@@ -4796,9 +4832,10 @@ export function LabelConsole({
       return;
     }
     if (verdict === "advance") landOnStepRef.current(expanded, step);
-    // Nothing left to ask on the point: the court lets go of the stroke the
-    // last answer placed (or moved on to) and shows the whole point.
-    else {
+    // Nothing left to ask on the point, nor in the list: the court lets go of
+    // the stroke the last answer placed (or moved on to) and shows the whole
+    // point.
+    else if (!walkOnRef.current(expanded.id)) {
       setArmedSlot(null);
       setPlacement(NO_PLACEMENT);
     }
