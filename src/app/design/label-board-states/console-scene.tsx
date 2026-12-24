@@ -14,7 +14,7 @@ import {
 import type { LabelMarks } from "@/lib/services/labels/marks";
 import type { LabelSession } from "@/lib/services/labels/session";
 import { FILM_URL } from "../admin-cleaning/console/film";
-import { UPLOAD, fixtureMatch } from "../labels/fixture";
+import { MATCH_SCORE, UPLOAD, fixtureMatch } from "../labels/fixture";
 
 /**
  * The real console on the made-up match, in each state an open match can be
@@ -66,7 +66,11 @@ export type ConsoleState = "working" | "ready" | "published" | "noVideo";
 const rightOf = (hitter: string | null, side: string | null) =>
   (hitter === "p1") === (side === "deuce");
 
-function buildSession(state: ConsoleState): {
+/** `scored`: the match has its entered score, which set 2 misses until fixed. */
+export function buildSession(
+  state: ConsoleState,
+  scored = false,
+): {
   session: LabelSession;
   marks: LabelMarks;
 } {
@@ -103,13 +107,22 @@ function buildSession(state: ConsoleState): {
     finalScore: null,
     videoEndsEarly: null,
     startScore: null,
-    matchScore: null,
+    matchScore: !scored
+      ? null
+      : clean
+        ? { player1: [6, 3], player2: [3, 6] }
+        : MATCH_SCORE,
     bestOf: 3,
     points: clean
-      ? points.map((p) => ({
+      ? points.map((p, i) => ({
           ...p,
           checkedAt: "2026-10-12T18:00:00Z",
-          errorKind: p.ending === "error" ? ("forced" as const) : null,
+          errorKind:
+            p.ending !== "error"
+              ? null
+              : i % 5 < 2
+                ? ("forced" as const)
+                : ("unforced" as const),
         }))
       : points,
   };
@@ -128,7 +141,7 @@ export function ConsoleScene({
   layout: "overview" | "black";
 }) {
   const [{ session, marks }] = useState(() => {
-    const built = buildSession(state);
+    const built = buildSession(state, layout === "overview");
     return viewer === "labeller"
       ? { ...built, session: labellerSession(built.session) }
       : built;
@@ -144,7 +157,9 @@ export function ConsoleScene({
       viewerKind={viewer}
       initialLayoutMode={layout}
       {...(first ? { initialExpandedPointId: first } : {})}
-      upload={UPLOAD}
+      upload={
+        session.matchScore ? { ...UPLOAD, score: session.matchScore } : UPLOAD
+      }
       onSaveShot={fail}
       onSavePoint={fail}
       operations={OPERATIONS}
@@ -233,31 +248,4 @@ export function RailStrip({
       ) : null}
     </div>
   );
-}
-
-/**
- * The overview header as proposed: one blue button, whichever step is next,
- * and the word Published wherever it says Complete. A mockup's edit of the
- * drawn page, once it is up.
- */
-export function OverviewHeaderEdits({ ready }: { ready: boolean }) {
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      const open = document.querySelector("[data-open-labelling]");
-      if (!open) return;
-      window.clearInterval(timer);
-      const publish = document.querySelector<HTMLElement>(
-        "[data-submit-review], [data-mark-complete]",
-      );
-      const word = document.querySelector("[data-session-complete]");
-      if (word) word.textContent = "Published";
-      if (publish && ready) {
-        publish.className = advButton("primary", "sm");
-        open.className = advButton("outline", "sm");
-        open.after(publish);
-      }
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [ready]);
-  return null;
 }

@@ -14,13 +14,7 @@ import { AssignedSessionsList } from "@/components/label/assigned-sessions-list"
 import { LabelBoard } from "@/components/label/label-board";
 import { LabelHeader } from "@/components/label/label-header";
 import { advButton } from "@/lib/ui/adv-button";
-import {
-  ConsoleScene,
-  Into,
-  OverviewHeaderEdits,
-  RAIL_HEADER,
-  RailStrip,
-} from "./console-scene";
+import { ConsoleScene, Into, RAIL_HEADER, RailStrip } from "./console-scene";
 import {
   ADMIN_BOARD,
   EMPTY_ADMIN,
@@ -39,6 +33,11 @@ import {
   ProposedAdminLanes,
   ProposedAdminList,
 } from "./proposed-admin";
+import {
+  ProposedOverview,
+  ProposedOverviewFilm,
+  type OverviewState,
+} from "./proposed-overview";
 import {
   MineCard,
   MinePublished,
@@ -151,10 +150,12 @@ const rail = (strip: ReactNode) => (
   </Into>
 );
 
-const overview = (state: "ready" | "published", edits = false) => (
+const overview = (
+  state: OverviewState,
+  viewer: "admin" | "labeller" = "admin",
+) => (
   <AdminPage>
-    <ConsoleScene state={state} viewer="admin" layout="overview" />
-    {edits ? <OverviewHeaderEdits ready={state === "ready"} /> : null}
+    <ConsoleScene state={state} viewer={viewer} layout="overview" />
   </AdminPage>
 );
 
@@ -347,10 +348,17 @@ const SCENES: Record<string, () => ReactNode> = {
       )}
     </>
   ),
+  "overview-working-today": () => overview("working"),
+  "overview-working-a": () => <ProposedOverview state="working" />,
+  "overview-working-b": () => <ProposedOverviewFilm state="working" />,
   "overview-ready-today": () => overview("ready"),
-  "overview-ready-next": () => overview("ready", true),
+  "overview-ready-a": () => <ProposedOverview state="ready" />,
   "overview-published-today": () => overview("published"),
-  "overview-published-next": () => overview("published", true),
+  "overview-published-a": () => <ProposedOverview state="published" />,
+  "overview-labeller-today": () => overview("working", "labeller"),
+  "overview-labeller-a": () => (
+    <ProposedOverview state="working" viewer="labeller" />
+  ),
 };
 
 export function LabelBoardStates({ scene }: { scene: string }) {
