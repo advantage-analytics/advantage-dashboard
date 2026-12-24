@@ -174,6 +174,16 @@ const SCENES: Record<string, () => ReactNode> = {
       <ProposedAdminLanes />
     </AdminPage>
   ),
+  "admin-assign": () => (
+    <AdminPage className="gap-8">
+      <ProposedAdminLanes assigning={ROWS.notStarted.jobId} />
+    </AdminPage>
+  ),
+  "admin-reassign": () => (
+    <AdminPage className="gap-8">
+      <ProposedAdminLanes assigning={ROWS.quiet.jobId} />
+    </AdminPage>
+  ),
   "admin-b": () => (
     <AdminPage className="gap-8">
       <ProposedAdminList />

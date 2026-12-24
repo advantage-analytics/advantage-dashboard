@@ -1,6 +1,12 @@
 "use client";
 
-import { Check, ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  MoreHorizontal,
+  UserPlus,
+} from "lucide-react";
 import { LabelsHeading } from "@/components/admin/labels/labels-board";
 import { UrgencyMark } from "@/components/admin/labels/urgency-mark";
 import {
@@ -11,10 +17,17 @@ import {
   ROW_GRID,
   laneCount,
 } from "@/components/label/label-board";
+import {
+  ChosenCheck,
+  FloatMenu,
+  FloatMenuDivider,
+} from "@/components/ui/float-menu";
+import { PersonAvatar } from "@/components/ui/person-avatar";
 import { noWorkText } from "@/components/admin/labels-board/label-job-row";
 import { agoText, labelPublishedText } from "@/lib/services/labels/queue";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
+import { FACES } from "./faces";
 import { NOW, ROWS, type StateRow } from "./fixture";
 
 /** The proposed admin board: one state line and one next step on every card. */
@@ -44,7 +57,7 @@ export function stateOf(row: StateRow): { state: string; detail: string } {
   if (row.publishedAt) {
     return {
       state: "Published",
-      detail: `${row.labellerName} · ${agoText(row.publishedAt, NOW)}`,
+      detail: agoText(row.publishedAt, NOW),
     };
   }
   if (row.sentBack) {
@@ -95,27 +108,154 @@ export function Bar({ resolved, total }: { resolved: number; total: number }) {
   );
 }
 
-function PersonPill({ name }: { name: string | null }) {
+const initialsOf = (name: string) =>
+  name
+    .split(" ")
+    .map((part) => part[0])
+    .join("");
+
+function Face({
+  id,
+  name,
+  className,
+}: {
+  id: string;
+  name: string;
+  className: string;
+}) {
   return (
-    <button
-      type="button"
-      aria-haspopup="menu"
-      className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border pr-2.5 pl-3 text-[12px] whitespace-nowrap",
-        name
-          ? "border-[var(--border-medium)] bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]"
-          : "border-[var(--border-medium)] bg-[var(--surface-card)] text-[var(--ink-700)]",
-      )}
-    >
-      {name ?? "Assign"}
-      <ChevronDown
-        className="size-3 text-[var(--ink-500)]"
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
-    </button>
+    <PersonAvatar
+      initials={initialsOf(name)}
+      photoUrl={FACES[id]}
+      className={className}
+    />
   );
 }
+
+/** Who the menu offers, whoever has the least on their plate first. */
+const TEAM = [
+  { id: "ana-duarte", name: "Ana Duarte", load: "Free" },
+  { id: "kofi-mensah", name: "Kofi Mensah", load: "Free" },
+  { id: "lena", name: "Lena Kovac", load: "1 match · no work in 3 days" },
+  { id: "maya-rao", name: "Maya Rao", load: "2 matches · 2.20 h" },
+  { id: "sam-ortiz", name: "Sam Ortiz", load: "2 matches · 2.28 h" },
+];
+
+const MENU_ROW =
+  "flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-element)] px-2.5 text-left hover:bg-[var(--surface-subtle)]";
+
+/** The labeller on a card: a picture and a name, and the menu to change it. */
+function PersonPill({
+  person,
+  open = false,
+  fixed = false,
+}: {
+  person: { id: string; name: string } | null;
+  /** Draw the menu open. */
+  open?: boolean;
+  /** Published: who did it, no longer a choice. */
+  fixed?: boolean;
+}) {
+  if (person && fixed) {
+    return (
+      <span className="inline-flex h-7 shrink-0 items-center gap-1.5 text-[12px] whitespace-nowrap text-[var(--ink-900)]">
+        <Face
+          id={person.id}
+          name={person.name}
+          className="size-5 text-[8px] ring-1 ring-[var(--border-hairline)]"
+        />
+        {person.name}
+      </span>
+    );
+  }
+  return (
+    <FloatMenu
+      open={open}
+      onOpenChange={() => {}}
+      onOpenAutoFocus={(event) => event.preventDefault()}
+      label="Assign to a labeller"
+      width={272}
+      trigger={
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          className={cn(
+            "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-medium)] text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)]",
+            person
+              ? "bg-[var(--surface-subtle)] pr-2.5 pl-[3px]"
+              : "bg-[var(--surface-card)] px-2.5",
+            open && "bg-[var(--surface-subtle)]",
+          )}
+        >
+          {person ? (
+            <Face
+              id={person.id}
+              name={person.name}
+              className="size-5 text-[8px]"
+            />
+          ) : (
+            <UserPlus
+              className="size-3.5 text-[var(--ink-700)]"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          )}
+          {person?.name ?? "Assign"}
+          {person ? (
+            <ChevronDown
+              className="size-3 text-[var(--ink-500)]"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+          ) : null}
+        </button>
+      }
+    >
+      {TEAM.map(({ id, name, load }) => (
+        <button
+          key={id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={person?.id === id}
+          className={cn(MENU_ROW, "h-[46px]")}
+        >
+          <Face
+            id={id}
+            name={name}
+            className="size-7 border border-[var(--border-hairline)] text-[10px]"
+          />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-[12px] font-medium text-[var(--ink-900)]">
+              {name}
+            </span>
+            <span className="truncate text-[11px] leading-[1.4] text-[var(--ink-600)] tabular-nums">
+              {load}
+            </span>
+          </span>
+          <ChosenCheck chosen={person?.id === id} />
+        </button>
+      ))}
+      {person ? (
+        <>
+          <FloatMenuDivider />
+          <button
+            type="button"
+            role="menuitem"
+            className={cn(MENU_ROW, "h-8 text-[12px] text-[var(--ink-900)]")}
+          >
+            Move back to To do
+          </button>
+        </>
+      ) : null}
+    </FloatMenu>
+  );
+}
+
+const personOf = (row: StateRow) =>
+  row.labellerId && row.labellerName
+    ? { id: row.labellerId, name: row.labellerName }
+    : null;
 
 const QUIET_ACTION =
   "text-[12px] font-medium text-[var(--ink-700)] hover:text-[var(--ink-900)]";
@@ -125,6 +265,7 @@ export function AdminCard({
   hovered = false,
   opening = false,
   justChecked = false,
+  assigning = false,
 }: {
   row: StateRow;
   /** Draw the hover state: the ⋯ that holds Remove from To do. */
@@ -133,6 +274,8 @@ export function AdminCard({
   opening?: boolean;
   /** Just passed: stays a moment with Undo. */
   justChecked?: boolean;
+  /** Draw the Assign menu open. */
+  assigning?: boolean;
 }) {
   const lane = laneOf(row);
   const { state, detail } = stateOf(row);
@@ -222,7 +365,11 @@ export function AdminCard({
             />
           </button>
         ) : null}
-        {lane === "toCheck" ? null : <PersonPill name={row.labellerName} />}
+        <PersonPill
+          person={personOf(row)}
+          open={assigning}
+          fixed={lane === "toCheck"}
+        />
       </div>
 
       {row.sentBack ? (
@@ -248,7 +395,12 @@ export function AdminCard({
 const LEDE =
   "2 published matches to check. 1 match is overdue with nobody on it. 1 has had no work in 3 days.";
 
-export function ProposedAdminLanes() {
+export function ProposedAdminLanes({
+  assigning,
+}: {
+  /** The `jobId` of the card whose Assign menu is open. */
+  assigning?: string;
+}) {
   const lanes = [
     { title: "To do", rows: [ROWS.overdue, ROWS.notStarted, ROWS.handedBack] },
     {
@@ -276,7 +428,11 @@ export function ProposedAdminLanes() {
           >
             <div className="flex flex-col gap-1">
               {rows.map((row) => (
-                <AdminCard key={row.jobId} row={row} />
+                <AdminCard
+                  key={row.jobId}
+                  row={row}
+                  assigning={row.jobId === assigning}
+                />
               ))}
             </div>
             {i === 2 ? (
@@ -377,7 +533,7 @@ export function ProposedAdminList() {
                     row.publishedAt ? (
                       check
                     ) : (
-                      <PersonPill name={row.labellerName} />
+                      <PersonPill person={personOf(row)} />
                     )
                   }
                 />
