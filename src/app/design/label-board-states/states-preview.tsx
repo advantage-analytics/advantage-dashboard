@@ -381,8 +381,11 @@ const SCENES: Record<string, () => ReactNode> = {
       (
         [
           "working",
+          "long",
+          "edit",
           "published",
           "labeller",
+          "labeller-edit",
           "labeller-ready",
           "labeller-sent",
         ] as const

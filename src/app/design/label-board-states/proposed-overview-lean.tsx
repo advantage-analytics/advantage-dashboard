@@ -59,6 +59,13 @@ export const offText = (r: Reading) =>
 
 /** A set's games in the order they were played, one small block each. */
 export function GameStrip({ r, tall }: { r: Reading; tall?: boolean }) {
+  // Every set is cut to the longest one's columns, so a game is the same width
+  // in a 6–3 set as in a 7–6 beside it, and a longer set reads as longer.
+  const longest = Math.max(
+    ...r.sets.map(
+      (set) => r.cells.filter((c) => c.band.setNumber === set.setNumber).length,
+    ),
+  );
   return (
     <div className="flex flex-col gap-3">
       {r.sets.map((set) => (
@@ -66,14 +73,19 @@ export function GameStrip({ r, tall }: { r: Reading; tall?: boolean }) {
           <span className="w-9 shrink-0 text-[12px] text-[var(--ink-600)]">
             Set {set.setNumber}
           </span>
-          <div className="flex min-w-0 flex-1 gap-1">
+          <div
+            className="grid min-w-0 flex-1 gap-1"
+            style={{
+              gridTemplateColumns: `repeat(${longest}, minmax(0, 1fr))`,
+            }}
+          >
             {r.cells
               .filter((c) => c.band.setNumber === set.setNumber)
               .map((c) => (
                 <span
                   key={c.band.gameNumber}
                   className={cn(
-                    "flex-1 rounded-[4px]",
+                    "rounded-[4px]",
                     tall ? "h-8" : "h-5",
                     TILE[toneOf(c)],
                   )}
@@ -373,15 +385,19 @@ const DETAIL_GROUPS = [
  * The upload, in the same panel: Back returns to the match. A value with an
  * arrow changes in place and saves at once; the rest is only read.
  */
-function UploadPanel({
+type OpenMenu = { label: string; options: string[] };
+
+/** Everything entered at upload, each value with its own menu behind it. */
+export function MatchFields({
   r,
-  title,
   openMenu,
+  wide,
 }: {
   r: Reading;
-  title: string;
   /** The value whose menu is drawn open, with its choices. */
-  openMenu?: { label: string; options: string[] };
+  openMenu?: OpenMenu;
+  /** Two columns, where there is room for them. */
+  wide?: boolean;
 }) {
   const facts = uploadFacts(r);
   const far = farSideOf(r.upload) ?? "p2";
@@ -410,6 +426,116 @@ function UploadPanel({
       : []),
     ...DETAIL_GROUPS.map((labels) => labels.flatMap(pick)),
   ];
+  const groupOf = (group: (typeof groups)[number]) => (
+    <dl
+      key={group[0][0]}
+      className="flex flex-col border-t border-[var(--border-card)] py-2"
+    >
+      {group.map(([label, value, edit]) => (
+        <div
+          key={label}
+          className="relative flex h-8 items-center justify-between gap-4 text-[13px]"
+        >
+          <dt className="shrink-0 text-[var(--ink-600)]">{label}</dt>
+          <dd className="flex min-w-0 items-center gap-1.5 text-[var(--ink-900)] tabular-nums">
+            <span className="truncate">{value}</span>
+            {/* The arrow's room is kept, so read and editable values line up. */}
+            <span className="size-3 shrink-0">
+              {edit ? (
+                <ChevronDown
+                  className="size-3 text-[var(--ink-400)]"
+                  strokeWidth={1.8}
+                  aria-hidden
+                />
+              ) : null}
+            </span>
+          </dd>
+          {openMenu?.label === label ? (
+            <div
+              role="menu"
+              className="absolute top-8 right-0 z-10 flex w-40 flex-col rounded-[var(--radius-dropdown)] border border-[var(--border-card)] bg-[var(--surface-card)] p-1 shadow-[var(--shadow-dropdown)]"
+            >
+              {openMenu.options.map((option) => (
+                <span
+                  key={option}
+                  role="menuitemradio"
+                  aria-checked={option === value}
+                  className="flex h-8 items-center justify-between rounded-[6px] px-2.5"
+                >
+                  {option}
+                  {option === value ? (
+                    <Check
+                      className="size-3.5 text-[var(--blue)]"
+                      strokeWidth={2}
+                      aria-hidden
+                    />
+                  ) : null}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ))}
+    </dl>
+  );
+  const ends = (
+    <div className="flex gap-4 pb-4">
+      <FilmStill className="block w-[176px] shrink-0 rounded-[var(--radius-element)]" />
+      <div className="flex min-w-0 flex-1 flex-col justify-between">
+        {(
+          [
+            ["Far end", far],
+            ["Near end", near],
+          ] as const
+        ).map(([end, side]) => (
+          <p key={end} className="flex justify-between gap-3 text-[13px]">
+            <span className="shrink-0 text-[var(--ink-600)]">{end}</span>
+            <span className="truncate text-[var(--ink-900)]">
+              {r.names[side]}
+            </span>
+          </p>
+        ))}
+        <button
+          type="button"
+          className={cn(advButton("outline", "sm"), "w-full")}
+        >
+          <ArrowUpDown className="size-3.5" strokeWidth={1.6} aria-hidden />
+          Switch players
+        </button>
+      </div>
+    </div>
+  );
+  if (!wide) {
+    return (
+      <div className="flex flex-col">
+        {ends}
+        {groups.map(groupOf)}
+      </div>
+    );
+  }
+  const half = r.viewer === "admin" ? 2 : 1;
+  return (
+    <div className="grid grid-cols-2 items-start gap-x-10">
+      <div className="flex flex-col">
+        {ends}
+        {groups.slice(0, half).map(groupOf)}
+      </div>
+      <div className="-mt-px flex flex-col [&>dl:first-child]:border-t-0 [&>dl:first-child]:pt-0">
+        {groups.slice(half).map(groupOf)}
+      </div>
+    </div>
+  );
+}
+
+export function UploadPanel({
+  r,
+  title,
+  openMenu,
+}: {
+  r: Reading;
+  title: string;
+  openMenu?: OpenMenu;
+}) {
   return (
     <aside
       aria-label="Upload details"
@@ -424,7 +550,7 @@ function UploadPanel({
           <ArrowLeft className="size-4" strokeWidth={1.6} aria-hidden />
         </button>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 className="text-title">Upload details</h2>
+          <h2 className="text-title">Match details</h2>
           <p className="truncate text-[12px] text-[var(--ink-600)]">{title}</p>
         </div>
         <button
@@ -435,83 +561,9 @@ function UploadPanel({
           <X className="size-4" strokeWidth={1.6} aria-hidden />
         </button>
       </div>
-      <div className="flex gap-4 px-6 pb-4">
-        <FilmStill className="block w-[176px] shrink-0 rounded-[var(--radius-element)]" />
-        <div className="flex min-w-0 flex-1 flex-col justify-between">
-          {(
-            [
-              ["Far end", far],
-              ["Near end", near],
-            ] as const
-          ).map(([end, side]) => (
-            <p key={end} className="flex justify-between gap-3 text-[13px]">
-              <span className="shrink-0 text-[var(--ink-600)]">{end}</span>
-              <span className="truncate text-[var(--ink-900)]">
-                {r.names[side]}
-              </span>
-            </p>
-          ))}
-          <button
-            type="button"
-            className={cn(advButton("outline", "sm"), "w-full")}
-          >
-            <ArrowUpDown className="size-3.5" strokeWidth={1.6} aria-hidden />
-            Switch players
-          </button>
-        </div>
+      <div className="px-6">
+        <MatchFields r={r} openMenu={openMenu} />
       </div>
-      {groups.map((group) => (
-        <dl
-          key={group[0][0]}
-          className="mx-6 flex flex-col border-t border-[var(--border-card)] py-2"
-        >
-          {group.map(([label, value, edit]) => (
-            <div
-              key={label}
-              className="relative flex h-8 items-center justify-between gap-4 text-[13px]"
-            >
-              <dt className="shrink-0 text-[var(--ink-600)]">{label}</dt>
-              <dd className="flex min-w-0 items-center gap-1.5 text-[var(--ink-900)] tabular-nums">
-                <span className="truncate">{value}</span>
-                {/* The arrow's room is kept, so read and editable values line up. */}
-                <span className="size-3 shrink-0">
-                  {edit ? (
-                    <ChevronDown
-                      className="size-3 text-[var(--ink-400)]"
-                      strokeWidth={1.8}
-                      aria-hidden
-                    />
-                  ) : null}
-                </span>
-              </dd>
-              {openMenu?.label === label ? (
-                <div
-                  role="menu"
-                  className="absolute top-8 right-0 z-10 flex w-40 flex-col rounded-[var(--radius-dropdown)] border border-[var(--border-card)] bg-[var(--surface-card)] p-1 shadow-[var(--shadow-dropdown)]"
-                >
-                  {openMenu.options.map((option) => (
-                    <span
-                      key={option}
-                      role="menuitemradio"
-                      aria-checked={option === value}
-                      className="flex h-8 items-center justify-between rounded-[6px] px-2.5"
-                    >
-                      {option}
-                      {option === value ? (
-                        <Check
-                          className="size-3.5 text-[var(--blue)]"
-                          strokeWidth={2}
-                          aria-hidden
-                        />
-                      ) : null}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ))}
-        </dl>
-      ))}
     </aside>
   );
 }
