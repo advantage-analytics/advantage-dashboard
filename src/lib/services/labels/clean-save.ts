@@ -20,7 +20,10 @@ import { pointPlace } from "./point-place";
 import type { AdminClient } from "@/lib/supabase/admin";
 import { capitalize } from "@/lib/utils";
 import {
+  GAME_SETTLED_FLAG,
   HAND_LABELLED_FLAG,
+  LET_REPLAYED_FLAG,
+  OFF_VIDEO_FLAG,
   SELF_CLEANED_FLAG,
   SELF_EDITED_FLAG,
 } from "@/lib/services/splitstep/derivation/flags";
@@ -32,6 +35,7 @@ import {
   pointInsertRow,
   type AppliedPointRow,
   type AppliedShotRow,
+  isLetPointRow,
 } from "./apply";
 import {
   backupObjectKey,
@@ -46,6 +50,7 @@ import {
 } from "./apply-session";
 import { countsFromFirstPoint } from "./score";
 import type { LabelPoint, LabelStartScore } from "./session";
+import { GAME_RIGHT_KEY } from "./suggestions";
 
 type Row = Record<string, unknown>;
 
@@ -174,8 +179,8 @@ export interface CleanSavePlan {
   /** Points whose facts changed, were added, or were removed. */
   changed: number;
   /**
-   * Something a statistic reads was written: any column but a flag, or a
-   * shot. False for a save that only ticks points as checked, which rebuilds
+   * Something a statistic reads was written: any column but a flag, a let's
+   * own flag, or a shot. False for a save that only ticks points as checked, which rebuilds
    * nothing and asks for no new summary.
    */
   moved: boolean;
@@ -282,6 +287,12 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     // Built both times: only what the cleaning moved. Not built before (it
     // had no winner, say) and built now: the whole reading is new.
     const moved = diff(POINT_COLUMNS, was.points.get(id) ?? stored, point);
+    // Its strokes are gone because they can't be seen, not because it was
+    // played somewhere else: the row still opens the film where it was.
+    if (point.flags.includes(OFF_VIDEO_FLAG)) {
+      delete moved.video_time;
+      delete moved.duration;
+    }
     if (Object.keys(moved).length > 0) {
       Object.assign(patch(id), moved);
       if (OWN_COLUMNS.some((column) => column in moved)) touched.add(id);
@@ -301,6 +312,19 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       if (row.checkedAt === null && beforeRow.get(id)?.ending == null) {
         touched.add(id);
       }
+    }
+    // The analysis cannot tell an ace from a return that missed, so it stores
+    // every serve with no shot after it as a service winner; both readings
+    // above call it an ace. Only a tick settles it: over 24 labelled matches
+    // an analyst agreed on 38 of 117 (2026-12-23), and found a return the
+    // analysis had missed on 34 more.
+    if (
+      stored.result_type === "Service Winner" &&
+      point.result_type === "Ace" &&
+      row != null &&
+      row.checkedAt !== null
+    ) {
+      patch(id).result_type = point.result_type;
     }
   }
 
@@ -434,7 +458,11 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     scored = true,
     ended = true,
   ) => {
-    const flags = flagsOf(stored);
+    // Over what this save has already written: the first point left can open
+    // a game just said to be right.
+    const flags =
+      (patches.get(stored.id as string)?.flags as string[] | undefined) ??
+      flagsOf(stored);
     const next = [
       ...flags.filter(
         (flag) =>
@@ -489,6 +517,41 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     reflag(stored, add, scored, ending != null);
   }
 
+  // "This game is right": on whichever point opens it now.
+  const settles = new Set(
+    input.after
+      .filter((p) => p.status !== "deleted")
+      .filter((p) => p.dismissed.includes(GAME_RIGHT_KEY))
+      .map((p) => p.id),
+  );
+  const flagged = (id: string, flag: string, on: boolean) => {
+    const flags = (patches.get(id)?.flags as string[]) ?? [
+      ...flagsOf(storedPoint.get(id)!),
+    ];
+    if (flags.includes(flag) === on) return false;
+    patch(id).flags = on ? [...flags, flag] : flags.filter((f) => f !== flag);
+    return true;
+  };
+  for (const id of storedPoint.keys()) {
+    if (deleting.has(id) || !afterRow.has(id)) continue;
+    flagged(id, GAME_SETTLED_FLAG, settles.has(id));
+    const built = now.points.get(id);
+    if (built && touched.has(id)) {
+      flagged(id, OFF_VIDEO_FLAG, built.flags.includes(OFF_VIDEO_FLAG));
+    }
+  }
+
+  // A stored point called a replayed let counts as nothing only by its flag
+  // (let-points.ts): "Let" alone was still a point its server won. Read from
+  // what is stored, so one saved without the flag gains it on the next save.
+  let letsMoved = false;
+  for (const point of builtAfter.points) {
+    const stored = storedPoint.get(point.labelPointId);
+    if (!stored) continue;
+    const isLet = isLetPointRow(point);
+    if (flagged(point.labelPointId, LET_REPLAYED_FLAG, isLet)) letsMoved = true;
+  }
+
   const insertRows = [...insertPoints].map(([id, point]) => ({
     id,
     ...pointInsertRow(matchId, point),
@@ -498,6 +561,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       ...point.flags.filter((flag) => flag !== HAND_LABELLED_FLAG),
       SELF_EDITED_FLAG,
       ...(checked.has(point.labelPointId) ? [SELF_CLEANED_FLAG] : []),
+      ...(settles.has(point.labelPointId) ? [GAME_SETTLED_FLAG] : []),
     ],
   }));
   cleaned += insertRows.filter((row) =>
@@ -526,6 +590,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     cleaned,
     changed: facts,
     moved:
+      letsMoved ||
       insertRows.length > 0 ||
       deletePoints.length > 0 ||
       insertShots.length > 0 ||
@@ -873,7 +938,11 @@ export async function undoCleanSave(params: {
     !scoringStands &&
     !now.points.some((p) =>
       flagsOf(p).some(
-        (flag) => flag === SELF_CLEANED_FLAG || flag === SELF_EDITED_FLAG,
+        (flag) =>
+          flag === SELF_CLEANED_FLAG ||
+          flag === SELF_EDITED_FLAG ||
+          // A save that only said a game is right marks nothing else.
+          flag === GAME_SETTLED_FLAG,
       ),
     )
   ) {

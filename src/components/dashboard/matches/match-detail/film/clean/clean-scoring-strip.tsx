@@ -58,7 +58,7 @@ export function CleanScoringStrip({
       <span className="min-w-0 flex-1">
         {changed
           ? scoringWords(adScoring, changed.moved)
-          : "Points go on after 40–40. Played with ad?"}
+          : "Points go on after 40–40. Ad scoring?"}
       </span>
       {changed ? (
         <button type="button" className={ANSWER} onClick={onUndo}>
@@ -71,7 +71,7 @@ export function CleanScoringStrip({
             className={ANSWER}
             onClick={() => onAnswer(true)}
           >
-            Yes, ad scoring
+            Yes
           </button>
           <button
             type="button"

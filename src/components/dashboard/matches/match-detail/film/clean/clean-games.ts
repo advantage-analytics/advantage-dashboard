@@ -16,11 +16,17 @@
  */
 
 import { gameOverflow } from "@/lib/services/labels/game-shift";
-import { gameKey, type LabelGameBand } from "@/lib/services/labels/score";
+import type { BandQuestion } from "@/lib/services/labels/overflow-questions";
+import {
+  gameKey,
+  isCountedPoint,
+  type LabelGameBand,
+} from "@/lib/services/labels/score";
 import { isNonPointEnding } from "@/lib/services/labels/session";
 import type {
   LabelPoint,
   LabelSide,
+  LabelStartScore,
   MatchScore,
 } from "@/lib/services/labels/session";
 import {
@@ -29,7 +35,7 @@ import {
   scoreMismatch,
   type LabelScoreMismatch,
 } from "@/lib/services/labels/set-scores";
-import { hintDismissKey } from "@/lib/services/labels/suggestions";
+import { GAME_RIGHT_KEY } from "@/lib/services/labels/suggestions";
 
 import type { CleanSession } from "./use-clean-session";
 
@@ -39,7 +45,7 @@ export type CleanGamesInput = Pick<
 >;
 
 /** "It's right", on the game's first point. */
-export const GAME_RIGHT_KEY = hintDismissKey("game_right");
+export { GAME_RIGHT_KEY };
 
 interface GameRef {
   /** `gameKey`. */
@@ -53,8 +59,15 @@ interface GameRef {
 
 export interface GameIssue extends GameRef {
   kind: "short" | "over";
-  /** On its header: "Not finished at 40–30", "2 points too many". */
+  /** On its header: "Not finished at 40–30", "2 points past 40–Game". */
   text: string;
+  /** Where its flag goes, when not to `pointId`: the point that won it early. */
+  lookId?: string;
+  /**
+   * The score each point past the game's end starts from, "40-Game", by point.
+   * The list prints it over the score the video showed, which played on.
+   */
+  past?: ReadonlyMap<string, string>;
   /** In the bar, where it stands alone: "Game 10 isn’t finished". */
   sentence: string;
 }
@@ -109,7 +122,7 @@ export function gameGuide(
   const over = new Map(
     gameOverflow(unlocked(rows), adScoring, null, startScore).map((g) => [
       gameKey(g),
-      g.leftovers.filter((p) => !isNonPointEnding(p.ending)).length,
+      g.leftovers.filter((p) => !isNonPointEnding(p.ending)),
     ]),
   );
   const issues = scores.games.flatMap((band, i): GameIssue[] => {
@@ -118,14 +131,31 @@ export function gameGuide(
     const first = byGame.get(ref.key)![0];
     if (first.dismissed.includes(GAME_RIGHT_KEY)) return [];
     const extra = over.get(ref.key);
-    if (extra) {
-      const points = `${extra} ${extra === 1 ? "point" : "points"} too many`;
+    if (extra && extra.length > 0) {
+      const n = extra.length;
+      const points = `${n} ${n === 1 ? "point" : "points"}`;
+      const past = new Map(
+        extra.flatMap((p) => {
+          const score = scores.points.get(p.id)?.scoreBefore;
+          return score?.includes("Game")
+            ? [[p.id, score.replace("–", "-")] as const]
+            : [];
+        }),
+      );
+      const end = scores.points.get(extra[0].id)?.scoreBefore;
+      const wonAt = byGame
+        .get(ref.key)!
+        .findLast(
+          (p) => p.pointIndex < extra[0].pointIndex && isCountedPoint(p),
+        );
       return [
         {
           ...ref,
           kind: "over",
-          text: points,
-          sentence: `Game ${band.gameInSet} has ${points}`,
+          lookId: wonAt?.id,
+          past,
+          text: past.size > 0 ? `${points} past ${end}` : `${points} too many`,
+          sentence: `Game ${band.gameInSet} has ${points} too many`,
         },
       ];
     }
@@ -186,6 +216,21 @@ export function gameGuide(
     },
     mismatch: null,
   };
+}
+
+/**
+ * The header questions worth asking: a game that already adds up does not ask
+ * for the points left over in the game before it. Moving them in would only
+ * break it; the wrong winner is in that game.
+ */
+export function neededMoves(
+  asked: ReadonlyMap<string, BandQuestion>,
+  games: readonly LabelGameBand[],
+): Map<string, BandQuestion> {
+  const whole = new Set(
+    games.filter((g) => g.outcome.kind === "decided").map((g) => gameKey(g)),
+  );
+  return new Map([...asked].filter(([key]) => !whole.has(key)));
 }
 
 /** The rows as if no game's start had been dragged into place. */

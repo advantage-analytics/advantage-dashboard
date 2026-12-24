@@ -174,11 +174,14 @@ export function ChartReadoutBody({
 
       {rows.length > 0 && (
         // One grid for every row, so details and values line up in columns
-        // whatever the names' lengths; each row is `contents`.
+        // whatever the names' lengths; each row is `contents`. The last two are
+        // `max-content`, not `auto`: the box hangs from a zero-width anchor, and
+        // there an `auto` column shrinks to its cell's `min-w`, so a value wider
+        // than that ("Games 4–5") ran out of the box.
         <span
           className={cn(
             LINE,
-            "mt-[5px] grid grid-cols-[8px_1fr_auto_auto] items-center",
+            "mt-[5px] grid grid-cols-[8px_1fr_max-content_max-content] items-center",
           )}
         >
           {rows.map((row) => (
@@ -193,12 +196,16 @@ export function ChartReadoutBody({
               <span className={row.side ? "pl-[7px]" : "col-span-2"}>
                 {row.name}
               </span>
-              <span className="pl-5 text-right text-[var(--on-dark)]">
-                {row.detail}
-              </span>
+              {row.detail && (
+                <span className="pl-5 text-right text-[var(--on-dark)]">
+                  {row.detail}
+                </span>
+              )}
               <span
                 className={cn(
-                  "min-w-[38px] pl-2 text-right",
+                  "min-w-[38px] text-right",
+                  // With no detail beside it, the value takes that column too.
+                  row.detail ? "pl-2" : "col-span-2 pl-5",
                   !row.muted && "font-medium",
                 )}
               >

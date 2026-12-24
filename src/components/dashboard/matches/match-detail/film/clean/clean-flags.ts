@@ -28,6 +28,8 @@ import {
   checkQuestion,
   endingCheck,
   playedOffVideo,
+  VOLLEY_QUESTION,
+  volleyCheck,
   type VendorCalls,
 } from "./clean-checks";
 import type { LabelMarks } from "@/lib/services/labels/marks";
@@ -141,10 +143,23 @@ export function cleanFlagStops(
         ]
       : [];
   });
+  // Last: it is about one shot's type, never who won the point.
+  const volleys = rows.flatMap((p) =>
+    p.status !== "deleted" && !answered(p.id) && volleyCheck(p)
+      ? [
+          {
+            pointId: p.id,
+            pointNumber: p.pointIndex + 1,
+            label: VOLLEY_QUESTION,
+          },
+        ]
+      : [],
+  );
   return [
     ...endings,
     ...openFlags(rows, marks).filter((f) => !f.data && !answered(f.pointId)),
     ...slots,
+    ...volleys,
   ];
 }
 

@@ -13,6 +13,10 @@ import {
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { formatClock } from "@/components/dashboard/matches/match-detail/format-clock";
+import {
+  finishedMatchWinner,
+  pointTitle,
+} from "@/components/dashboard/matches/match-detail/point-title";
 import { PlaceholderMomentum } from "@/components/dashboard/shared/placeholder-momentum";
 import {
   LegendDash,
@@ -59,10 +63,11 @@ import { cn } from "@/lib/utils";
  * point in the Video tab (`actions.watchPoint`) — hovering alone never moves
  * the video. Without one the markup is exactly the read-only chart.
  *
- * Each break line is a target of its own: a 24px-wide strip over it opens the
- * break's readout on hover and — with a video — clicks through to the point
- * that broke serve. The readout is the page's one readout (`ChartReadout`), hung
- * ABOVE the plot so it never covers the series.
+ * Under a mouse a break is one more nearest point, so it never hides its
+ * neighbours. For a finger or the keyboard each break line is a target of its
+ * own: a strip over it opens the break's readout and — with a video — clicks
+ * through to the point that broke serve. The readout is the page's one readout
+ * (`ChartReadout`), hung ABOVE the plot so it never covers the series.
  *
  * On touch the same readout answers a finger: a tap or a horizontal drag over
  * the plot selects the nearest point (the plot is `pan-y`, so a vertical swipe
@@ -89,8 +94,14 @@ const BREAK_DASH = `${BREAK_DASH_ON} ${BREAK_DASH_OFF}`;
  */
 const BREAK_STROKE = "var(--ink-400)";
 
-/** Width of each break line's hover/click strip, in px. */
-const BREAK_HIT_W = 24;
+/**
+ * Each break line's strip: finger-wide on touch and under keyboard focus. A
+ * mouse passes through it to the plot, which picks the nearest point: a long
+ * match puts a point every 2–3px, so a strip of any useful width would take
+ * the points beside the break.
+ */
+const BREAK_HIT_CLASS =
+  "pointer-events-none w-1 pointer-coarse:pointer-events-auto pointer-coarse:w-6 focus-visible:w-6";
 
 const EASE_CHART = [0.2, 0, 0.4, 1] as const;
 
@@ -156,7 +167,7 @@ function detectBreakIndices(points: MatchPoint[]): number[] {
 }
 
 export function PerformanceTrackerChart() {
-  const { points } = useMatchData();
+  const { match, points } = useMatchData();
   const { meta, actions } = useMatchReport();
   const sides = useMatchSides();
   const shouldReduceMotion = useReducedMotion();
@@ -204,7 +215,7 @@ export function PerformanceTrackerChart() {
   }, [points, youIsPlayer1]);
 
   // Points that ended a game the server lost, as indices into the series:
-  // the dashed break lines, and the readout's "Break of serve" line (a Set
+  // the dashed break lines, and the readout's "broke serve" title (a Set
   // keeps that lookup O(1)).
   const breakIndices = useMemo(() => detectBreakIndices(points), [points]);
   const breakIndexSet = useMemo(() => new Set(breakIndices), [breakIndices]);
@@ -326,7 +337,9 @@ export function PerformanceTrackerChart() {
 
   const hoverIndex = open && target ? target.index : null;
   const hoverCoord = hoverIndex === null ? null : geometry.coords[hoverIndex];
-  const hoveredBreak = open && target?.kind === "break" ? target.index : null;
+  // The break the readout names, reached through its strip or along the series.
+  const hoveredBreak =
+    hoverIndex !== null && breakIndexSet.has(hoverIndex) ? hoverIndex : null;
 
   // The readout's point. Read from `target`, not the open flag, so the text
   // holds while the box fades out.
@@ -335,41 +348,29 @@ export function PerformanceTrackerChart() {
   const readoutDiff = readoutIndex === null ? 0 : samples[readoutIndex].diff;
   const readoutX = readoutIndex === null ? 0 : geometry.coords[readoutIndex][0];
 
-  // Event line, in the spec's precedence: a break of serve outranks the point
-  // flags, then match/set/break point, then the bare point number. `place` is
-  // where the point sits, less whatever the title already says.
-  const describePoint = (point: MatchPoint, index: number) => {
-    const { setNumber, pointNumber } = point;
-    if (breakIndexSet.has(index)) {
-      return {
-        title: `Break of serve · Set ${setNumber}`,
-        place: `Point ${pointNumber}`,
-      };
-    }
-    const flag = point.isMatchPoint
-      ? "Match point"
-      : point.isSetPoint
-        ? "Set point"
-        : point.isBreakPoint
-          ? "Break point"
-          : null;
-    return flag
-      ? { title: flag, place: `Set ${setNumber}, point ${pointNumber}` }
-      : { title: `Point ${pointNumber}`, place: `Set ${setNumber}` };
-  };
-  const event =
+  // Title: who won the point, named by `sides` (never player order).
+  const title =
     readoutPoint && readoutIndex !== null
-      ? describePoint(readoutPoint, readoutIndex)
-      : null;
+      ? pointTitle(
+          points,
+          readoutIndex,
+          readoutPoint.wonByPlayer1 === youIsPlayer1 ? youName : oppName,
+          breakIndexSet.has(readoutIndex),
+          finishedMatchWinner(match),
+        )
+      : "";
 
   // Who leads this point's set, oriented by `sides` (never player order).
   const leadRow: ReadoutRow =
     readoutDiff === 0
-      ? { name: "Level" }
+      ? { name: "Level on points" }
       : {
           side: readoutDiff > 0 ? "you" : "opp",
           name: `${readoutDiff > 0 ? youName : oppName} ahead`,
-          value: `+${Math.abs(readoutDiff)}`,
+          value:
+            Math.abs(readoutDiff) === 1
+              ? "1 point"
+              : `${Math.abs(readoutDiff)} points`,
         };
   // The games, ONLY where the column is real (flags-doc #9): a derived match
   // carries the coerced "0-0", and a point the score stream never read
@@ -380,8 +381,9 @@ export function PerformanceTrackerChart() {
     showScores && readoutPoint
       ? gamesYouFirst(readoutPoint, youIsPlayer1)
       : null;
-  const placeRow: ReadoutRow | null = event && {
-    name: event.place,
+  // The point first: its number counts across the match, not within the set.
+  const placeRow: ReadoutRow | null = readoutPoint && {
+    name: `Point ${readoutPoint.pointNumber}, set ${readoutPoint.setNumber}`,
     value: games ? `Games ${games}` : undefined,
     muted: true,
   };
@@ -653,11 +655,11 @@ export function PerformanceTrackerChart() {
           const hitProps = {
             className: cn(
               "absolute inset-y-0 z-[4] -translate-x-1/2 rounded-[var(--radius-button)] border-0 bg-transparent p-0",
+              BREAK_HIT_CLASS,
               breakWatchId && "cursor-pointer",
             ),
             style: {
               left: `${(geometry.coords[i][0] / CHART_W) * 100}%`,
-              width: BREAK_HIT_W,
             },
             onMouseEnter: () => {
               setTarget({ kind: "break", index: i });
@@ -712,7 +714,7 @@ export function PerformanceTrackerChart() {
             open={open && readoutPoint !== null}
             align={readoutAlign((readoutX / CHART_W) * 100)}
             offset={8}
-            title={event?.title ?? ""}
+            title={title}
             aside={clock}
             rows={placeRow ? [leadRow, placeRow] : []}
             footer={watchFooter(readoutWatchable ? 1 : 0)}

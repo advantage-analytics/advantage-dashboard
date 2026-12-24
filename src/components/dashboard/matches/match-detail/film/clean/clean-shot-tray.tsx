@@ -109,7 +109,7 @@ export function CleanShotTray({
       role="group"
       aria-label={`Shot ${number} actions`}
       onClick={(event) => event.stopPropagation()}
-      className="flex h-9 min-w-0 flex-nowrap items-center gap-0.5 bg-white/[0.12] pr-2 pl-9 shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]"
+      className="flex h-9 min-w-0 flex-nowrap items-center gap-0.5 bg-white/[0.12] pr-2 pl-[26px] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]"
     >
       {left.map(button)}
       <span aria-hidden="true" className="min-w-0 flex-1" />

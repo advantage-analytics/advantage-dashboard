@@ -1,3 +1,4 @@
+import { recordCheckMinute } from "./check-minute-actions";
 import { loadCleanCompare, loadVendorCalls } from "./clean-compare-actions";
 import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
 import {
@@ -586,6 +587,7 @@ export default async function MatchDetailPage({
           // Done saves the cleaning: admins only (the action checks).
           saveCleanMatch={mayClean ? saveCleanMatch : undefined}
           undoCleanMatch={mayClean ? undoCleanMatch : undefined}
+          recordCheckMinute={mayClean ? recordCheckMinute : undefined}
           unit={unit}
         >
           {/* Flag a point: the Video view's flag opens the Verified
