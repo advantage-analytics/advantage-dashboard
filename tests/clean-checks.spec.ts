@@ -332,8 +332,8 @@ test("the open point asks it, and its answers are the two volleys", () => {
   )!;
   expect(hint).toMatchObject({ afterShotId: "v3", dismissKey: "volley:v3" });
   expect(answersOf(hint).map((a) => [a.words, a.letter])).toEqual([
-    ["Forehand", "F"],
-    ["Backhand", "B"],
+    ["Forehand volley", "F"],
+    ["Backhand volley", "B"],
   ]);
   expect(hint.actions.map((a) => a.label)).toEqual([
     "Forehand volley",

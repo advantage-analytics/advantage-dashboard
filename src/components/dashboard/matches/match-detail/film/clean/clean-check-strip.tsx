@@ -14,7 +14,8 @@ const ACTION =
 /**
  * Check match, under the list's header: what a check did that its row alone
  * does not say. The point just ticked went to the other player, off its own
- * shots; or points checked earlier had no ending, and have one now. One line,
+ * shots; a serve called a let took in the point it was played again as; or
+ * points checked earlier had no ending, and have one now. One line,
  * gone with the next edit. A refusal's words come first.
  */
 export function CleanCheckStrip({
@@ -27,10 +28,14 @@ export function CleanCheckStrip({
   onGoToPoint: (pointId: string) => void;
 }) {
   const [at, setAt] = useState(0);
-  const { winnerMoved, filledIn } = session;
+  const { winnerMoved, letCombined, filledIn } = session;
   if (session.notice) return null;
 
-  const moved = winnerMoved ? winnerMovedWords(winnerMoved, names) : null;
+  const moved = winnerMoved
+    ? winnerMovedWords(winnerMoved, names)
+    : letCombined
+      ? "Let. Combined with the next point."
+      : null;
   const filled =
     filledIn.length > 0 && !session.canUndo
       ? filledIn.length === 1

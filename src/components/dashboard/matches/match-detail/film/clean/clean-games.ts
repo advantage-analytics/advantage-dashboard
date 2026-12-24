@@ -15,12 +15,21 @@
  * Pure, no I/O, safe on the client. The entered score is only ever read.
  */
 
-import { gameOverflow } from "@/lib/services/labels/game-shift";
-import { gameKey, type LabelGameBand } from "@/lib/services/labels/score";
-import { isNonPointEnding } from "@/lib/services/labels/session";
+import {
+  gameOverflow,
+  type GameOverflow,
+} from "@/lib/services/labels/game-shift";
+import {
+  gameDecided,
+  gameKey,
+  isCountedPoint,
+  type LabelGameBand,
+} from "@/lib/services/labels/score";
+import { isNonPointEnding, opponent } from "@/lib/services/labels/session";
 import type {
   LabelPoint,
   LabelSide,
+  LabelStartScore,
   MatchScore,
 } from "@/lib/services/labels/session";
 import {
@@ -55,6 +64,8 @@ export interface GameIssue extends GameRef {
   kind: "short" | "over";
   /** On its header: "Not finished at 40–30", "2 points too many". */
   text: string;
+  /** Where its flag goes, when not to `pointId`: the point that won it early. */
+  lookId?: string;
   /** In the bar, where it stands alone: "Game 10 isn’t finished". */
   sentence: string;
 }
@@ -109,7 +120,7 @@ export function gameGuide(
   const over = new Map(
     gameOverflow(unlocked(rows), adScoring, null, startScore).map((g) => [
       gameKey(g),
-      g.leftovers.filter((p) => !isNonPointEnding(p.ending)).length,
+      g.leftovers.filter((p) => !isNonPointEnding(p.ending)),
     ]),
   );
   const issues = scores.games.flatMap((band, i): GameIssue[] => {
@@ -118,12 +129,19 @@ export function gameGuide(
     const first = byGame.get(ref.key)![0];
     if (first.dismissed.includes(GAME_RIGHT_KEY)) return [];
     const extra = over.get(ref.key);
-    if (extra) {
-      const points = `${extra} ${extra === 1 ? "point" : "points"} too many`;
+    if (extra && extra.length > 0) {
+      const n = extra.length;
+      const points = `${n} ${n === 1 ? "point" : "points"} too many`;
+      const wonAt = byGame
+        .get(ref.key)!
+        .findLast(
+          (p) => p.pointIndex < extra[0].pointIndex && isCountedPoint(p),
+        );
       return [
         {
           ...ref,
           kind: "over",
+          lookId: wonAt?.id,
           text: points,
           sentence: `Game ${band.gameInSet} has ${points}`,
         },
@@ -186,6 +204,46 @@ export function gameGuide(
     },
     mismatch: null,
   };
+}
+
+/**
+ * Whether one wrong winner explains a game won before its end: with some one
+ * point given to the other player, it is won on its very last point. Then
+ * its rows are one long game, not the next one's start, and the next game
+ * does not ask for them. Asked of two or more points left over: with one,
+ * nearly any game can be explained either way.
+ */
+export function oneWinnerExplains(
+  rows: readonly LabelPoint[],
+  game: Pick<GameOverflow, "setNumber" | "gameNumber">,
+  adScoring: boolean,
+  start: LabelStartScore | null,
+): boolean {
+  const live = rows.filter((p) => p.status !== "deleted");
+  const played = live.filter(
+    (p) => p.setNumber === game.setNumber && p.gameNumber === game.gameNumber,
+  );
+  const winners = played
+    .filter(isCountedPoint)
+    .map((p) => p.winner as LabelSide);
+  const opens = start && live[0] === played[0] ? start.points : [0, 0];
+  /** How many of the points are played when the game is won. */
+  const wonAfter = (list: readonly LabelSide[]): number => {
+    const points = { p1: opens[0], p2: opens[1] };
+    return (
+      list.findIndex((side) => {
+        points[side] += 1;
+        return gameDecided(points, adScoring);
+      }) + 1
+    );
+  };
+  const won = wonAfter(winners);
+  if (won === 0 || winners.length - won < 2) return false;
+  return winners.some(
+    (_, i) =>
+      wonAfter(winners.map((side, j) => (j === i ? opponent(side) : side))) ===
+      winners.length,
+  );
 }
 
 /** The rows as if no game's start had been dragged into place. */

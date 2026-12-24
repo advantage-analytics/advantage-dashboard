@@ -646,3 +646,17 @@ test.describe("the point menu while cleaning", () => {
     expect(game).toContain("warns: move.tag !== undefined");
   });
 });
+
+test("a let is greyed like the non-point it is, its shot in use is not", () => {
+  const list = readFileSync(`${FILM}/point-list.tsx`, "utf8");
+  const clean = readFileSync(`${FILM}/clean/clean-point-list.tsx`, "utf8");
+  // Only while checking: the watched list draws a let as its own quiet row.
+  expect(list).toContain("replayed={cleaning && point.letReplayed === true}");
+  // The tick and the menu that count it again keep their ink.
+  expect(list).toMatch(
+    /replayed &&\s*"[^"]*not\(\[data-cleaning-slot\]\)\]:opacity-50"/,
+  );
+  expect(clean).toMatch(
+    /isNonPointEnding\(point\.ending\) &&\s*!picked &&\s*!lit &&/,
+  );
+});

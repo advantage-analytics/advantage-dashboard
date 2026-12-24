@@ -981,6 +981,7 @@ export const PointList = memo(function PointList({
                               }
                               flagged={flag !== null}
                               out={cleaning && isNotAPoint(point)}
+                              replayed={cleaning && point.letReplayed === true}
                               unseen={unseen !== undefined}
                               lead={tools?.RowLead}
                               end={
@@ -1333,6 +1334,7 @@ export const PointRow = memo(function PointRow({
   flagged = false,
   out = false,
   unseen = false,
+  replayed = false,
   end: End,
   lead: Lead,
   open = false,
@@ -1382,6 +1384,8 @@ export const PointRow = memo(function PointRow({
   out?: boolean;
   /** Its film can't be seen, so no player's mark leads it. */
   unseen?: boolean;
+  /** Clean match: a replayed let. Greyed, less far: it stays in the list. */
+  replayed?: boolean;
   /**
    * Clean match (`PointListTools.RowEnd`): the row's end, after its score.
    * Always drawn and hidden while watching; the list's `data-cleaning` opens
@@ -1480,7 +1484,9 @@ export const PointRow = memo(function PointRow({
         inset && seekable && !isActive && "hover:bg-[var(--surface-page)]",
         isActive && t.playing,
         out &&
-          "[&>*]:transition-opacity [&>:not([data-cleaning-slot=end])]:opacity-35",
+          "[&>*]:transition-opacity [&>:not([data-cleaning-slot])]:opacity-35",
+        replayed &&
+          "[&>*]:transition-opacity [&>:not([data-cleaning-slot])]:opacity-50",
       )}
       data-not-a-point={out ? "" : undefined}
     >
