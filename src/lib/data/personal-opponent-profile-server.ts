@@ -12,6 +12,7 @@ import {
 import {
   currentSeason,
   groupPersonalOpponents,
+  personalOpponentInput,
   personalOpponentKey,
   type PersonalOpponent,
   type PersonalOpponentMatchInput,
@@ -84,20 +85,8 @@ export function personalOpponentRows(
   const sidesByKey = new Map<string, PlayerMatchSide[]>();
   const inputs = countedSides(own).map(
     ({ match, isPlayer1 }): PersonalOpponentMatchInput => {
-      const input: PersonalOpponentMatchInput = {
-        id: match.id,
-        date: match.date,
-        isUserPlayer1: isPlayer1,
-        player1_name: match.player1_name,
-        player2_name: match.player2_name,
-        opponent_player_id: match.opponent_player_id,
-        opponent_hand: match.opponent_hand,
-        opponent_backhand: match.opponent_backhand,
-        tournament_name: match.tournament_name,
-        score: match.score,
-        // The profile folds the points; the table's averages are not read.
-        values: null,
-      };
+      // The profile folds the points; the table's averages are not read.
+      const input = personalOpponentInput(match, isPlayer1, null);
       const key = personalOpponentKey(input);
       if (key !== null) {
         const theirs = { match, isPlayer1: !isPlayer1 };

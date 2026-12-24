@@ -55,6 +55,7 @@ import {
   MatchReportTitleActions,
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
+import { groupScoutedLast } from "@/components/dashboard/opponents/opponents-views";
 import { seasonPlayerChipLabels } from "@/components/dashboard/matches/match-detail/shots/player-chip-labels";
 import type { SeasonFilters } from "@/components/dashboard/matches/match-detail/shots/viz-url";
 import { ProfileHeaderSlot } from "@/components/dashboard/team/player-profile/profile-header-slot";
@@ -185,10 +186,9 @@ export default async function OpponentProfilePage({
   const [profile, listed] = team
     ? await Promise.all([
         getOpponentProfile(active.id, viewer.id, playerId),
-        getOpponentRows(active.id, viewer.id).then(({ opponents }) => [
-          ...opponents.filter((o) => !o.scoutingOnly),
-          ...opponents.filter((o) => o.scoutingOnly),
-        ]),
+        getOpponentRows(active.id, viewer.id).then(({ opponents }) =>
+          groupScoutedLast(opponents),
+        ),
       ])
     : await Promise.all([
         getPersonalOpponentProfile(viewer.id, playerId),

@@ -6,6 +6,7 @@ import {
   countUnnamedMatches,
   currentSeason,
   groupPersonalOpponents,
+  personalOpponentInput,
   personalOpponentTotals,
   type PersonalOpponent,
   type PersonalOpponentMatchInput,
@@ -206,19 +207,11 @@ export async function loadPersonalOpponents(
     if (side === null) return [];
     const isUserPlayer1 = side === "player1";
     return [
-      {
-        id: match.id,
-        date: match.date,
+      personalOpponentInput(
+        match,
         isUserPlayer1,
-        player1_name: match.player1_name,
-        player2_name: match.player2_name,
-        opponent_player_id: match.opponent_player_id,
-        opponent_hand: match.opponent_hand,
-        opponent_backhand: match.opponent_backhand,
-        tournament_name: match.tournament_name,
-        score: match.score,
-        values: valuesBySide.get(statKey(match.id, isUserPlayer1)) ?? null,
-      },
+        valuesBySide.get(statKey(match.id, isUserPlayer1)) ?? null,
+      ),
     ];
   });
 

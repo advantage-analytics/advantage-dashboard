@@ -30,10 +30,11 @@ import {
   opponentProgramChoices,
   showsProgramPicker,
   teamAnalyzedLine,
-  teamOpponentsFooter,
+  opponentsFooter,
   teamOpponentsSubline,
   type OpponentCut,
 } from "./opponents-views";
+import { OpponentsPageSpacer } from "./opponents-table";
 import { TeamOpponentsTable } from "./team-opponents-table";
 import { useOpponentsPaging } from "./use-opponents-paging";
 
@@ -196,15 +197,7 @@ export function TeamOpponentsPageContent({
               )
             }
           />
-          {/* A short last page keeps the page numbers where the pointer left
-              them. 52px is the table's row. */}
-          {shortBy > 0 && (
-            <div
-              aria-hidden="true"
-              className="hidden lg:block"
-              style={{ height: shortBy * 52 }}
-            />
-          )}
+          <OpponentsPageSpacer shortBy={shortBy} />
         </div>
 
         <ListPager
@@ -212,7 +205,11 @@ export function TeamOpponentsPageContent({
           pageSize={OPPONENTS_PAGE_SIZE}
           total={shown}
           noun={`opponents · ${teamAnalyzedLine(totals)}`}
-          whole={teamOpponentsFooter(shown, totals)}
+          whole={opponentsFooter(
+            shown,
+            totals.opponents,
+            teamAnalyzedLine(totals),
+          )}
           onPage={turnTo}
         />
       </div>

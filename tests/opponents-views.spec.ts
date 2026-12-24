@@ -28,7 +28,8 @@ import {
   showsProgramPicker,
   sortOpponents,
   opponentsPage,
-  teamOpponentsFooter,
+  opponentsFooter,
+  teamAnalyzedLine,
   teamOpponentsSubline,
   toggleFacetValue,
   type OpponentFilters,
@@ -711,20 +712,18 @@ test.describe("the team page's program picker and Faced-by facet", () => {
       teamOpponentsSubline({ opponents: 1, programs: 1, matches: 1 }),
     ).toBe("1 opponent · 1 program · 1 match");
     expect(
-      teamOpponentsFooter(3, {
-        opponents: 7,
-        matches: 23,
-        analyzed: 18,
-        unattributed: 0,
-      }),
+      opponentsFooter(
+        3,
+        7,
+        teamAnalyzedLine({ matches: 23, analyzed: 18, unattributed: 0 }),
+      ),
     ).toBe("3 of 7 opponents · 18 of 23 matches analyzed");
     expect(
-      teamOpponentsFooter(1, {
-        opponents: 1,
-        matches: 1,
-        analyzed: 0,
-        unattributed: 2,
-      }),
+      opponentsFooter(
+        1,
+        1,
+        teamAnalyzedLine({ matches: 1, analyzed: 0, unattributed: 2 }),
+      ),
     ).toBe(
       "1 of 1 opponent · 0 of 1 match analyzed · 2 more matches with no roster player",
     );

@@ -20,6 +20,22 @@ import {
 } from "./opponents-table-layout";
 import { OpponentsTableHeader } from "./opponents-table-header";
 
+/**
+ * The room a short last page leaves under either table, so the page numbers
+ * stay where the pointer left them. 52px is the table's row
+ * (`OPPONENTS_ROW_BOX`).
+ */
+export function OpponentsPageSpacer({ shortBy }: { shortBy: number }) {
+  if (shortBy <= 0) return null;
+  return (
+    <div
+      aria-hidden="true"
+      className="hidden lg:block"
+      style={{ height: shortBy * 52 }}
+    />
+  );
+}
+
 /** The row's DOM id. */
 export function opponentRowId(key: string): string {
   // A group key holds a colon and may hold spaces; an id may not hold a space.

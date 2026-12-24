@@ -9,7 +9,7 @@ import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
 import type { PersonalOpponentsData } from "@/lib/data/personal-opponents-server";
 import { cn } from "@/lib/utils";
 import { OpponentsFilterStrip } from "./opponents-filter-strip";
-import { OpponentsTable } from "./opponents-table";
+import { OpponentsPageSpacer, OpponentsTable } from "./opponents-table";
 import {
   OPPONENTS_PAGE_COLUMN,
   OPPONENTS_PAGE_FRAME,
@@ -25,6 +25,7 @@ import {
   hasOpponentFilters,
   NO_OPPONENT_FILTERS,
   OPPONENTS_PAGE_SIZE,
+  opponentsFooter,
   personalAnalyzedLine,
   personalOpponentsSubline,
   RESTING_OPPONENT_CUT,
@@ -116,15 +117,7 @@ export function OpponentsPageContent({
               />
             }
           />
-          {/* A short last page keeps the page numbers where the pointer left
-              them. 52px is the table's row. */}
-          {shortBy > 0 && (
-            <div
-              aria-hidden="true"
-              className="hidden lg:block"
-              style={{ height: shortBy * 52 }}
-            />
-          )}
+          <OpponentsPageSpacer shortBy={shortBy} />
         </div>
 
         <div className="flex items-center gap-4">
@@ -134,7 +127,11 @@ export function OpponentsPageContent({
               pageSize={OPPONENTS_PAGE_SIZE}
               total={shown}
               noun={`opponents · ${personalAnalyzedLine(totals)}`}
-              whole={`${shown} of ${totals.opponents} ${totals.opponents === 1 ? "opponent" : "opponents"} · ${personalAnalyzedLine(totals)}`}
+              whole={opponentsFooter(
+                shown,
+                totals.opponents,
+                personalAnalyzedLine(totals),
+              )}
               onPage={turnTo}
             />
           </div>

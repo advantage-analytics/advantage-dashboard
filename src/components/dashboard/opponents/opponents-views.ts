@@ -214,8 +214,8 @@ export const SCOUTED_GROUP_LABEL = "Scouted, not yet faced";
 /**
  * A stable partition: every faced row in its sorted order, then every
  * scouting-only row in its sorted order. Scouted players are grouped last
- * under their own divider whatever the sort, so the drawer's ↑/↓ walks the
- * rows in the order the table draws them. A personal row carries no flag, so
+ * under their own divider whatever the sort, so the profile header's previous/next
+ * walks the rows in the order the table draws them. A personal row carries no flag, so
  * the personal list comes back in the order it went in.
  */
 export function groupScoutedLast<T extends SourceFields>(
@@ -755,18 +755,22 @@ export function teamOpponentsSubline(totals: {
 }
 
 /**
- * The team footer: "7 of 7 opponents · 18 of 23 matches analyzed", plus the
- * matches nobody on the roster is recorded as playing, when there are any —
- * they are in none of the figures before it.
+ * Either page's footer on one page of rows: "7 of 7 opponents · 18 of 23
+ * matches analyzed", the second half being the analyzed line below.
  */
-export function teamOpponentsFooter(
+export function opponentsFooter(
   shown: number,
-  totals: { opponents: number } & Parameters<typeof teamAnalyzedLine>[0],
+  totalOpponents: number,
+  analyzedLine: string,
 ): string {
-  return `${shown} of ${count(totals.opponents, "opponent", "opponents")} · ${teamAnalyzedLine(totals)}`;
+  return `${shown} of ${count(totalOpponents, "opponent", "opponents")} · ${analyzedLine}`;
 }
 
-/** The footer after its count, which the pager's "1–10 of 73 opponents" keeps. */
+/**
+ * The team footer after its count, which the pager's "1–10 of 73 opponents"
+ * keeps: the analyzed share, plus the matches nobody on the roster is recorded
+ * as playing, when there are any — they are in none of the figures before it.
+ */
 export function teamAnalyzedLine(totals: {
   matches: number;
   analyzed: number;

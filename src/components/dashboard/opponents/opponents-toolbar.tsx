@@ -199,9 +199,7 @@ export function OpponentsToolbar({
   );
 
   return (
-    // `data-row-keys`: ↑/↓/Esc on a chip, the Filters trigger or the sort
-    // belong to that control, not to the open drawer (`useRowSelection`).
-    <div className={TOOLBAR_ROW} data-row-keys="ignore">
+    <div className={TOOLBAR_ROW}>
       {/* A fixed view switcher, not filter chips: no counts, no dots (law 7). */}
       <div className={TOOLBAR_CUTS}>
         <div className={TOOLBAR_CUTS} role="group" aria-label="View">

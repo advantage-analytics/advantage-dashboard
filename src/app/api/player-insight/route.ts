@@ -314,7 +314,11 @@ async function personalOpponentSubject(
     name: profile.name,
     firstName: profile.firstName,
     season: async () => ({
-      ...(await loadSidesSeason(await createClient(), profile.sides, null)),
+      ...(await loadSidesSeason(
+        await createClient(),
+        profile.sides,
+        pointsOnly(await requestPersonalCaching()),
+      )),
       opponentsCount: profile.opponentsCount,
     }),
   };
