@@ -103,6 +103,8 @@ interface Fake {
   row: Record<string, unknown> | null;
   /** When set, the cache read answers with this error. */
   readError: string | null;
+  /** Storage keys whose download fails. */
+  unreadable: Set<string>;
   /** When set, the cache write answers with this error. */
   writeError: string | null;
 }
@@ -124,6 +126,7 @@ function fakeClient(
     upserts: 0,
     row: null,
     readError: null,
+    unreadable: new Set(),
     writeError: null,
   };
   const client = {
@@ -179,6 +182,9 @@ function fakeClient(
       from: () => ({
         download: async (key: string) => {
           fake.downloads += 1;
+          if (fake.unreadable.has(key)) {
+            return { data: null, error: { message: "storage down" } };
+          }
           return {
             data: {
               text: async () =>
@@ -641,5 +647,22 @@ test.describe("prepared ahead of a claim", () => {
     );
     expect(warnings).toHaveLength(2);
     expect(fake.upserts).toBe(0);
+  });
+
+  test("a build that could not download the trajectories is never cached", async () => {
+    const fake = fakeClient({
+      ...JOB_ROW,
+      trajectories_object_key: "trajectories.json",
+    });
+    fake.unreadable.add("trajectories.json");
+    await prepareTranscripts(fake.db, [JOB_ID]);
+    const source = await readSeedSource(fake.db, JOB_ID);
+    if (!source.ok) throw new Error(source.reason);
+    await source.cached;
+    expect(fake.upserts).toBe(0);
+
+    fake.unreadable.clear();
+    await prepareTranscripts(fake.db, [JOB_ID]);
+    expect(fake.upserts).toBe(1);
   });
 });

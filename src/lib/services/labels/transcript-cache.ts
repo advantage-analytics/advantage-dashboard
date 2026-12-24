@@ -15,7 +15,8 @@
  * (`buildLabelMarks`) runs on every load, because the rows are what the
  * labeller is changing.
  *
- * Written only after a build whose `transcript.ok` is true — a refused or
+ * Written only after a build whose `transcript.ok` is true and that read every
+ * file the job has (`trajectoriesUnread`) — a refused or
  * failed build writes nothing, so the cache never serves a transcript the
  * console would not have shown. (`DERIVATION_VERSION` carries an
  * "-unreconciled" suffix on every build today; that is the code's version,
@@ -287,20 +288,21 @@ export async function cachedTranscriptForJob(
   const hit = await readTranscriptCache(db, key);
   if (hit) return hit;
 
-  const { transcript, rallies, reason } = await buildTranscriptForJob({
-    supabase: db,
-    jobId,
-    rows: {
-      job: rows.job,
-      match: rows.match,
-      correctedAdScoring: rows.correctedAdScoring,
-    },
-  });
+  const { transcript, rallies, reason, trajectoriesUnread } =
+    await buildTranscriptForJob({
+      supabase: db,
+      jobId,
+      rows: {
+        job: rows.job,
+        match: rows.match,
+        correctedAdScoring: rows.correctedAdScoring,
+      },
+    });
   if (!transcript || !transcript.ok || !rallies) {
     throw new Error(reason ?? "transcript could not be built");
   }
   const built = { transcript, rallies };
-  await writeTranscriptCache(db, key, built);
+  if (!trajectoriesUnread) await writeTranscriptCache(db, key, built);
   return built;
 }
 
@@ -357,12 +359,13 @@ export async function readSeedSource(
     };
   }
 
-  const { transcript, rallies, reason } = await buildTranscriptForJob({
-    supabase: db,
-    jobId,
-    rows: { job, match, correctedAdScoring },
-    raw: file.raw,
-  });
+  const { transcript, rallies, reason, trajectoriesUnread } =
+    await buildTranscriptForJob({
+      supabase: db,
+      jobId,
+      rows: { job, match, correctedAdScoring },
+      raw: file.raw,
+    });
   if (!transcript || !transcript.ok) {
     return { ok: false, reason: reason ?? "unknown reason" };
   }
@@ -370,9 +373,10 @@ export async function readSeedSource(
     ok: true,
     transcript,
     ...read,
-    cached: rallies
-      ? writeTranscriptCache(db, key, { transcript, rallies })
-      : Promise.resolve(),
+    cached:
+      rallies && !trajectoriesUnread
+        ? writeTranscriptCache(db, key, { transcript, rallies })
+        : Promise.resolve(),
   };
 }
 

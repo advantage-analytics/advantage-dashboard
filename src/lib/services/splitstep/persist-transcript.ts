@@ -327,6 +327,12 @@ export async function buildTranscriptForJob(params: {
   match?: MatchRow;
   /** What the build counted over the job's value; a new session starts from it. */
   correctedAdScoring?: boolean | null;
+  /**
+   * The job has a trajectories file and it could not be downloaded, so the
+   * transcript was built without its line calls. A later build may read it:
+   * never cache this one.
+   */
+  trajectoriesUnread?: boolean;
 }> {
   const { supabase, jobId } = params;
 
@@ -353,6 +359,13 @@ export async function buildTranscriptForJob(params: {
     startTimeSeconds: Number.isFinite(startTimeSeconds) ? startTimeSeconds : 0,
   });
 
+  const lines = await lineCallsForJob({
+    supabase,
+    jobId: job.id,
+    objectKey: job.trajectories_object_key,
+    strokes: analysis.strokes,
+  });
+
   const transcript = buildTranscript({
     rallies: analysis.rallies,
     labels: analysis.players,
@@ -369,12 +382,7 @@ export async function buildTranscriptForJob(params: {
       correctedAdScoring,
     ),
     bestOf: match.format?.best_of ?? 3,
-    lineCalls: await lineCallsForJob({
-      supabase,
-      jobId: job.id,
-      objectKey: job.trajectories_object_key,
-      strokes: analysis.strokes,
-    }),
+    lineCalls: lines.calls,
   });
 
   return {
@@ -386,6 +394,7 @@ export async function buildTranscriptForJob(params: {
     rallies: analysis.rallies,
     match,
     correctedAdScoring,
+    trajectoriesUnread: lines.unread,
   };
 }
 
@@ -838,21 +847,25 @@ async function lineCallsForJob(params: {
   jobId: string;
   objectKey: string | null;
   strokes: SplitStepStroke[];
-}): Promise<LineCalls | undefined> {
+}): Promise<{ calls: LineCalls | undefined; unread: boolean }> {
   const { supabase, jobId, objectKey, strokes } = params;
-  if (!objectKey) return undefined;
+  if (!objectKey) return { calls: undefined, unread: false };
+  let downloaded = false;
   try {
     const { data, error } = await supabase.storage
       .from(RESULTS_BUCKET)
       .download(objectKey);
     if (error || !data) throw new Error(error?.message ?? "no data");
-    return lineCallsFor(strokes, JSON.parse(await data.text()));
+    const text = await data.text();
+    downloaded = true;
+    return { calls: lineCallsFor(strokes, JSON.parse(text)), unread: false };
   } catch (err) {
     console.error(`${LOG} trajectories unreadable, deriving without them`, {
       jobId,
       objectKey,
       error: err instanceof Error ? err.message : String(err),
     });
-    return undefined;
+    // A file that arrived but does not parse never will, so it is not "unread".
+    return { calls: undefined, unread: !downloaded };
   }
 }
