@@ -1,8 +1,10 @@
-import { cache } from "react";
 import { notFound } from "next/navigation";
 
 import { AffiliateDetail } from "@/components/admin/affiliates/affiliate-detail";
-import { readAdminAffiliate } from "@/lib/data/admin-affiliates-server";
+import {
+  readAdminAffiliate,
+  readAdminAffiliateName,
+} from "@/lib/data/admin-affiliates-server";
 
 type Params = Promise<{ affiliateId: string }>;
 type Search = Promise<{ [key: string]: string | string[] | undefined }>;
@@ -14,27 +16,10 @@ type Search = Promise<{ [key: string]: string | string[] | undefined }>;
  */
 export const dynamic = "force-dynamic";
 
-/** One read per request, shared by the tab title and the page. */
-const loadAffiliate = cache(async (affiliateId: string, all: boolean) => {
-  const now = new Date();
-  return {
-    now,
-    affiliate: await readAdminAffiliate(affiliateId, { all, now }),
-  };
-});
-
-export async function generateMetadata({
-  params,
-  searchParams,
-}: {
-  params: Params;
-  searchParams: Search;
-}) {
-  const [{ affiliateId }, query] = await Promise.all([params, searchParams]);
-  const loaded = await loadAffiliate(affiliateId, query.all === "1").catch(
-    () => null,
-  );
-  return { title: loaded?.affiliate?.name ?? "Affiliate" };
+export async function generateMetadata({ params }: { params: Params }) {
+  const { affiliateId } = await params;
+  const name = await readAdminAffiliateName(affiliateId).catch(() => null);
+  return { title: name ?? "Affiliate" };
 }
 
 export default async function AdminAffiliatePage({
@@ -46,7 +31,8 @@ export default async function AdminAffiliatePage({
 }) {
   const [{ affiliateId }, query] = await Promise.all([params, searchParams]);
   const all = query.all === "1";
-  const { now, affiliate } = await loadAffiliate(affiliateId, all);
+  const now = new Date();
+  const affiliate = await readAdminAffiliate(affiliateId, { all, now });
   if (!affiliate) notFound();
   return (
     <AffiliateDetail

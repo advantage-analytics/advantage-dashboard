@@ -1,9 +1,9 @@
-import { cache } from "react";
 import { notFound } from "next/navigation";
 import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { AdminPage } from "@/components/admin/admin-page";
 import { CreatePracticeCopies } from "@/components/admin/labels-practice/create-practice-copies";
 import { PracticeGrades } from "@/components/admin/labels-practice/practice-grades";
+import { readLabelSessionNames } from "@/lib/data/labels-server";
 import { getPracticeOverview } from "@/lib/data/practice-server";
 import { listLabellers } from "@/lib/services/labels/assign-session";
 import {
@@ -23,20 +23,16 @@ export const dynamic = "force-dynamic";
 /** Making copies derives the job's results file once; give it room. */
 export const maxDuration = 120;
 
-/** One read per request, shared by the tab title and the page. */
-const loadOverview = cache((sessionId: string) =>
-  getPracticeOverview(sessionId),
-);
-
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ sessionId: string }>;
 }) {
   const { sessionId } = await params;
-  const result = await loadOverview(sessionId).catch(() => null);
-  if (!result?.ok) return { title: "Practice copies" };
-  const { player1Name, player2Name } = result.key;
+  const names = await readLabelSessionNames(sessionId).catch(() => null);
+  // Only an analyst session is a key; any other has no page here.
+  if (names?.kind !== "analyst") return { title: "Practice copies" };
+  const { player1Name, player2Name } = names;
   return { title: `${player1Name} vs ${player2Name} · Practice copies` };
 }
 
@@ -47,7 +43,7 @@ export default async function PracticeCopiesPage({
 }) {
   const { sessionId } = await params;
   const [overview, labellers] = await Promise.all([
-    loadOverview(sessionId),
+    getPracticeOverview(sessionId),
     listLabellers(),
   ]);
   if (!overview.ok) {

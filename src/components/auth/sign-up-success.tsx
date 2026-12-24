@@ -46,24 +46,20 @@ export function SignUpSuccess({
       className="flex w-full max-w-[360px] flex-col gap-[24px]"
       style={{ animation: "fadeUp 0.5s ease-out" }}
     >
-      {joining ? (
-        <FormHeader
-          eyebrow="Account created"
-          title="Check your email."
-          // True for a new address and for one that already has an account:
-          // sign-up answers both the same way and mails only the first, and
-          // this screen must not be what tells them apart.
-          description={`If this address is new, we sent a confirmation link. Open it to activate your account and return to ${
-            joinProgram ? `${joinProgram}'s invitation` : "the invitation"
-          }. Already have an account? Sign in below.`}
-        />
-      ) : (
-        <FormHeader
-          eyebrow="Account created"
-          title="Check your email."
-          description="We sent a confirmation link to your email. Open it to activate your account."
-        />
-      )}
+      <FormHeader
+        eyebrow="Account created"
+        title="Check your email."
+        // The joining copy is true for a new address and for one that already
+        // has an account: sign-up answers both the same way and mails only the
+        // first, and this screen must not be what tells them apart.
+        description={
+          joining
+            ? `If this address is new, we sent a confirmation link. Open it to activate your account and return to ${
+                joinProgram ? `${joinProgram}'s invitation` : "the invitation"
+              }. Already have an account? Sign in below.`
+            : "We sent a confirmation link to your email. Open it to activate your account."
+        }
+      />
 
       <ol className="flex flex-col">
         {steps.map((step, index) => (

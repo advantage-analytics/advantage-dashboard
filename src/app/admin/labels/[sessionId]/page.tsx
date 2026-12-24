@@ -1,4 +1,3 @@
-import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { IntentLink } from "@/components/dashboard/shared/intent-link";
@@ -7,7 +6,10 @@ import { AdminPage } from "@/components/admin/admin-page";
 import { LabelSessionConsole } from "@/components/admin/labels/label-session-console";
 import { LABEL_SESSION_PAGE } from "@/components/admin/labels/label-layout";
 import { getLabelUploadInfo } from "@/lib/data/label-overview-server";
-import { getLabelSession } from "@/lib/data/labels-server";
+import {
+  getLabelSession,
+  readLabelSessionNames,
+} from "@/lib/data/labels-server";
 import { readPracticeSourceId } from "@/lib/data/practice-server";
 import {
   addLabelShotAction,
@@ -89,18 +91,15 @@ export const dynamic = "force-dynamic";
  */
 export const maxDuration = 120;
 
-/** One read per request, shared by the tab title and the page. */
-const loadSession = cache((sessionId: string) => getLabelSession(sessionId));
-
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ sessionId: string }>;
 }) {
   const { sessionId } = await params;
-  const result = await loadSession(sessionId).catch(() => null);
-  if (!result?.ok) return { title: "Label match" };
-  const { player1Name, player2Name } = result.session;
+  const names = await readLabelSessionNames(sessionId).catch(() => null);
+  if (!names) return { title: "Label match" };
+  const { player1Name, player2Name } = names;
   return { title: `${player1Name} vs ${player2Name} · Labels` };
 }
 
@@ -111,7 +110,7 @@ export default async function AdminLabelSessionPage({
 }) {
   const { sessionId } = await params;
   const [result, upload] = await Promise.all([
-    loadSession(sessionId),
+    getLabelSession(sessionId),
     // Allowed to fail: the overview says the inputs could not be read.
     getLabelUploadInfo(sessionId).catch(() => null),
   ]);
