@@ -107,6 +107,7 @@ markers is hand-written — edit it as things move.
 | `/design/admin-cleaning/check` | [`src/app/design/admin-cleaning/check/page.tsx`](src/app/design/admin-cleaning/check/page.tsx) |
 | `/design/admin-cleaning/console` | [`src/app/design/admin-cleaning/console/page.tsx`](src/app/design/admin-cleaning/console/page.tsx) |
 | `/design/admin-cleaning/court` | [`src/app/design/admin-cleaning/court/page.tsx`](src/app/design/admin-cleaning/court/page.tsx) |
+| `/design/admin-cleaning/fewer-flags` | [`src/app/design/admin-cleaning/fewer-flags/page.tsx`](src/app/design/admin-cleaning/fewer-flags/page.tsx) |
 | `/design/admin-cleaning` | [`src/app/design/admin-cleaning/page.tsx`](src/app/design/admin-cleaning/page.tsx) |
 | `/design/admin-upload` | [`src/app/design/admin-upload/page.tsx`](src/app/design/admin-upload/page.tsx) |
 | `/design/ask-limits` | [`src/app/design/ask-limits/page.tsx`](src/app/design/ask-limits/page.tsx) |

@@ -295,10 +295,13 @@ function memory(start: LabelPoint[]) {
 export function ConsoleTry({
   rows,
   score = null,
+  marks: given,
 }: {
   /** Another match than the made-up game, and the score it was entered with. */
   rows?: LabelPoint[];
   score?: LabelSession["finalScore"];
+  /** Its flags, for a match that is not the made-up game. */
+  marks?: LabelMarks;
 } = {}) {
   const [{ session, marks, saves }] = useState(() => {
     const points = rows ?? fixtureGame();
@@ -321,7 +324,7 @@ export function ConsoleTry({
       bestOf: 3,
       points,
     };
-    const marks: LabelMarks = {
+    const marks: LabelMarks = given ?? {
       points: {},
       shots: {},
       suggestions: [],
