@@ -402,9 +402,18 @@ const LEDE =
 
 export function ProposedAdminLanes({
   assigning,
+  swap = {},
+  open,
+  scrolled = 0,
 }: {
   /** The `jobId` of the card whose Assign menu is open. */
   assigning?: string;
+  /** Rows to draw in place of the fixture's, by `jobId`. */
+  swap?: Record<string, StateRow>;
+  /** The `jobId` of the card whose match is open beside the board. */
+  open?: string;
+  /** How far the lanes are scrolled sideways, in px. */
+  scrolled?: number;
 }) {
   const lanes = [
     { title: "To do", rows: [ROWS.overdue, ROWS.notStarted, ROWS.handedBack] },
@@ -423,7 +432,10 @@ export function ProposedAdminLanes({
   return (
     <>
       <LabelsHeading lede={<p className="text-body-sm mt-[9px]">{LEDE}</p>} />
-      <div className="flex flex-wrap items-start gap-4">
+      <div
+        className="flex flex-wrap items-start gap-4"
+        style={{ transform: `translateX(${-scrolled}px)` }}
+      >
         {lanes.map(({ title, rows }, i) => (
           <Lane
             key={title}
@@ -435,8 +447,9 @@ export function ProposedAdminLanes({
               {rows.map((row) => (
                 <AdminCard
                   key={row.jobId}
-                  row={row}
+                  row={swap[row.jobId] ?? row}
                   assigning={row.jobId === assigning}
+                  hovered={row.jobId === open}
                 />
               ))}
             </div>

@@ -42,7 +42,7 @@ import { FilmStill } from "./film-still";
 export type OverviewState = "working" | "ready" | "published";
 type Viewer = "admin" | "labeller";
 
-const SIDES: LabelSide[] = ["p1", "p2"];
+export const SIDES: LabelSide[] = ["p1", "p2"];
 const LABELLER_NAMES = { p1: "Player 1", p2: "Player 2" };
 
 interface GameCell {
@@ -54,7 +54,7 @@ interface GameCell {
   to: number;
 }
 
-function read(state: OverviewState, viewer: Viewer) {
+export function read(state: OverviewState, viewer: Viewer) {
   const { session, marks } = buildSession(state, true);
   const { points } = session;
   const scores = labelScores(points, session.adScoring);
@@ -118,10 +118,10 @@ function read(state: OverviewState, viewer: Viewer) {
     },
   };
 }
-type Reading = ReturnType<typeof read>;
+export type Reading = ReturnType<typeof read>;
 
 /** The sets whose labelled games differ from the score entered at upload. */
-const differing = (r: Reading) =>
+export const differing = (r: Reading) =>
   r.sets.flatMap((set, i) => {
     const want = r.entered?.[i];
     if (!want) return [];
@@ -132,7 +132,16 @@ const differing = (r: Reading) =>
 
 // ── Header ─────────────────────────────────────────────────────────────────
 
-const Header = ({ r }: { r: Reading }) => {
+export const Header = ({
+  r,
+  bare,
+  actions = !bare,
+}: {
+  r: Reading;
+  /** Nothing to edit in the header, and no buttons unless `actions`. */
+  bare?: boolean;
+  actions?: boolean;
+}) => {
   const { names, upload, viewer, state } = r;
   const about =
     viewer === "labeller"
@@ -150,7 +159,7 @@ const Header = ({ r }: { r: Reading }) => {
         </h1>
         <p className="text-body flex min-w-0 items-center gap-1">
           <span className="truncate">{about.join(" · ")}</span>
-          {viewer === "admin" && state !== "published" ? (
+          {viewer === "admin" && state !== "published" && !bare ? (
             <ChevronDown
               className="size-3 shrink-0 text-[var(--ink-400)]"
               strokeWidth={1.8}
@@ -159,7 +168,9 @@ const Header = ({ r }: { r: Reading }) => {
           ) : null}
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-3">
+      <div
+        className={cn("flex shrink-0 items-center gap-3", !actions && "hidden")}
+      >
         <button
           type="button"
           className="mr-2 text-[13px] font-medium text-[var(--blue)]"
@@ -192,13 +203,13 @@ const Header = ({ r }: { r: Reading }) => {
   );
 };
 
-const CARD =
+export const CARD =
   "min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]";
 
 // ── The verdict ────────────────────────────────────────────────────────────
 
 /** Where the match stands, said once and large. */
-function Verdict({ r }: { r: Reading }) {
+export function Verdict({ r }: { r: Reading }) {
   const off = differing(r);
   const inGames = r.cells.filter((c) => c.fix > 0).length;
   if (r.state === "published") {
@@ -241,13 +252,13 @@ function Verdict({ r }: { r: Reading }) {
 
 // ── The match, game by game ────────────────────────────────────────────────
 
-const TILE = {
+export const TILE = {
   fix: "bg-[var(--warning-border)] text-[var(--warning-text)] hover:brightness-95",
   look: "bg-[var(--surface-card)] text-[var(--ink-700)] shadow-[inset_0_0_0_1.5px_var(--ink-300)] hover:bg-[var(--surface-subtle)]",
   clear:
     "bg-[color-mix(in_oklab,var(--blue)_24%,white)] hover:bg-[color-mix(in_oklab,var(--blue)_34%,white)]",
 };
-const toneOf = (c: GameCell) =>
+export const toneOf = (c: GameCell) =>
   c.fix > 0 ? "fix" : c.look > 0 ? "look" : "clear";
 
 /** One set: a row for each player, a column for each game, its winner's filled. */
@@ -342,7 +353,7 @@ function SetGrid({
   );
 }
 
-function Legend() {
+export function Legend() {
   return (
     <ul className="flex items-center gap-5 text-[12px] text-[var(--ink-600)]">
       {(
@@ -486,7 +497,7 @@ const Work = ({ r }: { r: Reading }) =>
 const HANDS = { right: "Right", left: "Left" } as const;
 
 /** The first frame, each player named at the end they start from. */
-function Film({ r, tall }: { r: Reading; tall?: boolean }) {
+export function Film({ r, tall }: { r: Reading; tall?: boolean }) {
   const far = farSideOf(r.upload) ?? "p2";
   const near: LabelSide = far === "p1" ? "p2" : "p1";
   const tag =
@@ -500,7 +511,7 @@ function Film({ r, tall }: { r: Reading; tall?: boolean }) {
   );
 }
 
-function uploadFacts(r: Reading): [string, string, boolean?][] {
+export function uploadFacts(r: Reading): [string, string, boolean?][] {
   const u = r.upload;
   const edit = r.state !== "published";
   const admin = edit && r.viewer === "admin";

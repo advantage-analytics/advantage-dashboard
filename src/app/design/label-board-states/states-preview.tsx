@@ -39,6 +39,12 @@ import {
   type OverviewState,
 } from "./proposed-overview";
 import {
+  OverviewDrawer,
+  OverviewInFullScreen,
+  OverviewOneScreen,
+  OverviewScoreboard,
+} from "./proposed-overview-lean";
+import {
   MineCard,
   MinePublished,
   ProposedLabeller,
@@ -351,6 +357,11 @@ const SCENES: Record<string, () => ReactNode> = {
   "overview-working-today": () => overview("working"),
   "overview-working-a": () => <ProposedOverview state="working" />,
   "overview-working-b": () => <ProposedOverviewFilm state="working" />,
+  "overview-working-c": () => <OverviewOneScreen />,
+  "overview-working-d": () => <OverviewScoreboard />,
+  "overview-working-e": () => <OverviewDrawer state="working" />,
+  "overview-published-e": () => <OverviewDrawer state="published" />,
+  "overview-working-f": () => <OverviewInFullScreen />,
   "overview-ready-today": () => overview("ready"),
   "overview-ready-a": () => <ProposedOverview state="ready" />,
   "overview-published-today": () => overview("published"),
