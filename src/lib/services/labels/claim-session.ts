@@ -19,8 +19,9 @@
  * carry a match id or the schema's names, so any of those is answered with
  * `CLAIM_FAILED` and logged in full (`forLabeller`).
  *
- * Seeding is the existing path (results download, re-derive), so the first
- * claim of a match is slow. A seed that then loses the claim leaves an
+ * Seeding reads the transcript prepared while the match waited in To do
+ * (`prepareTranscripts`); a claim that finds none builds it, which is slower
+ * by seconds. A seed that then loses the claim leaves an
  * unassigned `labelling` session, which stays in To do.
  */
 
