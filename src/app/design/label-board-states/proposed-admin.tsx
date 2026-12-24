@@ -158,13 +158,13 @@ function PersonPill({
 }) {
   if (person && fixed) {
     return (
-      <span className="inline-flex h-7 shrink-0 items-center gap-1.5 text-[12px] whitespace-nowrap text-[var(--ink-900)]">
+      <span className="inline-flex h-7 min-w-0 items-center gap-1.5 text-[12px] text-[var(--ink-900)]">
         <Face
           id={person.id}
           name={person.name}
           className="size-5 text-[8px] ring-1 ring-[var(--border-hairline)]"
         />
-        {person.name}
+        <span className="truncate">{person.name}</span>
       </span>
     );
   }
@@ -257,8 +257,12 @@ const personOf = (row: StateRow) =>
     ? { id: row.labellerId, name: row.labellerName }
     : null;
 
+/** The same shape as Assign, in the same corner of the card. */
+const PILL_ACTION =
+  "inline-flex h-7 shrink-0 items-center rounded-full border border-[var(--border-medium)] bg-[var(--surface-card)] px-3 text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)] hover:bg-[var(--surface-subtle)]";
+
 const QUIET_ACTION =
-  "text-[12px] font-medium text-[var(--ink-700)] hover:text-[var(--ink-900)]";
+  "shrink-0 whitespace-nowrap text-[12px] font-medium text-[var(--ink-700)] hover:text-[var(--ink-900)]";
 
 export function AdminCard({
   row,
@@ -306,16 +310,18 @@ export function AdminCard({
           <Hours seconds={row.videoSeconds} />
           <UrgencyMark level={row.urgency} />
           <span className="col-span-2 text-right">
-            {published ? (
-              <span
-                className={cn(
-                  "text-[12px] whitespace-nowrap tabular-nums",
-                  published === "On time"
-                    ? "text-[var(--ink-600)]"
-                    : "font-semibold text-[var(--ink-900)]",
-                )}
-              >
-                {published}
+            {published && row.publishedAt ? (
+              <span className="text-[12px] whitespace-nowrap text-[var(--ink-600)] tabular-nums">
+                {agoText(row.publishedAt, NOW)} ·{" "}
+                <span
+                  className={
+                    published === "On time"
+                      ? undefined
+                      : "font-semibold text-[var(--ink-900)]"
+                  }
+                >
+                  {published}
+                </span>
               </span>
             ) : (
               <DueText dueAt={row.dueAt} now={NOW} />
@@ -347,46 +353,45 @@ export function AdminCard({
         </div>
       ) : null}
 
-      <div className="flex min-h-[28px] items-center gap-2 px-3 pt-2 text-[12px] text-[var(--ink-600)] tabular-nums">
-        <span className="min-w-0 flex-1 truncate">
-          <span className="font-medium text-[var(--ink-900)]">{state}</span>
-          {detail ? <> · {detail}</> : null}
-        </span>
-        {hovered && row.removable ? (
-          <button
-            type="button"
-            aria-label="More"
-            className="flex size-7 items-center justify-center rounded-[var(--radius-button)] bg-[var(--surface-subtle)] text-[var(--ink-700)]"
-          >
-            <MoreHorizontal
-              className="size-3.5"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
+      {lane === "toCheck" ? (
+        <div className="flex items-center gap-3 px-3 pt-2 text-[12px]">
+          <span className="flex min-w-0 flex-1">
+            <PersonPill person={personOf(row)} fixed />
+          </span>
+          <button type="button" className={QUIET_ACTION}>
+            Send back
           </button>
-        ) : null}
-        <PersonPill
-          person={personOf(row)}
-          open={assigning}
-          fixed={lane === "toCheck"}
-        />
-      </div>
+          <button type="button" className={PILL_ACTION}>
+            Mark checked
+          </button>
+        </div>
+      ) : (
+        <div className="flex min-h-[28px] items-center gap-2 px-3 pt-2 text-[12px] text-[var(--ink-600)] tabular-nums">
+          <span className="min-w-0 flex-1 truncate">
+            <span className="font-medium text-[var(--ink-900)]">{state}</span>
+            {detail ? <> · {detail}</> : null}
+          </span>
+          {hovered && row.removable ? (
+            <button
+              type="button"
+              aria-label="More"
+              className="flex size-7 items-center justify-center rounded-[var(--radius-button)] bg-[var(--surface-subtle)] text-[var(--ink-700)]"
+            >
+              <MoreHorizontal
+                className="size-3.5"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </button>
+          ) : null}
+          <PersonPill person={personOf(row)} open={assigning} />
+        </div>
+      )}
 
       {row.sentBack ? (
         <p className="line-clamp-3 px-3 pt-1.5 text-[12px] leading-[1.5] text-[var(--ink-700)]">
           {row.sentBack.note}
         </p>
-      ) : null}
-
-      {lane === "toCheck" ? (
-        <div className="flex items-center gap-4 px-3 pt-2.5">
-          <button type="button" className={advButton("outline", "sm")}>
-            Mark checked
-          </button>
-          <button type="button" className={QUIET_ACTION}>
-            Send back
-          </button>
-        </div>
       ) : null}
     </div>
   );
@@ -473,6 +478,7 @@ function ListRow({ row, action }: { row: StateRow; action: React.ReactNode }) {
       </span>
       <span className="truncate text-[12px] text-[var(--ink-600)] tabular-nums">
         <span className="font-medium text-[var(--ink-900)]">{state}</span>
+        {row.publishedAt ? <> · {row.labellerName}</> : null}
         {detail ? <> · {detail}</> : null}
       </span>
       {row.publishedAt ? (
