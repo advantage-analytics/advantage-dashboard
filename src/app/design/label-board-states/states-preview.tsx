@@ -48,6 +48,7 @@ import {
   OverviewScoreboard,
   OverviewUploadPanel,
 } from "./proposed-overview-lean";
+import { OverviewPlace } from "./proposed-overview-three";
 import {
   MineCard,
   MinePublished,
@@ -374,6 +375,34 @@ const SCENES: Record<string, () => ReactNode> = {
         </LabelFrame>
       ),
     ]),
+  ),
+  ...Object.fromEntries(
+    (["page", "dialog", "drawer"] as const).flatMap((place) =>
+      (
+        [
+          "working",
+          "published",
+          "labeller",
+          "labeller-ready",
+          "labeller-sent",
+        ] as const
+      ).map((kind) => [
+        `overview-${place}-${kind}`,
+        () => (
+          <OverviewPlace
+            place={place}
+            kind={kind}
+            frame={(children) =>
+              kind.startsWith("labeller") ? (
+                <LabelFrame>{children}</LabelFrame>
+              ) : (
+                <AdminPage className="gap-8">{children}</AdminPage>
+              )
+            }
+          />
+        ),
+      ]),
+    ),
   ),
   "overview-working-g-e": () => <OverviewCard state="working" where="inside" />,
   "overview-published-g-e": () => (

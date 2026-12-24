@@ -45,11 +45,11 @@ import {
  * the four ways on (label, publish, report, back) and folds the upload away.
  */
 
-const LINK =
+export const LINK =
   "cursor-pointer text-[13px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]";
 
 /** The set that misses its score, as one sentence. */
-const offText = (r: Reading) =>
+export const offText = (r: Reading) =>
   differing(r)
     .map(
       (d) =>
@@ -58,7 +58,7 @@ const offText = (r: Reading) =>
     .join(" ");
 
 /** A set's games in the order they were played, one small block each. */
-function GameStrip({ r, tall }: { r: Reading; tall?: boolean }) {
+export function GameStrip({ r, tall }: { r: Reading; tall?: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       {r.sets.map((set) => (
@@ -276,7 +276,7 @@ export function OverviewScoreboard() {
 
 // ── E: beside the board ────────────────────────────────────────────────────
 
-const OPEN_ROW: Record<"working" | "published", StateRow> = {
+export const OPEN_ROW: Record<"working" | "published", StateRow> = {
   working: {
     ...ROWS.quiet,
     player2Name: "Elena Vargas",
@@ -656,7 +656,7 @@ export function OverviewDrawer({ state }: { state: OverviewState }) {
 
 export type LabellerPanel = "working" | "ready" | "sentBack" | "published";
 
-const HELD: Record<Exclude<LabellerPanel, "published">, MineRow> = {
+export const HELD: Record<Exclude<LabellerPanel, "published">, MineRow> = {
   working: {
     ...MINE.working,
     flags: { resolved: 19, total: 41 },
