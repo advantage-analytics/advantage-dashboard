@@ -26,6 +26,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { after } from "next/server";
 
 import type { AdminClient } from "@/lib/supabase/admin";
 import {
@@ -37,6 +38,7 @@ import {
   buildTranscriptForJob,
   playerNamesFor,
   readJobAndMatch,
+  readResultsFile,
   type MatchRow,
   type StoredJobRow,
 } from "@/lib/services/splitstep/persist-transcript";
@@ -181,6 +183,16 @@ function reviveTranscript(stored: unknown): Transcript | null {
   return candidate;
 }
 
+/** Whether a stored row was built from the inputs `key` names. */
+function sameKey(row: TranscriptCacheKey, key: TranscriptCacheKey): boolean {
+  return (
+    row.derivation_version === key.derivation_version &&
+    row.results_object_key === key.results_object_key &&
+    row.trajectories_object_key === key.trajectories_object_key &&
+    row.fingerprint === key.fingerprint
+  );
+}
+
 interface CacheRow extends TranscriptCacheKey {
   transcript: unknown;
   rallies: unknown;
@@ -204,14 +216,7 @@ export async function readTranscriptCache(
       .maybeSingle<CacheRow>();
     if (error) throw new Error(error.message);
     if (!data) return null;
-    if (
-      data.derivation_version !== key.derivation_version ||
-      data.results_object_key !== key.results_object_key ||
-      data.trajectories_object_key !== key.trajectories_object_key ||
-      data.fingerprint !== key.fingerprint
-    ) {
-      return null;
-    }
+    if (!sameKey(data, key)) return null;
     const transcript = reviveTranscript(data.transcript);
     const rallies = reviveRallies(data.rallies);
     if (!transcript || !rallies) {
@@ -297,4 +302,147 @@ export async function cachedTranscriptForJob(
   const built = { transcript, rallies };
   await writeTranscriptCache(db, key, built);
   return built;
+}
+
+/** What a new session is seeded from (seed-session.ts). */
+export type SeedSource =
+  | {
+      ok: true;
+      transcript: Transcript;
+      /** The vendor's results JSON, frozen stroke by stroke into the seed. */
+      raw: unknown[];
+      job: StoredJobRow;
+      match: MatchRow;
+      correctedAdScoring: boolean | null;
+      /**
+       * Settles once a transcript built here is cached, so opening the session
+       * does not build it again. Never rejects.
+       */
+      cached: Promise<void>;
+    }
+  | { ok: false; reason: string };
+
+/**
+ * A job's transcript, from the cache when its key matches, with the results
+ * file the seed also needs. A miss builds from that same download.
+ */
+export async function readSeedSource(
+  db: AdminClient,
+  jobId: string,
+): Promise<SeedSource> {
+  const rows = await readJobAndMatch(db, jobId);
+  if (!rows.ok) return { ok: false, reason: rows.failure.reason };
+  const { job, match, correctedAdScoring } = rows;
+  const key = transcriptCacheKey(
+    job,
+    match,
+    DERIVATION_VERSION,
+    correctedAdScoring,
+  );
+  const [hit, file] = await Promise.all([
+    readTranscriptCache(db, key),
+    readResultsFile(db, job.results_object_key),
+  ]);
+  if (!file.ok) return file;
+  if (!Array.isArray(file.raw)) {
+    return { ok: false, reason: "job has no readable results file" };
+  }
+  const read = { raw: file.raw, job, match, correctedAdScoring };
+  if (hit) {
+    return {
+      ok: true,
+      transcript: hit.transcript,
+      ...read,
+      cached: Promise.resolve(),
+    };
+  }
+
+  const { transcript, rallies, reason } = await buildTranscriptForJob({
+    supabase: db,
+    jobId,
+    rows: { job, match, correctedAdScoring },
+    raw: file.raw,
+  });
+  if (!transcript || !transcript.ok) {
+    return { ok: false, reason: reason ?? "unknown reason" };
+  }
+  return {
+    ok: true,
+    transcript,
+    ...read,
+    cached: rallies
+      ? writeTranscriptCache(db, key, { transcript, rallies })
+      : Promise.resolve(),
+  };
+}
+
+/** Whether the job's row is current, without reading the transcript itself. */
+async function isTranscriptCached(
+  db: AdminClient,
+  jobId: string,
+): Promise<boolean> {
+  const rows = await readJobAndMatch(db, jobId);
+  // Nothing to build from, so nothing to prepare.
+  if (!rows.ok) return true;
+  const { data, error } = await db
+    .from(TRANSCRIPT_CACHE_TABLE)
+    .select(
+      "job_id, derivation_version, results_object_key, trajectories_object_key, fingerprint",
+    )
+    .eq("job_id", jobId)
+    .maybeSingle<TranscriptCacheKey>();
+  if (error) throw new Error(error.message);
+  return (
+    data !== null &&
+    sameKey(
+      data,
+      transcriptCacheKey(
+        rows.job,
+        rows.match,
+        DERIVATION_VERSION,
+        rows.correctedAdScoring,
+      ),
+    )
+  );
+}
+
+/**
+ * Build and cache the transcript of each job whose row is missing or out of
+ * date, so a labeller's claim, and the page it opens, find it ready. Only the
+ * cache is written: no session exists until someone claims, so a score
+ * corrected meanwhile simply misses the key and is built again. One job at a
+ * time; never throws, since a job left unprepared is built by its claim.
+ */
+export async function prepareTranscripts(
+  db: AdminClient,
+  jobIds: readonly string[],
+): Promise<void> {
+  for (const jobId of jobIds) {
+    try {
+      if (await isTranscriptCached(db, jobId)) continue;
+      await cachedTranscriptForJob(db, jobId);
+      console.log(`${LOG} prepared`, { jobId });
+    } catch (cause: unknown) {
+      console.warn(`${LOG} could not prepare, the claim will build it`, {
+        jobId,
+        message: (cause as Error)?.message,
+      });
+    }
+  }
+}
+
+/**
+ * `prepareTranscripts` once the response has gone out. Outside a request (a
+ * script, a test) nothing is prepared.
+ */
+export function prepareTranscriptsAfterResponse(
+  db: AdminClient,
+  jobIds: readonly string[],
+): void {
+  if (jobIds.length === 0) return;
+  try {
+    after(() => prepareTranscripts(db, jobIds));
+  } catch {
+    // Not in a request: the claim builds what it needs.
+  }
 }

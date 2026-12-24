@@ -25,6 +25,8 @@ import {
 import { buildLabelSeed } from "@/lib/services/labels/seed";
 import { buildJobMarks } from "@/lib/data/labels-server";
 import {
+  prepareTranscripts,
+  readSeedSource,
   reviveRallies,
   serializeRallies,
   stableStringify,
@@ -576,5 +578,68 @@ test.describe("a cache that fails never breaks a load", () => {
     expect(warnings[0][0]).toBe(
       "[labels:transcript-cache] stored row does not parse, rebuilding",
     );
+  });
+});
+
+test.describe("prepared ahead of a claim", () => {
+  test("a prepared job seeds from the cache, exactly as a fresh build would", async () => {
+    const fake = fakeClient();
+    const fresh = await readSeedSource(fake.db, JOB_ID);
+    if (!fresh.ok) throw new Error(fresh.reason);
+    // One results download serves both the build and the seed.
+    expect(fake.downloads).toBe(1);
+    await fresh.cached;
+    expect(fake.upserts).toBe(1);
+
+    const prepared = await readSeedSource(fake.db, JOB_ID);
+    if (!prepared.ok) throw new Error(prepared.reason);
+    expect(fake.upserts).toBe(1);
+    const seedOf = (source: typeof fresh) =>
+      JSON.parse(
+        JSON.stringify(
+          buildLabelSeed(
+            source.transcript,
+            source.raw as RawSplitStepStroke[],
+            { score: SCORE, bestOf: 3 },
+          ),
+        ),
+      );
+    expect(seedOf(prepared)).toEqual(seedOf(fresh));
+  });
+
+  test("preparing builds once, then only checks the key", async () => {
+    const fake = fakeClient();
+    await prepareTranscripts(fake.db, [JOB_ID]);
+    expect(fake.upserts).toBe(1);
+    const { downloads } = fake;
+    await prepareTranscripts(fake.db, [JOB_ID]);
+    expect(fake.upserts).toBe(1);
+    expect(fake.downloads).toBe(downloads);
+  });
+
+  test("a score corrected while it waits is never seeded from the old build", async () => {
+    const before = fakeClient();
+    await prepareTranscripts(before.db, [JOB_ID]);
+    const after = fakeClient(JOB_ROW, {
+      ...MATCH_ROW,
+      format: { ad_scoring: true, best_of: 5 },
+    });
+    after.row = before.row;
+    const stale = after.row!.fingerprint;
+    const source = await readSeedSource(after.db, JOB_ID);
+    if (!source.ok) throw new Error(source.reason);
+    await source.cached;
+    expect(after.upserts).toBe(1);
+    expect(after.row!.fingerprint).not.toBe(stale);
+  });
+
+  test("a job that cannot be prepared is logged, and the next one still is", async () => {
+    const fake = fakeClient();
+    fake.readError = "down";
+    const { warnings } = await capturingWarnings(() =>
+      prepareTranscripts(fake.db, [JOB_ID, JOB_ID]),
+    );
+    expect(warnings).toHaveLength(2);
+    expect(fake.upserts).toBe(0);
   });
 });

@@ -32,6 +32,7 @@ import {
 import { NO_SESSION } from "./label-actor";
 import { isOpenToClaim } from "./queue";
 import { notifyLabellersAfterResponse } from "./auto-todo";
+import { prepareTranscriptsAfterResponse } from "./transcript-cache";
 
 const LOG = "[labels:todo]";
 
@@ -62,6 +63,8 @@ export interface TodoDependencies extends LabelWriteDependencies {
   readQueue?: (db: AdminClient) => Promise<LabelQueueEntry[]>;
   /** Emails the labellers about what was added, after the response. */
   notify?: (db: AdminClient, jobIds: string[]) => Promise<void>;
+  /** Builds what was added ahead of its claim, after the response. */
+  prepare?: (db: AdminClient, jobIds: string[]) => void;
   /** Whether the job was sent to be verified (`processing_jobs.verify`). */
   readVerify?: (db: AdminClient, jobId: string) => Promise<boolean>;
 }
@@ -121,6 +124,7 @@ export async function addToLabelTodo(
     // Each labeller hears about every match that enters To do, chosen here
     // or added automatically (`auto-todo.ts`). Never throws.
     const added = (data ?? []).map((row) => row.job_id as string);
+    (deps.prepare ?? prepareTranscriptsAfterResponse)(db, added);
     await (deps.notify ?? notifyLabellersAfterResponse)(db, added);
     return { ok: true, added: added.length };
   } catch (err) {

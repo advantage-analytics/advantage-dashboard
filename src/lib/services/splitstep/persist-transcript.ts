@@ -261,6 +261,23 @@ export async function readJobAndMatch(
   };
 }
 
+/** The vendor's results JSON, as parsed from Storage. */
+export async function readResultsFile(
+  supabase: ReturnType<typeof createAdminClient>,
+  objectKey: string,
+): Promise<{ ok: true; raw: unknown } | { ok: false; reason: string }> {
+  const { data: blob, error } = await supabase.storage
+    .from(RESULTS_BUCKET)
+    .download(objectKey);
+  if (error || !blob) {
+    return {
+      ok: false,
+      reason: `could not read results: ${error?.message ?? "no data"}`,
+    };
+  }
+  return { ok: true, raw: JSON.parse(await blob.text()) };
+}
+
 /**
  * Build the transcript for a job without writing anything.
  *
@@ -280,6 +297,8 @@ export async function buildTranscriptForJob(params: {
     match: MatchRow;
     correctedAdScoring: boolean | null;
   };
+  /** The parsed results file, when the caller already downloaded it. */
+  raw?: unknown;
 }): Promise<{
   transcript: Transcript | null;
   reason: string | null;
@@ -317,24 +336,19 @@ export async function buildTranscriptForJob(params: {
   if (!rows.ok) return rows.failure;
   const { job, match, correctedAdScoring } = rows;
 
-  const { data: blob, error: readError } = await supabase.storage
-    .from(RESULTS_BUCKET)
-    .download(job.results_object_key);
-
-  if (readError || !blob) {
-    return {
-      transcript: null,
-      reason: `could not read results: ${readError?.message ?? "no data"}`,
-      failure: "error",
-      job,
-    };
+  const file =
+    params.raw !== undefined
+      ? { ok: true as const, raw: params.raw }
+      : await readResultsFile(supabase, job.results_object_key);
+  if (!file.ok) {
+    return { transcript: null, reason: file.reason, failure: "error", job };
   }
 
   // The trim offset belongs here and only here: `points.video_time` and
   // `shots.video_time` are what the player seeks against, and the player seeks
   // in the ORIGINAL video while the vendor timestamps the trimmed one.
   const startTimeSeconds = Number(job.start_time_seconds ?? 0);
-  const raw: unknown = JSON.parse(await blob.text());
+  const { raw } = file;
   const analysis = analyzeResults(raw, {
     startTimeSeconds: Number.isFinite(startTimeSeconds) ? startTimeSeconds : 0,
   });
