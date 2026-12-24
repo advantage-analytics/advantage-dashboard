@@ -2315,8 +2315,8 @@ function isCut(shot: LabelShot): boolean {
 }
 
 /**
- * A deleted shot, in its place until Done: what it read, struck through, and
- * Put back where its call was, as the row is reached for.
+ * A deleted shot, in its place until Done: what it read, all in one faint
+ * ink, and "Deleted" where its call was. Reached for, that becomes Put back.
  */
 function CutShotRow({
   shot,
@@ -2334,21 +2334,23 @@ function CutShotRow({
       className={cn(
         SHOT_GRID,
         SHOT_TRACKS,
-        "film-cut-shot-in group/cut relative text-white/30",
+        "film-cut-shot-in group/cut relative text-white/40",
       )}
     >
       <span aria-hidden="true" className="mono text-[10px]">
         –
       </span>
-      <span className="truncate line-through">
-        {shot.hitter ? names[shot.hitter] : "—"}
-      </span>
-      <span className="truncate line-through">
-        <span className="sr-only">Deleted: </span>
-        {stroke}
-      </span>
-      <span className="truncate line-through">
-        {spinLabel(shot.stroke, shot.spin)}
+      <span className="truncate">{shot.hitter ? names[shot.hitter] : "—"}</span>
+      <span className="truncate">{stroke}</span>
+      <span className="truncate">{spinLabel(shot.stroke, shot.spin)}</span>
+      <span
+        className={cn(
+          "absolute right-[14px]",
+          onRestore &&
+            "transition-opacity duration-[var(--duration-hover)] group-focus-within/cut:opacity-0 group-hover/cut:opacity-0 touch:opacity-0",
+        )}
+      >
+        Deleted
       </span>
       {onRestore ? (
         <button

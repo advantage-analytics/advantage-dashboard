@@ -10,7 +10,9 @@ import {
 import {
   addShotRows,
   boundaryRows,
+  callAndCombineRows,
   callShotRows,
+  combinedByLet,
   answerLastShotRows,
   checkPointRows,
   combineGameRows,
@@ -1713,5 +1715,98 @@ test.describe("Check match: a shot that may have ended the point", () => {
       yes: ["Yes"],
     });
     expect(asked!.detail).toContain("You called this in the net");
+  });
+});
+
+test.describe("a serve called a let takes in the point it was replayed as", () => {
+  /** A serve from `x`, and the return of it. */
+  const served = (id: string, x: number, at: number, p1 = true) =>
+    pt({
+      id,
+      resultType: "Forehand Error",
+      wonByPlayer1: p1,
+      videoTime: at,
+      shots: [
+        {
+          ...shot(`${id}s1`, 1, p1, "First Serve", "In", at),
+          contactX: x,
+          contactY: 0,
+        },
+        shot(`${id}s2`, 2, !p1, "Forehand", "Out", at + 1),
+      ],
+    });
+  const LET = { result: "let", result_called: true } as const;
+  const rowsOf = (...points: ReturnType<typeof served>[]) =>
+    toLabelPoints(points);
+  const live = (rows: LabelPoint[]) =>
+    rows
+      .filter((p) => p.status !== "deleted")
+      .map((p) =>
+        p.shots.filter((s) => s.status !== "deleted").map((s) => s.id),
+      );
+
+  test("same side, same server: one point, the swing at the let gone", () => {
+    const before = rowsOf(served("a", 1, 10), served("b", 1, 30));
+    const after = callAndCombineRows(before, "as1", LET);
+    expect(live(after)).toEqual([["as1", "bs1", "bs2"]]);
+    expect(after[0].shots[0].result).toBe("let");
+    expect([after[0].winner, after[0].ending]).toEqual([
+      before[1].winner,
+      before[1].ending,
+    ]);
+    expect(combinedByLet(before, after)).toBe(true);
+  });
+
+  test("the other side is the next point: both stay", () => {
+    const before = rowsOf(served("a", 1, 10), served("b", -1, 30));
+    const after = callAndCombineRows(before, "as1", LET);
+    expect(live(after)).toHaveLength(2);
+    expect(combinedByLet(before, after)).toBe(false);
+  });
+
+  test("another call, another server or no known side combines nothing", () => {
+    const same = rowsOf(served("a", 1, 10), served("b", 1, 30));
+    expect(
+      live(
+        callAndCombineRows(same, "as1", { result: "out", result_called: true }),
+      ),
+    ).toHaveLength(2);
+    const other = rowsOf(served("a", 1, 10), served("b", 1, 30, false));
+    expect(live(callAndCombineRows(other, "as1", LET))).toHaveLength(2);
+    const middle = rowsOf(served("a", 0, 10), served("b", 0, 30));
+    expect(live(callAndCombineRows(middle, "as1", LET))).toHaveLength(2);
+  });
+
+  test("a let replayed inside its own point leaves the next alone", () => {
+    const a = served("a", 1, 10);
+    const again = {
+      ...a,
+      shots: [
+        ...a.shots!,
+        shot("as3", 3, true, "First Serve", "In", 20),
+        shot("as4", 4, false, "Forehand", "Out", 21),
+      ],
+    };
+    const before = rowsOf(again, served("b", 1, 30));
+    expect(live(callAndCombineRows(before, "as1", LET))).toHaveLength(2);
+  });
+
+  test("it stays checked only when both were; by hand it says nothing", () => {
+    const tick = (rows: LabelPoint[], ...ids: string[]) =>
+      rows.map((p) =>
+        ids.includes(p.id) ? { ...p, checkedAt: "2026-12-23" } : p,
+      );
+    const before = rowsOf(served("a", 1, 10), served("b", 1, 30));
+    expect(
+      callAndCombineRows(tick(before, "a"), "as1", LET)[0].checkedAt,
+    ).toBeNull();
+    expect(
+      callAndCombineRows(tick(before, "a", "b"), "as1", LET)[0].checkedAt,
+    ).not.toBeNull();
+    const plan = planPointCombine(before, "a", "below");
+    if ("error" in plan) throw new Error(plan.error);
+    expect(combinedByLet(before, applyPointCombine(before, plan.write))).toBe(
+      false,
+    );
   });
 });

@@ -74,6 +74,9 @@ import {
 } from "@/lib/services/labels/player-swap";
 import {
   applyPointCombine,
+  combineNeighbour,
+  crossesGame,
+  isCombinedTombstone,
   planPointCombine,
   type CombineDirection,
 } from "@/lib/services/labels/point-combine";
@@ -90,8 +93,12 @@ import {
   labelScores,
   type LabelScores,
 } from "@/lib/services/labels/score";
-import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
+  labelledServeSide,
+  withLiveScoreMarks,
+} from "@/lib/services/labels/score-marks";
+import {
+  isLetServe,
   isNonPointEnding,
   isServeStroke,
   labelProgress,
@@ -138,6 +145,7 @@ import {
   withAirLanding,
   withCheckedEnding,
   withMovedScores,
+  serveSidesOf,
 } from "./clean-label-points";
 import { roomMarks } from "./clean-flags";
 import { pointsMoved, recountRows } from "./clean-scoring";
@@ -238,6 +246,8 @@ export interface CleanSession {
    * strokes. Null once anything else is done.
    */
   winnerMoved: LabelPoint | null;
+  /** The last step called a serve a let and combined its replay into it. */
+  letCombined: boolean;
   /** Points checked earlier whose missing ending was filled in; saved by Done. */
   filledIn: readonly string[];
   switchPlayers(pointId: string): void;
@@ -727,6 +737,80 @@ export function callShotRows(
       ),
     })),
     point.id,
+  );
+}
+
+/**
+ * Where a serve just called a let was played again: the point after it, when
+ * that is the same game's, opens with the same player's serve, and is served
+ * from the same side. Null when the point holds its own replay, a serve after
+ * the let, or when either side is unknown.
+ */
+export function letReplayedIn(
+  rows: readonly LabelPoint[],
+  shotId: string,
+): string | null {
+  const point = pointOfShot(rows, shotId);
+  if (!point || isNonPointEnding(point.ending)) return null;
+  const live = liveShotsInOrder(point, true);
+  const at = live.findIndex((s) => s.id === shotId);
+  if (at === -1 || !isLetServe(live[at])) return null;
+  if (live.slice(at + 1).some((s) => isServeStroke(s.stroke))) return null;
+  const next = combineNeighbour(rows, point.id, "below");
+  if (!next || crossesGame(point, next) || isNonPointEnding(next.ending)) {
+    return null;
+  }
+  const again = liveShotsInOrder(next, true)[0];
+  if (!again || !isServeStroke(again.stroke)) return null;
+  if (again.hitter === null || again.hitter !== live[at].hitter) return null;
+  const sides = serveSidesOf([point, next]);
+  const side = labelledServeSide(point) ?? sides[point.id];
+  const nextSide = labelledServeSide(next) ?? sides[next.id];
+  return side && side === nextSide ? next.id : null;
+}
+
+/**
+ * A shot's call from the list or the keys. A serve called a let takes in the
+ * point it was played again as (`letReplayedIn`), in the same step of Undo.
+ * The joined point stays checked only if both halves were.
+ */
+export function callAndCombineRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  patch: LabelShotPatch,
+): LabelPoint[] {
+  const called = callShotRows(rows, shotId, patch);
+  if (patch.result !== "let") return called;
+  const nextId = letReplayedIn(called, shotId);
+  const point = pointOfShot(called, shotId);
+  if (!nextId || !point) return called;
+  const plan = planPointCombine(called, point.id, "below");
+  if ("error" in plan) return called;
+  const nextChecked = called.find((p) => p.id === nextId)?.checkedAt ?? null;
+  return replace(applyPointCombine(called, plan.write), point.id, (p) =>
+    nextChecked === null ? { ...p, checkedAt: null } : p,
+  );
+}
+
+/**
+ * Whether the last step called a serve a let and took in the point after it:
+ * the list says so, since a row went. Combining by hand says nothing.
+ */
+export function combinedByLet(
+  before: readonly LabelPoint[],
+  after: readonly LabelPoint[],
+): boolean {
+  const was = new Map(before.map((p) => [p.id, p]));
+  const took = after.some(
+    (p) => isCombinedTombstone(p) && was.get(p.id)?.status !== "deleted",
+  );
+  if (!took) return false;
+  const calledLet = (s: LabelShot) => isLetServe(s) && s.resultCalled;
+  const lets = new Set(
+    before.flatMap((p) => p.shots.filter(calledLet).map((s) => s.id)),
+  );
+  return after.some((p) =>
+    p.shots.some((s) => calledLet(s) && !lets.has(s.id)),
   );
 }
 
@@ -1593,6 +1677,10 @@ export function useCleanSession(
     () => (lastStep ? winnerMovedByCheck(lastStep.rows, rows) : null),
     [lastStep, rows],
   );
+  const letCombined = useMemo(
+    () => (lastStep ? combinedByLet(lastStep.rows, rows) : false),
+    [lastStep, rows],
+  );
   const baseline = useMemo(
     () => (truth ? agreement(seeded, truth) : null),
     [seeded, truth],
@@ -1702,6 +1790,7 @@ export function useCleanSession(
       truth === null &&
       (rows !== seeded || adScoring !== beganAd || filledIn.length > 0),
     winnerMoved,
+    letCombined,
     filledIn,
     saved,
     compare: yours && baseline ? { yours, analysis: baseline } : null,
@@ -1881,7 +1970,7 @@ export function useCleanSession(
       [commit],
     ),
     callShot: useCallback(
-      (shotId, patch) => commit((r) => callShotRows(r, shotId, patch)),
+      (shotId, patch) => commit((r) => callAndCombineRows(r, shotId, patch)),
       [commit],
     ),
     settlePoint: useCallback(
