@@ -56,8 +56,8 @@ function renderApproachesCard(
       "./use-viz-state": { useVizState: () => ({ setState: () => {} }) },
       "./viz-url": { viewIdentityKey: () => null },
       "./viz-court-transition": { courtTileDomId: (k: string) => k },
-      "@/components/dashboard/matches/match-detail/chart-tooltip": {
-        ChartTooltip: marker("ChartTooltip"),
+      "@/components/dashboard/matches/match-detail/chart-readout": {
+        ChartReadout: marker("ChartReadout"),
       },
     },
   });
@@ -68,7 +68,7 @@ function renderApproachesCard(
     React.createElement(WallCard, {
       name: "Approaches",
       playerName: "P1",
-      possessive: "your",
+      playerLabel: "You",
       cut: "approaches",
       dots: tile.dots,
       summary: tile.summary!,

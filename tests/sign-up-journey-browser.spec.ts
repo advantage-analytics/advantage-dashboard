@@ -51,7 +51,7 @@ async function open(page: Page, query = "") {
     .poll(() => page.locator("html").getAttribute("data-hydrated"))
     .toBe("true");
   await expect(
-    page.getByRole("heading", { name: "Create Account." }),
+    page.getByRole("heading", { name: "Create your account." }),
   ).toBeVisible();
   return errors;
 }

@@ -713,6 +713,60 @@
   }
 }
 
+/* Copy link on the This point card (film-point-card.tsx, CopyPointLink).
+   Pointed at, the link's two halves part by a hair; copied, they click shut
+   and the tick draws in their place, all inside 340ms; the way back is a plain
+   fade. Reduced motion keeps the fades and drops the travel and the drawing.
+   ASCII only. */
+.copy-link :is([data-link], [data-half], [data-tick]) {
+  transition:
+    opacity var(--duration-fast) var(--ease-out-expo),
+    transform var(--duration-hover) var(--ease-out-expo);
+}
+.copy-link [data-tick] {
+  opacity: 0;
+  stroke-dasharray: 1;
+}
+.copy-link[data-copied] [data-link] {
+  opacity: 0;
+}
+.copy-link[data-copied] [data-tick] {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .copy-link:hover:not([data-copied]) [data-half="left"] {
+    transform: translateX(-1.75px);
+  }
+  .copy-link:hover:not([data-copied]) [data-half="right"] {
+    transform: translateX(1.75px);
+  }
+}
+@keyframes copy-link-tick {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .copy-link[data-copied] [data-half="left"] {
+    transform: translateX(2.5px);
+  }
+  .copy-link[data-copied] [data-half="right"] {
+    transform: translateX(-2.5px);
+  }
+  .copy-link[data-copied] [data-link] {
+    transition-delay: 80ms;
+  }
+  .copy-link[data-copied] [data-tick] {
+    transition-delay: 100ms;
+    animation: copy-link-tick 240ms 100ms var(--ease-out-expo) backwards;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .copy-link [data-half] {
+    transform: none !important;
+  }
+}
+
 /* The film room's playlist opening (film-room-note.tsx, FilmRoomOpening):
    the biggest change the room makes, so its most deliberate motion. In: the
    dark wash fades over 300ms and the text fades and rises 8px (the design

@@ -170,6 +170,8 @@ test.describe("playingStopAt", () => {
     expect(stops[2].end).toBeCloseTo(stops[3].start, 6);
     expect(playingStopAt(stops, stops[2].end - 0.001)?.point.id).toBe("c");
     expect(playingStopAt(stops, stops[2].end)?.point.id).toBe("d");
+    // A seek to d's start, as a video rounds it: d, not the end of c.
+    expect(playingStopAt(stops, stops[3].start - 1e-6)?.point.id).toBe("d");
     for (let t = stops[2].start; t < stops[3].end; t += 0.25) {
       expect(playingStopAt(stops, t), `at ${t}`).not.toBeNull();
     }

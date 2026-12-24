@@ -1,4 +1,4 @@
-import { Kbd } from "@/components/ui/kbd";
+import { KeyChips } from "@/components/ui/kbd";
 import { shortcutGroupsFor } from "@/components/admin/labels/label-shortcuts";
 import {
   CLEANING_STANDARD_SECTIONS,
@@ -54,9 +54,7 @@ function Shortcuts() {
                   ) : null}
                 </dd>
                 <dt className="flex shrink-0 items-center gap-1">
-                  {shortcut.keys.map((key) => (
-                    <Kbd key={key}>{key}</Kbd>
-                  ))}
+                  <KeyChips keys={shortcut.keys} />
                 </dt>
               </div>
             ))}

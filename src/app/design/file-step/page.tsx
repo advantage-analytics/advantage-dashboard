@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { FileStepPreview } from "./file-step-preview";
 
+export const metadata = { title: "Upload file step" };
+
 /**
  * The upload wizard's file step, in every state the video path can show,
  * reachable without a session or a real video.

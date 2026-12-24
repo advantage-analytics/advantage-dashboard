@@ -20,6 +20,7 @@ import {
 import {
   deriveEnding,
   endingPatchTo,
+  winnerVouched,
 } from "@/lib/services/labels/ending-derived";
 import {
   applyShotDelete,
@@ -212,7 +213,13 @@ export function winPointRows(
 ): LabelPoint[] | { error: string } {
   const point = rows.find((p) => p.id === pointId);
   if (!point) return { error: "That point is not in this match." };
-  if (point.winner === side && (point.ending !== null || isUnseen(point))) {
+  // Theirs already, and somebody's word: nothing to say. One the analysis only
+  // estimated takes the call below, so that saying it settles it.
+  const stands = point.winner === side && point.ending !== null;
+  if (
+    (stands && winnerVouched(point)) ||
+    (point.winner === side && isUnseen(point))
+  ) {
     return rows as LabelPoint[];
   }
   const last = lastPlayed(point);
@@ -230,6 +237,7 @@ export function winPointRows(
   const called = point.shots.map((shot) => {
     if (shot.id !== last.id) return shot;
     const next = applyLabelShotPatch(shot, { result, result_called: true });
+    if (stands && shot.result === result) return next;
     // A landing nobody measured goes where the call puts it.
     const landing = landingForCall(next, NO_HANDS);
     return landing ? applyLabelShotPatch(next, landing) : next;

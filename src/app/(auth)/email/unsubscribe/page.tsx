@@ -35,7 +35,7 @@ export default async function UnsubscribePage({
       <Panel>
         <FormHeader
           eyebrow="Email preferences"
-          title="You're Unsubscribed."
+          title="You're unsubscribed."
           description="We won't send you getting-started tips again. Emails about your own matches and account still arrive, and you can change either in Settings › Preferences."
         />
       </Panel>
@@ -51,7 +51,7 @@ export default async function UnsubscribePage({
       <Panel>
         <FormHeader
           eyebrow="Email preferences"
-          title="This Link Doesn't Work."
+          title="This link doesn't work."
           description="It may have been cut short when it was copied. Sign in and turn off Tips for getting started in Settings › Preferences, or reply to the email and we'll do it for you."
         />
       </Panel>
@@ -62,7 +62,7 @@ export default async function UnsubscribePage({
     <Panel>
       <FormHeader
         eyebrow="Email preferences"
-        title="Stop Getting-Started Tips?"
+        title="Stop getting-started tips?"
         description={
           status === "failed"
             ? "That didn't save. Please try again."

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useId, useMemo, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Bookmark,
   ChevronLeft,
@@ -10,6 +10,7 @@ import {
   ListPlus,
   ListVideo,
   MoreHorizontal,
+  Pencil,
   Play,
 } from "lucide-react";
 
@@ -117,6 +118,7 @@ export const FilmPointCard = memo(function FilmPointCard({
   onStep,
   onToggleSaved,
   canCopyLink = false,
+  onEdit,
   onGoToFirst,
   onPlayFirst,
   notes,
@@ -135,6 +137,8 @@ export const FilmPointCard = memo(function FilmPointCard({
   onToggleSaved?: () => void;
   /** A link into the dashboard report; off on read-only reports. */
   canCopyLink?: boolean;
+  /** Open Check match on this point; absent for who may not check the match. */
+  onEdit?: (point: MatchPoint) => void;
   /** Seek to the applied cut's first point; absent when the cut holds none. */
   onGoToFirst?: () => void;
   /** Seek to the applied cut's first point and play it (the cover's Play). */
@@ -244,7 +248,20 @@ export const FilmPointCard = memo(function FilmPointCard({
           <AddToPlaylistButton pointId={point.id} className={ICON_BUTTON} />
         )}
         {point && canCopyLink && (
-          <CopyPointLink matchId={matchId} pointId={point.id} />
+          <CopyPointLink key={point.id} matchId={matchId} pointId={point.id} />
+        )}
+        {point && onEdit && (
+          <ChromeTooltip label="Edit this point">
+            <button
+              type="button"
+              aria-label="Edit this point"
+              data-edit-point=""
+              onClick={() => onEdit(point)}
+              className={ICON_BUTTON}
+            >
+              <Pencil className="size-3.5" strokeWidth={1.5} />
+            </button>
+          </ChromeTooltip>
         )}
         {/* A verified match only: it decides itself (`FlagPointButton`). */}
         {point && <FlagPointButton point={point} />}
@@ -950,6 +967,8 @@ function CopyPointLink({
   pointId: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const backRef = useRef(0);
+  useEffect(() => () => window.clearTimeout(backRef.current), []);
   // The link opens the dashboard report, so only people who can already see
   // this match follow it. In a team that is the program; in a personal
   // workspace there is no team to name.
@@ -964,30 +983,65 @@ function CopyPointLink({
     try {
       await navigator.clipboard.writeText(url.toString());
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      window.clearTimeout(backRef.current);
+      backRef.current = window.setTimeout(() => setCopied(false), 1600);
     } catch {
       // Clipboard refused (permissions, insecure context): nothing to show.
     }
   };
   return (
-    <ChromeTooltip
-      label={
-        copied
-          ? "Link copied"
-          : isTeam
-            ? "Copy link for your team"
-            : "Copy link to this point"
-      }
-    >
-      <button
-        type="button"
-        aria-label="Copy link to this point"
-        onClick={copy}
-        className={ICON_BUTTON}
+    <>
+      <ChromeTooltip
+        label={
+          copied
+            ? "Link copied"
+            : isTeam
+              ? "Copy link for your team"
+              : "Copy link to this point"
+        }
       >
-        <Link2 className="size-3.5" strokeWidth={1.6} />
-      </button>
-    </ChromeTooltip>
+        <button
+          type="button"
+          aria-label="Copy link to this point"
+          onClick={copy}
+          data-copied={copied ? "" : undefined}
+          className={cn(
+            ICON_BUTTON,
+            "copy-link bg-[var(--surface-subtle)] text-[var(--ink-900)] hover:bg-[var(--ink-200)]",
+          )}
+        >
+          {/* The link's two halves click shut and the tick draws in their place
+            (globals.css, `.copy-link`). Lucide's own Link2 and Check paths, in
+            one drawing so each half can move. */}
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="size-3.5 overflow-visible"
+            aria-hidden="true"
+          >
+            <g data-link="">
+              <path data-half="left" d="M9 17H7A5 5 0 0 1 7 7h2" />
+              <path data-half="right" d="M15 7h2a5 5 0 1 1 0 10h-2" />
+              <path d="M8 12h8" />
+            </g>
+            <path
+              data-tick=""
+              d="M4 12l5 5L20 6"
+              pathLength={1}
+              stroke="var(--success)"
+              strokeWidth={2.2}
+            />
+          </svg>
+        </button>
+      </ChromeTooltip>
+      <span role="status" className="sr-only">
+        {copied ? "Link copied" : ""}
+      </span>
+    </>
   );
 }
 

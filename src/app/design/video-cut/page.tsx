@@ -2,6 +2,8 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { VideoCutCheck } from "./video-cut-check";
 
+export const metadata = { title: "Video cut check" };
+
 /**
  * A self-check for the in-browser video pipeline, reachable without signing
  * in: pick any video and it loads the video library on the page, then cuts a

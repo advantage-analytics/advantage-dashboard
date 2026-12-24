@@ -41,7 +41,7 @@ test.describe("Check match shortcuts", () => {
       "⌫",
       "Y",
       "D",
-      "⇧+Click",
+      "⇧+click",
       "R",
       "↑+↓",
       "esc",
@@ -86,6 +86,19 @@ test.describe("Check match shortcuts", () => {
       "The shot",
       "Getting around",
     ]);
+  });
+
+  test("the sheet is black in the room, and All shortcuts folds open", () => {
+    const dialog = readFileSync(
+      "src/components/admin/labels/label-shortcuts-dialog.tsx",
+      "utf8",
+    );
+    expect(RAIL).toMatch(/<LabelShortcutsDialog\s+dark\s/);
+    expect(dialog).toContain("dark = false");
+    // Folded, its keys are out of reach; still under reduced motion.
+    expect(dialog).toContain("inert={!showMore}");
+    expect(dialog).toContain("transition-[grid-template-rows,opacity]");
+    expect(dialog).toContain("motion-reduce:transition-none");
   });
 
   test("a verified match's sheet lists no edits", () => {

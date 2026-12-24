@@ -395,3 +395,26 @@ test("a playlist with no note: staff get None yet and Add a note on the strip", 
   await strip(page).getByRole("button", { name: "Add a note" }).click();
   await expect(noteField(page)).toBeFocused();
 });
+
+test("Copy link answers with a tick, and starts over on the next point", async ({
+  page,
+}) => {
+  await open(page);
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async () => {} },
+      configurable: true,
+    }),
+  );
+  const copy = card(page).getByRole("button", {
+    name: "Copy link to this point",
+  });
+  await copy.click();
+  await expect(copy).toHaveAttribute("data-copied", "");
+  await expect(card(page).getByRole("status")).toHaveText("Link copied");
+  await expect(copy).not.toHaveAttribute("data-copied");
+  await copy.click();
+  await expect(copy).toHaveAttribute("data-copied", "");
+  await card(page).getByRole("button", { name: "Next point" }).click();
+  await expect(copy).not.toHaveAttribute("data-copied", { timeout: 700 });
+});

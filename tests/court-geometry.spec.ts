@@ -33,6 +33,7 @@ import {
   VIEWER_COURT,
   projectViewerDot,
   viewerInitialTransform,
+  viewerPanLimits,
   viewerFullCourtTransform,
   viewerLandingHalf,
   VIEWER_LANDING_FRAME,
@@ -56,7 +57,6 @@ import {
   ZOOM_MIN,
   ZOOM_MAX,
   clampPan,
-  minZoomFor,
 } from "@/components/dashboard/matches/match-detail/shots/pan-zoom";
 
 /**
@@ -1267,7 +1267,7 @@ test.describe("viewerInitialTransform", () => {
       { w: 600, h: 420 },
     ]) {
       const t = viewerFullCourtTransform(s);
-      expect(t.z).toBeGreaterThanOrEqual(minZoomFor(art, s));
+      expect(t.z).toBeGreaterThanOrEqual(viewerPanLimits("serve", s).minZ);
       const fz = Math.min(s.w / frameWpx, s.h / frameHpx);
       expect(t.z).toBeCloseTo(fz, 6);
     }

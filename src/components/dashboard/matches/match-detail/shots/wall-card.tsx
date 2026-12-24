@@ -2,7 +2,7 @@
 
 import { useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { ChartTooltip } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import { ChartReadout } from "@/components/dashboard/matches/match-detail/chart-readout";
 import { APRON_FILL, CourtArt } from "./court-art";
 import { SERVE_COURT } from "./court-geometry";
 import type { Cut, VizDot } from "./viz-model";
@@ -25,7 +25,7 @@ import { useTweenedNumber } from "./use-tweened-number";
  * carries a 16px title, the count with its unit, a 6px split bar of the
  * card's statistics rows and its key. The whole card is one link (Enter
  * opens it); hovering a segment of the bar shows the dark readout
- * (`ChartTooltip`) with that segment's win rate against the card's average.
+ * (`ChartReadout`) with that segment's win rate against the card's average.
  *
  * Every figure comes from `summary` (`wall-summary.ts`), built from the same
  * `computeViz` result the court draws — nothing is counted here.
@@ -64,7 +64,7 @@ function isPlainLeftClick(e: MouseEvent): boolean {
 export function WallCard({
   name,
   playerName,
-  possessive,
+  playerLabel,
   cut,
   dots,
   summary,
@@ -78,8 +78,9 @@ export function WallCard({
   /** A small glyph after the name — a saved view's "shared with team" mark. */
   nameAdornment?: ReactNode;
   playerName: string;
-  /** "your" / "their" — the errors readout's "43% of your unforced errors". */
-  possessive: string;
+  /** The player switch's word for them ("You", a surname) — the bar readout's
+   *  row. */
+  playerLabel: string;
   cut: Cut;
   dots: VizDot[];
   summary: WallSummary;
@@ -227,11 +228,7 @@ export function WallCard({
           // card with no landings): no bar at all — an empty grey track
           // beside "7 approaches" reads as "you hit none". The note above
           // says why.
-          <SplitBar
-            summary={summary}
-            possessive={possessive}
-            errorNoun={name.toLowerCase()}
-          />
+          <SplitBar summary={summary} cut={cut} playerLabel={playerLabel} />
         )}
         <div className="mt-[6px] flex flex-wrap gap-x-[14px] gap-y-1">
           <span className="text-[11px]" style={{ color: "var(--ink-600)" }}>
@@ -307,12 +304,12 @@ export function WallCard({
  */
 function SplitBar({
   summary,
-  possessive,
-  errorNoun,
+  cut,
+  playerLabel,
 }: {
   summary: WallSummary;
-  possessive: string;
-  errorNoun: string;
+  cut: Cut;
+  playerLabel: string;
 }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const filled = summary.segments
@@ -366,8 +363,8 @@ function SplitBar({
           segment={active.segment}
           start={active.start}
           end={active.end}
-          possessive={possessive}
-          errorNoun={errorNoun}
+          cut={cut}
+          playerLabel={playerLabel}
         />
       )}
     </span>
@@ -379,22 +376,16 @@ function SegmentReadout({
   segment,
   start,
   end,
-  possessive,
-  errorNoun,
+  cut,
+  playerLabel,
 }: {
   summary: WallSummary;
   segment: WallSegment;
   start: number;
   end: number;
-  possessive: string;
-  errorNoun: string;
+  cut: Cut;
+  playerLabel: string;
 }) {
-  const { title, line1, line2 } = wallSegmentReadout(
-    summary,
-    segment,
-    possessive,
-    errorNoun,
-  );
   const centre = (start + end) / 2;
   // Centred on its segment, except near the card's edges, where it hangs
   // from the segment's outer end so it never runs off the card.
@@ -407,22 +398,12 @@ function SegmentReadout({
         : { left: `${centre}%` };
   return (
     <span className="absolute top-0 h-[6px] w-0" style={anchor}>
-      <ChartTooltip
+      <ChartReadout
         open
         align={align}
         offset={10}
-        className="gap-[2px] px-3 pt-[10px] pb-[11px]"
-      >
-        <span className="text-[12px] font-medium text-white">{title}</span>
-        <span className="text-[11px] leading-[1.45] text-[var(--on-dark)]">
-          {line1}
-        </span>
-        {line2 && (
-          <span className="text-[11px] leading-[1.45] text-[var(--on-dark)]">
-            {line2}
-          </span>
-        )}
-      </ChartTooltip>
+        {...wallSegmentReadout(cut, summary, segment, playerLabel)}
+      />
     </span>
   );
 }

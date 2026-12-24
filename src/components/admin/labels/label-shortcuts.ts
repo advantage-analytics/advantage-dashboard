@@ -25,8 +25,6 @@ export interface LabelShortcut {
 export interface LabelShortcutGroup {
   label: string;
   items: readonly LabelShortcut[];
-  /** Spans the sheet, its rows in two columns: the group to read first. */
-  wide?: boolean;
   /** Behind the sheet's "All shortcuts": not needed to get the job done. */
   more?: boolean;
 }

@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { AdminBackLink } from "@/components/admin/admin-back-link";
 import { AdminPage } from "@/components/admin/admin-page";
 import { LabelSessionConsole } from "@/components/admin/labels/label-session-console";
 import { LABEL_SESSION_PAGE } from "@/components/admin/labels/label-layout";
 import { getLabelUploadInfo } from "@/lib/data/label-overview-server";
-import { getLabelSession } from "@/lib/data/labels-server";
+import {
+  getLabelSession,
+  readLabelSessionNames,
+} from "@/lib/data/labels-server";
 import { readPracticeSourceId } from "@/lib/data/practice-server";
 import {
   addLabelShotAction,
@@ -87,7 +91,17 @@ export const dynamic = "force-dynamic";
  */
 export const maxDuration = 120;
 
-export const metadata = { title: "Label match" };
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ sessionId: string }>;
+}) {
+  const { sessionId } = await params;
+  const names = await readLabelSessionNames(sessionId).catch(() => null);
+  if (!names) return { title: "Label match" };
+  const { player1Name, player2Name } = names;
+  return { title: `${player1Name} vs ${player2Name} · Labels` };
+}
 
 export default async function AdminLabelSessionPage({
   params,
@@ -179,12 +193,12 @@ export default async function AdminLabelSessionPage({
             {session.kind === "practice" ? (
               <PracticeKeyLink sessionId={session.id} />
             ) : session.status === "complete" ? (
-              <Link
+              <IntentLink
                 href={`/admin/labels/${session.id}/practice`}
                 className={HEADER_LINK}
               >
                 Practice copies
-              </Link>
+              </IntentLink>
             ) : null}
             {/* The player's report, read-only in the admin chrome: what the
                 labels published, or what the analysis shows until they do. */}
@@ -210,8 +224,11 @@ async function PracticeKeyLink({ sessionId }: { sessionId: string }) {
   const sourceId = await readPracticeSourceId(sessionId);
   if (!sourceId) return null;
   return (
-    <Link href={`/admin/labels/${sourceId}/practice`} className={HEADER_LINK}>
+    <IntentLink
+      href={`/admin/labels/${sourceId}/practice`}
+      className={HEADER_LINK}
+    >
       Practice grades
-    </Link>
+    </IntentLink>
   );
 }

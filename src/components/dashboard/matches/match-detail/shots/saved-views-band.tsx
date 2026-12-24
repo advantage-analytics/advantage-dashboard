@@ -48,6 +48,7 @@ import {
 } from "./manageable-saved-view-tile";
 import { SavedViewsStatusLine } from "./saved-views-status-line";
 import { WallCard } from "./wall-card";
+import { useMatchPlayerChipLabels } from "./use-match-player-chip-labels";
 import { wallSummaryFor } from "./wall-summary";
 import type {
   SavedViewAction,
@@ -138,6 +139,7 @@ export function SavedViewsBand({
   const points = useVizPoints(useMatchData());
   const { bands, unit } = useVizBands();
   const { you, opp } = useMatchSides();
+  const chipLabels = useMatchPlayerChipLabels();
   // The lightbox's own context (bands, lob keys), so a saved card and the
   // view it opens count the same points.
   const matchCtx = useVizFilterContext();
@@ -249,7 +251,7 @@ export function SavedViewsBand({
     };
     return {
       subjectName: mine ? you.name : opp.name,
-      possessive: mine ? "your" : "their",
+      playerLabel: mine ? chipLabels.you : chipLabels.opponent,
       cut,
       dots: result.dots,
       // The Default wall's own footer (`default-tiles.ts`), over this view's
@@ -313,6 +315,7 @@ export function SavedViewsBand({
     you.isPlayer1,
     you.name,
     opp.name,
+    chipLabels,
     hrefFor,
     viewsKey,
     player,
@@ -867,7 +870,7 @@ export function SavedViewsBand({
         name={view.name}
         nameAdornment={view.shared ? <SharedGlyph /> : undefined}
         playerName={data.subjectName}
-        possessive={data.possessive}
+        playerLabel={data.playerLabel}
         cut={data.cut}
         dots={data.dots}
         summary={data.summary}

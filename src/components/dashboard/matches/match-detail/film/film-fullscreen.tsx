@@ -2579,13 +2579,14 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
           cleanSession &&
           CleanBarPart &&
           (cleaning ||
-            guide?.words ||
+            guide ||
             p.clean?.justSaved ||
             p.clean?.undoing ||
             p.clean?.saveError) ? (
             <CleanBarPart
               words={guide?.words ?? null}
               cleaning={cleaning}
+              pointOpen={displayedPointId !== null}
               verified={cleanVerified}
               onNext={nextToCheck}
               onStart={startClean}

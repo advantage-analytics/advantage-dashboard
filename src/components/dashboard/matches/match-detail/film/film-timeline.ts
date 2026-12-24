@@ -44,6 +44,13 @@ const STEP_CUSHION_SECONDS = 0.5;
 export const REACHED_EPSILON_SECONDS = 0.1;
 
 /**
+ * A `<video>` keeps its time in whole microseconds, so a seek to 0.45 reads
+ * back as 0.449999: still inside a point that ends where the one asked for
+ * starts. Far under a frame, so nothing else can tell.
+ */
+const SEEK_ROUNDING_SECONDS = 1e-4;
+
+/**
  * The film's clock: the one offset, and the film's own length.
  *
  * `offset` is SIGNED. `duration` is the server-verified length of the file in
@@ -260,7 +267,7 @@ export function playingStopAt<S extends FilmStop<StopPoint>>(
   for (const stop of stops) {
     // Sorted by start, so nothing after this one can have opened either.
     if (stop.start - REACHED_EPSILON_SECONDS > filmTime) break;
-    if (filmTime < stop.end) return stop;
+    if (filmTime + SEEK_ROUNDING_SECONDS < stop.end) return stop;
   }
   return null;
 }

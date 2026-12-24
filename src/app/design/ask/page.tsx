@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { AskLayoutsPreview, type AskRailVariant } from "./ask-layouts-preview";
 
+export const metadata = { title: "Ask layouts" };
+
 /**
  * The personal Ask page as a chat: earlier questions in a left rail, the
  * player's prompts on the right of the thread, answers on the left. Three

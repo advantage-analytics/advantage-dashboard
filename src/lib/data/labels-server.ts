@@ -619,6 +619,40 @@ export async function getLabelSession(
   };
 }
 
+/**
+ * Whose match a session labels, for a tab title. Two small reads, not
+ * `getLabelSession`: a link's prefetch on hover runs the page's metadata.
+ * Admin-only; null for a session that is not there.
+ */
+export async function readLabelSessionNames(
+  sessionId: string,
+  deps: Dependencies = defaults,
+): Promise<{
+  kind: string | null;
+  player1Name: string;
+  player2Name: string;
+} | null> {
+  if (!(await deps.requireAdmin()) || !isUuid(sessionId)) return null;
+  const db = deps.createAdminClient();
+  const { data: session } = await db
+    .from("label_sessions")
+    .select("match_id, kind")
+    .eq("id", sessionId)
+    .maybeSingle<{ match_id: string; kind: string | null }>();
+  // A player's self review is not the console's to open.
+  if (!session || session.kind === "self") return null;
+  const { data: match } = await db
+    .from("matches")
+    .select("player1_name, player2_name")
+    .eq("id", session.match_id)
+    .maybeSingle<Omit<DbMatch, "id">>();
+  return {
+    kind: session.kind,
+    player1Name: match?.player1_name ?? "Player 1",
+    player2Name: match?.player2_name ?? "Player 2",
+  };
+}
+
 /** The session as its card's corrections leave it (upload-edits.ts). */
 function applyUploadState(
   session: LabelSession,

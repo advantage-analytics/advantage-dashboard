@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { PageNotFound } from "@/components/not-found/page-not-found";
 import { PageNotFoundView } from "@/components/not-found/page-not-found-body";
 
-export const metadata = { title: "Page not found — design" };
+export const metadata = { title: "Page not found" };
 
 /**
  * The app's 404 page on a fixture account; `?signedOut=1` shows it with no

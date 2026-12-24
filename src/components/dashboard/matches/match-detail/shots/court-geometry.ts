@@ -16,6 +16,7 @@ import { isLandingCut } from "./cut-kinds";
 import {
   clamp as clampNum,
   clampPan,
+  type PanLimits,
   ZOOM_MIN,
   ZOOM_MAX,
   type PanZoom,
@@ -1524,6 +1525,56 @@ export function viewerInitialTransform(cut: FrameCut, stage: Size): PanZoom {
     art,
     stage,
   );
+}
+
+/** Viewbox units of apron kept past the furthest mark (≈0.75 m). */
+const PAN_MARK_MARGIN = 14;
+
+/**
+ * How far a drag, the wheel, a pinch, the zoom buttons and the keys can take
+ * the court on `stage`. Zooming out stops at Full court. Panning stops at the
+ * edge of what Full court frames (`VIEWER_COURT.courtFrame`), or a little past
+ * the furthest of `marks` (viewBox points) when one lies beyond it, so every
+ * mark can be reached and the court is never pushed off into empty apron.
+ *
+ * Up and down, that is widened to whatever the frame's 100% and Full court
+ * show, so neither is outside its own limits (a phone's 100% runs on above the
+ * court). Across, both framings are centred on the court, so the limits stay
+ * symmetric about it.
+ */
+export function viewerPanLimits(
+  cut: FrameCut,
+  stage: Size,
+  marks: readonly { x: number; y: number }[] = [],
+): PanLimits {
+  const home = viewerInitialTransform(cut, stage);
+  const full = viewerFullCourtTransform(stage);
+  const { courtFrame: frame, viewBox, centreX } = VIEWER_COURT;
+  let half = frame.w / 2;
+  let top: number = frame.minY;
+  let bottom: number = frame.minY + frame.h;
+  for (const { x, y } of marks) {
+    half = Math.max(half, Math.abs(x - centreX) + PAN_MARK_MARGIN);
+    top = Math.min(top, y - PAN_MARK_MARGIN);
+    bottom = Math.max(bottom, y + PAN_MARK_MARGIN);
+  }
+  half = Math.min(half, viewBox.w / 2);
+  const start = viewerArtPoint(centreX - half, Math.max(top, viewBox.minY));
+  const end = viewerArtPoint(
+    centreX + half,
+    Math.min(bottom, viewBox.minY + viewBox.h),
+  );
+  return {
+    minZ: Math.min(home.z, full.z),
+    x0: start.x,
+    x1: end.x,
+    y0: Math.min(start.y, -home.py / home.z, -full.py / full.z),
+    y1: Math.max(
+      end.y,
+      (stage.h - home.py) / home.z,
+      (stage.h - full.py) / full.z,
+    ),
+  };
 }
 
 /* ── Full vertical court (Approaches cut) ──────────────────────────────────

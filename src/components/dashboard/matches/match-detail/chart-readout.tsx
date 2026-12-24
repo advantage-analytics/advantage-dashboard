@@ -9,7 +9,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * What every readout on the Statistics tab says, in one shape (design canvas
- * "Match statistics tooltip variations", direction A). `ChartTooltip` owns the
+ * "Match statistics tooltip variations", direction A) — and, since 2026-12-24,
+ * the Visualizations tab's rows, serve zones and wall bars. `ChartTooltip` owns the
  * dark box and its anchoring; this owns what is inside it:
  *
  *   title                         aside
@@ -44,9 +45,13 @@ export interface ReadoutRow {
  * What a click on the target would do. `watch` opens `count` points in Video;
  * `no-video` holds the same slot on a match with no playable video, so a
  * statistic reads the same with or without one — only the action is gone.
+ * `action` is any other click, in its own words: a Visualizations row or zone
+ * filters the court ("Click to keep these 8 points").
  */
 export type ReadoutFooter =
-  { kind: "watch"; count: number } | { kind: "no-video" };
+  | { kind: "watch"; count: number }
+  | { kind: "no-video" }
+  | { kind: "action"; text: string };
 
 export const NO_VIDEO_LINE = "No video attached";
 
@@ -99,20 +104,7 @@ export function readoutAlign(middle: number): "start" | "center" | "end" {
   return middle < 25 ? "start" : middle > 75 ? "end" : "center";
 }
 
-export function ChartReadout({
-  open,
-  align,
-  offset = 6,
-  title,
-  aside,
-  rows = [],
-  note,
-  total,
-  footer,
-}: {
-  open: boolean;
-  align: "start" | "center" | "end";
-  offset?: number;
+interface ReadoutContent {
   title: string;
   /** Right of the title: what the details are a share of, or a time. */
   aside?: string;
@@ -121,16 +113,54 @@ export function ChartReadout({
   /** The line the rows add up to (the differential). */
   total?: { name: string; value: string };
   footer?: ReadoutFooter;
+}
+
+/**
+ * The box's size and padding, for a readout that is not a `ChartReadout`.
+ * Narrower on a phone, where the differential's halves have only half a card
+ * to open into. `w-max`: a row with no swatch spans two of the grid's tracks,
+ * which a shrink-to-fit box does not count, so its name ran into the detail.
+ */
+export const CHART_READOUT_CLASS =
+  "w-max min-w-[192px] px-3 py-2.5 text-left max-sm:min-w-[168px]";
+
+export function ChartReadout({
+  open,
+  align,
+  offset = 6,
+  ...content
+}: ReadoutContent & {
+  open: boolean;
+  align: "start" | "center" | "end";
+  offset?: number;
 }) {
   return (
     <ChartTooltip
       open={open}
       align={align}
       offset={offset}
-      // Narrower on a phone, where the differential's halves have only half a
-      // card to open into.
-      className="min-w-[192px] px-3 py-2.5 text-left max-sm:min-w-[168px]"
+      className={CHART_READOUT_CLASS}
     >
+      <ChartReadoutBody {...content} />
+    </ChartTooltip>
+  );
+}
+
+/**
+ * What is inside the box, for a readout that places its own: the
+ * Visualizations lightbox hangs one beside a Statistics row and one over the
+ * court. The parent is a flex column on the dark skin.
+ */
+export function ChartReadoutBody({
+  title,
+  aside,
+  rows = [],
+  note,
+  total,
+  footer,
+}: ReadoutContent) {
+  return (
+    <>
       <span className="flex items-baseline justify-between gap-4">
         <span className="text-[12px] leading-4 font-medium text-white">
           {title}
@@ -144,11 +174,14 @@ export function ChartReadout({
 
       {rows.length > 0 && (
         // One grid for every row, so details and values line up in columns
-        // whatever the names' lengths; each row is `contents`.
+        // whatever the names' lengths; each row is `contents`. The last two are
+        // `max-content`, not `auto`: the box hangs from a zero-width anchor, and
+        // there an `auto` column shrinks to its cell's `min-w`, so a value wider
+        // than that ("Games 4–5") ran out of the box.
         <span
           className={cn(
             LINE,
-            "mt-[5px] grid grid-cols-[8px_1fr_auto_auto] items-center",
+            "mt-[5px] grid grid-cols-[8px_1fr_max-content_max-content] items-center",
           )}
         >
           {rows.map((row) => (
@@ -163,12 +196,16 @@ export function ChartReadout({
               <span className={row.side ? "pl-[7px]" : "col-span-2"}>
                 {row.name}
               </span>
-              <span className="pl-5 text-right text-[var(--on-dark)]">
-                {row.detail}
-              </span>
+              {row.detail && (
+                <span className="pl-5 text-right text-[var(--on-dark)]">
+                  {row.detail}
+                </span>
+              )}
               <span
                 className={cn(
-                  "min-w-[38px] pl-2 text-right",
+                  "min-w-[38px] text-right",
+                  // With no detail beside it, the value takes that column too.
+                  row.detail ? "pl-2" : "col-span-2 pl-5",
                   !row.muted && "font-medium",
                 )}
               >
@@ -210,9 +247,9 @@ export function ChartReadout({
           className={cn(
             "tabular flex items-center gap-1.5 text-[11px] leading-[15px]",
             RULE,
-            footer.kind === "watch"
-              ? "text-[var(--on-dark-strong)]"
-              : "text-[var(--on-dark)]",
+            footer.kind === "no-video"
+              ? "text-[var(--on-dark)]"
+              : "text-[var(--on-dark-strong)]",
           )}
         >
           {footer.kind === "watch" ? (
@@ -224,11 +261,13 @@ export function ChartReadout({
               />
               <WatchWords count={footer.count} />
             </>
+          ) : footer.kind === "action" ? (
+            footer.text
           ) : (
             NO_VIDEO_LINE
           )}
         </span>
       )}
-    </ChartTooltip>
+    </>
   );
 }
