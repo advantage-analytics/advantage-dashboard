@@ -47,8 +47,8 @@ interface MatchesGridProps {
   showChange?: boolean;
   /**
    * The Date track is the wide one (`DATE_COL_WITH_YEAR`). Decided from the
-   * whole list, not from the page on screen, so the columns keep one x as the
-   * pages turn.
+   * whole unfiltered list, not from the rows on screen, so the columns keep
+   * one x as the pills, filters and pages change.
    */
   needsYear?: boolean;
   /** The first column says when each match was uploaded, not when it was played. */
