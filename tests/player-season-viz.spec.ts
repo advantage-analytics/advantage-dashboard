@@ -319,11 +319,8 @@ test.describe("buildSeasonCards", () => {
             card.summary.count,
           );
           // The words follow the summed figures, by the card's own rule.
-          const won = sum(card.summary.segments.map((s) => s.won));
-          expect(card.summary.averagePct).toBe(
-            card.summary.share || card.summary.count === 0
-              ? null
-              : Math.round((won / card.summary.count) * 100),
+          expect(card.summary.won).toBe(
+            sum(card.summary.segments.map((s) => s.won)),
           );
           expect(card.summary.countLabel).toBe(
             card.cut === "errors"

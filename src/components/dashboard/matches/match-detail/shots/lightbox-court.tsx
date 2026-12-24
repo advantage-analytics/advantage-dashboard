@@ -19,6 +19,10 @@ import {
   type ZoneStats,
 } from "@/lib/data/serve-zones";
 import {
+  CHART_READOUT_CLASS,
+  ChartReadoutBody,
+} from "@/components/dashboard/matches/match-detail/chart-readout";
+import {
   DARK_READOUT_CLASS,
   DARK_READOUT_STYLE,
 } from "@/components/dashboard/matches/match-detail/chart-tooltip";
@@ -65,6 +69,8 @@ import {
   buildMarkReadout,
   buildReadout,
   buildZoneReadout,
+  ZONE_READOUT_H,
+  ZONE_READOUT_W,
   HIT_FROM_LABEL,
   LANDED_LABEL,
   NO_VIDEO_LABEL,
@@ -272,6 +278,8 @@ const PAIR_LINK_STROKE = {
 } as const;
 /** The selected mark's pinned card (board Readout-C): 236px wide. */
 const MARK_CARD_W = 236;
+/** A serve zone's card clears the zone names under it by this much. */
+const ZONE_READOUT_GAP = 6;
 /** The keyboard-only ring, outside the hover halo. */
 const FOCUS_RING_R = 7.6;
 /** A mark's hit area: its own radius and a little more for the hand, so the
@@ -454,6 +462,7 @@ export function LightboxCourt({
   zoneStats,
   filters,
   subjectName,
+  playerLabel = subjectName,
   bands,
   nearBands = null,
   frame = framingCut(cut, ends),
@@ -496,6 +505,9 @@ export function LightboxCourt({
   zoneStats: Record<ZoneKey, ZoneStats> | null;
   filters: VizFilters;
   subjectName: string;
+  /** The player switch's word for the subject ("You", a surname), as the
+   *  Statistics rows name them. Omitted: `subjectName`. */
+  playerLabel?: string;
   /**
    * The depth/contact band overlay's data (Phase 2B), or `null` on a cut
    * with no bands (Serve) or with the shading turned off. Passed as ONE
@@ -737,8 +749,13 @@ export function LightboxCourt({
   const activeZoneStats = activeZone !== null ? zoneStats?.[activeZone] : null;
   const shownZone = activeZoneStats?.count ? activeZone : null;
   const zoneReadout =
-    shownZone !== null && activeZoneStats
-      ? buildZoneReadout(shownZone, activeZoneStats, { subject: subjectName })
+    shownZone !== null && zoneStats !== null
+      ? buildZoneReadout(
+          shownZone,
+          zoneStats,
+          pickedRow?.row === shownZone,
+          playerLabel,
+        )
       : null;
 
   // A band or an approach lane picks its Statistics row on a click, as the
@@ -834,8 +851,8 @@ export function LightboxCourt({
   let readoutSide: string | undefined;
   if (shownReadout !== null) {
     // Viewbox -> art px -> layer px (the svg is `artPx * z`) -> stage px (the
-    // wrapper is translated by px/py). A zone hangs from the net, so the card
-    // sits over its cell and leaves the percentage below the net readable.
+    // wrapper is translated by px/py). A zone's card sits over the far court,
+    // above the zone names, so it never covers the zones being compared.
     let art: { x: number; y: number } | null = null;
     if (active !== null && markReadout !== null) {
       const p =
@@ -845,7 +862,10 @@ export function LightboxCourt({
       if (p !== null) art = viewerArtPoint(p.x, p.y);
     } else if (shownZone !== null) {
       const cell = zoneCellX(ZONES.findIndex((z) => z.key === shownZone));
-      art = viewerArtPoint((cell.x1 + cell.x2) / 2, VIEWER_COURT.netY);
+      art = viewerArtPoint(
+        (cell.x1 + cell.x2) / 2,
+        ZONE_LABEL_Y - COURT_LABEL_SIZE,
+      );
     }
     if (art !== null) {
       // A mark's card clears its selection ring by 8px; the ring's radius is
@@ -877,20 +897,40 @@ export function LightboxCourt({
           maxWidth: place.width,
           transform: APRON_READOUT_TRANSFORM[place.side],
         };
+      } else if (markReadout === null) {
+        const placeAt = (y: number) =>
+          placeReadout(
+            { x: anchor.x, y },
+            stage,
+            ZONE_READOUT_GAP,
+            ZONE_READOUT_W,
+            ZONE_READOUT_H,
+          );
+        let place = placeAt(anchor.y);
+        // No room over the names (a short stage, or panned up): it hangs from
+        // the net instead, as low as the zone goes.
+        if (place.below)
+          place = placeAt(
+            transform.py + viewerArtPoint(0, VIEWER_COURT.netY).y * z,
+          );
+        readoutStyle = {
+          ...DARK_READOUT_STYLE,
+          left: place.left,
+          top: place.top,
+          transform: `translate(-50%, ${place.below ? "0" : "-100%"})`,
+        };
       } else {
         const place = placeReadout(
           anchor,
           stage,
-          markReadout !== null ? ringPx + 8 : undefined,
-          markReadout !== null && activeIsCard ? MARK_CARD_W : undefined,
+          ringPx + 8,
+          activeIsCard ? MARK_CARD_W : undefined,
         );
         readoutStyle = {
           ...DARK_READOUT_STYLE,
           left: place.left,
           top: place.top,
-          ...(markReadout !== null && activeIsCard
-            ? { width: place.width }
-            : {}),
+          ...(activeIsCard ? { width: place.width } : {}),
           maxWidth: place.width,
           transform: `translate(-50%, ${place.below ? "0" : "-100%"})`,
         };
@@ -1163,20 +1203,24 @@ export function LightboxCourt({
           <div
             data-viz-readout=""
             aria-hidden="true"
-            className={`pointer-events-none absolute z-[2] flex flex-col gap-0.5 px-3 pt-2.5 pb-[11px] ${DARK_READOUT_CLASS}`}
+            className={cn(
+              "pointer-events-none absolute z-[2] flex flex-col whitespace-nowrap",
+              DARK_READOUT_CLASS,
+              CHART_READOUT_CLASS,
+            )}
             style={readoutStyle}
           >
-            <span className="text-[12px] font-medium text-white">
-              {zoneReadout.title}
-            </span>
-            {zoneReadout.lines.map((line, index) => (
-              <span
-                key={index}
-                className="text-[11px] leading-[1.45] text-[var(--on-dark)]"
-              >
-                {line}
-              </span>
-            ))}
+            <ChartReadoutBody
+              title={zoneReadout.title}
+              aside={zoneReadout.aside}
+              rows={zoneReadout.rows}
+              // Only where the click does it: not while a view is being edited.
+              footer={
+                onPickRow
+                  ? { kind: "action", text: zoneReadout.hint }
+                  : undefined
+              }
+            />
           </div>
         )}
     </>
