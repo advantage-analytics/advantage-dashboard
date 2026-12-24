@@ -198,8 +198,29 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Playlists made here slide in once. Those already listed when the rail
+  // mounts have arrived, as has any row whose slide has finished, so a rename
+  // (which swaps the row for a field and back) does not play it again.
+  const [arrived, setArrived] = useState<ReadonlySet<string>>(
+    () => new Set(ctx.playlists.flatMap((p) => p.clientKey ?? [])),
+  );
+  // A playlist being deleted keeps its row until the database has agreed and
+  // the dialog is closing; only then does the row fold away, where it is seen.
+  const [leaving, setLeaving] = useState<{
+    playlist: MatchPlaylist;
+    index: number;
+    folding: boolean;
+  } | null>(null);
+  const listed =
+    leaving && !playlists.some((p) => p.id === leaving.playlist.id)
+      ? playlists.toSpliced(leaving.index, 0, leaving.playlist)
+      : playlists;
   const list = useRef<HTMLUListElement>(null);
   const newButton = useRef<HTMLButtonElement>(null);
+  // Focus handed back to New playlist by its field draws no ring: nobody
+  // moved there, and it would outshine the row just made. The next key press
+  // brings the ring back.
+  const [quietFocus, setQuietFocus] = useState(false);
 
   const allOpen = state.openPlaylistId === null;
 
@@ -239,10 +260,20 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
     if (!target || deleting) return;
     setDeleting(true);
     setDeleteError(null);
+    const held = {
+      playlist: target,
+      index: playlists.findIndex((p) => p.id === target.id),
+    };
+    setLeaving({ ...held, folding: false });
     const result = await ctx.deletePlaylist(target.id);
     setDeleting(false);
-    if (result.ok) setConfirmOpen(false);
-    else setDeleteError(PLAYLIST_ROWS_COPY.deleteFailed);
+    if (result.ok) {
+      setLeaving({ ...held, folding: true });
+      setConfirmOpen(false);
+    } else {
+      setLeaving(null);
+      setDeleteError(PLAYLIST_ROWS_COPY.deleteFailed);
+    }
   }
 
   return (
@@ -268,7 +299,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
           </button>
         </li>
 
-        {playlists.map((playlist) =>
+        {listed.map((playlist) =>
           playlist.id === renamingId ? (
             <li key={playlist.id} data-playlist-row={playlist.id}>
               <PlaylistNameField
@@ -283,8 +314,22 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
             </li>
           ) : (
             <PlaylistRow
-              key={playlist.id}
+              // One key from placeholder to saved row, so the database's
+              // answer does not cut the slide short.
+              key={playlist.clientKey ?? playlist.id}
               playlist={playlist}
+              arriving={
+                playlist.clientKey !== undefined &&
+                !arrived.has(playlist.clientKey)
+              }
+              onArrived={() => {
+                const key = playlist.clientKey;
+                if (key) setArrived((prev) => new Set(prev).add(key));
+              }}
+              folding={
+                leaving?.folding === true && leaving.playlist.id === playlist.id
+              }
+              onFolded={() => setLeaving(null)}
               open={playlist.id === state.openPlaylistId}
               canManage={canManage}
               onChoose={() => actions.choosePlaylist(playlist.id)}
@@ -311,8 +356,10 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
                 label={PLAYLIST_ROWS_COPY.newField}
                 onSubmit={(name) => void create(name)}
                 onEnd={(how) => {
+                  const handBack = how !== "blur";
                   setNaming(false);
-                  if (how !== "blur")
+                  setQuietFocus(handBack);
+                  if (handBack)
                     requestAnimationFrame(() => newButton.current?.focus());
                 }}
               />
@@ -322,6 +369,9 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
               <button
                 ref={newButton}
                 type="button"
+                data-focus-ring={quietFocus ? "none" : undefined}
+                onBlur={() => setQuietFocus(false)}
+                onKeyDown={() => setQuietFocus(false)}
                 onClick={() => {
                   setNotice(null);
                   setRenamingId(null);
@@ -393,6 +443,10 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
 
 function PlaylistRow({
   playlist,
+  arriving,
+  onArrived,
+  folding,
+  onFolded,
   open,
   canManage,
   onChoose,
@@ -401,6 +455,12 @@ function PlaylistRow({
   onDelete,
 }: {
   playlist: MatchPlaylist;
+  /** Just made: the row slides into the rail (globals.css `.playlist-row-in`). */
+  arriving: boolean;
+  onArrived: () => void;
+  /** Deleted: the row folds shut (globals.css `.playlist-row-out`). */
+  folding: boolean;
+  onFolded: () => void;
   open: boolean;
   canManage: boolean;
   onChoose: () => void;
@@ -411,6 +471,14 @@ function PlaylistRow({
   const [menuOpen, setMenuOpen] = useState(false);
   const pending = isPendingPlaylist(playlist.id);
   const count = playlist.pointIds.length;
+  // The count rises into place when points are added; not on mount, and not
+  // when one is taken out.
+  const [lastCount, setLastCount] = useState(count);
+  const [grew, setGrew] = useState(false);
+  if (lastCount !== count) {
+    setLastCount(count);
+    setGrew(count > lastCount);
+  }
 
   const choose = (
     <button
@@ -446,7 +514,20 @@ function PlaylistRow({
   return (
     <li
       data-playlist-row={playlist.id}
-      className={cn(ROW, "pr-1", rowWash(open))}
+      // Its own animation only: the eye's fade ends sooner and bubbles here.
+      onAnimationEnd={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (folding) onFolded();
+        else if (arriving) onArrived();
+      }}
+      inert={folding}
+      className={cn(
+        ROW,
+        "pr-1",
+        rowWash(open),
+        arriving && !folding && "playlist-row-in",
+        folding && "playlist-row-out",
+      )}
     >
       {choose}
       <span className="relative flex h-[26px] w-6 shrink-0 items-center justify-end">
@@ -458,7 +539,13 @@ function PlaylistRow({
             menuShown && "opacity-0",
           )}
         >
-          {count}
+          <span
+            key={count}
+            data-playlist-count=""
+            className={cn("inline-block", grew && "playlist-count-in")}
+          >
+            {count}
+          </span>
         </span>
         <ChromeTooltip
           label={PLAYLIST_ROWS_COPY.optionsTip}

@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
+import { AddCutToPlaylist } from "@/components/dashboard/matches/match-detail/film/add-to-playlist-menu";
 import { MatchReportProvider } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
@@ -18,6 +19,7 @@ import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
  * aliased to the playlists mock (every write waits for
  * `window.__playlistsSettle`). `?role=player` mounts a team player; the
  * default is a team coach. `?video=0` mounts a match with no playable video.
+ * `?add=1` draws the filter strip's "Add N to playlist…" beside the rail.
  *
  * The app router keeps `useSearchParams` in step with `pushState` and
  * `replaceState`; the harness's navigation mock only hears `popstate`, so
@@ -116,6 +118,14 @@ createRoot(document.getElementById("root")!).render(
           <aside className="flex w-[300px] flex-col" data-testid="rail">
             <MatchReportViewSwitcher />
           </aside>
+          {params.get("add") === "1" && (
+            <div className="absolute top-6 left-[600px]">
+              <AddCutToPlaylist
+                pointIds={points.map((p) => p.id)}
+                suggestedName="Break points"
+              />
+            </div>
+          )}
         </MatchReportProvider>
       </MatchFiltersProvider>
     </MatchPlaylistsProvider>

@@ -73,6 +73,12 @@ export interface MatchPlaylistDetails {
  */
 export interface MatchPlaylist extends MatchPlaylistDetails {
   pointIds: string[];
+  /**
+   * Set only on a playlist made on this page, and the same from its
+   * placeholder to its saved row: what a list keys it by, so it stays one row
+   * when the database answers. Never stored.
+   */
+  clientKey?: string;
 }
 
 export function toPlaylistDetails(row: MatchPlaylistRow): MatchPlaylistDetails {

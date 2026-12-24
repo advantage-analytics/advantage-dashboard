@@ -150,7 +150,7 @@ function refused<T>(error: string): Promise<Result<T>> {
 function patchSettled(playlistId: string) {
   return (details: MatchPlaylistDetails, prev: MatchPlaylist[]) =>
     prev.map((p) =>
-      p.id === playlistId ? { ...details, pointIds: p.pointIds } : p,
+      p.id === playlistId ? { ...p, ...details, pointIds: p.pointIds } : p,
     );
 }
 
@@ -238,6 +238,7 @@ export function MatchPlaylistsProvider({
       pendingCount.current += 1;
       const placeholder: MatchPlaylist = {
         id: `${PENDING_PLAYLIST_PREFIX}${pendingCount.current}`,
+        clientKey: `new-${pendingCount.current}`,
         matchId,
         name,
         note: null,
@@ -250,7 +251,10 @@ export function MatchPlaylistsProvider({
       return run(
         { kind: "create", playlist: placeholder },
         () => writeCreate(client(), matchId, name),
-        (created, prev) => [...prev, created],
+        (created, prev) => [
+          ...prev,
+          { ...created, clientKey: placeholder.clientKey },
+        ],
       );
     };
 
