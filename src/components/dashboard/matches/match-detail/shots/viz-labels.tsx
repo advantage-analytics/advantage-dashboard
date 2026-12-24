@@ -45,10 +45,9 @@ export const CHART_LABEL: Record<Chart, string> = {
  * outline rather than a won/lost/miss fill — otherwise a plain circle in
  * `--ink-500` would read as a fourth outcome next to Miss's `--ink-300`.
  *
- * `glyph: "ramp"` (G3b) is the one heat-chart entry — it carries no
- * meaningful `color`/`label`/`outline` (the render site draws the "Fewer" ·
- * 4 swatches · "More" ramp itself off the token, not off this item's
- * fields), it only exists so `legendItemsFor` stays the single place that
+ * `glyph: "ramp"` is the one heat-chart entry — it carries no
+ * meaningful `color`/`label`/`outline` (the render site draws `HexLegend`,
+ * not this item's fields), it only exists so `legendItemsFor` stays the single place that
  * decides "what does this (cut, chart) legend show".
  */
 export interface LegendItem {

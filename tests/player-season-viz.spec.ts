@@ -11,6 +11,7 @@ import {
   buildSeasonCards,
   buildSeasonLightbox,
   buildSeasonViewCards,
+  CROWDED_FROM_MATCHES,
   courtSignature,
   decodeStatRowDots,
   encodeStatRowDots,
@@ -2033,6 +2034,80 @@ test.describe("statRowDots encoding", () => {
         }
       }
     }
+  });
+});
+
+/* ── Dots, zones or hexagons ────────────────────────────────────────────── */
+
+test.describe("how a card draws its court", () => {
+  const seasonOf = (matches: number): SeasonVizMatch[] =>
+    Array.from({ length: matches }, (_, i) => ({ ...A, matchId: `m${i}` }));
+  const charts = (cards: SeasonCard[]) =>
+    Object.fromEntries(cards.map((card) => [card.cut, card.chart]));
+
+  test("under five matches every card shows its marks", () => {
+    const cards = buildSeasonCards(
+      seasonOf(CROWDED_FROM_MATCHES - 1),
+      "you",
+      BANDS,
+    );
+    expect(new Set(cards.map((card) => card.chart))).toEqual(
+      new Set(["scatter"]),
+    );
+    expect(cards.every((card) => !card.zones && !card.bandZones)).toBe(true);
+  });
+
+  test("from five on: zones where a court has them, and the card opens on them", () => {
+    const cards = buildSeasonCards(
+      seasonOf(CROWDED_FROM_MATCHES),
+      "you",
+      BANDS,
+    );
+    expect(charts(cards)).toMatchObject({
+      serve: "zones",
+      returnPlacement: "zones",
+      errors: "scatter",
+      approaches: "scatter",
+    });
+    for (const card of cards) {
+      expect(card.state.chart).toBe(card.chart);
+      if (card.chart !== "zones") continue;
+      // The shades are the season's own figures, not one match's.
+      const counted =
+        card.cut === "serve"
+          ? sum(Object.values(card.zones!).map((zone) => zone.count))
+          : sum(card.bandZones!.statRows!.map((row) => row.count));
+      if (card.cut === "serve") expect(counted).toBeGreaterThan(0);
+      expect(counted % CROWDED_FROM_MATCHES).toBe(0);
+    }
+  });
+
+  test("the page's match scope is what is counted", () => {
+    const season = seasonOf(CROWDED_FROM_MATCHES + 1);
+    const scope = parseSeasonMatchScope({ sm: ["m0", "m1"] });
+    const cards = buildSeasonCards(season, "you", BANDS, scope);
+    expect(charts(cards).serve).toBe("scatter");
+  });
+
+  test("a saved view kept as Heat shows hexagons, and opens on its own chart", () => {
+    const view = (id: string, chart: "heat" | "scatter") => ({
+      id,
+      name: id,
+      cut: "serve" as const,
+      chart,
+      filters: {},
+      shared: false,
+      isOwn: true,
+    });
+    const cards = buildSeasonViewCards(
+      seasonOf(CROWDED_FROM_MATCHES),
+      [view("hot", "heat"), view("plain", "scatter")] as never,
+      BANDS,
+    );
+    expect(cards.map((card) => [card.chart, card.state.chart])).toEqual([
+      ["heat", "heat"],
+      ["zones", "scatter"],
+    ]);
   });
 });
 

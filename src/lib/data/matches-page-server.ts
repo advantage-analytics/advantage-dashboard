@@ -216,6 +216,9 @@ export async function withRosterProfiles(
   programId: string,
   matches: Promise<DisplayMatch[]>,
   rows?: readonly Pick<DbMatch, "id" | "score" | "player1_id">[],
+  /** Members' photos by login (`getMemberAvatarUrls`), for a list that draws
+   *  them; without it no seat carries a photo. */
+  avatars?: Promise<Map<string, string>>,
 ): Promise<DisplayMatch[]> {
   // A turned row's opponent sat in seat one, whose hand the list's enrichment
   // never read (it reads seat two's). Read seat one's hands alongside the
@@ -228,7 +231,7 @@ export async function withRosterProfiles(
         .filter((id): id is string => id != null),
     ),
   ];
-  const [list, roster, myPlayerIds, seatOneHands] = await Promise.all([
+  const [list, roster, myPlayerIds, seatOneHands, photos] = await Promise.all([
     matches,
     supabase.rpc("program_roster_full", { p_program_id: programId }),
     // Never fatal: a failed read only means the viewer's own seat is not
@@ -241,6 +244,7 @@ export async function withRosterProfiles(
           .in("id", seatOneIds)
           .then(({ data }) => data ?? [])
       : Promise.resolve([]),
+    avatars,
   ]);
   if (roster.error) {
     // Degrades to "links nobody" — the list still renders — but a
@@ -254,12 +258,23 @@ export async function withRosterProfiles(
   const profileOf = (id: string | null | undefined) =>
     id ? (canonical.get(id) ?? null) : null;
   const byId = new Map((rows ?? []).map((row) => [row.id, row]));
+  // Photos are stored by login, seats by profile: the same fold joins them.
+  const photoOf = new Map<string, string>();
+  for (const [login, url] of photos ?? []) {
+    const profile = profileOf(login);
+    if (profile) photoOf.set(profile, url);
+  }
+  const resolved = <T extends { id?: string | null }>(seat: T) => {
+    const profileId = profileOf(seat.id);
+    const photoUrl = profileId ? photoOf.get(profileId) : undefined;
+    return { ...seat, profileId, ...(photoUrl ? { photoUrl } : {}) };
+  };
 
   const oriented = list.map((match) => {
     const linked: DisplayMatch = {
       ...match,
-      player1: { ...match.player1, profileId: profileOf(match.player1.id) },
-      player2: { ...match.player2, profileId: profileOf(match.player2.id) },
+      player1: resolved(match.player1),
+      player2: resolved(match.player2),
     };
     const row = byId.get(match.id);
     return row

@@ -152,7 +152,7 @@ test.describe("wiring", () => {
     );
     // The team call hands its rows in, so `toTeamSide` can turn them.
     expect(page).toMatch(
-      /withRosterProfiles\(\s*supabase,\s*workspace\.active\.id,\s*enrichMatches\(supabase, rows, user\),\s*rows,\s*\)/,
+      /withRosterProfiles\(\s*supabase,\s*workspace\.active\.id,\s*enrichMatches\(supabase, rows, user\),\s*rows,/,
     );
   });
 

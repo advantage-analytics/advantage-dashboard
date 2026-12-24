@@ -12,6 +12,10 @@ import {
   type ReactNode,
 } from "react";
 
+import {
+  HexLegend,
+  ZoneLegend,
+} from "@/components/dashboard/matches/match-detail/shots/chart-legend";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/shots/legend-mark";
 import { LifecycleChip } from "@/components/dashboard/matches/match-detail/shots/lifecycle-chip";
 import type { PlayerChipLabels } from "@/components/dashboard/matches/match-detail/shots/player-chip-labels";
@@ -20,6 +24,7 @@ import { useVizState } from "@/components/dashboard/matches/match-detail/shots/u
 import { wallLegendItems } from "@/components/dashboard/matches/match-detail/shots/viz-labels";
 import {
   EMPTY_VIZ_FILTERS,
+  type Chart,
   type PlayerFilter,
 } from "@/components/dashboard/matches/match-detail/shots/viz-model";
 import { otherPlayer } from "@/components/dashboard/matches/match-detail/match-filters/panel-draft";
@@ -373,6 +378,18 @@ function SeasonVizBody({
   );
 }
 
+/**
+ * Which charts the strip's legend explains: each one drawn. An Errors card
+ * keeps its marks beside zones without bringing the marks' key back: its title
+ * says what every one of them is.
+ */
+function chartsKeyed(cards: readonly SeasonCard[]): Set<Chart> {
+  const charts = new Set(
+    cards.filter((card) => card.cut !== "errors").map((card) => card.chart),
+  );
+  return charts.size > 0 ? charts : new Set<Chart>(["scatter"]);
+}
+
 function SeasonWall({
   playerName,
   firstName,
@@ -428,6 +445,11 @@ function SeasonWall({
 
   const visible = cards.filter((card) => card.total > 0);
   const subjectName = cardsSide === "you" ? playerName : "Opponents";
+  const keyed = chartsKeyed(
+    collection === "default"
+      ? visible
+      : savedCards.filter((card) => card.subject === player && card.total > 0),
+  );
 
   // The server's cards are another side's than the chip's for one round
   // trip — after a chip click, or after closing a card whose player was
@@ -479,9 +501,12 @@ function SeasonWall({
             aria-label="Legend"
             className="flex flex-wrap items-center gap-x-[14px] gap-y-[6px]"
           >
-            {wallLegendItems(player, chipLabels).map((item) => (
-              <LegendMark key={item.key} item={item} />
-            ))}
+            {keyed.has("zones") && <ZoneLegend />}
+            {keyed.has("heat") && <HexLegend />}
+            {keyed.has("scatter") &&
+              wallLegendItems(player, chipLabels).map((item) => (
+                <LegendMark key={item.key} item={item} />
+              ))}
           </div>
         </>
       </div>
@@ -537,6 +562,9 @@ function SeasonWall({
                       playerLabel={chipLabels[card.subject]}
                       cut={card.cut}
                       dots={card.dots}
+                      chart={card.chart}
+                      zones={card.zones}
+                      bandZones={card.bandZones}
                       summary={card.summary}
                       href={hrefFor(card.state)}
                       navigateState={card.state}
@@ -662,6 +690,9 @@ function SavedWall({
                     playerLabel,
                     cut: card.cut,
                     dots: card.dots,
+                    chart: card.chart,
+                    zones: card.zones,
+                    bandZones: card.bandZones,
                     summary: card.summary,
                     href,
                     state: card.state,
@@ -700,6 +731,9 @@ function SavedWall({
                   playerLabel={playerLabel}
                   cut={card.cut}
                   dots={card.dots}
+                  chart={card.chart}
+                  zones={card.zones}
+                  bandZones={card.bandZones}
                   summary={card.summary}
                   href={href}
                   navigateState={card.state}

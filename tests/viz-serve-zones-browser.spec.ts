@@ -89,6 +89,12 @@ test.afterAll(async () => {
   if (outputPath) rmSync(outputPath, { recursive: true, force: true });
 });
 
+/** A zone's shade: the wash's opacity, darker for more serves. */
+const shade = async (cell: Locator) =>
+  Number(await cell.getAttribute("fill-opacity"));
+/** `zoneShade` of a zone with no serves. */
+const UNPLAYED = 0.08;
+
 test("Serve placement → Zones renders six cells and agrees with scatter, player and filtered populations", async ({
   page,
 }) => {
@@ -119,13 +125,18 @@ test("Serve placement → Zones renders six cells and agrees with scatter, playe
   // count live in the Statistics panel. Its zone still answers the pointer,
   // and its sentence still carries the figures for a screen reader.
   await expectNamesOnly(fullscreen);
-  await expect(focused.locator(`${deuce} text`)).toHaveText(["2", "100%"]);
+  await expect(focused.locator(`${deuce} text`)).toHaveText(["WIDE"]);
+  expect(await shade(focused.locator(`${deuce} rect`))).toBeGreaterThan(
+    UNPLAYED,
+  );
   await expect(fullscreen.locator(deuce)).toHaveAttribute(
     "aria-label",
     /100% of 2 points won/,
   );
   await page.getByRole("button", { name: "Switch player" }).click();
-  await expect(focused.locator(`${deuce} text`)).toHaveText(["12", "17%"]);
+  expect(await shade(focused.locator(`${deuce} rect`))).toBeGreaterThan(
+    UNPLAYED,
+  );
   await expect(fullscreen.locator(deuce)).toHaveAttribute(
     "aria-label",
     /17% of 12 points won/,
@@ -133,9 +144,8 @@ test("Serve placement → Zones renders six cells and agrees with scatter, playe
   await expectNamesOnly(fullscreen);
   await page.getByRole("button", { name: "Deuce wide, second set" }).click();
   await expect(page.locator("output")).toHaveText("6 of 42");
-  await expect(focused.locator(`${deuce} text`)).toHaveText(["6", "17%"]);
-  await expect(focused.locator('[data-serve-zone="ad-wide"] text')).toHaveCount(
-    0,
+  expect(await shade(focused.locator(`${deuce} rect`))).toBeGreaterThan(
+    UNPLAYED,
   );
   await expect(fullscreen.locator('[data-serve-zone="ad-wide"]')).toHaveCount(
     0,
@@ -167,7 +177,9 @@ test("Serve placement → Zones renders six cells and agrees with scatter, playe
   await expect(page.locator("output")).toHaveText("0 of 42");
   await expect(focused.locator("[data-serve-zone]")).toHaveCount(6);
   await expect(fullscreen.locator("[data-serve-zone-cell]")).toHaveCount(6);
-  await expect(focused.locator("[data-serve-zone] text")).toHaveCount(0);
+  // No serves: every zone the lightest shade.
+  for (const cell of await focused.locator("[data-serve-zone] rect").all())
+    expect(await shade(cell)).toBeCloseTo(UNPLAYED, 6);
   expect(errors).toEqual([]);
 });
 
@@ -225,7 +237,12 @@ test("Zones with only faults keeps the six empty cells instead of falling back t
   await expect(
     page.getByTestId("fullscreen").locator("[data-serve-zone-cell]"),
   ).toHaveCount(6);
-  await expect(page.locator("[data-serve-zone] text")).toHaveCount(0);
+  // Names, never a zero, and no zone darker than another.
+  for (const cell of await page
+    .getByTestId("focused")
+    .locator("[data-serve-zone] rect")
+    .all())
+    expect(await shade(cell)).toBeCloseTo(UNPLAYED, 6);
 });
 
 /**

@@ -15,10 +15,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { GalleryHorizontalEnd } from "lucide-react";
 import { AppliedFilterStrip } from "@/components/dashboard/shared/applied-filter-strip";
 import { EmptyMatches } from "./empty-matches";
+import { CutPickerHairline } from "@/components/dashboard/shared/cut-picker";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
 import { ScoutingEmptyBody } from "@/components/dashboard/shared/scouting-empty-body";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import type { DraftRowData } from "./draft-row";
+import { PlayerPicker } from "./player-picker";
 import {
   isAnalysisReady,
   isInFlight,
@@ -36,7 +38,9 @@ import { normalizedPersonName } from "@/lib/data/person-name";
 import {
   playedByRosterPlayer,
   ROSTER_PLAYER_PARAM,
-  rosterPlayerCutName,
+  rosterPlayerChoices,
+  rosterPlayerCounts,
+  rosterPlayerNamed,
 } from "@/lib/data/roster-player-cut";
 import {
   OPPONENT_MATCHES_PARAM,
@@ -99,30 +103,9 @@ type FilterKey =
   | "courtType"
   | "source"
   | "analysis"
-  /** Team scope only — see `FILTER_GROUPS`. */
-  | "player"
   /** A scouting axis (who you played), not a lifecycle one — grouped apart in the panel. */
   | "hand"
   | "backhand";
-
-/**
- * Whether a stored filter value and a chip mean the same thing.
- *
- * Exact for every group but `player`, whose values are people's names and so
- * answer to the same rule the list itself filters by. The chip list keeps ONE
- * raw spelling per person, so a value stored from a different spelling — an
- * older bookmark, or a newer upload that changed which spelling wins the label
- * — would otherwise render its chip unchecked while the list stayed filtered,
- * and clicking it would append a second filter rather than clearing the first.
- *
- * Values stay raw rather than normalized so URLs written before this still
- * resolve; the normalization happens on comparison instead.
- */
-function sameValue(key: FilterKey, a: string, b: string): boolean {
-  return key === "player"
-    ? normalizedPersonName(a) === normalizedPersonName(b)
-    : a === b;
-}
 
 const FILTER_KEYS: FilterKey[] = [
   "result",
@@ -130,7 +113,6 @@ const FILTER_KEYS: FilterKey[] = [
   "courtType",
   "source",
   "analysis",
-  "player",
   "hand",
   "backhand",
 ];
@@ -220,40 +202,7 @@ const FILTER_GROUPS: {
   label: string;
   getValues: (matches: DisplayMatch[]) => string[];
   displayValue?: (val: string) => string;
-  /** Omitted outside a team workspace — a personal list is one player already. */
-  teamOnly?: boolean;
 }[] = [
-  {
-    // First, because inside a program "who" is the question asked before any
-    // other. The list shows the whole squad — every member reads the program's
-    // matches, staff and player alike — and until now the only way to read one
-    // person's season was to scroll.
-    // It reads `player1` because that is the program's side of the row —
-    // `recordResult` and the wizard store it there, and `toTeamSide` turns a
-    // row that does not — plus `player2` when that seat is a teammate too
-    // (`rosterNames`).
-    key: "player",
-    label: "Roster",
-    teamOnly: true,
-    // Deduplicated by the app's name rule, not by raw string: a season
-    // recorded under both "Dana Brooks" and "Dana  Brooks" otherwise offers two
-    // chips that render identically — HTML collapses the double space — and
-    // each shows half her matches with nothing on screen saying so. The label
-    // keeps the first spelling seen; the filter below compares by the same rule,
-    // so either spelling's rows come back under the one chip.
-    getValues: (matches) => {
-      const byName = new Map<string, string>();
-      for (const m of matches) {
-        for (const name of rosterNames(m)) {
-          const key = normalizedPersonName(name);
-          if (key && !byName.has(key)) byName.set(key, name);
-        }
-      }
-      return [...byName.values()].sort((a, b) =>
-        normalizedPersonName(a).localeCompare(normalizedPersonName(b)),
-      );
-    },
-  },
   {
     key: "matchType",
     label: "Match type",
@@ -466,20 +415,6 @@ function hasReadableReport(m: DisplayMatch) {
   return !m.analysis || isAnalysisReady(m.analysis.status);
 }
 
-/**
- * The program's players on a team row, for the Roster facet: seat one —
- * which `toTeamSide` makes the program's side — and seat two too when it is
- * also on the roster (a match between teammates), so filtering by either
- * teammate finds it whichever of them the viewer's turn put first. Scouting
- * film seats nobody of ours.
- */
-function rosterNames(m: DisplayMatch): string[] {
-  if (isScoutingMatch(m)) return [];
-  return m.player2.profileId
-    ? [m.player1.name, m.player2.name]
-    : [m.player1.name];
-}
-
 export function MatchesPageContent({
   matches: serverMatches,
   openedIds = null,
@@ -580,15 +515,19 @@ export function MatchesPageContent({
   // states in words in the applied-filter strip, with the same "Clear filter"
   // as any other. It has no input of its own.
   const [search, setSearch] = useState(() => searchParams.get("q") || "");
-  // The player profile's "N matches" link (`roster-player-cut.ts`): one
-  // roster player in either seat. Team list only; it has no panel control,
-  // so the applied strip is where it is stated and cleared.
-  const [rosterPlayer, setRosterPlayer] = useState<string | null>(() =>
-    scope === "team" ? searchParams.get(ROSTER_PLAYER_PARAM) || null : null,
-  );
+  // One roster player in either seat (`roster-player-cut.ts`): the All players
+  // pill, and the player profile's "N matches" link. Team list only.
+  const [rosterPlayer, setRosterPlayer] = useState<string | null>(() => {
+    if (scope !== "team") return null;
+    const named = searchParams.get("player");
+    return (
+      searchParams.get(ROSTER_PLAYER_PARAM) ||
+      (named ? rosterPlayerNamed(serverMatches, named) : null)
+    );
+  });
   // The opponent profile's "Matches" link: exactly the matches that page is
-  // about, as the server resolved its id (`opponentMatchesCut`). Like the
-  // player's cut above it has no panel control, so the strip states it.
+  // about, as the server resolved its id (`opponentMatchesCut`). It has no
+  // control of its own, so the strip states it.
   const [opponentCut, setOpponentCut] = useState(initialOpponentCut);
   const [lifecycle, setLifecycle] = useState<LifecycleValue>(() => {
     const asked = searchParams.get("lifecycle");
@@ -604,14 +543,8 @@ export function MatchesPageContent({
     const result: ActiveFilter[] = [];
     for (const key of FILTER_KEYS) {
       for (const value of searchParams.getAll(key)) {
-        // Deduplicated on the way in, by the same rule the chips use. A URL
-        // written before the Player chips collapsed to one spelling per person
-        // can carry both — `?player=Dana+Brooks&player=Dana++Brooks` — and two
-        // entries for one chip make the badge out-count the checked chips and
-        // render two pills that look identical in the empty state.
-        if (
-          result.some((f) => f.key === key && sameValue(key, f.value, value))
-        ) {
+        // A hand-edited link can repeat a value: one entry per chip.
+        if (result.some((f) => f.key === key && f.value === value)) {
           continue;
         }
         result.push({ key, value });
@@ -619,6 +552,9 @@ export function MatchesPageContent({
     }
     return result;
   });
+  // Scouting film seats nobody of ours, so the pill leaves with that view and
+  // its player waits for the next one.
+  const playerCut = lifecycle === "scouting" ? null : rosterPlayer;
   // What "the last 7 days" is counted from: one moment for the whole visit, so
   // a row never leaves New while someone is reading it.
   const [openedAt] = useState(() => Date.now());
@@ -627,7 +563,7 @@ export function MatchesPageContent({
   // or its order starts again at page 1, with no effect to run after the fact.
   const cutKey = JSON.stringify([
     search,
-    rosterPlayer,
+    playerCut,
     opponentCut?.profileId,
     filters,
     lifecycle,
@@ -677,8 +613,8 @@ export function MatchesPageContent({
       window.removeEventListener("match-created", handleMatchCreated);
   }, []);
 
-  // Filter matches
-  const filtered = useMemo(() => {
+  // Every cut but the player's: what the pill counts each player over.
+  const beforePlayer = useMemo(() => {
     let result = matches;
 
     // The palette's `?q=` — two needles, because one query names two kinds of
@@ -696,10 +632,6 @@ export function MatchesPageContent({
           normalizedPersonName(m.player2.name).includes(person) ||
           (m.round?.toLowerCase().includes(q) ?? false),
       );
-    }
-
-    if (rosterPlayer) {
-      result = result.filter((m) => playedByRosterPlayer(m, rosterPlayer));
     }
 
     if (opponentCut) {
@@ -729,12 +661,6 @@ export function MatchesPageContent({
             return m.player2Hand === filter.value;
           case "backhand":
             return m.player2Backhand === filter.value;
-          case "player":
-            return rosterNames(m).some(
-              (name) =>
-                normalizedPersonName(name) ===
-                normalizedPersonName(filter.value),
-            );
           default:
             return true;
         }
@@ -757,15 +683,27 @@ export function MatchesPageContent({
     }
 
     return result;
-  }, [
-    matches,
-    search,
-    rosterPlayer,
-    opponentCut,
-    filters,
-    lifecycle,
-    openedAt,
-  ]);
+  }, [matches, search, opponentCut, filters, lifecycle, openedAt]);
+
+  const filtered = useMemo(
+    () =>
+      playerCut
+        ? beforePlayer.filter((m) => playedByRosterPlayer(m, playerCut))
+        : beforePlayer,
+    [beforePlayer, playerCut],
+  );
+  // Everyone the program has a match for, whatever cut is on, so the menu
+  // never loses a name as the reader filters.
+  const players = useMemo(
+    () => (scope === "team" ? rosterPlayerChoices(matches) : []),
+    [matches, scope],
+  );
+  const playerCounts = useMemo(
+    () => rosterPlayerCounts(beforePlayer),
+    [beforePlayer],
+  );
+  const showsPlayerPicker =
+    lifecycle !== "scouting" && (players.length > 0 || rosterPlayer !== null);
 
   // A filtered view is its own screen (v3's Data Table law 8), so a draft stays
   // only if it answers the cut. It can answer the palette's `?q=` with what it
@@ -773,12 +711,7 @@ export function MatchesPageContent({
   // a lifecycle view: it has no result yet, no upload to be new, and no analysis
   // in flight.
   const listedDrafts = useMemo(() => {
-    if (
-      filters.length > 0 ||
-      rosterPlayer ||
-      opponentCut ||
-      lifecycle !== "all"
-    ) {
+    if (filters.length > 0 || playerCut || opponentCut || lifecycle !== "all") {
       return NO_DRAFTS;
     }
     if (!search.trim()) return drafts;
@@ -790,7 +723,7 @@ export function MatchesPageContent({
         normalizedPersonName(d.playerName ?? "").includes(person) ||
         normalizedPersonName(d.opponentName ?? "").includes(person),
     );
-  }, [drafts, search, rosterPlayer, opponentCut, filters, lifecycle]);
+  }, [drafts, search, playerCut, opponentCut, filters, lifecycle]);
 
   // Sort matches
   const sorted = useMemo(() => {
@@ -940,13 +873,9 @@ export function MatchesPageContent({
 
   const toggleFilter = useCallback((key: FilterKey, value: string) => {
     setFilters((prev) => {
-      const exists = prev.some(
-        (f) => f.key === key && sameValue(key, f.value, value),
-      );
+      const exists = prev.some((f) => f.key === key && f.value === value);
       if (exists)
-        return prev.filter(
-          (f) => !(f.key === key && sameValue(key, f.value, value)),
-        );
+        return prev.filter((f) => !(f.key === key && f.value === value));
       return [...prev, { key, value }];
     });
   }, []);
@@ -972,19 +901,18 @@ export function MatchesPageContent({
 
   const isFilterActive = useCallback(
     (key: FilterKey, value: string) =>
-      filters.some((f) => f.key === key && sameValue(key, f.value, value)),
+      filters.some((f) => f.key === key && f.value === value),
     [filters],
   );
 
   // Values are read off the matches, so a category with nothing to offer drops
   // out of the panel rather than opening onto an empty list. Order matches
-  // design 18a: Player (team scope) → Result → the data-driven checklists →
+  // design 18a: Result → the data-driven checklists →
   // Analysis → Opponent last, behind its own divider.
   const filterSections: FilterPanelSection<FilterKey>[] = useMemo(() => {
     const checklistSection = (
       group: (typeof FILTER_GROUPS)[number],
     ): FilterPanelSection<FilterKey> | null => {
-      if (group.teamOnly && scope !== "team") return null;
       const values = group.getValues(matches);
       if (values.length === 0) return null;
       return {
@@ -995,9 +923,6 @@ export function MatchesPageContent({
 
     const byKey = new Map(FILTER_GROUPS.map((g) => [g.key, g]));
     const sections: FilterPanelSection<FilterKey>[] = [];
-
-    const playerSection = checklistSection(byKey.get("player")!);
-    if (playerSection) sections.push(playerSection);
 
     sections.push({
       label: "Result",
@@ -1041,25 +966,22 @@ export function MatchesPageContent({
     }
 
     return sections;
-  }, [matches, scope]);
+  }, [matches]);
 
   // Whether the strip has anything to state. The palette's query is a cut the
-  // same as any facet, and the strip is the one place it is visible.
+  // same as any facet, and the strip is the one place it is visible. A picked
+  // player is stated by the pill, not here.
   const hasCut =
-    filters.length > 0 ||
-    search.trim().length > 0 ||
-    rosterPlayer !== null ||
-    opponentCut !== null;
+    filters.length > 0 || search.trim().length > 0 || opponentCut !== null;
   const clearCut = () => {
     clearFilters();
     setSearch("");
-    setRosterPlayer(null);
     setOpponentCut(null);
   };
-  const rosterPlayerName = rosterPlayer
-    ? (rosterPlayerCutName(matches, rosterPlayer) ?? "this player")
-    : null;
-
+  const clearAll = () => {
+    clearCut();
+    setRosterPlayer(null);
+  };
   // A draft is a match in flight and keeps the list (v3's Data Table law 8).
   if (matches.length === 0 && drafts.length === 0) {
     return <EmptyMatches scope={scope} />;
@@ -1073,14 +995,29 @@ export function MatchesPageContent({
 
   return (
     <div ref={rootRef} className="flex flex-col gap-[18px]">
-      {/* Toolbar — the view pills left; Filters and the sort right. Nothing
-          else lives in this row (19g). Wraps on medium screens. */}
+      {/* Toolbar — the view pills left, with the team's player pill beside
+          them; Filters and the sort right. Wraps on medium screens. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <LifecycleChips
-          active={lifecycle}
-          onSelect={selectView}
-          showScouting={canScout}
-        />
+        {/* Wraps, so a long name never pushes the page sideways on a phone. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <LifecycleChips
+            active={lifecycle}
+            onSelect={selectView}
+            showScouting={canScout}
+          />
+          {showsPlayerPicker && (
+            <>
+              <CutPickerHairline />
+              <PlayerPicker
+                choices={players}
+                value={rosterPlayer}
+                onChange={setRosterPlayer}
+                counts={playerCounts}
+                total={beforePlayer.length}
+              />
+            </>
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
           <MatchesFilterPanel
@@ -1113,7 +1050,6 @@ export function MatchesPageContent({
         sentence={
           hasCut
             ? [
-                ...(rosterPlayerName ? [`Played by ${rosterPlayerName}`] : []),
                 ...(opponentCut ? [`With ${opponentCut.name}`] : []),
                 ...(search.trim() ? [`Matching “${search.trim()}”`] : []),
                 ...(filters.length > 0 ? [describeFilters(filters)] : []),
@@ -1157,11 +1093,11 @@ export function MatchesPageContent({
                   query: search.trim(),
                   hasFilters:
                     filters.length > 0 ||
-                    rosterPlayer !== null ||
+                    playerCut !== null ||
                     opponentCut !== null,
-                  clearCut,
+                  clearCut: clearAll,
                   showAll: () => {
-                    clearCut();
+                    clearAll();
                     selectView("all");
                   },
                 })}
@@ -1193,7 +1129,11 @@ export function MatchesPageContent({
                 ? "matches and drafts"
                 : FOOTER_NOUN[lifecycle]
             }
-            whole={`${sorted.length} ${sorted.length === 1 ? "match" : "matches"}${listedDraftsNote}`}
+            whole={`${
+              playerCut
+                ? `${sorted.length} of ${beforePlayer.length}`
+                : sorted.length
+            } ${(playerCut ? beforePlayer : sorted).length === 1 ? "match" : "matches"}${listedDraftsNote}`}
             onPage={turnTo}
           />
         </div>

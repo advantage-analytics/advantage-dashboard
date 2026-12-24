@@ -549,6 +549,10 @@ export interface SeasonCard {
    *  draws shape, outcome and position only (an approach's contact, `pair`,
    *  is a position), and a season's readouts would be most of the payload. */
   dots: VizDot[];
+  /** The Zones court's figures, summed over the season: Serve's zones, or the
+   *  bands of a court that has them. Only on a card that draws Zones. */
+  zones?: VizResult["zoneStats"];
+  bandZones?: VizBandZones | null;
   /** The footer (`wallSummaryFor` over the summed rows). */
   summary: WallSummary;
   /** What opening the card asks the URL for (`viz-url.ts`). */
@@ -556,6 +560,26 @@ export interface SeasonCard {
   /** Drawable marks in the cut's pool — `0` on every card means the subject
    *  has nothing to show. */
   total: number;
+}
+
+/** From this many matches on, a card's marks are too many to read one by one. */
+export const CROWDED_FROM_MATCHES = 5;
+
+/**
+ * How a card draws its court. Over a few matches every mark can be read, so
+ * the card shows them. Over more it shows where they gather: the zones, or
+ * the hexagons for a saved view kept as Heat. Errors and Approaches have no
+ * zones and keep their marks.
+ */
+export function seasonCardChart(
+  cut: Cut,
+  asked: Chart,
+  matches: number,
+): Chart {
+  if (matches < CROWDED_FROM_MATCHES) return "scatter";
+  if (cut === "approaches") return "scatter";
+  if (asked === "heat") return "heat";
+  return cut === "errors" ? "scatter" : "zones";
 }
 
 function wallDot({
@@ -609,13 +633,20 @@ function seasonCard(
     parts,
     perMatch.length,
   );
+  const drawn = seasonCardChart(cut, card.chart, perMatch.length);
   return {
     key: card.key,
     cut,
-    chart: card.chart,
+    chart: drawn,
     name: card.name,
     subject: card.filters.player,
     dots: result.dots.map(wallDot),
+    ...(drawn === "zones"
+      ? {
+          zones: result.zoneStats,
+          bandZones: bandZonesFor(cut, bands.bands, bands.unit, stats),
+        }
+      : {}),
     summary: wallSummaryFor(
       cut,
       result,
@@ -624,7 +655,9 @@ function seasonCard(
     ),
     state: {
       cut: view.cut,
-      chart: card.chart,
+      // A default card opens on the court it shows; a saved view on the chart
+      // it was saved with.
+      chart: card.viewId === null ? drawn : card.chart,
       filters: view.filters,
       viewId: card.viewId,
       ...(season ? { season } : {}),
