@@ -64,28 +64,20 @@ export function Kbd({
 }
 
 /**
- * The keys whose legend is a symbol. Inter has no glyph for most of them, so
- * as text each came from a different fallback font, at its own size and width.
+ * The keys whose legend is a symbol: its icon, and the key's name as spoken.
+ * Inter has no glyph for most of them, so as text each came from a different
+ * fallback font, at its own size and width.
  */
-const KEY_SYMBOLS: Readonly<Record<string, LucideIcon>> = {
-  "↑": ArrowUp,
-  "↓": ArrowDown,
-  "←": ArrowLeft,
-  "→": ArrowRight,
-  "⇧": ArrowBigUp,
-  "⌘": Command,
-  "⌫": Delete,
-};
-
-/** What is spoken for a symbol: its key's name. */
-const KEY_NAMES: Readonly<Record<string, string>> = {
-  "↑": "up arrow",
-  "↓": "down arrow",
-  "←": "left arrow",
-  "→": "right arrow",
-  "⇧": "shift",
-  "⌘": "command",
-  "⌫": "delete",
+const KEY_SYMBOLS: Readonly<
+  Record<string, { Icon: LucideIcon; name: string }>
+> = {
+  "↑": { Icon: ArrowUp, name: "up arrow" },
+  "↓": { Icon: ArrowDown, name: "down arrow" },
+  "←": { Icon: ArrowLeft, name: "left arrow" },
+  "→": { Icon: ArrowRight, name: "right arrow" },
+  "⇧": { Icon: ArrowBigUp, name: "shift" },
+  "⌘": { Icon: Command, name: "command" },
+  "⌫": { Icon: Delete, name: "delete" },
 };
 
 /**
@@ -99,12 +91,12 @@ export function KeyLegend({
   children: string;
   className?: string;
 }) {
-  const Symbol = KEY_SYMBOLS[children];
-  if (!Symbol) return <>{children}</>;
+  const symbol = KEY_SYMBOLS[children];
+  if (!symbol) return <>{children}</>;
   return (
     <>
-      <Symbol className={className} strokeWidth={1.75} aria-hidden />
-      <span className="sr-only">{KEY_NAMES[children]}</span>
+      <symbol.Icon className={className} strokeWidth={1.75} aria-hidden />
+      <span className="sr-only">{symbol.name}</span>
     </>
   );
 }

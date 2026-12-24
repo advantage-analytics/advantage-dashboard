@@ -16,7 +16,7 @@ import {
 } from "@/lib/services/labels/flag-nav";
 import { gameKey, labelScores } from "@/lib/services/labels/score";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
-import { winnerSettledByHand } from "@/lib/services/labels/ending-derived";
+import { winnerVouched } from "@/lib/services/labels/ending-derived";
 import {
   isNonPointEnding,
   type LabelPoint,
@@ -92,9 +92,7 @@ export function unreadScores(
     const lost = points
       .filter((p) => pointIds.has(p.id))
       .sort((a, b) => a.pointIndex - b.pointIndex);
-    const left = lost.filter(
-      (p) => p.checkedAt === null && !winnerSettledByHand(p),
-    ).length;
+    const left = lost.filter((p) => !winnerVouched(p)).length;
     const key = lost[0] ? gameKey(lost[0]) : null;
     if (left === 0 || key === null) continue;
     byGame.set(key, {
@@ -210,8 +208,7 @@ export function cleanGuide(
     return point.winnerGuessed &&
       row &&
       row.status !== "deleted" &&
-      row.checkedAt === null &&
-      !winnerSettledByHand(row) &&
+      !winnerVouched(row) &&
       !named.has(point.id)
       ? [stopAt(point.id, GUESSED_STOP)]
       : [];

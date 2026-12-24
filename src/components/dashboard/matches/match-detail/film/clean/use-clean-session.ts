@@ -1209,15 +1209,10 @@ export function settleSetRows(
   let now = rows as LabelPoint[];
   const entered = enteredScore(null, matchScore);
   if (!entered) return now;
+  const tiebreakSet = matchTiebreakSet(matchScore, 3);
   const done = new Set<string>();
   for (let pass = 0; pass < 24; pass += 1) {
-    const plan = planSetCut(
-      now,
-      adScoring,
-      entered,
-      matchTiebreakSet(matchScore, 3),
-      start,
-    );
+    const plan = planSetCut(now, adScoring, entered, tiebreakSet, start);
     if ("error" in plan) break;
     const { cut, writes } = plan;
     const to = cut.join ? cut.setNumber : cut.setNumber + 1;
