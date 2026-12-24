@@ -18,7 +18,12 @@ import { formatMatchDayShortYear } from "@/lib/data/match-day";
 import { PlayerMark } from "@/components/ui/player-mark";
 import { StatePill } from "@/components/ui/state-pill";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
-import { lastChange, showsCheck } from "@/lib/data/match-change";
+import {
+  lastChange,
+  showsCheck,
+  uploadedAt,
+  uploadedLabel,
+} from "@/lib/data/match-change";
 import { RowChange, RowLifecycle } from "./row-state";
 import { EventCell } from "./event-cell";
 import { rememberListScroll } from "./list-scroll";
@@ -103,6 +108,8 @@ interface MatchCardListProps {
   scope?: "personal" | "team";
   /** The list is ordered by "Recently updated": say what changed, and when. */
   showChange?: boolean;
+  /** The list is ordered by upload: the first cell says how long ago. */
+  showUploaded?: boolean;
 }
 
 /** The row's DOM id, so a discarded draft can hand focus to its neighbour. */
@@ -118,12 +125,14 @@ export function MatchCardList({
   continueHref = null,
   scope = "personal",
   showChange = false,
+  showUploaded = false,
 }: MatchCardListProps): React.JSX.Element {
   const router = useRouter();
   const isWin = match.score.winner === "player1";
   const href = `/dashboard/matches/${match.id}`;
   const isTeam = scope === "team";
   const change = showChange ? lastChange(match, scope) : null;
+  const uploaded = showUploaded ? uploadedAt(match) : null;
   // A practice session records no result: its Result cell is the em dash, its
   // empty Event cell reads "Practice".
   const isPractice = isPracticeMatch(match.matchType);
@@ -198,8 +207,16 @@ export function MatchCardList({
       <span
         className="tabular text-[12px] whitespace-nowrap"
         style={{ color: "var(--ink-700)" }}
+        // "2h ago" can turn to "3h ago" between the server's render and the browser's.
+        suppressHydrationWarning={showUploaded}
       >
-        {formatMatchDayShortYear(match.date)}
+        {!showUploaded ? (
+          formatMatchDayShortYear(match.date)
+        ) : uploaded === null ? (
+          <EmptyMark label="Upload date not recorded" />
+        ) : (
+          uploadedLabel(uploaded)
+        )}
       </span>
 
       {/* Player — the roster's name column: the 26px mark, then the name.
