@@ -119,6 +119,7 @@ markers is hand-written — edit it as things move.
 | `/design/feedback` | [`src/app/design/feedback/page.tsx`](src/app/design/feedback/page.tsx) |
 | `/design/file-step` | [`src/app/design/file-step/page.tsx`](src/app/design/file-step/page.tsx) |
 | `/design/ipad` | [`src/app/design/ipad/page.tsx`](src/app/design/ipad/page.tsx) |
+| `/design/label-board-states` | [`src/app/design/label-board-states/page.tsx`](src/app/design/label-board-states/page.tsx) |
 | `/design/labels-auto` | [`src/app/design/labels-auto/page.tsx`](src/app/design/labels-auto/page.tsx) |
 | `/design/labels` | [`src/app/design/labels/page.tsx`](src/app/design/labels/page.tsx) |
 | `/design/matches-list` | [`src/app/design/matches-list/page.tsx`](src/app/design/matches-list/page.tsx) |
