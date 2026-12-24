@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import {
   assignLabelSessionAction,
   checkLabelSessionAction,
@@ -151,7 +151,7 @@ export function LabelJobListRow({
 
   return job.session ? (
     <div className="group relative">
-      <Link
+      <IntentLink
         href={`/admin/labels/${job.session.id}`}
         aria-label={label}
         data-labels-job={job.jobId}
@@ -160,7 +160,7 @@ export function LabelJobListRow({
         className={cn(rowClass, "group-hover:bg-[var(--surface-muted)]")}
       >
         {cells}
-      </Link>
+      </IntentLink>
       {/* Same template as the row, empty but for the Assigned cell; it lets
           pointer events through everywhere else, so the link stays the row. */}
       <div

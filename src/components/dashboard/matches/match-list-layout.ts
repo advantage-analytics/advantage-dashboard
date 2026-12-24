@@ -120,13 +120,3 @@ export function matchesListShape(
     needsYear: datesNeedYear(matchDates, draftDays),
   };
 }
-
-/**
- * The column shift beside a peek drawer: the rail's own 200ms and curve
- * (`roster-drawer-in`), so tracks and rail read as one movement. `min-width`
- * rides along, or the card's scroll floor would snap mid-glide. Reduced motion
- * drops it (`.matches-track-shift` in globals.css). The Matches table no
- * longer has a rail to follow; the Opponents tables, which do, still use it.
- */
-export const LIST_TRACK_TRANSITION =
-  "matches-track-shift transition-[grid-template-columns,min-width,background-color] duration-[var(--duration-hover)] ease-[var(--ease-primary)]";

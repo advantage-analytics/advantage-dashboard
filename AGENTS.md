@@ -80,8 +80,8 @@ Full table in [`MAP.md`](MAP.md). Three things it does not tell you:
   behind them to revive — the loaders in `opponents-server.ts` are the exception
   and are live elsewhere.
 - `/dashboard/opponents` is built in both workspaces: personal lists the player's own
-  opponents (`personal-opponents-server.ts`) and opens a drawer, team the opponent
-  players the program has faced (`team-opponents-server.ts`) and opens their profile.
+  opponents (`personal-opponents-server.ts`), team the opponent players the program has
+  faced (`team-opponents-server.ts`). A row in either opens that opponent's profile.
 - `/dashboard/team/schedule` is the opposite case: it renders `ComingSoonPage`
   while `SCHEDULE_ENABLED` (`src/lib/schedule/availability.ts`) is off, but the
   whole schedule is built and kept behind it. Its sub-routes redirect to the stub
@@ -140,7 +140,9 @@ per-row function call made every matches read ~35× slower
 (`opponent-profile-server.ts`): the roster profile's layout over their meetings plus,
 for staff, film. Every figure there, the Record included, is the opponent's own from
 their seat, so it reads 2-3 where the Opponents table prints the team's 3-2.
-Scouting does not count toward
+A personal workspace has the same page over the viewer's own matches
+(`personal-opponent-profile-server.ts`): each side is the seat across from the one
+`viewerSide()` gives the viewer, so it can be seat one. Scouting does not count toward
 setup progress.
 
 Edge functions in `supabase/functions/`: `process-match` (parses uploaded .xlsx

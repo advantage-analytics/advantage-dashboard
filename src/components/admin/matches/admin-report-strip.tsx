@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, Copy, MoreHorizontal } from "lucide-react";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { MENU_ROW_ICON } from "@/components/admin/request-drawer";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
@@ -139,9 +140,9 @@ export function AdminReportStrip({
 
       <span className="flex shrink-0 items-center gap-2">
         {labelHref && (
-          <Link href={labelHref} className={advButton("outline", "sm")}>
+          <IntentLink href={labelHref} className={advButton("outline", "sm")}>
             Open in Labels
-          </Link>
+          </IntentLink>
         )}
         {/* Always mounted, so the polite region exists before its text does
             and a screen reader announces the change; empty, it takes back the

@@ -16,8 +16,8 @@ import { loginRedirectPath } from "@/lib/auth/request-path";
 export const metadata = { title: "Opponents" };
 
 /**
- * `?opponent=<group key>` opens that row's drawer on the personal page, and on
- * the team page, whose drawer is retired, redirects to their profile.
+ * `?opponent=<group key>` is a link saved while a row opened a drawer; on both
+ * pages it redirects to that opponent's profile.
  * `?facedBy=<roster playerId>` (once or repeated) seeds the team page's
  * Faced-by filter; the personal page has no such facet and ignores it.
  */
@@ -32,7 +32,8 @@ type OpponentsSearchParams = {
  * ── Personal ────────────────────────────────────────────────────────────────
  * The player's own matches grouped by who was across the net
  * (`personal-opponents-server.ts`): a title row, one table card and a footer
- * line, or the day-zero offer while there is nobody to list.
+ * line, or the day-zero offer while there is nobody to list. A row opens the
+ * opponent's profile (`[playerId]/page.tsx`).
  *
  * ── Team ────────────────────────────────────────────────────────────────────
  * Every opponent player the program's roster has faced
@@ -106,6 +107,11 @@ async function PersonalOpponents({
     getPersonalOpponents(userId),
     searchParams,
   ]);
+  const linked =
+    typeof opponent === "string"
+      ? opponents.find((o) => o.key === opponent)
+      : undefined;
+  if (linked) redirect(opponentProfileHref(linked));
   if (opponents.length === 0) {
     return (
       <>
@@ -114,14 +120,7 @@ async function PersonalOpponents({
       </>
     );
   }
-  return (
-    <OpponentsPageContent
-      opponents={opponents}
-      totals={totals}
-      // A deep link is the one case that lands with the drawer already open.
-      initialSelectedKey={typeof opponent === "string" ? opponent : null}
-    />
-  );
+  return <OpponentsPageContent opponents={opponents} totals={totals} />;
 }
 
 /**

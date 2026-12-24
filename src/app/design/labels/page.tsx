@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { LabelsDesignPreview } from "./labels-preview";
 
+export const metadata = { title: "Label match" };
+
 /**
  * The label pages, reachable without a session: a match's overview and the
  * Labels list grouped by program and player.

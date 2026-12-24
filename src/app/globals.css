@@ -325,14 +325,6 @@
   }
 }
 
-/* The Opponents tables' tracks follow their rail (`LIST_TRACK_TRANSITION`).
-   With reduced motion they take their end state at once. */
-@media (prefers-reduced-motion: reduce) {
-  .matches-track-shift {
-    transition: none;
-  }
-}
-
 /* Upload modal animations */
 @keyframes fadeIn {
   from {

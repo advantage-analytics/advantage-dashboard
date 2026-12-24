@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { AdminUploadPreview } from "./admin-upload-preview";
 
+export const metadata = { title: "Admin upload" };
+
 /**
  * The upload screens a player sees beside the ones the admin console shows,
  * from the same real components, reachable without a session or an upload.

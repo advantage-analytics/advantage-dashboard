@@ -83,7 +83,7 @@ export function SignedInCard({
     >
       <FormHeader
         eyebrow={copy.eyebrow}
-        title="You're Already Signed In."
+        title="You're already signed in."
         description={copy.description}
       />
 

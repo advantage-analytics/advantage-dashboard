@@ -10,7 +10,7 @@ import {
 import { plansOnSale } from "@/lib/billing/plans";
 import { joinProgramNameForNext } from "@/lib/services/programs/join-state-server";
 
-export const metadata = { title: "Create account" };
+export const metadata = { title: "Create your account" };
 
 /**
  * Reads `?next=` once and clamps it before the form ever sees it — the same

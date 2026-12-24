@@ -137,6 +137,16 @@ export function winnerSettledByHand(
 }
 
 /**
+ * Whether a person has vouched for the point's winner, by a tick or by the
+ * last ball (`winnerSettledByHand`): a guess nobody has is still to check.
+ */
+export function winnerVouched(
+  point: Pick<LabelPoint, "shots" | "ending" | "winner" | "checkedAt">,
+): boolean {
+  return point.checkedAt !== null || winnerSettledByHand(point);
+}
+
+/**
  * Whether a landing is a new place, not the old one seen from the other end:
  * placing one hit turns the shots after it across the net (`settleEnds`), and
  * a landing carried along with them is nobody's word about that ball.

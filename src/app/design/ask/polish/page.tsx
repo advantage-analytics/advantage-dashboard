@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { AskPolishPreview } from "./polish-preview";
 
+export const metadata = { title: "Ask polish" };
+
 /**
  * Two parts of a finished Ask answer, for a decision:
  *

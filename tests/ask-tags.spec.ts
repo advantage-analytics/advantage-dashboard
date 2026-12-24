@@ -527,7 +527,6 @@ import {
   askQuestionFromQuery,
   askTagsFromQuery,
 } from "@/lib/services/ask/entry";
-import { askAboutOpponentHref } from "@/components/dashboard/opponents/opponent-drawer-shared";
 import type { AskTagOptions } from "@/lib/data/ask-tags";
 import { PERSONAL_ASK_SCOPE, type AskScope } from "@/lib/services/ask/scope";
 
@@ -576,15 +575,6 @@ test.describe("the Ask entry points (`entry.ts`)", () => {
     expect(
       askEntryHref(PERSONAL_ASK_SCOPE, { kind: "player", id: "p1" }),
     ).toBeNull();
-  });
-
-  test("the drawer's Ask link carries the opponent's key; an unnamed group opens the page bare", () => {
-    expect(askAboutOpponentHref("/dashboard/ask", "Marcus Hale")).toBe(
-      "/dashboard/ask?opponent=marcus%20hale",
-    );
-    expect(askAboutOpponentHref("/dashboard/ask", "Unknown opponent")).toBe(
-      "/dashboard/ask",
-    );
   });
 
   test("the page reads back only what its menu can tag, labelled as the menu would", () => {

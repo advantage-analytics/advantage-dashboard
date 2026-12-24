@@ -861,19 +861,20 @@ export function MatchesPageContent({
       : 0;
 
   const showUploaded = sortField === "uploaded";
-  // Read off every page, not the one on screen (see `MatchesGrid`).
+  // Read off the whole list, never the cut, the page or the order on screen:
+  // one old date anywhere keeps the wide Date track, so every column holds its
+  // x as the reader moves between the pills.
   const needsYear = useMemo(
     () =>
-      showUploaded
-        ? sorted.some((m) => {
-            const at = uploadedAt(m);
-            return at !== null && uploadedLabel(at, openedAt).includes(",");
-          })
-        : datesNeedYear(
-            sorted.map((m) => m.date),
-            listedDrafts.map((d) => d.matchDate),
-          ),
-    [showUploaded, sorted, listedDrafts, openedAt],
+      datesNeedYear(
+        matches.map((m) => m.date),
+        drafts.map((d) => d.matchDate),
+      ) ||
+      matches.some((m) => {
+        const at = uploadedAt(m);
+        return at !== null && uploadedLabel(at, openedAt).includes(",");
+      }),
+    [matches, drafts, openedAt],
   );
 
   function turnTo(next: number) {

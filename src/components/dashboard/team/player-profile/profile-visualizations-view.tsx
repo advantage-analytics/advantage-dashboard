@@ -534,7 +534,7 @@ function SeasonWall({
                     <WallCard
                       name={card.name}
                       playerName={subjectName}
-                      possessive={card.subject === "you" ? "your" : "their"}
+                      playerLabel={chipLabels[card.subject]}
                       cut={card.cut}
                       dots={card.dots}
                       summary={card.summary}
@@ -557,6 +557,7 @@ function SeasonWall({
           manage={manage}
           savedCards={savedCards}
           player={player}
+          chipLabels={chipLabels}
           playerName={playerName}
           firstName={firstName}
           analyzed={analyzed}
@@ -576,6 +577,7 @@ function SeasonWall({
 function SavedWall({
   savedCards,
   player,
+  chipLabels,
   playerName,
   firstName,
   analyzed,
@@ -586,6 +588,7 @@ function SavedWall({
   savedCards: SeasonCard[];
   /** The wall's You | Opponent: only that player's saved views are drawn. */
   player: PlayerFilter;
+  chipLabels: PlayerChipLabels;
   playerName: string;
   firstName: string;
   analyzed: number;
@@ -644,7 +647,7 @@ function SavedWall({
           const id = viewIdOf(card);
           const view = saveView?.savedViews.find((v) => v.id === id);
           const subjectName = card.subject === "you" ? playerName : "Opponents";
-          const possessive = card.subject === "you" ? "your" : "their";
+          const playerLabel = chipLabels[card.subject];
           const href = hrefFor(card.state);
           const name = manage.names[id] ?? card.name;
           return (
@@ -656,7 +659,7 @@ function SavedWall({
                   view={{ ...view, name }}
                   data={{
                     subjectName,
-                    possessive,
+                    playerLabel,
                     cut: card.cut,
                     dots: card.dots,
                     summary: card.summary,
@@ -694,7 +697,7 @@ function SavedWall({
                 <WallCard
                   name={name}
                   playerName={subjectName}
-                  possessive={possessive}
+                  playerLabel={playerLabel}
                   cut={card.cut}
                   dots={card.dots}
                   summary={card.summary}

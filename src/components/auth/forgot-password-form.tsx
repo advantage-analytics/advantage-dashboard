@@ -71,7 +71,7 @@ export function ForgotPasswordForm() {
     >
       <FormHeader
         eyebrow="Account recovery"
-        title="Reset Password."
+        title="Reset your password."
         description="We'll send a recovery link to the address on your account."
       />
 

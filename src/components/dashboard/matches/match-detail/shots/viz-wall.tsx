@@ -158,7 +158,7 @@ export function VizWall({
                 <WallCard
                   name={tile.name}
                   playerName={tile.playerName}
-                  possessive={tile.subject === "you" ? "your" : "their"}
+                  playerLabel={chipLabels[tile.subject]}
                   cut={tile.cut}
                   dots={tile.dots}
                   summary={tile.summary!}

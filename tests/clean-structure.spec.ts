@@ -7,6 +7,8 @@ import {
   toMatchPoints,
   withMovedScores,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import { enteredMatchScore } from "@/components/dashboard/matches/match-detail/film/entered-score";
+import type { SetScore } from "@/lib/data/types";
 import {
   addShotRows,
   boundaryRows,
@@ -1990,5 +1992,29 @@ test.describe("a set that is over hands its extra games to the next one", () => 
       [1, 8, 1],
     ]);
     expect(settleSetRows(rows, true, record)).toBe(rows);
+  });
+
+  test("a set short of a game never takes one from a match tiebreak", () => {
+    const won = (set: number, from: number, by: (1 | 2)[]) =>
+      by.map((w, i) => [set, from + i, w] as [number, number, 1 | 2]);
+    // 6-4, 3-6, 1-0 (10-8), the tiebreak still cut into games, and two games
+    // of set 2 made one.
+    const rows = match([
+      ...won(1, 1, [1, 2, 1, 2, 1, 2, 1, 2, 1, 1]),
+      ...won(2, 11, [2, 1, 2, 1, 2, 1, 2, 2, 2]),
+      ...won(3, 20, [1, 2, 1]),
+    ]).map((p) =>
+      p.setNumber === 2 && p.gameNumber === 12 ? { ...p, gameNumber: 11 } : p,
+    );
+    const sets = (last: Partial<SetScore>) =>
+      enteredMatchScore([
+        { player1: 6, player2: 4 },
+        { player1: 3, player2: 6 },
+        { player1: 1, player2: 0, ...last },
+      ]);
+    const tiebreak = sets({ player1Tiebreak: 10, player2Tiebreak: 8 });
+    expect(settleSetRows(rows, true, tiebreak)).toBe(rows);
+    // Without the count it is a set of games, and the join runs.
+    expect(settleSetRows(rows, true, sets({}))).not.toBe(rows);
   });
 });
