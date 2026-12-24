@@ -8,12 +8,12 @@ import { PGlite } from "@electric-sql/pglite";
  * note author on one match. The migration runs for real against the tables
  * and helpers it reads, cut down from the live catalog of 2026-12-15.
  *
- * The behaviour tests run with 20261224200000 on top, which has both note
+ * The behaviour tests run with 20261224201934 on top, which has both note
  * author functions check the caller's workspace once instead of per point.
  */
 
 const MIGRATION = "20261215200000_point_note_author_roles.sql";
-const CHECK_ONCE = "20261224200000_point_note_authors_check_once.sql";
+const CHECK_ONCE = "20261224201934_point_note_authors_check_once.sql";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -434,7 +434,7 @@ test("the file creates one function, replaces and drops nothing, and grants noth
   );
 });
 
-// ── 20261224200000: one workspace check per call ────────────────────────────
+// ── 20261224201934: one workspace check per call ────────────────────────────
 
 const authors = async (db, match) =>
   (
