@@ -41,7 +41,7 @@ test.describe("Check match shortcuts", () => {
       "⌫",
       "Y",
       "D",
-      "⇧+Click",
+      "⇧+click",
       "R",
       "↑+↓",
       "esc",

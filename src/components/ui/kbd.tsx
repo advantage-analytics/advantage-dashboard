@@ -1,3 +1,13 @@
+import {
+  ArrowBigUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Command,
+  Delete,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type KbdSize = "xs" | "sm" | "md";
@@ -51,4 +61,62 @@ export function Kbd({
       {children}
     </kbd>
   );
+}
+
+/**
+ * The keys whose legend is a symbol. Inter has no glyph for most of them, so
+ * as text each came from a different fallback font, at its own size and width.
+ */
+const KEY_SYMBOLS: Readonly<Record<string, LucideIcon>> = {
+  "↑": ArrowUp,
+  "↓": ArrowDown,
+  "←": ArrowLeft,
+  "→": ArrowRight,
+  "⇧": ArrowBigUp,
+  "⌘": Command,
+  "⌫": Delete,
+};
+
+/** What is spoken for a symbol: its key's name. */
+const KEY_NAMES: Readonly<Record<string, string>> = {
+  "↑": "up arrow",
+  "↓": "down arrow",
+  "←": "left arrow",
+  "→": "right arrow",
+  "⇧": "shift",
+  "⌘": "command",
+  "⌫": "delete",
+};
+
+/**
+ * One key's legend, for inside a chip: a symbol drawn as an icon, so all of
+ * them share a size and a stroke; any other key as it is written.
+ */
+export function KeyLegend({
+  children,
+  className = "size-3",
+}: {
+  children: string;
+  className?: string;
+}) {
+  const Symbol = KEY_SYMBOLS[children];
+  if (!Symbol) return <>{children}</>;
+  return (
+    <>
+      <Symbol className={className} strokeWidth={1.75} aria-hidden />
+      <span className="sr-only">{KEY_NAMES[children]}</span>
+    </>
+  );
+}
+
+/**
+ * A shortcut's keys, a chip each: every one-symbol key is the same square,
+ * and only a word (space, esc) is wider.
+ */
+export function KeyChips({ keys }: { keys: readonly string[] }) {
+  return keys.map((key) => (
+    <Kbd key={key} className={key.length === 1 ? "w-6 px-0" : undefined}>
+      <KeyLegend>{key}</KeyLegend>
+    </Kbd>
+  ));
 }

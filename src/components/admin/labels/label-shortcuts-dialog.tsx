@@ -9,7 +9,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Kbd } from "@/components/ui/kbd";
+import { KeyChips } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { shortcutGroupsFor, type LabelShortcutGroup } from "./label-shortcuts";
 
@@ -19,9 +19,10 @@ import { shortcutGroupsFor, type LabelShortcutGroup } from "./label-shortcuts";
  * keyboard button. The DS Dialog in its light form — the white surface the
  * console's confirms already portal out to over the black view — at
  * `ConfirmDialog`'s geometry (16px title over a 12px contract sentence, a 28px
- * close, 24px inset), 560px wide for two columns. Each row is the Help
+ * close, 24px inset), 840px wide: every group runs in three columns, two or one on a
+ * narrower window, so the whole sheet fits a laptop with little scrolling. Each row is the Help
  * center's shortcut row: a 12px action, an optional 11px note, `Kbd` chips at
- * the right, hairlines between.
+ * the right, a hairline over each.
  *
  * `dark` is the film room's: the same sheet on the dark tokens, black over the
  * film like the room's menus.
@@ -61,7 +62,7 @@ export function LabelShortcutsDialog({
           dark && "dark focus-on-dark border border-white/10",
         )}
         style={{
-          width: "560px",
+          width: "840px",
           maxWidth: "calc(100vw - 32px)",
           maxHeight: "calc(100dvh - 64px)",
           borderRadius: "var(--radius-card)",
@@ -87,9 +88,6 @@ export function LabelShortcutsDialog({
             </DialogClose>
           </div>
           <ShortcutGroups groups={all} />
-          <p className="shrink-0 text-[11px] text-[var(--ink-600)]">
-            Use Ctrl instead of ⌘ on Windows and Linux.
-          </p>
         </div>
       </DialogContent>
     </Dialog>
@@ -105,16 +103,16 @@ function ShortcutGroups({ groups }: { groups: readonly LabelShortcutGroup[] }) {
   const [showMore, setShowMore] = useState(false);
   const more = groups.filter((group) => group.more);
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className={GROUP_GRID}>
-        {groups
-          .filter((group) => !group.more)
-          .map((group) => (
-            <ShortcutGroup key={group.label} group={group} />
-          ))}
-      </div>
-      {more.length > 0 ? (
-        <>
+    <>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={GROUP_STACK}>
+          {groups
+            .filter((group) => !group.more)
+            .map((group) => (
+              <ShortcutGroup key={group.label} group={group} />
+            ))}
+        </div>
+        {more.length > 0 ? (
           <div
             data-shortcuts-fold=""
             inert={!showMore}
@@ -126,19 +124,23 @@ function ShortcutGroups({ groups }: { groups: readonly LabelShortcutGroup[] }) {
             )}
           >
             <div className="min-h-0 overflow-hidden">
-              <div className={cn(GROUP_GRID, "pt-5")}>
+              <div className={cn(GROUP_STACK, "pt-5")}>
                 {more.map((group) => (
                   <ShortcutGroup key={group.label} group={group} />
                 ))}
               </div>
             </div>
           </div>
+        ) : null}
+      </div>
+      <div className="flex min-h-7 shrink-0 items-center justify-between gap-4">
+        {more.length > 0 ? (
           <button
             type="button"
             data-shortcuts-more=""
             aria-expanded={showMore}
             onClick={() => setShowMore((was) => !was)}
-            className="mt-5 -ml-1.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-[var(--radius-button)] px-1.5 text-[12px] font-medium text-[var(--ink-700)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            className="-ml-1.5 inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-button)] px-1.5 text-[12px] font-medium text-[var(--ink-700)] transition-colors hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
           >
             {showMore ? "Fewer shortcuts" : "All shortcuts"}
             <ChevronDown
@@ -150,58 +152,52 @@ function ShortcutGroups({ groups }: { groups: readonly LabelShortcutGroup[] }) {
               aria-hidden
             />
           </button>
-        </>
-      ) : null}
-    </div>
+        ) : null}
+        <p className="text-[11px] text-[var(--ink-600)]">
+          Use Ctrl instead of ⌘ on Windows and Linux.
+        </p>
+      </div>
+    </>
   );
 }
 
-const GROUP_GRID = "grid grid-cols-1 gap-x-7 gap-y-5 sm:grid-cols-2";
+const GROUP_STACK = "flex flex-col gap-5";
 
+/** One group: its rows fill down, then across, so pairs read in order. */
 function ShortcutGroup({ group }: { group: LabelShortcutGroup }) {
+  const count = group.items.length;
   return (
     <div
       data-shortcut-group={group.label}
-      className={cn(
-        "flex min-w-0 flex-col gap-1.5",
-        group.wide && "sm:col-span-2",
-      )}
+      className="flex min-w-0 flex-col gap-1.5"
     >
       <span className="eyebrow">{group.label}</span>
       <dl
-        className={cn(
-          "flex flex-col",
-          // Two columns that fill down, so the pairs read in order.
-          group.wide &&
-            "sm:grid sm:grid-flow-col sm:grid-cols-2 sm:[grid-template-rows:repeat(var(--rows),auto)] sm:gap-x-7",
-        )}
+        className="flex flex-col sm:grid sm:grid-flow-col sm:grid-cols-2 sm:[grid-template-rows:repeat(var(--rows-2),auto)] sm:gap-x-7 lg:grid-cols-3 lg:[grid-template-rows:repeat(var(--rows-3),auto)]"
         style={
-          group.wide
-            ? ({
-                "--rows": Math.ceil(group.items.length / 2),
-              } as React.CSSProperties)
-            : undefined
+          {
+            "--rows-2": Math.ceil(count / 2),
+            "--rows-3": Math.ceil(count / 3),
+          } as React.CSSProperties
         }
       >
         {group.items.map((shortcut) => (
           <div
             key={shortcut.action}
-            className="flex items-center justify-between gap-4 border-b border-[var(--border-hairline)] py-1.5 last:border-b-0"
+            className="flex items-center justify-between gap-4 border-t border-[var(--border-hairline)] py-1"
           >
             <dd className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-[12px] leading-[1.45] text-[var(--ink-900)]">
                 {shortcut.action}
               </span>
               {shortcut.note ? (
-                <span className="text-[11px] leading-[1.5] text-[var(--ink-600)]">
+                <span className="text-[11px] leading-[1.4] text-[var(--ink-600)]">
                   {shortcut.note}
                 </span>
               ) : null}
             </dd>
             <dt className="flex shrink-0 items-center gap-1">
-              {shortcut.keys.map((key) => (
-                <Kbd key={key}>{key}</Kbd>
-              ))}
+              <KeyChips keys={shortcut.keys} />
             </dt>
           </div>
         ))}

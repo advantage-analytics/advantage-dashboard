@@ -153,8 +153,8 @@ test.describe("the shortcut sheet", () => {
   });
 
   test("the dialog draws Kbd chips at ConfirmDialog's geometry, and the rail button opens it in full screen", () => {
-    expect(DIALOG).toContain("<Kbd key={key}>{key}</Kbd>");
-    expect(DIALOG).toContain('width: "560px"');
+    expect(DIALOG).toContain("<KeyChips keys={shortcut.keys} />");
+    expect(DIALOG).toContain('width: "840px"');
     // Shorter than the sheet (a 900px laptop), the list scrolls inside the
     // panel: a clipping column, the list the one part that grows and scrolls.
     expect(DIALOG).toContain('maxHeight: "calc(100dvh - 64px)"');
