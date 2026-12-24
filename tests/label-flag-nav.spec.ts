@@ -73,7 +73,7 @@ test("groups are the items in order, each point once, counted in points", () => 
   ]);
   expect(groups.map((g) => [g.name, g.count])).toEqual([
     ["Missing shot?", 1],
-    ["Extra shots?", 1],
+    ["Extra shot at the end?", 1],
     ["Are the serves right?", 1],
     ["How did the last ball end?", 2],
     ["Who won?", 1],

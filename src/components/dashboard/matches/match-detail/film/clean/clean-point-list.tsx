@@ -2045,7 +2045,13 @@ export function cleanHints(
   edit: CleanHintEdit,
 ): PointHint[] {
   const hints = pointHints(point, marks, names, edit)
-    .filter((hint) => !isStrokeDataCode(hint.code) && hint.actions.length > 0)
+    .filter(
+      (hint) =>
+        !isStrokeDataCode(hint.code) &&
+        // Asked by its own check here (`endingCheck`'s "last_shot").
+        hint.code !== "last_shot_untracked" &&
+        hint.actions.length > 0,
+    )
     .map((hint) => {
       // Yes ends the point: the ball is out, and what follows goes with it.
       const shotId = hint.afterShotId;

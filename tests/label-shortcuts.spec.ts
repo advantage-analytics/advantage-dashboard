@@ -59,6 +59,7 @@ test.describe("the shortcut sheet", () => {
       "1 2 3 4",
       "C",
       "X",
+      "⇧ X",
       "D",
       "H",
       "T",

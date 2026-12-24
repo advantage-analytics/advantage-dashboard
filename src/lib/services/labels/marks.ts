@@ -210,7 +210,7 @@ export const LABEL_ONLY_FLAGS = {
  * points of the nine analyst sessions that carry the fit columns, the
  * flagged stroke was kept as the point's last on 52 of 92 poorly fitted
  * balls (57%), deleted on 25 (27%) and played past on 15; an untracked one
- * was deleted on 13 of 19 (68%). Only the untracked ball asks "Extra shots?".
+ * was deleted on 13 of 19 (68%). Only the untracked ball asks "Extra shot at the end?".
  *
  * 2026-11-11: `serve_by_receiver` is new and counted. Emon van Loben Sels v
  * Eli Stephenson point 120 published a receiver's overhead as the counted
@@ -527,6 +527,12 @@ export type LabelSuggestion =
        * the flagged point's serve. The pair is then one point, to combine.
        */
       replayGap?: number;
+      /**
+       * The pair is asked about in the rail ("Combine 6 and 7?"): quick
+       * enough to be one point, and the first of its run (`COMBINE_MAX_GAP`,
+       * score-marks.ts). Without it only the point's own flag asks.
+       */
+      asked?: boolean;
     };
 
 export interface LabelMarks {

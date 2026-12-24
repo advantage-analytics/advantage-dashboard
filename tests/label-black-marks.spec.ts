@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -22,9 +23,11 @@ import {
 import type { LabelPoint } from "@/lib/services/labels/session";
 import {
   FIXTURE_POINT_IDS,
-  labelSessionFixture,
-  editContext,
   ROW_OPERATIONS,
+  editContext,
+  labelPoint,
+  labelSessionFixture,
+  labelShot,
 } from "./fixtures/label-session";
 import { tag } from "./fixtures/html-probe";
 import { createLoader } from "./fixtures/vm-modules";
@@ -611,7 +614,7 @@ test.describe("the hints read off the rows, with their answers", () => {
       serves.indexOf('data-point-hint="second_serve_as_first"'),
     ).toBeGreaterThan(serves.indexOf('data-shot-id="s-second"'));
     expect(serves).toMatch(
-      /<button[^>]*data-point-hint-action="second_serve_as_first"[^>]*>.*?<span[^>]*>Make it a second serve</,
+      /<button[^>]*data-point-hint-action="second_serve_as_first"[^>]*>[^<]*Make it a second serve/,
     );
     const asked = review(retyped(), marksOf(retyped(), []))!;
     expect([asked.id, asked.question]).toEqual([3, "Are the serves right?"]);
@@ -1005,19 +1008,77 @@ test.describe("the hints read off the rows, with their answers", () => {
     const ended = at('data-point-hint="shot_after_point_end"');
     expect(ended).toBeGreaterThan(at('data-shot-id="s-long"'));
     expect(ended).toBeLessThan(at('data-shot-id="s-dead-1"'));
-    // The panel asks item 4 ("No landing on the last shot", about the
-    // point) first, then item 2 as its follow-up (review-step.ts
-    // `openReviewItems`); the well draws neither as a block.
+    // The panel asks the same thing, item 2: item 4 ("No landing on the last
+    // shot") is about a shot that may go, so it waits. No block in the well.
     expect(html).not.toContain("data-review");
     expect(
       reviewFlag(point, marksOf(point, []), [point])!.items.map((i) => i.id),
-    ).toEqual([2, 4]);
-    const item = review(point, marksOf(point, []))!;
-    expect(item.id).toBe(4);
+    ).toEqual([2]);
+    expect(review(point, marksOf(point, []))!.id).toBe(2);
+    expect(tag(html, 'data-row="suggested-end"')).toContain(
+      "bg-[rgb(252,211,77)]/[0.08]",
+    );
+  });
+
+  test("an untracked last shot asks to be deleted, before the last ball's call; Check match keeps its own check", () => {
+    const { pointHints, shownHint, hintTakesNo } = createLoader().load(
+      MARK,
+    ) as {
+      pointHints: Hints;
+      shownHint: (
+        hints: ReturnType<Hints>,
+        point: LabelPoint,
+        selected: string | null,
+      ) => ReturnType<Hints>[number] | null;
+      hintTakesNo: (hint: ReturnType<Hints>[number]) => boolean;
+    };
+    const calls: unknown[][] = [];
+    const edit = {
+      onPatchShot: () => {},
+      onRemoveShotsAfter: (...args: unknown[]) => calls.push(args),
+    };
+    const point = labelPoint("p-x", 0, {
+      shots: ["first_serve", "forehand", "backhand"].map((stroke, i) =>
+        labelShot(`x-${i}`, "p-x", {
+          stroke: stroke as "forehand",
+          hitter: i % 2 === 0 ? "p1" : "p2",
+          videoTime: i + 1,
+          eventId: i + 1,
+        }),
+      ),
+    });
+    const marks = marksOf(point, [
+      {
+        code: "last_shot_untracked",
+        tier: "count",
+        scope: "point",
+        params: { eventId: 3 },
+      },
+    ]);
+    const hint = shownHint(pointHints(point, marks, NAMES, edit), point, null)!;
+    expect(hint.code).toBe("last_shot_untracked");
+    expect(hint.label).toBe("Extra shot at the end?");
+    expect(hint.actions.map((a) => a.label)).toEqual(["Yes, delete it"]);
+    expect(hintTakesNo(hint)).toBe(true);
+    hint.actions[0].run();
+    // Everything after the shot before it: the last one alone.
+    expect(calls).toEqual([["p-x", "x-1"]]);
+    // Deleted, the question goes with it: a second Y never takes another.
+    const after = {
+      ...point,
+      shots: point.shots.map((s) =>
+        s.id === "x-2" ? { ...s, status: "deleted" as const } : s,
+      ),
+    };
     expect(
-      reviewStep(point, marksOf(point, []), [point], NAMES, true)?.then,
-    ).toBe("Then: split or remove the shots after");
-    expect(tag(html, 'data-row="suggested-end"')).toContain("outline-dashed");
+      pointHints(after, marks, NAMES, edit).map((h) => h.code),
+    ).not.toContain("last_shot_untracked");
+    expect(
+      readFileSync(
+        "src/components/dashboard/matches/match-detail/film/clean/clean-point-list.tsx",
+        "utf8",
+      ),
+    ).toContain('hint.code !== "last_shot_untracked"');
   });
 
   test("Let or fault? wears a key on every answer: Y the likely one, ⇧Y the other, N on No", () => {
@@ -1091,7 +1152,7 @@ test.describe("the hints read off the rows, with their answers", () => {
     });
     const row = tag(html, 'data-point-hint="placement_missing"');
     expect(html).toMatch(/Dismiss<span[^>]*><kbd[^>]*>N<\/kbd>/);
-    expect(row).toContain("outline-white/20");
+    expect(row).toContain("bg-white/[0.06]");
     expect(row).not.toContain("rail-amber");
   });
 
@@ -1256,8 +1317,9 @@ test.describe("the hints read off the rows, with their answers", () => {
     // Drawn: the words with the count, and a button for each answer. The
     // point's own hint leads the well; "Point ended here" follows its stroke.
     const html = renderWell(point, marksOf(point, []), edit);
-    // The panel asks how the point ended first; the follow-up comes after.
-    expect(answers(review(point, marksOf(point, [])))).toEqual([
+    // How the point ended is the panel's once this is answered.
+    const kept = { ...point, dismissed: ["point_ended:s-long"] };
+    expect(answers(review(kept, marksOf(kept, [])))).toEqual([
       "Winner by Vargas",
       "Out by Vargas",
       "Net by Vargas",

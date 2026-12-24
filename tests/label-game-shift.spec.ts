@@ -2283,10 +2283,9 @@ test.describe("a locked game on the rail", () => {
     const row = imbalanceSlot(html);
     expect(row).toContain('data-game-imbalance="1·1"');
     expect(row).toContain(`data-game-imbalance-count="${n}"`);
-    expect(row).toContain("border-dashed");
-    expect(row).toContain("bg-[var(--rail-amber-wash-faint)]");
+    expect(row).toContain("bg-[rgb(252,211,77)]/[0.08]");
     expect(inner(row, "data-game-imbalance-title")).toBe(
-      "Game 1 doesn’t add up: an ending is probably wrong",
+      "Game 1 doesn’t add up",
     );
     expect(inner(row, "data-game-imbalance-detail")).toBe(
       "Vargas serves and wins its last point, but the points give Lee the game 2 points before it. Check the points Vargas lost.",
@@ -2295,11 +2294,11 @@ test.describe("a locked game on the rail", () => {
       `Check ${n} points`,
     );
     expect(tag(row, 'data-game-imbalance-action="check"')).toContain(
-      "text-[var(--rail-amber)]",
+      "text-white/85",
     );
     expect(inner(row, 'data-game-imbalance-action="add"')).toBe("Add point");
     expect(tag(row, 'data-game-imbalance-action="add"')).toContain(
-      "text-white/50",
+      "text-white/60",
     );
 
     // At the top of the game: under its band, above its first row.

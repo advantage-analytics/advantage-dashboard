@@ -174,6 +174,7 @@ import {
 import type { LabelSplitPointResult } from "@/lib/services/labels/point-split-session";
 import {
   applyPointCombine,
+  combineNeighbour,
   isCombinedTombstone,
   planPointCombine,
   settlePointCombine,
@@ -262,7 +263,7 @@ import {
   type PlacementTarget,
 } from "./court-placement";
 import { keepAutoFixKey, readTriedKeys } from "./auto-fix-keys";
-import { LabelBlackRail } from "./label-black-rail";
+import { type RailKeys, LabelBlackRail } from "./label-black-rail";
 import { strokeChangePatch } from "./label-black-shot-row";
 import { LabelBlackView } from "./label-black-view";
 import type { LabelConfirm } from "./label-confirm";
@@ -3476,6 +3477,8 @@ export function LabelConsole({
   const callKey = useRef<() => boolean>(() => false);
   const directionKey = useRef<() => boolean>(() => false);
   const splitKey = useRef<() => boolean>(() => false);
+  // ⇧X: the open point joined with its neighbour, as X splits it.
+  const combineKey = useRef<() => boolean>(() => false);
   const hitterKey = useRef<() => boolean>(() => false);
   const timeKey = useRef<() => boolean>(() => false);
   const errorKindKey = useRef<() => boolean>(() => false);
@@ -3486,8 +3489,8 @@ export function LabelConsole({
   // Y: the open point's suggestion, answered (label-black-mark.tsx
   // `acceptedHint`) — or, at an armed "Missing shot?" slot, the shot added.
   const acceptKey = useRef<() => boolean>(() => false);
-  // The rail's answer for the row between points at the open one.
-  const acceptRow = useRef<(() => void) | null>(null);
+  // The rail's answers for the row between points at the open one.
+  const acceptRow = useRef<RailKeys | null>(null);
   const resetShotKey = useRef<() => boolean>(() => false);
   const resetPointKey = useRef<() => boolean>(() => false);
   // Escape with no stroke selected: fold the open point's rows away.
@@ -4020,6 +4023,19 @@ export function LabelConsole({
       rowOperations.onSplitPoint(owner.id, placement.shotId);
       return true;
     };
+    // The pair a combine row at the open point asks about, whatever Y is on;
+    // with none, the open point and the one after it, as its menu does.
+    combineKey.current = () => {
+      if (!operable || confirm || !expanded) return false;
+      const asked = acceptRow.current?.combine;
+      if (asked) {
+        asked();
+        return true;
+      }
+      if (!combineNeighbour(points, expanded.id, "below")) return false;
+      rowOperations.onCombinePoints(expanded.id, "below");
+      return true;
+    };
     // A stroke with no hitter takes the one an added stroke would
     // (`switchedHitter`). Through `requestPatchShot`, so a serve asks whether
     // the rest of the point follows, as the menu does.
@@ -4166,7 +4182,13 @@ export function LabelConsole({
               s.afterShotId === slot.afterShotId,
           )?.key
         : askedHint()?.dismissKey;
-      if (!key) return false;
+      if (!key) {
+        // Nothing asked on the point itself: the row between points Y takes.
+        const row = slot || askedHint() ? null : acceptRow.current?.refuse;
+        if (!row) return false;
+        row();
+        return true;
+      }
       rowOperations.onDismissSuggestion(expanded.id, key);
       return true;
     };
@@ -4181,7 +4203,7 @@ export function LabelConsole({
         return true;
       }
       // Nothing on the point itself: the row between points the rail marked.
-      const row = acceptRow.current;
+      const row = acceptRow.current?.accept;
       if (!row) return false;
       row();
       return true;
@@ -4360,7 +4382,7 @@ export function LabelConsole({
       }
       // A stroke key reaches the selected stroke from a focused cell too (a
       // cell is a button), and so do A / ⇧A (add a stroke after / before),
-      // C (call), D (direction), X (split here), H (hitter), T (time = frame),
+      // C (call), D (direction), X (split here), ⇧X (combine points), H (hitter), T (time = frame),
       // E (forced ↔ unforced), L (let), Y / N (the question),
       // Delete / Backspace (delete the stroke)
       // and R / ⇧R (ask to reset the stroke / point); a text field, a menu and
@@ -4374,8 +4396,10 @@ export function LabelConsole({
             : () => addShotKey.current()
           : lower === "c" && !event.shiftKey
             ? () => callKey.current()
-            : lower === "x" && !event.shiftKey
-              ? () => splitKey.current()
+            : lower === "x"
+              ? event.shiftKey
+                ? () => combineKey.current()
+                : () => splitKey.current()
               : lower === "d" && !event.shiftKey
                 ? () => directionKey.current()
                 : lower === "h" && !event.shiftKey

@@ -219,7 +219,9 @@ export function busyMarks(points: LabelPoint[]): LabelMarks {
       "ff-12": [
         disputed("p1"),
         mark("result_type_unknown"),
-        mark("last_shot_untracked", { eventId: 1 }),
+        mark("last_shot_untracked", {
+          eventId: points.find((p) => p.id === "ff-12")?.shots.at(-1)?.eventId,
+        }),
       ],
       "ff-13": [mark("ending_suspect_line")],
     },

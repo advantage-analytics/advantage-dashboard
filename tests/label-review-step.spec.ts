@@ -149,7 +149,7 @@ test.describe("n of m and the order", () => {
     expect(s?.then).toBe("Then: add the second serve");
   });
 
-  test("the point-ended follow-up is asked after the ending, not before it", () => {
+  test("the extra shot is asked first, and the ending once it is answered", () => {
     // c reads out by its landing and d follows: "Did the point end here?"
     // (item 2) is open beside item 4.
     const p = rally({}, ["c", { landingY: 25 }]);
@@ -158,14 +158,13 @@ test.describe("n of m and the order", () => {
         mark("winner_disputed", { scoreWinner: "p2", lastStrokeWinner: "p1" }),
       ],
     });
-    expect(openReviewItems(p, marks, [p]).map((item) => item.id)).toEqual([
-      4, 2,
-    ]);
+    expect(openReviewItems(p, marks, [p]).map((item) => item.id)).toEqual([2]);
     const s = step(p, marks);
-    expect(s?.item.id).toBe(4);
-    expect(s?.total).toBe(2);
-    expect(s?.then).toBe("Then: split or remove the shots after");
-    // Without item 4, the follow-up stands where it is.
+    expect(s?.item.id).toBe(2);
+    expect(s?.total).toBe(1);
+    const kept = { ...p, dismissed: ["point_ended:c"] };
+    expect(openReviewItems(kept, marks, [kept]).map((i) => i.id)).toEqual([4]);
+    // Without item 4 it is the same question.
     const alone = rally({}, ["c", { landingY: 25 }]);
     expect(openReviewItems(alone, marksOf(), [alone]).map((i) => i.id)).toEqual(
       [2],

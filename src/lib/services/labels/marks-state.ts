@@ -1831,19 +1831,24 @@ function memberDismissKey(mark: LabelMark): string | undefined {
   }
 }
 
-/** The open item-4 member sets a grey flag is demoted for. */
+/**
+ * The open member sets a grey flag is demoted for, when they are all it has.
+ * A guessed winner with nothing else to ask was wrong on 13% of points, where
+ * a point with no flag at all is on 12% (25 finished matches, 2026-12-24).
+ */
 const DEMOTED_SIGNATURES: readonly (readonly LabelMarkCode[])[] = [
   ["ending_suspect_line"],
+  ["winner_guessed"],
 ];
 
 /**
- * Whether a flag is demoted (`ReviewFlag.demoted`): grey, open on item 4
+ * Whether a flag is demoted (`ReviewFlag.demoted`): grey, open on one item
  * alone, and the codes open there one of `DEMOTED_SIGNATURES`.
  */
 function isDemoted(tone: MarkTone, items: readonly ReviewItem[]): boolean {
   if (tone !== "data") return false;
   const open = items.filter((item) => item.state === "open");
-  if (open.length !== 1 || open[0].id !== 4) return false;
+  if (open.length !== 1) return false;
   const codes = [
     ...new Set(
       open[0].members
@@ -2036,6 +2041,24 @@ function openOrAll<T>(
 }
 
 /**
+ * One question about the end of a point: while "Extra shot at the end?" is
+ * open, "How did the last ball end?" waits behind it, since it asks about the
+ * very shot that may go, and the first takes its tone. Answered or dismissed,
+ * the last ball is asked about again, off the shots that are left. Measured
+ * 2026-12-24 on the 25 finished matches: both were open on 11.4 points a
+ * match, and on 74% of them the analyst deleted the last shot.
+ */
+function extraShotFirst(items: ReviewItem[]): void {
+  const extra = items.find((item) => item.id === 2 && item.state === "open");
+  const last = items.findIndex(
+    (item) => item.id === 4 && item.state === "open",
+  );
+  if (!extra || last === -1) return;
+  if (items[last].tone === "score") extra.tone = "score";
+  items.splice(last, 1);
+}
+
+/**
  * Fold `members` into a point's flag: each item with at least one member, in
  * id order, its tone and state, then the flag's own. Null when no item has a
  * member. What `reviewFlag` and the scorecard's opening reading share, so the
@@ -2064,6 +2087,7 @@ export function foldReviewItems(
     });
   }
   if (items.length === 0) return null;
+  if (rule === "first") extraShotFirst(items);
   // Amber while an open item is one to fix first, or, with none open, while
   // any item was: a point whose amber question is answered and whose grey
   // one is still open is a data point to review, not a score one.

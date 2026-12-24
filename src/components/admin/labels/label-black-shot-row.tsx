@@ -69,6 +69,7 @@ import {
   KeyCaps,
   ACCEPT_KEY,
   REFUSE_KEY,
+  QUESTION_GROUND,
   AMBER_SUGGESTION_INK,
   RAIL_PRESS,
   BlackTextAction,
@@ -256,7 +257,7 @@ export function drawsGhosts(marks: LabelMarks | null | undefined): boolean {
  * nor does a ghost while it is drawn as one (`drawsGhosts`). The hint line
  * (`PointHintLine`) is the first row, but for a hint about one stroke
  * ("Point ended here"), which sits under that stroke; a suggested stroke
- * (`openShotSuggestions`) is a dashed row after the stroke it would follow,
+ * (`openShotSuggestions`) is a yellow row after the stroke it would follow,
  * with no number.
  */
 export function BlackShotsWell({
@@ -296,7 +297,7 @@ export function BlackShotsWell({
   // The next row's place in the well, for the stagger; none when the well
   // does not animate.
   const arrive = () => (animate ? rows.length + 1 : undefined);
-  // The point's hints. One about a stroke is a dashed amber row under it;
+  // The point's hints. One about a stroke is a yellow row under it;
   // the rest are asked one at a time in the court panel. Nothing leads
   // the well: a line above the first stroke read as part of the point's
   // header, and its answers as words rather than buttons. Their answers write
@@ -1155,7 +1156,7 @@ function openShotSuggestions(
 
 /**
  * A suggested stroke: two strokes in a row by one player, so the other's is
- * probably missing between them. A dashed amber row on the stroke row's tracks
+ * probably missing between them. A yellow row on the stroke row's tracks
  * (`rowGrid`); the sentence is what truncates. Its time and player are what
  * "Add shot" will write (`planAddedShot`); when that rule refuses there is no
  * row.
@@ -1184,7 +1185,7 @@ function BlackSuggestedShot({
     : "A shot is probably missing here";
   const where = time ? ` at ${time}` : "";
   // A flag jump landed on this slot: the court panel is asking for its "Add
-  // shot", and the row says so with a solid line in place of the dashes.
+  // shot", and the row says so with a stronger ground.
   const armed = edit.armedSlotAfterShotId === suggestion.afterShotId;
   return (
     <div
@@ -1195,8 +1196,8 @@ function BlackSuggestedShot({
       className={cn(
         ROW_GRID,
         arrival.className,
-        "cursor-default rounded-lg bg-[var(--rail-amber-wash-faint)] outline-1 -outline-offset-4 outline-[color:var(--rail-amber-line)]",
-        armed ? "outline-solid" : "outline-dashed",
+        "cursor-default",
+        armed ? "bg-[rgb(252,211,77)]/[0.16]" : QUESTION_GROUND,
       )}
     >
       <Plus
@@ -1220,18 +1221,20 @@ function BlackSuggestedShot({
       <ChromeTooltip label={words} side="top" wrap>
         <span
           data-suggestion-text=""
-          className="col-[4/6] min-w-0 truncate text-[11px]"
-          style={{ color: VALUE_INK }}
+          className="col-[4/6] min-w-0 truncate text-[11px] font-medium"
+          style={{ color: AMBER_SUGGESTION_INK }}
         >
-          {words}
+          Missing shot?
         </span>
       </ChromeTooltip>
       {operations ? (
         <span
           data-suggestion-actions=""
-          className="col-[6/-1] flex min-w-0 items-center justify-end gap-[14px]"
+          className="col-[6/-1] flex min-w-0 items-center justify-end gap-1"
         >
           <BlackTextAction
+            answer
+            small
             ink="amber"
             data-suggestion-add=""
             aria-label={
@@ -1248,6 +1251,8 @@ function BlackSuggestedShot({
             {armed ? <AcceptKeyChip /> : null}
           </BlackTextAction>
           <BlackTextAction
+            answer
+            small
             ink="quiet"
             data-suggestion-dismiss=""
             aria-label={`Dismiss the suggested shot${where}`}
@@ -1269,10 +1274,10 @@ function BlackSuggestedShot({
  * A hint with a stroke of its own or an answer to click — "Point ended here"
  * under the stroke that ended the point, "Was the last ball in?" under the
  * last ball, "Different ending?" under the rally: a suggestion, so
- * it wears the suggested shot's dashed amber frame, and its answers are laid
- * out as the selected row's tray lays out its own — the same inset, gap, 10px
- * type and icons (Split here takes Split's, Remove N takes Delete's), with
- * Dismiss held at the right edge as Delete is. Dismiss stores the hint's key
+ * it is a row of the shot table on Check match's faint yellow ground
+ * (`CleanQuestion`) — grey for one about a stroke's data — the arrow under the
+ * numbers, the question under the times, and its answers together at the
+ * right, Dismiss last. Dismiss stores the hint's key
  * on the point (`pointEndedKey`), so it stays gone.
  */
 export function BlackEndedSuggestion({
@@ -1311,28 +1316,25 @@ export function BlackEndedSuggestion({
       style={arrival.style}
       className={cn(
         arrival.className,
-        "flex h-[32px] min-w-0 cursor-default items-center gap-3 rounded-lg pr-[14px] text-[10px] leading-[13px] font-medium outline-1 -outline-offset-4 outline-dashed",
-        "pl-[44px]",
-        grey
-          ? "bg-white/[0.04] text-white/70 outline-white/20"
-          : "bg-[var(--rail-amber-wash-faint)] outline-[color:var(--rail-amber-line)]",
+        "flex h-[34px] min-w-0 cursor-default items-center gap-1 pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
+        grey ? "bg-white/[0.06] text-white/75" : QUESTION_GROUND,
       )}
     >
       <ChromeTooltip label={hint.label} detail={hint.detail} side="top" wrap>
         <span
           data-suggestion-text=""
           aria-label={hoverLine({ name: hint.label, detail: hint.detail })}
-          className="inline-flex min-w-0 shrink items-center gap-[5px] px-1"
+          className="mr-auto inline-flex min-w-0 shrink items-center pr-3"
           style={grey ? undefined : { color: AMBER_SUGGESTION_INK }}
         >
           <CornerDownRight
-            className="size-[10px] shrink-0"
+            className="mr-5 size-[10px] shrink-0"
             strokeWidth={1.6}
             aria-hidden="true"
           />
           <span className="min-w-0 truncate">{hint.label}</span>
           {hint.note ? (
-            <span className="hidden min-w-0 shrink-[99] truncate font-normal text-white/50 @min-[420px]:inline">
+            <span className="ml-2 hidden min-w-0 shrink-[99] truncate font-normal text-white/50 @min-[420px]:inline">
               {hint.note}
             </span>
           ) : null}
@@ -1343,14 +1345,8 @@ export function BlackEndedSuggestion({
         const button = (
           <BlackTextAction
             key={action.label}
-            ink={action.likely && !grey ? "amber" : "plain"}
-            icon={
-              isSplit(action.label)
-                ? Split
-                : isRemoval(action.label)
-                  ? X
-                  : Check
-            }
+            answer
+            ink="plain"
             shrinks={!asks}
             small
             data-point-hint-action={hint.code}
@@ -1379,35 +1375,26 @@ export function BlackEndedSuggestion({
         );
       })}
       {operations && hint.dismissKey ? (
-        <>
-          <span aria-hidden="true" className="min-w-0 flex-1" />
-          <BlackTextAction
-            ink="muted"
-            icon={EyeOff}
-            small
-            data-suggestion-dismiss=""
-            aria-label={`Dismiss: ${hint.label}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              operations.onDismissSuggestion(point.id, hint.dismissKey!);
-            }}
-          >
-            {asks ? "No" : "Dismiss"}
-            {accepted && (asks || refuseKey) ? (
-              <AcceptKeyChip letter={REFUSE_KEY} />
-            ) : null}
-          </BlackTextAction>
-        </>
+        <BlackTextAction
+          answer
+          ink="muted"
+          small
+          data-suggestion-dismiss=""
+          aria-label={`Dismiss: ${hint.label}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            operations.onDismissSuggestion(point.id, hint.dismissKey!);
+          }}
+        >
+          {asks ? "No" : "Dismiss"}
+          {accepted && (asks || refuseKey) ? (
+            <AcceptKeyChip letter={REFUSE_KEY} />
+          ) : null}
+        </BlackTextAction>
       ) : null}
     </div>
   );
 }
-
-/** Whether a hint's answer is its split ("Split here"). */
-const isSplit = (label: string) => label.startsWith("Split");
-
-/** Whether a hint's answer only takes strokes away ("Remove 3"). */
-const isRemoval = (label: string) => label.startsWith("Remove");
 
 /** A ghost row's value in the gone ink, or an em dash for none. */
 function Gone({

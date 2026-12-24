@@ -119,6 +119,11 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
         action: "Split the point here",
         note: "This shot and those after it become the next point",
       },
+      {
+        keys: ["⇧", "X"],
+        action: "Combine two points",
+        note: "The pair the hint asks about, or this point and the next",
+      },
       { keys: ["R"], action: "Reset the shot" },
       { keys: ["⇧", "R"], action: "Reset the point" },
     ],

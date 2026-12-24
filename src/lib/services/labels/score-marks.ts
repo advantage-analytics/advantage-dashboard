@@ -25,6 +25,13 @@
  *   (`replayedServeGap`). Measured over the 9 label sessions on 2026-10-09:
  *   7 fired, 5 combined by the labeller, 0 wrong on reviewed points.
  *
+ * - Asked: "Combine 6 and 7?" is put only where the serve came within 16 s of
+ *   the last stroke before it (`COMBINE_MAX_GAP`), and once in a run of points
+ *   from one side. Measured 2026-12-24 over the 25 finished matches: 50 of 125
+ *   pairs, 41 of them combined by the analyst (82%); of the other 75, 11 were.
+ *   A second pair in a run was combined 1 time in 24. "Same side twice" still
+ *   flags the point either way.
+ *
  * - Let or fault: when the earlier point was one serve called in and the serve
  *   came again within 16 s, the question is that serve's (`let_or_fault`,
  *   `serveServedAgain`) and the repeat is not raised beside it.
@@ -120,6 +127,25 @@ const REPLAY_MAX_STROKES = 2;
 /** The gap, in seconds, between a let and the serve played again. */
 const REPLAY_MIN_GAP = 8;
 const REPLAY_MAX_GAP = 30;
+/**
+ * The most seconds between a point's last stroke and the next serve for the
+ * two to be asked about as one point cut in two.
+ */
+export const COMBINE_MAX_GAP = 16;
+
+/** Whether `after` was served within `COMBINE_MAX_GAP` of `before`'s end. */
+function servedSoonAfter(
+  before: Partial<Pick<LabelPoint, "shots">>,
+  after: Partial<Pick<LabelPoint, "shots">>,
+): boolean {
+  if (!before.shots || !after.shots) return false;
+  const end = liveShotsInOrder({ shots: before.shots }, true).at(-1);
+  const serve = liveShotsInOrder({ shots: after.shots }, true).find((shot) =>
+    isServeStroke(shot.stroke),
+  );
+  if (end?.videoTime == null || serve?.videoTime == null) return false;
+  return serve.videoTime - end.videoTime <= COMBINE_MAX_GAP;
+}
 
 /**
  * Whether `before` reads as a serve the vendor scored that was then played
@@ -251,6 +277,8 @@ export function liveScoreMarks(
   const runs = new Map<string, GameRun>();
   // The live row above: what "Let or fault?" would combine with.
   let above: string | null = null;
+  // The flagged point of the last pair: a pair opening on it is the same run.
+  let runAt: string | null = null;
 
   for (const point of points) {
     if (point.status === "deleted") continue;
@@ -329,6 +357,10 @@ export function liveScoreMarks(
               params: { side: actual },
             });
             const replayGap = replayedServeGap(before.point, point);
+            const asked =
+              before.id !== runAt &&
+              (replayGap !== null || servedSoonAfter(before.point, point));
+            runAt = point.id;
             out.suggestions.push({
               kind: "missing_point",
               key: "missing_point",
@@ -337,6 +369,7 @@ export function liveScoreMarks(
               side: actual,
               pointNumbers: [before.number, point.pointIndex + 1],
               ...(replayGap === null ? {} : { replayGap }),
+              ...(asked ? { asked } : {}),
             });
           }
         }

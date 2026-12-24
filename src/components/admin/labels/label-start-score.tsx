@@ -21,7 +21,7 @@ import type { SideNames } from "./label-format";
  * Where the video starts in the match (`label_sessions.start_score`), on the
  * points rail — Design A (2026-10-24):
  *
- * - The prompt: the dashed amber slot above point 1, asked when set 1's
+ * - The prompt: the yellow row above point 1, asked when set 1's
  *   labelled games do not make the score and no start is saved. A second
  *   answer to the same mismatch the "Score doesn't add up" chip names (the
  *   other is "Video ends early"). "Set the starting score" opens the editor;
@@ -105,7 +105,7 @@ export function zeroStartScore(server: LabelSide): LabelStartScore {
 }
 
 /**
- * The prompt above point 1: the dashed amber slot, its reason the mismatch
+ * The prompt above point 1: the yellow row, its reason the mismatch
  * in a sentence, its two answers. A plain function, as `gameSlot` is, so a
  * spec can walk it.
  */
@@ -134,6 +134,7 @@ export function startScorePrompt({
     action: (
       <span className="flex items-center gap-1">
         <BlackTextAction
+          answer
           ink="quiet"
           data-start-score-zero=""
           onClick={(event) => {
@@ -144,6 +145,7 @@ export function startScorePrompt({
           It starts at 0–0
         </BlackTextAction>
         <BlackTextAction
+          answer
           ink="amber"
           data-start-score-set=""
           onClick={(event) => {

@@ -217,7 +217,7 @@ export function hintLabel(mark: LabelMark, names?: MarkNames): string {
  */
 export const REVIEW_ITEM_QUESTION = {
   1: "Missing shot?",
-  2: "Extra shots?",
+  2: "Extra shot at the end?",
   3: "Are the serves right?",
   4: "How did the last ball end?",
   5: "Who won?",

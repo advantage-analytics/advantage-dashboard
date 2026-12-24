@@ -266,8 +266,14 @@ export function liveShotsAfter(
  * the return after it was a swing at a dead ball. Nothing when the patch
  * carries no `result` (a court click with one end still missing), when the
  * ball was a miss already, or with three or more strokes after — unless the
- * patch is the labeller's own call (`result_called`), which takes every
- * stroke after it however many there are.
+ * patch is the labeller's own call (`result_called`) on a rally ball, which
+ * takes every stroke after it however many there are.
+ *
+ * A second serve keeps the cap even when called: a rally played on after it
+ * says the serve was in, or that the rest is another point, so "Did the point
+ * end here?" asks. Measured 2026-12-24 over the finished team sessions: of
+ * 1,201 second serves with three or more strokes after them, 1 had them
+ * cleared as a double fault, against 92 of 560 with one or two.
  *
  * A first serve marked out or in the net, or any serve marked a let, takes
  * the strokes between it and the same server's next serve instead
@@ -298,9 +304,12 @@ export function deadBallsAfterMiss(
   if (!endsPointWhenMissed(shot.stroke)) return [];
   const after = liveShotsAfter(shots, shotId, ghosts);
   // A call the labeller made outright (N, the Result menu's override, a
-  // hint's yes) says the point ended on this ball: everything after it goes.
+  // hint's yes) says the point ended on this ball: everything after it goes,
+  // but for a long rally after a second serve (above).
   // A miss the coordinates alone read — a court click — keeps the cap.
-  if (patch.result_called === true) return after;
+  if (patch.result_called === true && !isServeStroke(shot.stroke)) {
+    return after;
+  }
   return after.length > 0 && after.length <= DEAD_BALLS_REMOVED_WITH_MISS
     ? after
     : [];

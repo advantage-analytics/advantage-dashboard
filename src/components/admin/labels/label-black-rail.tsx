@@ -278,9 +278,10 @@ export function LabelBlackRail({
   /**
    * Where the rail leaves the accept key's answer for the row between points
    * at the open point (`acceptRow`), or null with none: the console's Y calls
-   * it once the point's own suggestions have none to take.
+   * its `accept`, and N its `refuse`, once the point's own suggestions have
+   * none to take. ⇧X calls `combine` whatever else is asked.
    */
-  acceptRowRef?: { current: (() => void) | null };
+  acceptRowRef?: { current: RailKeys | null };
   /** Open "Missing shot?" slots "Add shot" can fill; with the handler, "Add all". */
   missingShots?: number;
   onAddMissingShots?: () => void;
@@ -884,6 +885,8 @@ export function LabelBlackRail({
       | "serve-repeat"
       | "short";
     run: () => void;
+    /** Its No, where the row has one. */
+    refuse?: () => void;
   } | null => {
     if (!editable || expandedPointId === null || armedSlotAfterShotId) {
       return null;
@@ -907,9 +910,10 @@ export function LabelBlackRail({
       return {
         kind: "point",
         run: () =>
-          before
+          before && allows(edit, "combinePoints")
             ? operations.onCombinePoints(before.id, "below")
             : operations.onInsertPoint(id),
+        refuse: () => operations.onDismissSuggestion(id, slot.key),
       };
     }
     if (overflowBefore.get(id) && operations && !overflowOnBands) {
@@ -942,6 +946,7 @@ export function LabelBlackRail({
       return {
         kind: "point-below",
         run: () => operations.onCombinePoints(id, "below"),
+        refuse: () => operations.onDismissSuggestion(below.pointId, below.key),
       };
     }
     const short = underflowAfter.get(id);
@@ -978,13 +983,26 @@ export function LabelBlackRail({
     onPullGame,
     onAddPoint,
   ]);
+  // The pair ⇧X combines: the combine row above the open point, or the one
+  // under it. It wears the key while Y is on another question.
+  const combineSlot =
+    expandedPointId !== null && operations && allows(edit, "combinePoints")
+      ? (slotBefore.get(expandedPointId) ?? slotAfter.get(expandedPointId))
+      : undefined;
   useLayoutEffect(() => {
     if (!acceptRowRef) return;
-    acceptRowRef.current = acceptRow?.run ?? null;
+    acceptRowRef.current = {
+      accept: acceptRow?.run ?? null,
+      refuse: acceptRow?.refuse ?? null,
+      combine:
+        combineSlot && operations
+          ? () => operations.onCombinePoints(combineSlot.beforePointId, "below")
+          : null,
+    };
     return () => {
       acceptRowRef.current = null;
     };
-  }, [acceptRowRef, acceptRow]);
+  }, [acceptRowRef, acceptRow, combineSlot, operations]);
   // "Check N points": one cursor per game for the rail's life, each click the
   // next doubted point through the console's flag jump (`onGoToPoint`).
   const [stepCheck] = useState(checkStepper);
@@ -1472,6 +1490,7 @@ export function LabelBlackRail({
                           (acceptRow?.kind === "point-below" &&
                             slot.beforePointId === expandedPointId)
                         }
+                        combineKey={slot === combineSlot}
                       />
                     ) : null}
                     {overflow &&
@@ -1724,7 +1743,7 @@ export function ScoreChipMenu({
 /**
  * After the last point of a set whose games don't make the match record's
  * score: "Set 1 ends 5–5" over "The match record says 6–4", in the game
- * slots' dashed amber. It names no game: without the video, a guess at which
+ * slots' yellow row. It names no game: without the video, a guess at which
  * game was credited to the wrong player sends the labeller to the wrong one.
  * Its one answer is "Video ends early" — the other two causes are fixed in
  * the rows, or on the match record itself. When the rows never reach the
@@ -1754,6 +1773,7 @@ export function setScoreSlot({
       : `The match record says set ${mismatch.setNumber} was ${mismatch.entered}`,
     action: onVideoEndsEarly ? (
       <BlackTextAction
+        answer
         ink="amber"
         data-set-score-ends-early=""
         aria-label={`${label}: ${SCORE_MISMATCH_ANSWERS.endsEarly.description}`}
@@ -1768,6 +1788,16 @@ export function setScoreSlot({
     actionLabel: label,
     details: [SCORE_MISMATCH_ANSWERS.endsEarly.description],
   });
+}
+
+/** What the console's keys do on the rows between points at the open one. */
+export interface RailKeys {
+  /** Y: the lead answer. */
+  accept: (() => void) | null;
+  /** N: its No, where it has one. */
+  refuse: (() => void) | null;
+  /** ⇧X: the pair a combine row there asks about. */
+  combine: (() => void) | null;
 }
 
 interface OverflowSlot {

@@ -1301,7 +1301,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     });
   });
 
-  test("the armed slot's row is drawn solid in the rail", () => {
+  test("the armed slot's row is drawn stronger in the rail", () => {
     const row = readFileSync(
       "src/components/admin/labels/label-black-shot-row.tsx",
       "utf8",
@@ -1310,7 +1310,9 @@ test.describe("a flag jump lands on the point's review step", () => {
       "const armed = edit.armedSlotAfterShotId === suggestion.afterShotId;",
     );
     expect(row).toContain('data-slot-armed={armed ? "" : undefined}');
-    expect(row).toContain('armed ? "outline-solid" : "outline-dashed"');
+    expect(row).toContain(
+      'armed ? "bg-[rgb(252,211,77)]/[0.16]" : QUESTION_GROUND',
+    );
   });
 });
 
@@ -2027,7 +2029,7 @@ test.describe("the admin's overview, read off the design fixture", () => {
     ]);
     const out = text(html);
     expect(out).toContain(
-      "Nothing left worth a look 64 flags open on 64 points.",
+      "Nothing left worth a look 61 flags open on 61 points.",
     );
     expect(out).not.toContain("Every point checked");
   });
@@ -2055,7 +2057,7 @@ test.describe("the admin's overview, read off the design fixture", () => {
     for (const extra of [{}, { startOpenCounts: null }]) {
       const { html } = page("admin", false, extra);
       const line = progressLine(html);
-      expect(text(line)).toContain("67 flags left: 3 to fix, 64 worth a look");
+      expect(text(line)).toContain("64 flags left: 3 to fix, 61 worth a look");
       expect(text(line)).not.toContain("resolved");
       expect(line).not.toContain('role="img"');
       expect(line).not.toContain('role="progressbar"');
@@ -2064,7 +2066,7 @@ test.describe("the admin's overview, read off the design fixture", () => {
   });
 
   test("with no starting count, the line takes the console's open count, as the boards do", () => {
-    // openFlags here is 3 + 64; the console's count also holds the set that
+    // openFlags here is 3 + 61; the console's count also holds the set that
     // doesn't add up, one more amber. The boards read that saved pair.
     const { html } = page("admin", false, {
       startOpenCounts: null,
@@ -2091,17 +2093,17 @@ test.describe("the admin's overview, read off the design fixture", () => {
   });
 
   test("with a starting count the line reads X of Y flags resolved, over a bar", () => {
-    // Y = 8 + 70 = 78 at the start; 67 open now (openFlags: 3 + 64), so 11.
+    // Y = 8 + 70 = 78 at the start; 64 open now (openFlags: 3 + 61), so 14.
     const { html } = page("admin", false, {
       startOpenCounts: { amber: 8, grey: 70 },
     });
     const line = progressLine(html);
     expect(text(line)).toContain(
-      "11 of 78 flags resolved 67 left: 3 to fix, 64 worth a look",
+      "14 of 78 flags resolved 64 left: 3 to fix, 61 worth a look",
     );
     expect(text(line)).not.toContain("flags left:");
     expect(count(line, /role="progressbar"/g)).toBe(1);
-    expect(line).toContain('aria-valuenow="11"');
+    expect(line).toContain('aria-valuenow="14"');
     expect(line).toContain('aria-valuemax="78"');
     expect(line).toContain('aria-valuemin="0"');
   });

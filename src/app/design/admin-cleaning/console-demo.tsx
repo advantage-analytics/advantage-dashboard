@@ -252,6 +252,7 @@ export function ConsoleDemo({ mode }: { mode: Mode }) {
           pointNumbers: [ask.before.pointIndex + 1, point.pointIndex + 1],
           side: point.serveSide ?? "deuce",
           replayGap: ask.gap,
+          asked: true,
         }}
         point={point}
         edit={edit}

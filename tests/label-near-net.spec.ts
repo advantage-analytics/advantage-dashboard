@@ -153,6 +153,6 @@ test("Y reaches the row between points at the open one, after the point's own su
     "src/components/admin/labels/label-console.tsx",
     "utf8",
   );
-  expect(source).toContain("const row = acceptRow.current;");
+  expect(source).toContain("const row = acceptRow.current?.accept;");
   expect(source).toContain("acceptRowRef={acceptRow}");
 });

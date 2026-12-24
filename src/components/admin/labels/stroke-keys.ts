@@ -229,7 +229,7 @@ export function errorKindShotId(point: ErrorKindPoint): string | null {
 /**
  * The stroke a shot key takes when none of the open point's is selected and
  * a flag's question is about one (`ReviewStep.target.shotId`): that stroke,
- * while it is still live. A question with nothing to place — "Extra shots?"
+ * while it is still live. A question with nothing to place — "Extra shot at the end?"
  * on the last shot, a winner pick — lands with no stroke selected, and its
  * keys are meant for the stroke it asks about, not the serve. Null with no
  * such stroke: the caller falls back to the point's first.

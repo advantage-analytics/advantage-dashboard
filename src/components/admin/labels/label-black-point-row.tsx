@@ -74,9 +74,14 @@ import type { SideNames } from "./label-format";
 import { PointMenu } from "./label-point-menu";
 import { isCombinedTombstone } from "@/lib/services/labels/point-combine";
 import {
-  AMBER_SLOT_ICON_INK,
+  AMBER_SUGGESTION_INK,
+  COMBINE_KEYS,
+  REFUSE_KEY,
   AcceptKeyChip,
   BLACK_SLOT,
+  SLOT_REASON,
+  SLOT_TITLE,
+  SLOT_WORDS,
   RAIL_PRESS,
   BlackTextAction,
   BlackUndoButton,
@@ -580,7 +585,7 @@ function newPointDetail(
 type PointSuggestion = Extract<LabelSuggestion, { kind: "missing_point" }>;
 
 /**
- * The missing-point suggestions still open, by the flagged point's id: both
+ * The missing-point suggestions worth asking (`asked`) and still open, by the flagged point's id: both
  * points of the pair are live rows and the suggestion is neither dismissed nor
  * answered (`suggestionState`).
  */
@@ -592,7 +597,7 @@ export function openPointSuggestions(
   if (!marks) return open;
   const byId = new Map(points.map((point) => [point.id, point]));
   for (const suggestion of marks.suggestions) {
-    if (suggestion.kind !== "missing_point") continue;
+    if (suggestion.kind !== "missing_point" || !suggestion.asked) continue;
     const flagged = byId.get(suggestion.pointId);
     const before = byId.get(suggestion.beforePointId);
     if (!flagged || flagged.status === "deleted") continue;
@@ -605,25 +610,28 @@ export function openPointSuggestions(
 
 /**
  * A suggested point: two points of a game were served from the same side, so
- * one is probably missing between them — or, more often, the two are one
- * point the vendor cut (a fault filed apart from its second serve). A dashed
- * amber slot between their rows that leads with "Combine {a} and {b}"
- * (`onCombinePoints` on the earlier, below), then "Add point" (`onInsertPoint`
- * before the flagged point), "{a} was a let" (`ending: let_replayed`; the
- * score stands) and "Dismiss". The two lines truncate; the answers never
- * shrink or wrap.
+ * they are most likely one point the vendor cut (a fault filed apart from its
+ * second serve). A yellow row between theirs asks "Combine {a} and {b}?",
+ * drawn as every other question is: the reason beside it, Yes
+ * (`onCombinePoints` on the earlier, below) and No. The two rarer answers, a
+ * point missing between them and a let, are in the point's own menu ("Add a
+ * point", "Mark as a let"), and the hover says so.
  *
- * When the earlier point reads as a replayed serve (`replayGap`), the slot
- * says so in its title and drops "{a} was a let": combining is that answer.
+ * When the earlier point reads as a replayed serve (`replayGap`), the reason
+ * is that. Where the points can't be combined, the row asks for the missing
+ * point instead.
  */
 export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
   suggestion,
   point,
   edit,
   acceptKey = false,
+  combineKey = false,
 }: {
-  /** The row the accept key (Y) answers: its answer wears the key. */
+  /** The row Y and N answer: its answers wear the keys. */
   acceptKey?: boolean;
+  /** ⇧X combines this pair, while Y is on another question. */
+  combineKey?: boolean;
   suggestion: PointSuggestion;
   /** The flagged point — the second of the pair, whose row follows the slot. */
   point: LabelPoint;
@@ -636,62 +644,75 @@ export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
   const a = before ? before.pointIndex + 1 : suggestion.pointNumbers[0];
   const b = point.pointIndex + 1;
   const replayGap = before ? suggestion.replayGap : undefined;
-  const replay = replayGap !== undefined;
-  const reason = replay
-    ? `Point ${a} is a serve called in, then ${b} was served again from the ${suggestion.side} side ${replayGap} s later`
-    : `Points ${a} and ${b} were both served from the ${suggestion.side} side`;
+  const combines = before !== undefined && allows(edit, "combinePoints");
+  const title = combines ? `Combine ${a} and ${b}?` : "Point missing here?";
+  const reason =
+    replayGap !== undefined
+      ? `Point ${a} looks like a let, served again ${replayGap} s later`
+      : `Both served from the ${suggestion.side} side`;
+  const Icon = combines ? Merge : Plus;
   return (
     <div
       data-row="suggested-point"
       data-point-suggestion={point.id}
       className={BLACK_SLOT}
     >
-      <Plus
-        className="size-3"
-        style={{ color: AMBER_SLOT_ICON_INK }}
+      <Icon
+        className="size-[11px]"
+        style={{ color: AMBER_SUGGESTION_INK }}
         strokeWidth={2}
         aria-hidden="true"
       />
-      <span className="flex min-w-0 flex-col gap-px">
-        <span
-          data-point-suggestion-title=""
-          className="truncate text-[12px] font-medium text-white"
-        >
-          {replay
-            ? `Point ${a} was probably a let, served again`
-            : "A point is probably missing here"}
-        </span>
-        <ChromeTooltip label={reason} side="top" wrap>
+      <ChromeTooltip
+        label={reason}
+        detail={
+          combines
+            ? "For a missing point or a let, use the point’s ⋯ menu"
+            : undefined
+        }
+        side="top"
+        wrap
+      >
+        <span className={SLOT_WORDS}>
           <span
-            data-point-suggestion-detail=""
-            className="truncate text-[11px] text-white/50"
+            data-point-suggestion-title=""
+            className={SLOT_TITLE}
+            style={{ color: AMBER_SUGGESTION_INK }}
           >
+            {title}
+          </span>
+          <span data-point-suggestion-detail="" className={SLOT_REASON}>
             {reason}
           </span>
-        </ChromeTooltip>
-      </span>
+        </span>
+      </ChromeTooltip>
       {operations ? (
         <span
           data-point-suggestion-actions=""
-          className="flex shrink-0 items-center justify-end gap-[14px]"
+          className="flex shrink-0 items-center justify-end gap-1"
         >
-          {before && allows(edit, "combinePoints") ? (
+          {combines ? (
             <BlackTextAction
+              answer
               ink="amber"
               data-point-suggestion-combine=""
-              aria-label={`Combine points ${a} and ${b} into one point`}
+              aria-label={`Yes, combine points ${a} and ${b} into one point`}
               onClick={(event) => {
                 event.stopPropagation();
                 operations.onCombinePoints(before.id, "below");
               }}
             >
-              Combine {a} and {b}
-              {acceptKey ? <AcceptKeyChip /> : null}
+              Yes
+              {acceptKey ? (
+                <AcceptKeyChip />
+              ) : combineKey ? (
+                <AcceptKeyChip letter={COMBINE_KEYS} />
+              ) : null}
             </BlackTextAction>
-          ) : null}
-          {allows(edit, "insertPoint") ? (
+          ) : allows(edit, "insertPoint") ? (
             <BlackTextAction
-              ink={before ? "quiet" : "amber"}
+              answer
+              ink="amber"
               data-point-suggestion-add=""
               aria-label={`Add a point between points ${a} and ${b}`}
               onClick={(event) => {
@@ -700,36 +721,25 @@ export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
               }}
             >
               Add point
-              {acceptKey && !before ? <AcceptKeyChip /> : null}
+              {acceptKey ? <AcceptKeyChip /> : null}
             </BlackTextAction>
           ) : null}
-          {replay || !allows(edit, "letOrNotAPoint") ? null : (
-            <BlackTextAction
-              ink="quiet"
-              data-point-suggestion-let=""
-              aria-label={`Point ${a} was a let, replayed`}
-              onClick={(event) => {
-                event.stopPropagation();
-                // The let is the first of the pair: the serve that was played
-                // again is the point that counted.
-                edit.onPatchPoint?.(before?.id ?? point.id, {
-                  ending: "let_replayed",
-                });
-              }}
-            >
-              {a} was a let
-            </BlackTextAction>
-          )}
           <BlackTextAction
+            answer
             ink="quiet"
             data-point-suggestion-dismiss=""
-            aria-label={`Dismiss the suggested point between points ${a} and ${b}`}
+            aria-label={
+              combines
+                ? `No, points ${a} and ${b} are two points`
+                : `No, no point is missing between points ${a} and ${b}`
+            }
             onClick={(event) => {
               event.stopPropagation();
               operations.onDismissSuggestion(point.id, suggestion.key);
             }}
           >
-            Dismiss
+            No
+            {acceptKey ? <AcceptKeyChip letter={REFUSE_KEY} /> : null}
           </BlackTextAction>
         </span>
       ) : null}
@@ -741,7 +751,7 @@ export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
 
 /**
  * A game already won with rows still sitting in it (`game-shift.ts`). The same
- * dashed amber slot as the suggested point, before the first leftover, with one
+ * yellow row as the suggested point, before the first leftover, with one
  * answer: "Move to game {m}" (`onShiftGameOverflow`). No Dismiss: the score
  * column keeps reading "Game–30" until the rows move. The tooltip says how far
  * a cascade goes and on how many points the players switch. Drawn with marks on
@@ -790,6 +800,7 @@ export const BlackGameOverflow = memo(function BlackGameOverflow({
   }
   const button = (
     <BlackTextAction
+      answer
       ink="amber"
       data-game-overflow-move=""
       aria-label={`${move}: ${reason}`}
@@ -855,6 +866,7 @@ export const BlackTiebreakFold = memo(function BlackTiebreakFold({
   const label = match ? "Make it a match tiebreak" : "Make it a tiebreak";
   const button = (
     <BlackTextAction
+      answer
       ink="amber"
       data-tiebreak-fold-make={fold.type}
       aria-label={`${label}: ${reason}`}
@@ -914,6 +926,7 @@ export const BlackTiebreakServe = memo(function BlackTiebreakServe({
     reason,
     action: onFix ? (
       <BlackTextAction
+        answer
         ink="amber"
         data-tiebreak-serve-fix=""
         aria-label={`${label}: ${reason}`}
@@ -959,6 +972,7 @@ export const BlackCourtEndSwap = memo(function BlackCourtEndSwap({
     reason,
     action: onSwitch ? (
       <BlackTextAction
+        answer
         ink="amber"
         data-court-end-fix=""
         aria-label={`${label}: ${reason}`}
@@ -1012,6 +1026,7 @@ export const BlackGameServeRepeat = memo(function BlackGameServeRepeat({
     reason,
     action: onAnswer ? (
       <BlackTextAction
+        answer
         ink="amber"
         data-game-serve-fix=""
         aria-label={`${label} game ${repeat.gameInSet}: ${reason}`}

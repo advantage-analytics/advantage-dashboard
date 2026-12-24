@@ -16,6 +16,7 @@ import {
   markHover,
   staleEndingAction,
   removeAfterLabel,
+  REVIEW_ITEM_QUESTION,
 } from "@/lib/services/labels/marks-copy";
 import {
   drawsGhosts,
@@ -54,7 +55,9 @@ import {
   isMissedResult,
   liveShotsInOrder,
   type LabelPoint,
+  isServeStroke,
 } from "@/lib/services/labels/session";
+import { shotsRemovedAfter } from "@/lib/services/labels/operations";
 import {
   hintDismissKey,
   isSuggestionKey,
@@ -392,6 +395,14 @@ export function pointHints(
   const lastCall = lastCallAnswer(point, count, ghosts);
   const hints = [
     ...count.filter((mark) => mark.code === "let_or_fault"),
+    // Asked before the last ball's call: it is about whether that ball is one.
+    // Only while that shot is still the last: once it is gone, the shot before
+    // it is not in question.
+    ...count.filter(
+      (mark) =>
+        mark.code === "last_shot_untracked" &&
+        liveShotsInOrder(point, ghosts).at(-1)?.eventId === mark.params.eventId,
+    ),
     ...(lastCall ? [lastCall.mark] : []),
     // "Net or out?" asks about the same last ball; with that answer offered
     // it is one question too many.
@@ -438,7 +449,11 @@ export function pointHints(
     return [
       {
         code: mark.code,
-        label: hintLabel(mark, names),
+        // As the point's chip asks it, so its yes is the deletion.
+        label:
+          mark.code === "last_shot_untracked"
+            ? REVIEW_ITEM_QUESTION[2]
+            : hintLabel(mark, names),
         detail: markHover(mark, names),
         ...(mark.code === "let_or_fault"
           ? { note: `Served again ${mark.params.gap} s later` }
@@ -466,6 +481,7 @@ function hintShotId(
 ): string | undefined {
   switch (mark.code) {
     case "net_by_trajectory":
+    case "last_shot_untracked":
       return lastBallId;
     case "last_call_overruled":
       return lastCallShotId;
@@ -619,7 +635,11 @@ export function firstHintAction(hint: PointHint): PointHintAction | null {
  * the ball bounced first.
  */
 export function hintTakesNo(hint: PointHint): boolean {
-  return hint.code === "let_or_fault" || hint.code === "groundstroke_at_net";
+  return (
+    hint.code === "let_or_fault" ||
+    hint.code === "groundstroke_at_net" ||
+    hint.code === "last_shot_untracked"
+  );
 }
 
 /**
@@ -675,6 +695,26 @@ function hintActions(
           // The labeller's call, as the N key and the Result menu write it.
           run: () =>
             onPatchShot(lastBallId, { result: "net", result_called: true }),
+        },
+      ];
+    }
+    case "last_shot_untracked": {
+      if (!onRemoveShotsAfter || !lastBallId) return [];
+      const live = liveShotsInOrder(point, true);
+      const before = live.at(-2);
+      // Only the last shot goes: never a serve, nor the replay after a let.
+      if (
+        !before ||
+        live.at(-1)?.id !== lastBallId ||
+        isServeStroke(live.at(-1)?.stroke) ||
+        shotsRemovedAfter(point.shots, before.id, true).length !== 1
+      ) {
+        return [];
+      }
+      return [
+        {
+          label: "Yes, delete it",
+          run: () => onRemoveShotsAfter(point.id, before.id),
         },
       ];
     }

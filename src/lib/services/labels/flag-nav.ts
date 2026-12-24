@@ -28,8 +28,8 @@ import { sessionCourtEndSwaps } from "./court-end";
 export type FlagList = "score" | "data";
 
 /**
- * One point's open review flag. A point is in one list, except one with grey
- * questions beside an amber one, which is in both (`openFlags`).
+ * One point's open review flag. A point is in one list; under Check match's
+ * rule one with grey questions beside an amber one is in both (`openFlags`).
  */
 export interface OpenFlag {
   pointId: string;
@@ -299,9 +299,11 @@ export function flagStopLabel(stop: FlagStop): string {
  * when the whole flag is, as the row's chip draws it; a demoted flag is left
  * out, as the row leaves it off. Deleted points have none.
  *
- * Grey questions beside an open amber one split off as a grey flag of their
- * own, so that point is in both lists: the amber one says only what to fix
- * first, and nothing grey is lost behind it. A jump still lands on the point once (`firstPerPoint`).
+ * A point is in one list, the amber one while anything on it is amber. Its
+ * grey questions wait: the open point asks them next, and the point moves to
+ * the grey list if it is left with only those. On the 25 finished matches 20
+ * points a match were in both lists (2026-12-24). Check match's rule still
+ * splits them, since it counts each.
  */
 export function openFlags(
   points: readonly LabelPoint[],
@@ -327,7 +329,7 @@ export function openFlags(
       data: flag.tone === "data",
       items: both ? open.filter((item) => !grey.includes(item)) : open,
     });
-    if (both) {
+    if (both && rule === "score") {
       flags.push({ pointId, pointNumber, data: true, items: grey });
     }
   }

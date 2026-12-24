@@ -393,7 +393,7 @@ test.describe("A adds a shot, C changes the call", () => {
       "if (kept && expanded.shots.some((shot) => shot.id === kept.id))",
     );
     // With none selected, a flag's own stroke comes before the point's
-    // first: "Extra shots?" lands on the last shot with nothing selected,
+    // first: "Extra shot at the end?" lands on the last shot with nothing selected,
     // and its keys must not go to the serve.
     // Once the question is answered the court lets the stroke go; a key
     // pressed then (a spin, say) is still about the stroke it landed on.
@@ -425,7 +425,9 @@ test.describe("A adds a shot, C changes the call", () => {
     );
     expect(source).toContain("!addsInFlight.current.has(shotId) &&");
     // X splits the point at the selected stroke, D turns its direction.
-    expect(source).toContain("? () => splitKey.current()");
+    expect(source).toMatch(
+      /lower === "x"\s+\? event\.shiftKey\s+\? \(\) => combineKey\.current\(\)\s+: \(\) => splitKey\.current\(\)/,
+    );
     expect(source).toContain(
       "rowOperations.onSplitPoint(owner.id, placement.shotId);",
     );
@@ -672,7 +674,11 @@ test.describe("L: a serve's let", () => {
     expect(fn).toContain(": askedHint()?.dismissKey;");
     // An armed "Missing shot?" slot is what is asked, so N is its Dismiss.
     expect(fn).toContain("const slot = armedHere();");
-    expect(fn).toContain("if (!key) return false;");
+    // With nothing asked on the point, N is the No of the row Y takes.
+    expect(fn).toContain(
+      "slot || askedHint() ? null : acceptRow.current?.refuse;",
+    );
+    expect(fn).toContain("if (!row) return false;");
   });
 
   test("L either case; ⇧ is read off the event, so Caps Lock keeps both keys", () => {

@@ -854,7 +854,7 @@ test.describe("a suggested shot in the black well", () => {
     const edit = editContext({ operations });
     const html = renderWell(point, marksOf(point), edit);
     expect(html).toContain("data-shot-suggestion=");
-    expect(html).toContain("A shot by Lee is probably missing here");
+    expect(html).toContain("Missing shot?");
     // A render asked for nothing.
     expect(calls).toEqual([]);
 

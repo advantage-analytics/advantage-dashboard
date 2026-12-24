@@ -100,7 +100,7 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       ),
       list(
         "Two points in one row: select the first shot of the second point and choose Split point here. That shot and every shot after it become a new point below.",
-        "One point across two rows: open the point menu (the … button on the row) and choose Combine with point above or Combine with point below.",
+        "One point across two rows: open the point menu (the … button on the row) and choose Combine with point above or Combine with point below. When a yellow row asks Combine 6 and 7?, press Y for yes or N for no. ⇧X also combines, even while Y is on another question.",
         "A serve called in, then the same player serves again: the row under that serve asks Let or fault? Let and Fault each join the two rows and call the first serve. No keeps both points.",
         "A serve you mark a let as the last shot of its row: when the next row is that serve played again, from the same side, the two rows join by themselves. Undo takes back both.",
         "A point with no row at all: choose Add point above or Add point below in the same menu.",

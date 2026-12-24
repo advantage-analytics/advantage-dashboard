@@ -710,8 +710,39 @@ test.describe("Same side twice after a replayed serve", () => {
         side: "deuce",
         pointNumbers: [1, 2],
         replayGap: 16,
+        asked: true,
       },
     ]);
+  });
+
+  test("the pair is asked about within 16 s, and once in a run from one side", () => {
+    /** Four strokes from `at`, so nothing reads as a replayed serve. */
+    const rally = (id: string, at: number) =>
+      [0, 1, 2, 3].map((i) =>
+        labelShot(`${id}-${i}`, id, {
+          stroke: i === 0 ? "first_serve" : "forehand",
+          hitter: i % 2 === 0 ? "p1" : "p2",
+          videoTime: at + i,
+        }),
+      );
+    const asked = (...at: number[]) => {
+      n = 0;
+      const points = at.map((time, i) => ({
+        ...point(`q${i}`, { winner: i % 2 === 0 ? "p1" : "p2" }),
+        shots: rally(`q${i}`, time),
+      }));
+      return liveScoreMarks(
+        points,
+        true,
+        Object.fromEntries(points.map((p) => [p.id, "deuce" as const])),
+      ).suggestions.map((s) => s.kind === "missing_point" && s.asked === true);
+    };
+    // The last stroke is 3 s in: the next serve 16 s after it, then 17.
+    expect(asked(0, 19)).toEqual([true]);
+    expect(asked(0, 20)).toEqual([false]);
+    // Three from one side: the first pair alone, whether it was asked or not.
+    expect(asked(0, 10, 20)).toEqual([true, false]);
+    expect(asked(0, 60, 70)).toEqual([false, false]);
   });
 
   test("without strokes the suggestion stays a missing point", () => {

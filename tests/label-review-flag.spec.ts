@@ -200,7 +200,7 @@ test.describe("a Volley? question beside an amber question", () => {
   const amber = marksOf({ [POINT]: [sample("pick_winner")] });
   const names = { p1: "Ann", p2: "Bea" };
 
-  test("item 8 is grey, off the amber chip, and in the grey list", () => {
+  test("item 8 is grey, off the amber chip, and waits behind it in the list", () => {
     const flag = reviewFlag(atNet, amber, [atNet])!;
     expect(ids(flag)).toEqual([5, 8]);
     expect(flag.items.find((item) => item.id === 8)!.tone).toBe("data");
@@ -210,10 +210,19 @@ test.describe("a Volley? question beside an amber question", () => {
         f.data,
         f.items.map((item) => item.id),
       ]),
-    ).toEqual([
-      [false, [5]],
-      [true, [8]],
+    ).toEqual([[false, [5]]]);
+    // Check match counts each, so its rule still lists both.
+    expect(openFlags([atNet], amber, "score").map((f) => f.data)).toEqual([
+      false,
+      true,
     ]);
+    // The amber question gone, the point moves to the grey list.
+    expect(
+      openFlags([atNet], marksOf({ [POINT]: [] })).map((f) => [
+        f.data,
+        f.items.map((item) => item.id),
+      ]),
+    ).toEqual([[true, [8]]]);
   });
 
   test("a grey jump asks it first, at its stroke, with a one-click volley", () => {
@@ -268,16 +277,13 @@ test.describe("a placement gap beside an amber question", () => {
     expect(chip.open.map((item) => item.id)).toEqual([5]);
   });
 
-  test("the point is in both lists, each with its own item", () => {
+  test("the point is in one list, the amber one, while its amber question is open", () => {
     expect(
       openFlags([gapped], amber).map((flag) => [
         flag.data,
         flag.items.map((item) => item.id),
       ]),
-    ).toEqual([
-      [false, [5]],
-      [true, [7]],
-    ]);
+    ).toEqual([[false, [5]]]);
   });
 
   test("a jump from the grey list asks the gap first, and then the amber question", () => {
@@ -539,12 +545,12 @@ test.describe("the flag", () => {
   test("each member keeps the key its Dismiss stores", () => {
     const flag = flagOf([
       sample("same_player_consecutive"),
-      sample("shot_after_point_end"),
       sample("ending_suspect_line"),
       sample("service_court_repeat"),
     ]);
+    const extra = flagOf([sample("shot_after_point_end")]);
     const keys = Object.fromEntries(
-      flag!.items.flatMap((item) =>
+      [...flag!.items, ...extra!.items].flatMap((item) =>
         item.members.map((member) => [member.mark.code, member.dismissKey]),
       ),
     );
@@ -554,6 +560,42 @@ test.describe("the flag", () => {
       ending_suspect_line: hintDismissKey("ending_suspect_line"),
       service_court_repeat: "missing_point",
     });
+  });
+});
+
+test.describe("one question about the end of a point (2026-12-24)", () => {
+  const extra = sample("last_shot_untracked");
+  const winner = sample("winner_disputed");
+
+  test("an extra shot is asked before the last ball, in its tone, which comes back once that is answered", () => {
+    const flag = flagOf([extra, winner])!;
+    expect(ids(flag)).toEqual([2]);
+    expect(flag.items[0].tone).toBe("score");
+    expect(reviewChip(flag)!.text).toBe(REVIEW_ITEM_QUESTION[2]);
+    // A grey last ball leaves it grey.
+    expect(flagOf([extra, sample("ending_suspect_line")])!.tone).toBe("data");
+    // "No, it is a shot": the last ball is the question again, still amber.
+    const kept = point({ dismissed: [hintDismissKey("last_shot_untracked")] });
+    const after = flagOf([extra, winner], kept)!;
+    expect(after.items.map((item) => [item.id, item.state])).toEqual([
+      [2, "dismissed"],
+      [4, "open"],
+    ]);
+    expect(after.tone).toBe("score");
+  });
+
+  test("Check match's rule keeps both", () => {
+    const marks = marksOf({ [POINT]: [extra, winner] });
+    const p = point();
+    expect(ids(reviewFlag(p, marks, [p], "score"))).toEqual([2, 4]);
+  });
+
+  test("a guessed winner alone is off the row and the lists, and still on the point", () => {
+    const flag = flagOf([sample("winner_guessed")])!;
+    expect(flag.demoted).toBe(true);
+    expect(ids(flag)).toEqual([5]);
+    expect(reviewChip(flag)).toBeNull();
+    expect(flagOf([sample("winner_guessed"), winner])!.demoted).toBe(false);
   });
 });
 
