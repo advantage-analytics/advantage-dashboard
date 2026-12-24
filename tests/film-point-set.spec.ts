@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import * as framerMotion from "framer-motion";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -571,6 +572,8 @@ test.describe("the fullscreen drawer on a playlist", () => {
       markUnknown: true,
       stubs: {
         "next/link": marker("Link"),
+        // Real: the list is drawn inside it, and a marker would swallow it.
+        "framer-motion": framerMotion,
         "@/components/dashboard/matches/match-data-provider": {
           useMatchData: () => ({}),
         },
