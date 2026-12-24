@@ -108,6 +108,7 @@ export function buildMatches(now: number): DisplayMatch[] {
           ? THEIRS[(i * 3 + 5) % THEIRS.length]!
           : OURS[i % OURS.length]!,
         id: `p-${i}`,
+        ...(scouting ? {} : { profileId: `roster-${i % OURS.length}` }),
       },
       player2: { name: THEIRS[(i * 3) % THEIRS.length]!, id: null },
       analysis: imported

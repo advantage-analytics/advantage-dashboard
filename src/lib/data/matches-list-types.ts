@@ -119,9 +119,16 @@ export interface DisplayMatch {
      * were) — that page would 404. Absent outside a team list.
      */
     profileId?: string | null;
+    /** Their profile photo; set only where a list asked for it. */
+    photoUrl?: string | null;
   };
-  /** `id` and `profileId` as on `player1`, for seat two. */
-  player2: { name: string; id?: string | null; profileId?: string | null };
+  /** The same as `player1`, for seat two. */
+  player2: {
+    name: string;
+    id?: string | null;
+    profileId?: string | null;
+    photoUrl?: string | null;
+  };
   /**
    * Set by `fromPlayerSide`: player1 here is the row's seat TWO, so its own
    * `match_stats` row is `is_player1 = false`.

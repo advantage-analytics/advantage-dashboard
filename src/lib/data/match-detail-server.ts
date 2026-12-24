@@ -18,6 +18,7 @@ import { matchContextCaption, scoreWinner } from "@/lib/data/match-utils";
 import { formatMatchDuration } from "@/lib/format/duration";
 import type { Match, SetScore } from "@/lib/data/types";
 import {
+  leftToCheck,
   showsVerificationPending,
   verificationFor,
 } from "@/lib/data/match-verification";
@@ -991,7 +992,7 @@ async function readMatchDetail(
   match.createdBy = dbRow.created_by;
   match.programId = dbRow.program_id;
   match.verificationPending = verificationPending;
-  match.toCheck = dbRow.to_check ?? null;
+  match.toCheck = leftToCheck(dbRow);
   // "Cleaned by you" to the cleaner, their name to the match's other readers.
   match.cleanedBy = !dbRow.cleaned_at
     ? null

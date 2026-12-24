@@ -240,6 +240,21 @@ test("New playlist names an empty, hidden playlist in place", async ({
     rows(page).getByRole("button", { name: "New playlist" }),
   ).toBeFocused();
 
+  // Without a ring, which a key press brings back.
+  const newPlaylist = rows(page).getByRole("button", { name: "New playlist" });
+  const ring = () =>
+    newPlaylist.evaluate((el) => {
+      const { outlineStyle, outlineWidth, boxShadow } = getComputedStyle(el);
+      return (
+        (outlineStyle !== "none" && outlineWidth !== "0px") ||
+        boxShadow !== "none"
+      );
+    });
+  await expect.poll(ring).toBe(false);
+  await page.keyboard.press("Shift");
+  await expect(newPlaylist).toBeFocused();
+  await expect.poll(ring).toBe(true);
+
   // In flight: shown at once, hidden, empty, and not yet openable.
   const pending = rows(page).locator(
     '[data-playlist-row^="pending-playlist-"]',
@@ -263,6 +278,142 @@ test("New playlist names an empty, hidden playlist in place", async ({
     "aria-checked",
     "false",
   );
+});
+
+test("New playlist gets its ring back when its next field closes by a click away", async ({
+  page,
+}) => {
+  await open(page);
+  const newPlaylist = rows(page).getByRole("button", { name: "New playlist" });
+  const field = page.getByRole("textbox", { name: "New playlist name" });
+  await newPlaylist.click();
+  await field.fill("Net approaches");
+  await page.keyboard.press("Enter");
+  await expect(newPlaylist).toBeFocused();
+  await expect(newPlaylist).toHaveAttribute("data-focus-ring", "none");
+
+  await newPlaylist.click();
+  await expect(field).toBeFocused();
+  await field.blur();
+  await expect(newPlaylist).toBeVisible();
+  await expect(newPlaylist).not.toHaveAttribute("data-focus-ring");
+});
+
+/** Counts the animations of one name, pausing each so a spec can look at it. */
+async function holdAnimations(page: Page, name: string) {
+  await page.evaluate((wanted) => {
+    const w = window as unknown as { __held: number };
+    w.__held = 0;
+    document.addEventListener("animationstart", (event) => {
+      if (event.animationName !== wanted) return;
+      w.__held += 1;
+      (event.target as HTMLElement).getAnimations()[0]?.pause();
+    });
+  }, name);
+  return () =>
+    page.evaluate(() => (window as unknown as { __held: number }).__held);
+}
+
+test("a new playlist's row slides in once, whatever the database's timing", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page);
+  const slides = await holdAnimations(page, "playlist-row-in");
+
+  await rows(page).getByRole("button", { name: "New playlist" }).click();
+  await page
+    .getByRole("textbox", { name: "New playlist name" })
+    .fill("Net approaches");
+  await page.keyboard.press("Enter");
+  await expect.poll(slides).toBe(1);
+
+  // Saved mid-slide: the same row carries on, still moving.
+  await settle(page, "ok");
+  const made = row(page, "pl-new-1");
+  await expect(made).toHaveClass(/playlist-row-in/);
+  await made.evaluate((el) => el.getAnimations()[0]?.finish());
+  await expect(made).not.toHaveClass(/playlist-row-in/);
+  expect((await made.boundingBox())!.height).toBe(32);
+
+  // Renaming swaps the row for a field and back; it does not arrive again.
+  await made.hover();
+  await menuButton(page, "pl-new-1").click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.keyboard.press("Escape");
+  await expect(choose(page, "pl-new-1")).toBeVisible();
+  expect(await slides()).toBe(1);
+});
+
+test("a deleted playlist's row waits for the database, then folds away", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page);
+  const held = await holdAnimations(page, "playlist-row-out");
+  const gone = row(page, "pl-shown");
+  const confirm = page.getByRole("button", { name: "Delete playlist" });
+  await gone.hover();
+  await menuButton(page, "pl-shown").click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+
+  // Refused: the row never left, and nothing folded.
+  await confirm.click();
+  await expect(gone).toHaveCount(1);
+  await settle(page, "refuse");
+  await expect(page.getByRole("alertdialog")).toContainText(
+    "That playlist could not be deleted",
+  );
+  await expect(gone).toHaveCount(1);
+  expect(await held()).toBe(0);
+
+  // Accepted: it folds in its own place, out of reach, then goes.
+  await confirm.click();
+  await settle(page, "ok");
+  await expect.poll(held).toBe(1);
+  await expect(rows(page).locator(":scope > li").nth(1)).toHaveAttribute(
+    "data-playlist-row",
+    "pl-shown",
+  );
+  await expect(gone).toHaveAttribute("inert", "");
+  await gone.evaluate((el) => el.getAnimations()[0]?.finish());
+  await expect(gone).toHaveCount(0);
+});
+
+test("a deleted playlist's row still goes under reduced motion", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page);
+  await row(page, "pl-shown").hover();
+  await menuButton(page, "pl-shown").click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete playlist" }).click();
+  await settle(page, "ok");
+  await expect(row(page, "pl-shown")).toHaveCount(0);
+});
+
+test("a playlist's count rises once when points are added", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page, "?tab=film&add=1");
+  const held = await holdAnimations(page, "playlist-count-in");
+  const count = row(page, "pl-hidden").locator("[data-playlist-count]");
+  await expect(count).toHaveText("4");
+  await expect(count).not.toHaveClass(/playlist-count-in/);
+
+  await page.locator("[data-add-cut-to-playlist]").click();
+  await page
+    .getByRole("menuitemradio", { name: /Second-serve returns/ })
+    .click();
+  await expect(count).toHaveText(String(COUNT));
+  await expect.poll(held).toBe(1);
+
+  // The database's answer does not play it again.
+  await settle(page, "ok");
+  await expect(count).toHaveText(String(COUNT));
+  expect(await held()).toBe(1);
 });
 
 test("a player sees only playlists turned on, with no eye, menu or New playlist", async ({

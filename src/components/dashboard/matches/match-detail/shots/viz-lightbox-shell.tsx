@@ -39,14 +39,15 @@ import {
   resetBandEditor,
   type BandEditorState,
 } from "./band-editor-state";
-import { APRON_FILL, HEAT_APRON_FILL } from "./court-art";
+import { APRON_FILL } from "./court-art";
+import { HexLegend, ZoneLegend } from "./chart-legend";
 import {
   viewerArtPoint,
   viewerFullCourtTransform,
   viewerInitialTransform,
 } from "./court-geometry";
 import { bandKindFor, isPlacementCut } from "./cut-kinds";
-import { HeatRampLegend, LegendMark } from "./legend-mark";
+import { LegendMark } from "./legend-mark";
 import { LifecycleChip } from "./lifecycle-chip";
 import type { PlayerChipLabels } from "./player-chip-labels";
 import { PlayerChips } from "./player-chips";
@@ -1441,7 +1442,7 @@ export function VizLightboxShell({
                     )}
                     style={{
                       touchAction: "none",
-                      background: heat ? HEAT_APRON_FILL : APRON_FILL,
+                      background: APRON_FILL,
                     }}
                     onPointerDown={(event) => {
                       pressRef.current = {
@@ -1662,7 +1663,9 @@ export function VizLightboxShell({
                           >
                             {legend.map((item) =>
                               item.glyph === "ramp" ? (
-                                <HeatRampLegend key={item.key} />
+                                <HexLegend key={item.key} />
+                              ) : item.glyph === "shade" ? (
+                                <ZoneLegend key={item.key} />
                               ) : (
                                 <span key={item.key} className="px-1">
                                   <LegendMark item={item} />

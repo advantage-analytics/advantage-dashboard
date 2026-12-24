@@ -62,7 +62,11 @@ export function FilmDarkMenu({
       // Restored: the dark tone adds `backdrop-blur-[10px]` (invisible under
       // a .97 surface) and swaps the film's flat `0 6px 20px rgba(0,0,0,.12)`
       // for `--shadow-dropdown`, which is NOT invisible. Both put back.
-      className="border-white/10 bg-[rgba(20,20,22,0.97)] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)] backdrop-blur-none"
+      //
+      // Motion: the popover's own fade and scale, but grown from the trigger
+      // rather than the menu's middle, on the room's curve, and gone sooner
+      // than it came.
+      className="origin-[var(--radix-popover-content-transform-origin)] border-white/10 bg-[rgba(20,20,22,0.97)] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)] backdrop-blur-none ease-[var(--ease-out-expo)] animation-duration-200 data-[state=closed]:animation-duration-100"
     >
       {children}
     </FloatMenu>

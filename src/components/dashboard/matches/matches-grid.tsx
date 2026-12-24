@@ -17,6 +17,7 @@ import {
   LIST_ROW_FRAME,
   listColumnLabels,
   listGridCols,
+  listHeaderTop,
   LIST_CARD_OVERFLOW,
   LIST_MIN_WIDTH,
   TEAM_LIST_CARD_OVERFLOW,
@@ -203,7 +204,8 @@ function ColumnNames({
         className={cn(
           LIST_ROW_FRAME,
           TABLE_HEADER_PAD,
-          "sticky top-[var(--header-h)] z-10 -mx-6 bg-[var(--surface-card)] px-6 transition-shadow duration-[var(--duration-hover)]",
+          listHeaderTop(scope),
+          "sticky z-10 -mx-6 bg-[var(--surface-card)] px-6 transition-shadow duration-[var(--duration-hover)]",
           // At rest this white band sits in the card's top corners, so it takes
           // their curve or it paints over them.
           held
