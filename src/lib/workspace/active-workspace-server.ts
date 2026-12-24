@@ -20,6 +20,9 @@ import {
   withHoursFrom,
   type PlanWindowFacts,
   type ProgramPlanRow,
+  pilotHoursOf,
+  withPilotHours,
+  type PilotHoursEmbed,
 } from "@/lib/billing/plan-fields";
 import { PROGRAM_CRESTS_BUCKET } from "@/lib/data/teams-server";
 import type { ProgramStatus } from "@/lib/services/programs/claim-state";
@@ -231,13 +234,15 @@ async function listProgramWorkspaces(
   userId: string,
 ): Promise<Workspace[]> {
   const [{ data, error }, claimedProfiles, programPlans] = await Promise.all([
-    supabase
-      .from("program_members")
-      .select(
-        "role, upload_enabled, programs!inner(id, school_name, team, status, players_can_upload, upload_policy, events_policy, org_type, pilot_eligible, pilot_ends_on, pilot_ended_at, time_zone, crest_path, division)",
-      )
-      .eq("user_id", userId)
-      .order("joined_at"),
+    withPilotHours((embed) =>
+      supabase
+        .from("program_members")
+        .select(
+          `role, upload_enabled, programs!inner(id, school_name, team, status, players_can_upload, upload_policy, events_policy, org_type, pilot_eligible, pilot_ends_on, pilot_ended_at, time_zone, crest_path, division${embed})`,
+        )
+        .eq("user_id", userId)
+        .order("joined_at"),
+    ),
     claimedProfilesByProgram(supabase, userId),
     programPlansByProgram(supabase),
   ]);
@@ -251,7 +256,12 @@ async function listProgramWorkspaces(
     return [];
   }
 
-  return (data ?? []).flatMap((row) => {
+  const rows = (data ?? []) as unknown as {
+    role: string;
+    upload_enabled: boolean | null;
+    programs: unknown;
+  }[];
+  return rows.flatMap((row) => {
     const program = (
       Array.isArray(row.programs) ? row.programs[0] : row.programs
     ) as
@@ -267,6 +277,7 @@ async function listProgramWorkspaces(
           pilot_eligible: boolean;
           pilot_ends_on: string | null;
           pilot_ended_at: string | null;
+          program_pilot_hours?: PilotHoursEmbed;
           time_zone: string;
           crest_path: string | null;
           division: string | null;
@@ -295,6 +306,7 @@ async function listProgramWorkspaces(
         // Whether that pilot is still running — see `Workspace.pilotEndsOn`.
         pilotEndsOn: program.pilot_ends_on,
         pilotEndedAt: program.pilot_ended_at,
+        pilotMonthlyHours: pilotHoursOf(program.program_pilot_hours),
         // The season plan an admin assigned, or null — see
         // `Workspace.programPlan`.
         programPlan: programPlans.get(program.id) ?? null,

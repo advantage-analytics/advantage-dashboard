@@ -15,7 +15,12 @@ import { crestUrl } from "@/lib/data/teams-server";
 import { pgQuoteValue } from "@/lib/data/postgrest-filter";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
 import { loadNavSeen, type SeenState } from "@/lib/admin/seen-server";
-import { readProgramPlanRefs } from "@/lib/billing/plan-fields";
+import {
+  pilotHoursOf,
+  readProgramPlanRefs,
+  withPilotHours,
+  type PilotHoursEmbed,
+} from "@/lib/billing/plan-fields";
 import { plansHaveBegun, type ProgramPlanRef } from "@/lib/billing/plans";
 import {
   allowanceFor,
@@ -257,6 +262,7 @@ interface RawProgramRow {
   pilot_eligible: boolean | null;
   pilot_ends_on: string | null;
   pilot_ended_at: string | null;
+  program_pilot_hours?: PilotHoursEmbed;
   crest_path: string | null;
   claimed_at: string | null;
   // A to-one embed (the FK lives on `programs`) comes back as an object or
@@ -527,6 +533,7 @@ function teamAllowance(
     pilotEligible: row.pilot_eligible === true,
     pilotEndsOn: row.pilot_ends_on,
     pilotEndedAt: row.pilot_ended_at,
+    pilotMonthlyHours: pilotHoursOf(row.program_pilot_hours),
     programPlan,
   });
 }
@@ -653,48 +660,48 @@ export async function listAdminTeams({
     if (reviewIds.length === 0) return { rows: [], nextCursor: null };
   }
 
-  let query = admin.from("programs").select(PROGRAMS_SELECT);
+  const { data, error } = await withPilotHours((embed) => {
+    let query = admin.from("programs").select(`${PROGRAMS_SELECT}${embed}`);
 
-  if (view === "on_advantage") {
-    query = query.in("status", ["active", "claim_pending"]);
-  } else if (view === "in_pilot") {
-    query = query.eq("status", "active");
-  } else if (view === "needs_review") {
-    query = query.in("id", reviewIds!);
-  }
-  // "all" — no status filter.
+    if (view === "on_advantage") {
+      query = query.in("status", ["active", "claim_pending"]);
+    } else if (view === "in_pilot") {
+      query = query.eq("status", "active");
+    } else if (view === "needs_review") {
+      query = query.in("id", reviewIds!);
+    }
+    // "all" — no status filter.
 
-  const search = filters?.search?.trim();
-  if (search) {
-    query = query.ilike("school_name", `${search}%`);
-  }
+    const search = filters?.search?.trim();
+    if (search) {
+      query = query.ilike("school_name", `${search}%`);
+    }
 
-  // Raw column values (see `AdminTeamsFilters`). Each is a plain equality, so
-  // a cursor page and its first page narrow identically.
-  if (filters?.division) query = query.eq("division", filters.division);
-  if (filters?.conference) query = query.eq("conference", filters.conference);
-  if (filters?.state) query = query.eq("state", filters.state);
-  if (filters?.conferenceId) {
-    query = query.eq("conference_id", filters.conferenceId);
-  }
+    // Raw column values (see `AdminTeamsFilters`). Each is a plain equality, so
+    // a cursor page and its first page narrow identically.
+    if (filters?.division) query = query.eq("division", filters.division);
+    if (filters?.conference) query = query.eq("conference", filters.conference);
+    if (filters?.state) query = query.eq("state", filters.state);
+    if (filters?.conferenceId) {
+      query = query.eq("conference_id", filters.conferenceId);
+    }
 
-  if (cursor) {
-    const name = pgQuoteValue(cursor.schoolName);
-    query = ascending
-      ? query.or(
-          `school_name.gt.${name},and(school_name.eq.${name},id.gt.${cursor.id})`,
-        )
-      : query.or(
-          `school_name.lt.${name},and(school_name.eq.${name},id.lt.${cursor.id})`,
-        );
-  }
+    if (cursor) {
+      const name = pgQuoteValue(cursor.schoolName);
+      query = ascending
+        ? query.or(
+            `school_name.gt.${name},and(school_name.eq.${name},id.gt.${cursor.id})`,
+          )
+        : query.or(
+            `school_name.lt.${name},and(school_name.eq.${name},id.lt.${cursor.id})`,
+          );
+    }
 
-  query = query
-    .order("school_name", { ascending })
-    .order("id", { ascending })
-    .limit(limit + 1);
-
-  const { data, error } = await query;
+    return query
+      .order("school_name", { ascending })
+      .order("id", { ascending })
+      .limit(limit + 1);
+  });
   if (error) {
     console.error("[admin teams] could not list programs", {
       view,

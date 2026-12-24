@@ -278,7 +278,13 @@ export function todayActions(target: TodayActionTarget): TodayAction[] {
           { type: "label", label: "Open", startLabellingJobId: target.jobId },
         ];
       case "pilot":
-        return [{ type: "link", label: "Add hours", href: "/admin/pilots" }];
+        return [
+          {
+            type: "link",
+            label: "Add hours",
+            href: "/admin/pilots?view=players",
+          },
+        ];
       case "ask":
         return [
           {

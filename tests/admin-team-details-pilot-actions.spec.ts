@@ -82,6 +82,17 @@ function day(offset: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** A valid `adminSaveSchoolPilot` call, with `over` on top. */
+const pilotInput = (over: Record<string, unknown> = {}) => ({
+  programId: "program",
+  pilotHours: 30,
+  endsOn: "2027-05-31",
+  freeUntil: "2027-03-31",
+  note: "Agreed by phone",
+  start: false,
+  ...over,
+});
+
 // ── The gate: a non-admin never reaches the RPC ─────────────────────────────
 
 test("a non-admin caller is refused and no RPC is invoked", async () => {
@@ -90,9 +101,9 @@ test("a non-admin caller is refused and no RPC is invoked", async () => {
       "adminUpdateProgramDetails",
       [{ programId: "program", patch: { city: "Palo Alto" } }],
     ],
-    ["adminSetPilotEnd", [{ programId: "program", endsOn: day(30) }]],
+    ["adminSaveSchoolPilot", [pilotInput()]],
     ["adminEndPilot", ["program"]],
-    ["adminSetPilotEligible", [{ programId: "program", eligible: true }]],
+    ["adminRevokePilotPool", ["program"]],
   ];
 
   for (const [name, args] of cases) {
@@ -175,67 +186,57 @@ test("the RPC's own refusal is passed through verbatim", async () => {
   expect(run.refreshed).toEqual([]);
 });
 
-// ── Pilot end date ─────────────────────────────────────────────────────────
+// ── Saving a school pilot ──────────────────────────────────────────────────
 
-test("a malformed or past end date is refused without touching the RPC", async () => {
-  for (const endsOn of [
-    "",
-    "   ",
-    "31/12/2026",
-    "2026-12",
-    "2026-13-01",
-    "2026-02-30",
-    "2026-12-31T00:00:00Z",
-    "tomorrow",
-    day(-1),
-    day(-400),
+test("a malformed date or a part hour is refused without touching the RPC", async () => {
+  for (const over of [
+    ...["", "31/12/2026", "2026-13-01", "2027-02-30", "tomorrow"].flatMap(
+      (date) => [{ endsOn: date }, { freeUntil: date }],
+    ),
+    { pilotHours: 30.5 },
+    { pilotHours: Number.NaN },
   ]) {
     const run = actions();
-    const result = (await run.actions.adminSetPilotEnd({
-      programId: "program",
-      endsOn,
-    })) as { ok: boolean };
-    expect(result.ok, `refused ${JSON.stringify(endsOn)}`).toBe(false);
-    expect(run.calls, `no RPC for ${JSON.stringify(endsOn)}`).toEqual([]);
+    const result = (await run.actions.adminSaveSchoolPilot(
+      pilotInput(over),
+    )) as { ok: boolean };
+    expect(result.ok, JSON.stringify(over)).toBe(false);
+    expect(run.calls, JSON.stringify(over)).toEqual([]);
     expect(run.refreshed).toEqual([]);
   }
 });
 
-test("today is accepted — the date is the last free day, inclusive", async () => {
+test("a save sends every field to admin_save_school_pilot and revalidates", async () => {
   const run = actions();
-  expect(
-    await run.actions.adminSetPilotEnd({
-      programId: "program",
-      endsOn: day(0),
-    }),
-  ).toEqual({ ok: true });
+  expect(await run.actions.adminSaveSchoolPilot(pilotInput())).toEqual({
+    ok: true,
+  });
   expect(run.calls).toEqual([
     {
-      name: "admin_set_pilot_end",
-      args: { p_program_id: "program", p_ends_on: day(0) },
+      name: "admin_save_school_pilot",
+      args: {
+        p_program_id: "program",
+        p_monthly_hours: 30,
+        p_ends_on: "2027-05-31",
+        p_free_until: "2027-03-31",
+        p_note: "Agreed by phone",
+        p_start: false,
+      },
     },
   ]);
   expect(run.refreshed).toEqual([["/admin", "layout"]]);
 });
 
-test("a future date is sent trimmed, and the RPC's refusal is passed through", async () => {
-  const run = actions();
+test("empty hours and no free-until date go through as null, and a refusal is verbatim", async () => {
+  const run = actions({ rpcError: "This team is not on a pilot." });
   expect(
-    await run.actions.adminSetPilotEnd({
-      programId: "program",
-      endsOn: ` ${day(90)} `,
-    }),
-  ).toEqual({ ok: true });
-  expect(run.calls[0].args.p_ends_on).toBe(day(90));
-
-  const failed = actions({ rpcError: "Program x not found" });
-  expect(
-    await failed.actions.adminSetPilotEnd({
-      programId: "gone",
-      endsOn: day(90),
-    }),
-  ).toEqual({ ok: false, error: "Program x not found" });
-  expect(failed.refreshed).toEqual([]);
+    await run.actions.adminSaveSchoolPilot(
+      pilotInput({ pilotHours: null, freeUntil: null }),
+    ),
+  ).toEqual({ ok: false, error: "This team is not on a pilot." });
+  expect(run.calls[0].args.p_monthly_hours).toBeNull();
+  expect(run.calls[0].args.p_free_until).toBeNull();
+  expect(run.refreshed).toEqual([]);
 });
 
 // ── Ending a pilot ─────────────────────────────────────────────────────────
@@ -258,45 +259,23 @@ test("ending a pilot calls admin_end_pilot and revalidates", async () => {
 
 // ── Pool eligibility ───────────────────────────────────────────────────────
 
-test("granting and revoking the pool call admin_set_pilot_eligible with the flag, and revalidate", async () => {
-  const grant = actions();
-  expect(
-    await grant.actions.adminSetPilotEligible({
-      programId: "program",
-      eligible: true,
-    }),
-  ).toEqual({ ok: true });
-  expect(grant.calls).toEqual([
+test("revoking the pool only ever sends false: a grant goes through the pilot save", async () => {
+  const run = actions();
+  expect(await run.actions.adminRevokePilotPool("program")).toEqual({
+    ok: true,
+  });
+  expect(run.calls).toEqual([
     {
       name: "admin_set_pilot_eligible",
-      args: { p_program_id: "program", p_eligible: true },
+      args: { p_program_id: "program", p_eligible: false },
     },
   ]);
-  expect(grant.refreshed).toEqual([["/admin", "layout"]]);
+  expect(run.refreshed).toEqual([["/admin", "layout"]]);
 
-  const revoke = actions();
-  await revoke.actions.adminSetPilotEligible({
-    programId: "program",
-    eligible: false,
-  });
-  expect(revoke.calls[0].args).toEqual({
-    p_program_id: "program",
-    p_eligible: false,
-  });
-
-  // The RPC's own refusals — a college, a missing program — are written for
-  // a person and pass straight through.
-  const failed = actions({
-    rpcError: "Collegiate programs already draw the program pool.",
-  });
-  expect(
-    await failed.actions.adminSetPilotEligible({
-      programId: "college",
-      eligible: true,
-    }),
-  ).toEqual({
+  const failed = actions({ rpcError: "Program x not found" });
+  expect(await failed.actions.adminRevokePilotPool("gone")).toEqual({
     ok: false,
-    error: "Collegiate programs already draw the program pool.",
+    error: "Program x not found",
   });
   expect(failed.refreshed).toEqual([]);
 });

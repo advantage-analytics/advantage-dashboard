@@ -259,7 +259,7 @@ for (const { when, at, ends } of [
         "Video hoursNone until a plan or pilot",
       );
       await expect(popover).toContainText(
-        "PilotGrant from the team's Usage view",
+        "PilotStart one from the team's page",
       );
       await expect(popover).not.toContainText("Team pool");
       await expect(popover).not.toContainText("Each member");
