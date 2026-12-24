@@ -32,7 +32,6 @@ const GROUPS: readonly (Omit<LabelShortcutGroup, "items"> & {
     // What a cleaning is done with: answer, check, move, fix a call, add or
     // take out a shot. The sheet opens on these alone.
     label: "The essentials",
-    wide: true,
     items: [
       {
         keys: ["Y"],
@@ -116,15 +115,15 @@ const GROUPS: readonly (Omit<LabelShortcutGroup, "items"> & {
         needs: "addShot",
       },
       {
-        keys: ["⇧", "Click"],
+        keys: ["⇧", "click"],
         action: "Place the other end",
-        note: "The court places the hit on the hitter's half, the landing across",
+        note: "If the court guesses wrong",
         needs: "positions",
       },
       {
         keys: ["X"],
         action: "Split the point here",
-        note: "This shot and those after it become the next point",
+        note: "The next point starts at this shot",
         needs: "splitPoint",
       },
       { keys: ["R"], action: "Reset the shot", needs: "resetShot" },

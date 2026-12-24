@@ -111,6 +111,24 @@ test("who won a point: its last shot is called to agree", () => {
   expect(isUnseen(taken[3])).toBe(true);
 });
 
+test("who won an estimated point: naming the player already shown settles it", () => {
+  const source = UNSEEN_POINTS.map((p) =>
+    p.id === "g1p4" ? { ...p, winnerGuessed: true } : p,
+  );
+  const before = toLabelPoints(source);
+  const guessed = (rows: LabelPoint[]) =>
+    toMatchPoints(rows, before, source)[3].winnerGuessed;
+  expect(guessed(before)).toBe(true);
+  const rows = ok(winPointRows(before, "g1p4", "p1"));
+  expect(guessed(rows)).toBe(false);
+  // Nothing else of the point moves, and saying it twice does nothing.
+  const { shots, ...point } = rows[3];
+  const { shots: was, ...pointBefore } = before[3];
+  expect(point).toEqual(pointBefore);
+  expect(shots.map((s) => ({ ...s, resultCalled: false }))).toEqual(was);
+  expect(winPointRows(rows, "g1p4", "p1")).toBe(rows);
+});
+
 test("who won a point of first serve alone: an answer, not a guess", () => {
   const before = seeded().map((p) =>
     p.id === "g1p1" ? { ...p, shots: p.shots.slice(0, 1) } : p,

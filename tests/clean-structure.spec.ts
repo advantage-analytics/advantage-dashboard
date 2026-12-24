@@ -7,6 +7,8 @@ import {
   toMatchPoints,
   withMovedScores,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import { enteredMatchScore } from "@/components/dashboard/matches/match-detail/film/entered-score";
+import type { SetScore } from "@/lib/data/types";
 import {
   addShotRows,
   boundaryRows,
@@ -31,6 +33,7 @@ import {
   settleGameRows,
   settleServeOrderRows,
   settleServerRows,
+  settleSetRows,
   shiftRows,
   splitRows,
   startGameRows,
@@ -1918,5 +1921,100 @@ test.describe("a game won before its end", () => {
     const moved = moveLeftoverRows(rows, true, "g1p5");
     if ("error" in moved) throw new Error(moved.error);
     expect(moved.map((p) => p.gameNumber)).toEqual([1, 1, 1, 1, 2, 2, 2, 2]);
+  });
+});
+
+test.describe("a set that is over hands its extra games to the next one", () => {
+  // Every game four points to love: [set, game number, who won it].
+  const match = (games: [number, number, 1 | 2][]) => {
+    let n = 0;
+    return toLabelPoints(
+      games.flatMap(([setNumber, gameNumber, winner], g) =>
+        [1, 2, 3, 4].map(() => {
+          n += 1;
+          return pt({
+            id: `w${n}`,
+            pointNumber: n,
+            videoTime: n * 10,
+            setNumber,
+            gameNumber,
+            serverIsPlayer1: g % 2 === 1,
+            wonByPlayer1: winner === 1,
+            resultType: "Ace",
+            shots: [],
+          });
+        }),
+      ),
+    );
+  };
+  const sets = (rows: LabelPoint[]) =>
+    labelScores(rows, true).games.map((g) => g.setNumber);
+  const first: (1 | 2)[] = [2, 2, 1, 2, 2, 2, 2];
+  const record = { player1: [1, 6, 3], player2: [6, 0, 6] };
+
+  test("1\u20136 with an eighth game in set 1: the eighth opens set 2", () => {
+    const rows = match([
+      ...first.map((w, i) => [1, i + 1, w] as [number, number, 1 | 2]),
+      [1, 23, 1],
+      ...[9, 10, 11, 12, 13].map((g) => [2, g, 1] as [number, number, 1 | 2]),
+    ]);
+    const after = settleSetRows(rows, true, record);
+    expect(sets(after)).toEqual([1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+    // Settled: nothing more to move, and the same rows come back.
+    expect(settleSetRows(after, true, record)).toBe(after);
+  });
+
+  test("games numbered from 1 in each set never merge", () => {
+    const rows = match([
+      ...first.map((w, i) => [1, i + 1, w] as [number, number, 1 | 2]),
+      [1, 8, 1],
+      ...[1, 2, 3, 4, 8].map((g) => [2, g, 1] as [number, number, 1 | 2]),
+    ]);
+    const after = settleSetRows(rows, true, record);
+    expect(sets(after)).toEqual([1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+  });
+
+  test("no score entered, or no next set in it: left alone", () => {
+    const rows = match([
+      ...first.map((w, i) => [1, i + 1, w] as [number, number, 1 | 2]),
+      [1, 8, 1],
+    ]);
+    expect(settleSetRows(rows, true, null)).toBe(rows);
+    expect(settleSetRows(rows, true, { player1: [1], player2: [6] })).toBe(
+      rows,
+    );
+  });
+
+  test("a wrong winner earlier in the set holds it until it is put right", () => {
+    const wrong: (1 | 2)[] = [2, 1, 1, 2, 2, 2, 2];
+    const rows = match([
+      ...wrong.map((w, i) => [1, i + 1, w] as [number, number, 1 | 2]),
+      [1, 8, 1],
+    ]);
+    expect(settleSetRows(rows, true, record)).toBe(rows);
+  });
+
+  test("a set short of a game never takes one from a match tiebreak", () => {
+    const won = (set: number, from: number, by: (1 | 2)[]) =>
+      by.map((w, i) => [set, from + i, w] as [number, number, 1 | 2]);
+    // 6-4, 3-6, 1-0 (10-8), the tiebreak still cut into games, and two games
+    // of set 2 made one.
+    const rows = match([
+      ...won(1, 1, [1, 2, 1, 2, 1, 2, 1, 2, 1, 1]),
+      ...won(2, 11, [2, 1, 2, 1, 2, 1, 2, 2, 2]),
+      ...won(3, 20, [1, 2, 1]),
+    ]).map((p) =>
+      p.setNumber === 2 && p.gameNumber === 12 ? { ...p, gameNumber: 11 } : p,
+    );
+    const sets = (last: Partial<SetScore>) =>
+      enteredMatchScore([
+        { player1: 6, player2: 4 },
+        { player1: 3, player2: 6 },
+        { player1: 1, player2: 0, ...last },
+      ]);
+    const tiebreak = sets({ player1Tiebreak: 10, player2Tiebreak: 8 });
+    expect(settleSetRows(rows, true, tiebreak)).toBe(rows);
+    // Without the count it is a set of games, and the join runs.
+    expect(settleSetRows(rows, true, sets({}))).not.toBe(rows);
   });
 });

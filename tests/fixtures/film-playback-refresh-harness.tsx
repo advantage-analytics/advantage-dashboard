@@ -293,6 +293,8 @@ function FilmTabSlot({
 const READ_ONLY = new URLSearchParams(location.search).get("readOnly") === "1";
 /** `?clean=1`: the viewer may check this match (Check match is offered). */
 const CLEAN = new URLSearchParams(location.search).get("clean") === "1";
+/** `?verified=1`, on top of `?clean=1`: the match is Verified by Advantage. */
+const VERIFIED = new URLSearchParams(location.search).get("verified") === "1";
 /** `?rail=1`, on top of `?readOnly=1&tab=film`: the rail scoreboard beside it. */
 const RAIL = new URLSearchParams(location.search).get("rail") === "1";
 /**
@@ -412,6 +414,7 @@ function match(id: string): Match {
     won: true,
     isUserPlayer1: true,
     verificationPending: false,
+    verification: VERIFIED ? { verifiedAt: "2026-04-20T12:00:00.000Z" } : null,
   };
 }
 

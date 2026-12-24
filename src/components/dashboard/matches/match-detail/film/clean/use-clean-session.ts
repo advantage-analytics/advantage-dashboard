@@ -112,6 +112,11 @@ import {
   type MatchScore,
   isWithdrawnAdd,
 } from "@/lib/services/labels/session";
+import { planSetCut, setCutKey } from "@/lib/services/labels/set-cut";
+import {
+  enteredScore,
+  matchTiebreakSet,
+} from "@/lib/services/labels/set-scores";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
 
 import {
@@ -1208,6 +1213,58 @@ export function settleGameRows(
 }
 
 /**
+ * Sets that put their own edge right, as the console's do (set-cut.ts): the
+ * games after the one that reaches the entered score belong to the next set,
+ * and a set left short by two games made one takes the next set's first game
+ * back. The entered score is only read. Games past the last set it holds stay
+ * where they are: there is no next set to give them to, and the flag says so.
+ */
+export function settleSetRows(
+  rows: readonly LabelPoint[],
+  adScoring: boolean,
+  matchScore: MatchScore | null,
+  start: LabelStartScore | null = null,
+): LabelPoint[] {
+  let now = rows as LabelPoint[];
+  const entered = enteredScore(null, matchScore);
+  if (!entered) return now;
+  const tiebreakSet = matchTiebreakSet(matchScore, 3);
+  const done = new Set<string>();
+  for (let pass = 0; pass < 24; pass += 1) {
+    const plan = planSetCut(now, adScoring, entered, tiebreakSet, start);
+    if ("error" in plan) break;
+    const { cut, writes } = plan;
+    const to = cut.join ? cut.setNumber : cut.setNumber + 1;
+    const key = setCutKey(cut);
+    if (done.has(key)) break;
+    if ((entered[to - 1] ?? []).every((games) => games === 0)) break;
+    done.add(key);
+    // A SwingVision match numbers its games from 1 in every set, so a game
+    // moved across could land on a number the other set holds, and the two
+    // would read as one. It takes a number nobody has instead; the save
+    // numbers games in play order anyway.
+    const numbers = (list: readonly LabelPoint[]) =>
+      list.flatMap((p) => (p.gameNumber === null ? [] : [p.gameNumber]));
+    const held = new Set(numbers(now.filter((p) => p.setNumber === to)));
+    let free = Math.max(0, ...numbers(now));
+    const renumbered = new Map<number, number>();
+    for (const { game_number: n } of writes) {
+      if (n === null || !held.has(n) || renumbered.has(n)) continue;
+      free += 1;
+      renumbered.set(n, free);
+    }
+    now = applyGameShift(
+      now,
+      writes.map((w) => ({
+        ...w,
+        game_number: renumbered.get(w.game_number) ?? w.game_number,
+      })),
+    );
+  }
+  return now;
+}
+
+/**
  * The game of `pointId` and the rest of its set, folded into one tiebreak
  * (`planTiebreakFold`): the order starts from the first point's server, and
  * a point whose strokes contradict its new server changes hands.
@@ -1681,14 +1738,22 @@ export function useCleanSession(
         const ad = scoring ?? h.now.adScoring;
         if (edited === h.now.rows && ad === h.now.adScoring) return h;
         // With the edit, in one step of Undo: the games it leaves fully
-        // checked put their own boundaries right (`settleGameRows`).
+        // checked put their own boundaries right (`settleGameRows`), then
+        // a set that is over hands its extra games on (`settleSetRows`).
         // And each game is one player's to serve (`settleServerRows`).
         // Then who serves, game to game and through a tiebreak. Last, the
         // ends the placed hits give both players (`settleEnds`): they follow
         // whoever hit each shot and whichever game it is now in.
         const after = settleEnds(
           settleServeOrderRows(
-            settleServerRows(settleGameRows(edited, ad, startScore)),
+            settleServerRows(
+              settleSetRows(
+                settleGameRows(edited, ad, startScore),
+                ad,
+                matchScore,
+                startScore,
+              ),
+            ),
           ),
           startScore,
         );
@@ -1699,7 +1764,7 @@ export function useCleanSession(
         };
       });
     },
-    [startScore],
+    [startScore, matchScore],
   );
   /** A structural edit: planned on the rows as they stand, refused with a notice. */
   const operate = useCallback(
