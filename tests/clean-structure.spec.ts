@@ -39,7 +39,7 @@ import {
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import {
   GAME_RIGHT_KEY,
-  oneWinnerExplains,
+  neededMoves,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
 import { cleanHints } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { roomMarks } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
@@ -1890,20 +1890,25 @@ test.describe("a game won before its end", () => {
         ],
       }),
     );
-  const explains = (wins: string) => {
-    const rows = toLabelPoints(game(1, wins));
-    const [over] = gameOverflow(rows, true);
-    return oneWinnerExplains(rows, over, true, null);
+  const asks = (first: string, second: string) => {
+    const rows = toLabelPoints([
+      ...game(1, first),
+      ...game(2, second, first.length),
+    ]);
+    const { games } = labelScores(rows, true);
+    const over = gameOverflow(rows, true);
+    const asked = overflowBandQuestions(over, games, rows, {}, false);
+    return neededMoves(asked, games).has(
+      gameKey({ setNumber: 1, gameNumber: 2 }),
+    );
   };
 
-  test("one wrong winner in a long deuce game explains its last points", () => {
-    // Won at the 8th point, played on to the 12th.
-    expect(explains("212121111222")).toBe(true);
+  test("a next game that adds up does not ask for its last points", () => {
+    expect(asks("212121111222", "2222")).toBe(false);
   });
 
-  test("one point left, or a whole next game's worth, it does not", () => {
-    expect(explains("11112")).toBe(false);
-    expect(explains("1111222")).toBe(false);
+  test("a next game that is short a point does", () => {
+    expect(asks("11112", "222")).toBe(true);
   });
 
   test("yes moves the points on past a dragged start", () => {

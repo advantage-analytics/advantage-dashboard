@@ -15,17 +15,14 @@
  * Pure, no I/O, safe on the client. The entered score is only ever read.
  */
 
+import { gameOverflow } from "@/lib/services/labels/game-shift";
+import type { BandQuestion } from "@/lib/services/labels/overflow-questions";
 import {
-  gameOverflow,
-  type GameOverflow,
-} from "@/lib/services/labels/game-shift";
-import {
-  gameDecided,
   gameKey,
   isCountedPoint,
   type LabelGameBand,
 } from "@/lib/services/labels/score";
-import { isNonPointEnding, opponent } from "@/lib/services/labels/session";
+import { isNonPointEnding } from "@/lib/services/labels/session";
 import type {
   LabelPoint,
   LabelSide,
@@ -62,10 +59,15 @@ interface GameRef {
 
 export interface GameIssue extends GameRef {
   kind: "short" | "over";
-  /** On its header: "Not finished at 40–30", "2 points too many". */
+  /** On its header: "Not finished at 40–30", "2 points past 40–Game". */
   text: string;
   /** Where its flag goes, when not to `pointId`: the point that won it early. */
   lookId?: string;
+  /**
+   * The score each point past the game's end starts from, "40-Game", by point.
+   * The list prints it over the score the video showed, which played on.
+   */
+  past?: ReadonlyMap<string, string>;
   /** In the bar, where it stands alone: "Game 10 isn’t finished". */
   sentence: string;
 }
@@ -131,7 +133,16 @@ export function gameGuide(
     const extra = over.get(ref.key);
     if (extra && extra.length > 0) {
       const n = extra.length;
-      const points = `${n} ${n === 1 ? "point" : "points"} too many`;
+      const points = `${n} ${n === 1 ? "point" : "points"}`;
+      const past = new Map(
+        extra.flatMap((p) => {
+          const score = scores.points.get(p.id)?.scoreBefore;
+          return score?.includes("Game")
+            ? [[p.id, score.replace("–", "-")] as const]
+            : [];
+        }),
+      );
+      const end = scores.points.get(extra[0].id)?.scoreBefore;
       const wonAt = byGame
         .get(ref.key)!
         .findLast(
@@ -142,8 +153,9 @@ export function gameGuide(
           ...ref,
           kind: "over",
           lookId: wonAt?.id,
-          text: points,
-          sentence: `Game ${band.gameInSet} has ${points}`,
+          past,
+          text: past.size > 0 ? `${points} past ${end}` : `${points} too many`,
+          sentence: `Game ${band.gameInSet} has ${points} too many`,
         },
       ];
     }
@@ -207,43 +219,18 @@ export function gameGuide(
 }
 
 /**
- * Whether one wrong winner explains a game won before its end: with some one
- * point given to the other player, it is won on its very last point. Then
- * its rows are one long game, not the next one's start, and the next game
- * does not ask for them. Asked of two or more points left over: with one,
- * nearly any game can be explained either way.
+ * The header questions worth asking: a game that already adds up does not ask
+ * for the points left over in the game before it. Moving them in would only
+ * break it; the wrong winner is in that game.
  */
-export function oneWinnerExplains(
-  rows: readonly LabelPoint[],
-  game: Pick<GameOverflow, "setNumber" | "gameNumber">,
-  adScoring: boolean,
-  start: LabelStartScore | null,
-): boolean {
-  const live = rows.filter((p) => p.status !== "deleted");
-  const played = live.filter(
-    (p) => p.setNumber === game.setNumber && p.gameNumber === game.gameNumber,
+export function neededMoves(
+  asked: ReadonlyMap<string, BandQuestion>,
+  games: readonly LabelGameBand[],
+): Map<string, BandQuestion> {
+  const whole = new Set(
+    games.filter((g) => g.outcome.kind === "decided").map((g) => gameKey(g)),
   );
-  const winners = played
-    .filter(isCountedPoint)
-    .map((p) => p.winner as LabelSide);
-  const opens = start && live[0] === played[0] ? start.points : [0, 0];
-  /** How many of the points are played when the game is won. */
-  const wonAfter = (list: readonly LabelSide[]): number => {
-    const points = { p1: opens[0], p2: opens[1] };
-    return (
-      list.findIndex((side) => {
-        points[side] += 1;
-        return gameDecided(points, adScoring);
-      }) + 1
-    );
-  };
-  const won = wonAfter(winners);
-  if (won === 0 || winners.length - won < 2) return false;
-  return winners.some(
-    (_, i) =>
-      wonAfter(winners.map((side, j) => (j === i ? opponent(side) : side))) ===
-      winners.length,
-  );
+  return new Map([...asked].filter(([key]) => !whole.has(key)));
 }
 
 /** The rows as if no game's start had been dragged into place. */

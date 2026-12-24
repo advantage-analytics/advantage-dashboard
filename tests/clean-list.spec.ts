@@ -651,7 +651,10 @@ test("a let is greyed like the non-point it is, its shot in use is not", () => {
   const list = readFileSync(`${FILM}/point-list.tsx`, "utf8");
   const clean = readFileSync(`${FILM}/clean/clean-point-list.tsx`, "utf8");
   // Only while checking: the watched list draws a let as its own quiet row.
-  expect(list).toContain("replayed={cleaning && point.letReplayed === true}");
+  // One saved before the save flagged its lets has only the word.
+  expect(list).toMatch(
+    /replayed=\{\s*cleaning &&\s*\(point\.letReplayed === true \|\|[^}]*point\.resultType === "Let"\)/,
+  );
   // The tick and the menu that count it again keep their ink.
   expect(list).toMatch(
     /replayed &&\s*"[^"]*not\(\[data-cleaning-slot\]\)\]:opacity-50"/,

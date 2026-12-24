@@ -22,6 +22,7 @@ import { capitalize } from "@/lib/utils";
 import {
   GAME_SETTLED_FLAG,
   HAND_LABELLED_FLAG,
+  LET_REPLAYED_FLAG,
   OFF_VIDEO_FLAG,
   SELF_CLEANED_FLAG,
   SELF_EDITED_FLAG,
@@ -34,6 +35,7 @@ import {
   pointInsertRow,
   type AppliedPointRow,
   type AppliedShotRow,
+  isLetPointRow,
 } from "./apply";
 import {
   backupObjectKey,
@@ -177,8 +179,8 @@ export interface CleanSavePlan {
   /** Points whose facts changed, were added, or were removed. */
   changed: number;
   /**
-   * Something a statistic reads was written: any column but a flag, or a
-   * shot. False for a save that only ticks points as checked, which rebuilds
+   * Something a statistic reads was written: any column but a flag, a let's
+   * own flag, or a shot. False for a save that only ticks points as checked, which rebuilds
    * nothing and asks for no new summary.
    */
   moved: boolean;
@@ -534,6 +536,22 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     }
   }
 
+  // A stored point called a replayed let counts as nothing only by its flag
+  // (let-points.ts): "Let" alone was still a point its server won. Read from
+  // what is stored, so one saved without the flag gains it on the next save.
+  let letsMoved = false;
+  for (const point of builtAfter.points) {
+    const stored = storedPoint.get(point.labelPointId);
+    if (!stored) continue;
+    const isLet = isLetPointRow(point);
+    if (isLet === flagsOf(stored).includes(LET_REPLAYED_FLAG)) continue;
+    const flags = flagsOf({ ...stored, ...patches.get(point.labelPointId) });
+    patch(point.labelPointId).flags = isLet
+      ? [...flags, LET_REPLAYED_FLAG]
+      : flags.filter((flag) => flag !== LET_REPLAYED_FLAG);
+    letsMoved = true;
+  }
+
   const insertRows = [...insertPoints].map(([id, point]) => ({
     id,
     ...pointInsertRow(matchId, point),
@@ -572,6 +590,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     cleaned,
     changed: facts,
     moved:
+      letsMoved ||
       insertRows.length > 0 ||
       deletePoints.length > 0 ||
       insertShots.length > 0 ||

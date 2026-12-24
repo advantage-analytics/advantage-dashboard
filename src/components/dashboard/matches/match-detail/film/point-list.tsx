@@ -335,6 +335,8 @@ export interface PointListTools {
   strip: React.ReactNode;
   /** What the checks ask about a point, in place of its grey line. */
   flags: ReadonlyMap<string, string>;
+  /** "40-Game" for a point past its game's end, in place of its score. */
+  pastScores: ReadonlyMap<string, string>;
   /** After the score: the point's ⋯, on hover, and the tick. Stable identity. */
   RowEnd: React.ComponentType<{ pointId: string; open: boolean }>;
   /** Just before the score: the flag. Stable identity. */
@@ -981,7 +983,17 @@ export const PointList = memo(function PointList({
                               }
                               flagged={flag !== null}
                               out={cleaning && isNotAPoint(point)}
-                              replayed={cleaning && point.letReplayed === true}
+                              replayed={
+                                cleaning &&
+                                (point.letReplayed === true ||
+                                  // Saved before the save flagged its lets.
+                                  point.resultType === "Let")
+                              }
+                              pastScore={
+                                cleaning
+                                  ? tools.pastScores.get(point.id)
+                                  : undefined
+                              }
                               unseen={unseen !== undefined}
                               lead={tools?.RowLead}
                               end={
@@ -1332,6 +1344,7 @@ export const PointRow = memo(function PointRow({
   showProgress = true,
   inset = false,
   flagged = false,
+  pastScore,
   out = false,
   unseen = false,
   replayed = false,
@@ -1380,6 +1393,8 @@ export const PointRow = memo(function PointRow({
   inset?: boolean;
   /** Clean match: `detail` is a question about the point, in amber. */
   flagged?: boolean;
+  /** Clean match: past its game's end ("40-Game"), in amber for its score. */
+  pastScore?: string;
   /** Clean match: called "not a point", so greyed until it goes with Done. */
   out?: boolean;
   /** Its film can't be seen, so no player's mark leads it. */
@@ -1400,7 +1415,7 @@ export const PointRow = memo(function PointRow({
 }) {
   const t = ROW_TONE[tone];
   const readOnly = useFilmReadOnly();
-  const pointScore = readPointScore(point);
+  const pointScore = pastScore ?? readPointScore(point);
   // Where a list can be cleaned, what an edit changed on the row fades in.
   const scoreWord =
     pointScore !== null ? pointScoreLabel(pointScore) : UNREAD_SCORE;
@@ -1561,7 +1576,8 @@ export const PointRow = memo(function PointRow({
             End &&
               "film-clean-aside group-data-[cleaning]/list:min-w-[36px] group-data-[cleaning]/list:text-right",
           )}
-          style={t.scoreStyle}
+          style={pastScore ? { ...t.scoreStyle, ...FLAG_STYLE } : t.scoreStyle}
+          data-past-score={pastScore ? "" : undefined}
         >
           {pointScore !== null ? (
             End ? (

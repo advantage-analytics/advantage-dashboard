@@ -135,7 +135,8 @@ function endingOf(
   point: MatchPoint,
   shots: readonly LabelShot[],
 ): LabelEnding | null {
-  if (point.letReplayed) return "let_replayed";
+  // "Let" with no flag: saved here before the save wrote one (2026-12-23).
+  if (point.letReplayed || point.resultType === "Let") return "let_replayed";
   const ending = labelEnding(point.resultType || null);
   // A serve touched and missed is the server's service winner. A match
   // analysed before 0.8.5 of the derivation (2026-10-18) still stores it as
