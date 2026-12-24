@@ -4,8 +4,8 @@ import type { TeamOpponent } from "@/lib/data/team-opponents";
  * Which opponent a profile is about, and where it lives
  * (`/dashboard/opponents/[playerId]`).
  *
- * A team opponent has no row of their own: they are a group of matches
- * (`groupTeamOpponents`), told apart by a key that holds a typed name
+ * An opponent, a team's or a player's own, has no row of their own: they are a
+ * group of matches (`groupTeamOpponents`, `groupPersonalOpponents`), told apart by a key that holds a typed name
  * ("name:jake sterling") whenever no match carries an id. The URL carries a
  * short hash of that key instead, so a person's name is not in an address, an
  * analytics path or a log, and nothing in it needs escaping.
@@ -43,7 +43,9 @@ function hashKey(value: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-type Identity = Pick<TeamOpponent, "key" | "scoutingOnly" | "scoutedPlayerId">;
+/** What names an opponent; the scouting half is a team opponent's alone. */
+type Identity = Pick<TeamOpponent, "key"> &
+  Partial<Pick<TeamOpponent, "scoutingOnly" | "scoutedPlayerId">>;
 
 /**
  * The id in an opponent's address. A player the team has met is addressed by
@@ -61,7 +63,7 @@ export function opponentProfileHref(opponent: Identity): string {
   return `${OPPONENTS_PATH}/${opponentProfileId(opponent)}`;
 }
 
-/** The team Matches list, cut to exactly the matches the profile is about. */
+/** The Matches list, cut to exactly the matches the profile is about. */
 export function opponentProfileMatchesHref(profileId: string): string {
   return `/dashboard/matches?${OPPONENT_MATCHES_PARAM}=${encodeURIComponent(profileId)}`;
 }
@@ -84,7 +86,7 @@ export function findOpponent<T extends Identity>(
   );
 }
 
-/** One opponent's matches, as the team Matches list cuts to them. */
+/** One opponent's matches, as the Matches list cuts to them. */
 export interface OpponentMatchesCut {
   profileId: string;
   /** Who, for the applied strip. */

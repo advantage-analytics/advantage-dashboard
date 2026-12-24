@@ -37,8 +37,7 @@ type Player = Pick<
  * line names whoever "+N" stands for. No caret, 6px off the stack, the
  * system's 400ms reveal, on hover and on keyboard focus — the stack is the
  * trigger and is focusable for that reason. The same names are its
- * `aria-label`, and each is a chip in the drawer's Faced-by row, so nothing
- * lives only in the tooltip.
+ * `aria-label`, so nothing lives only in the tooltip.
  */
 export function FacedByStack({ players }: { players: readonly Player[] }) {
   if (players.length === 0) return null;

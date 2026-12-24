@@ -62,6 +62,15 @@ import { isPracticeMatch } from "@/lib/matches/match-type";
  * season looks exactly like a player who has recorded nothing.
  */
 
+export interface PersonalMatchSide extends PlayerMatchSide {
+  match: DbPersonalMatchRow;
+}
+
+/** The profile's row, plus what names an opponent's style (Plays). */
+type DbPersonalMatchRow = DbPlayerMatchRow & {
+  opponent_backhand: string | null;
+};
+
 /**
  * The viewer's personal matches, newest first, each with the seat they sat
  * in — practice sessions included, as `PlayerMatchSides.own` keeps them.
@@ -74,10 +83,10 @@ export async function readPersonalMatchSides(
   supabase: SupabaseClient,
   viewerId: string,
   myPlayerIds: readonly string[],
-): Promise<PlayerMatchSide[]> {
+): Promise<PersonalMatchSide[]> {
   const { data, error } = await supabase
     .from("matches")
-    .select(PLAYER_MATCH_COLUMNS)
+    .select(`${PLAYER_MATCH_COLUMNS}, opponent_backhand`)
     .eq("created_by", viewerId)
     .is("program_id", null)
     // NULLs last, or an undated row would head the list.
@@ -88,8 +97,8 @@ export async function readPersonalMatchSides(
       cause: error,
     });
   }
-  return ((data ?? []) as unknown as DbPlayerMatchRow[]).flatMap(
-    (match): PlayerMatchSide[] => {
+  return ((data ?? []) as unknown as DbPersonalMatchRow[]).flatMap(
+    (match): PersonalMatchSide[] => {
       const side = viewerSide(match, myPlayerIds, viewerId, match.created_by);
       // Not theirs: dropped rather than guessed at.
       if (side === null) return [];

@@ -102,8 +102,7 @@ async function TeamAskContent({ searchParams }: TeamAskRouteProps) {
       conversations={conversations}
       conversation={conversation}
       // `?match=` / `?opponent=` / `?player=`: "Ask about …" from a match
-      // page, a profile or an opponent's drawer, checked against the menu's
-      // own options.
+      // page or a profile, checked against the menu's own options.
       initialTags={askTagsFromQuery(params, tagOptions, scope)}
       // `?q=`: a question to put in the composer ("Why this" on a report),
       // never sent by arriving.

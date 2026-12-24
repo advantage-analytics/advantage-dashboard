@@ -1,7 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { getOpponentProfile } from "@/lib/data/opponent-profile-server";
-import { loadScoutedSeason } from "@/lib/data/scouted-player-server";
+import { getPersonalOpponentProfile } from "@/lib/data/personal-opponent-profile-server";
+import {
+  loadScoutedSeason,
+  loadSidesSeason,
+} from "@/lib/data/scouted-player-server";
 import { seasonInsightVoice } from "@/lib/data/insight-voice";
 import {
   loadPersonalSeason,
@@ -76,8 +80,10 @@ export const dynamic = "force-dynamic";
  * makes), or on its Opponents list (`getOpponentProfile`, likewise the
  * opponent page's own read); an id that names nobody there is a 404, whatever
  * else it names. A
- * personal workspace has no roster, so it is a 404 too — the viewer is
- * signed in, there is simply no such resource for them here.
+ * personal workspace has no roster, so a roster player is a 404 too — the
+ * viewer is signed in, there is simply no such resource for them here. It does
+ * have opponents: there an opponent is resolved among the viewer's own matches
+ * (`getPersonalOpponentProfile`), which reads no program.
  *
  * The third subject is the viewer themself: `{ "self": true }`, the card on
  * their own Statistics tab. It reads NO id — the season is the personal one
@@ -213,11 +219,16 @@ const NO_BALL_PATHS: PlayerSeasonDeps = {
 };
 
 /**
- * Whether a body names the self subject at all, before it is validated — the
- * one question the workspace check below needs answered first.
+ * Whether a body names a subject a personal workspace has (the viewer, or one
+ * of their opponents), before it is validated — the one question the workspace
+ * check below needs answered first.
  */
-function namesSelf(raw: HttpResult<unknown>): boolean {
-  return raw.ok && isPlainObject(raw.value) && Object.hasOwn(raw.value, "self");
+function namesPersonalSubject(raw: HttpResult<unknown>): boolean {
+  return (
+    raw.ok &&
+    isPlainObject(raw.value) &&
+    (Object.hasOwn(raw.value, "self") || Object.hasOwn(raw.value, "opponentId"))
+  );
 }
 
 /**
@@ -289,6 +300,27 @@ async function opponentSubject(
     firstName: profile.firstName,
     season: async () =>
       loadScoutedSeason(await createClient(), profile.sides, null),
+  };
+}
+
+/** An opponent of the viewer's own, in their personal workspace, or null. */
+async function personalOpponentSubject(
+  viewerId: string,
+  profileId: string,
+): Promise<Subject | null> {
+  const profile = await getPersonalOpponentProfile(viewerId, profileId);
+  if (!profile) return null;
+  return {
+    name: profile.name,
+    firstName: profile.firstName,
+    season: async () => ({
+      ...(await loadSidesSeason(
+        await createClient(),
+        profile.sides,
+        pointsOnly(await requestPersonalCaching()),
+      )),
+      opponentsCount: profile.opponentsCount,
+    }),
   };
 }
 
@@ -374,16 +406,15 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  // Read before the workspace check, because the self subject is answered in
-  // any workspace. Every other body is refused there exactly as before: a
-  // personal workspace answers `not_a_program` whatever a body that does not
-  // name `self` holds, valid or not.
+  // Read before the workspace check, because a personal workspace answers two
+  // subjects: the viewer and their own opponents. Any other body is refused
+  // there as `not_a_program`, whatever it holds, valid or not.
   const raw = await readBoundedJson(request);
 
   // `team` is not: in a personal workspace there is no program for it to be
   // about, so it is refused here with the roster subjects.
   const { active } = workspace;
-  if (active.kind !== "team" && !namesSelf(raw)) {
+  if (active.kind !== "team" && !namesPersonalSubject(raw)) {
     return errorResponse(
       refusal(
         "not_a_program",
@@ -412,7 +443,9 @@ export async function POST(request: Request): Promise<Response> {
         : body.subject === "team"
           ? teamSubject(active.id, active.name, active.role)
           : body.subject === "opponent"
-            ? await opponentSubject(active.id, workspace.viewer.id, body.id)
+            ? active.kind === "team"
+              ? await opponentSubject(active.id, workspace.viewer.id, body.id)
+              : await personalOpponentSubject(workspace.viewer.id, body.id)
             : await rosterSubject(active.id, body.id, active.role);
   } catch (err) {
     console.error("[player-insight] could not read the player's matches", err);
@@ -489,6 +522,7 @@ export async function POST(request: Request): Promise<Response> {
         groups: season.groups,
         tallies: season.tallies,
         subject,
+        personal: active.kind !== "team",
       }),
       [
         {
