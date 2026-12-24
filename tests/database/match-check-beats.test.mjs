@@ -28,7 +28,7 @@ before(async () => {
   await db.exec(
     await readFile(
       new URL(
-        "../../supabase/migrations/20261224040000_match_check_beats.sql",
+        "../../supabase/migrations/20261224032419_match_check_beats.sql",
         import.meta.url,
       ),
       "utf8",
