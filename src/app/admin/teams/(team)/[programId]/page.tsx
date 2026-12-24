@@ -48,7 +48,7 @@ export async function generateMetadata({
 }) {
   const [{ programId }, { view }] = await Promise.all([params, searchParams]);
   const data = await getAdminTeam(programId);
-  if (!data) return {};
+  if (!data) return { title: "Team" };
   return {
     title: teamViewTitle(
       data.program.schoolName,

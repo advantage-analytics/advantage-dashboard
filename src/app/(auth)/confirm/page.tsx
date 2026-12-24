@@ -53,7 +53,7 @@ export default async function ConfirmPage({
     >
       <FormHeader
         eyebrow="Secure link"
-        title="Finish Signing In."
+        title="Finish signing in."
         description="Press Continue to finish signing in. Nothing happens until you do."
       />
 

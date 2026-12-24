@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { SignedInCard } from "@/components/auth/signed-in-card";
 
-export const metadata = { title: "Signed in — design" };
+export const metadata = { title: "Already signed in" };
 
 /**
  * `/login` and `/sign-up` as an already-signed-in browser sees them: the

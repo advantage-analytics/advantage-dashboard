@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 interface FormHeaderProps {
   /** Sentence-case kicker naming the job — "Sign in", "Account recovery". */
   eyebrow: string;
-  /** The product's Title Case page title, full stop included. */
+  /** The page title: sentence case, like every other page, full stop included. */
   title: string;
   /**
    * Exactly one support line. The set spec allows no second paragraph: the

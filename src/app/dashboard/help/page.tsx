@@ -34,7 +34,7 @@ import {
 } from "@/lib/billing/plans";
 import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
-export const metadata = { title: "Help" };
+export const metadata = { title: "Help center" };
 
 const SWINGVISION_TROUBLESHOOTING_URL =
   "https://support.swingvision.com/hc/en-us/articles/360058475731";

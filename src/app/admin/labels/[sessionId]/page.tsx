@@ -1,3 +1,4 @@
+import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminBackLink } from "@/components/admin/admin-back-link";
@@ -87,7 +88,20 @@ export const dynamic = "force-dynamic";
  */
 export const maxDuration = 120;
 
-export const metadata = { title: "Label match" };
+/** One read per request, shared by the tab title and the page. */
+const loadSession = cache((sessionId: string) => getLabelSession(sessionId));
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ sessionId: string }>;
+}) {
+  const { sessionId } = await params;
+  const result = await loadSession(sessionId).catch(() => null);
+  if (!result?.ok) return { title: "Label match" };
+  const { player1Name, player2Name } = result.session;
+  return { title: `${player1Name} vs ${player2Name} · Labels` };
+}
 
 export default async function AdminLabelSessionPage({
   params,
@@ -96,7 +110,7 @@ export default async function AdminLabelSessionPage({
 }) {
   const { sessionId } = await params;
   const [result, upload] = await Promise.all([
-    getLabelSession(sessionId),
+    loadSession(sessionId),
     // Allowed to fail: the overview says the inputs could not be read.
     getLabelUploadInfo(sessionId).catch(() => null),
   ]);

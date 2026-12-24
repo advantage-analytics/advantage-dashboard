@@ -5,6 +5,8 @@ import {
   type AnswerDesign,
 } from "./answers-preview";
 
+export const metadata = { title: "Ask answers" };
+
 /**
  * Designs for an Ask answer, for a decision: how the answer is laid out, how
  * (or whether) it is signed, and which chart blocks it may carry.

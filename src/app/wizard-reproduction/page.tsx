@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { WizardReproductionHarness } from "./wizard-reproduction-harness";
 
+export const metadata = { title: "Upload wizard reproduction" };
+
 /**
  * Browser-only reproduction surface for the upload score regression.
  *

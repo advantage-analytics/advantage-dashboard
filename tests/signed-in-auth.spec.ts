@@ -111,7 +111,7 @@ const calls = (page: Page) =>
   page.evaluate(() => JSON.parse(sessionStorage.getItem("calls") ?? "[]"));
 
 const card = (page: Page) =>
-  page.getByRole("heading", { name: "You're Already Signed In." });
+  page.getByRole("heading", { name: "You're already signed in." });
 
 test("signed out: the form stays and the check costs only the cookie read", async ({
   page,

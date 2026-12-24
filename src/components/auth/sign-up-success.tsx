@@ -60,7 +60,7 @@ export function SignUpSuccess({
       ) : (
         <FormHeader
           eyebrow="Account created"
-          title="You've Joined the Team."
+          title="Check your email."
           description="We sent a confirmation link to your email. Open it to activate your account."
         />
       )}

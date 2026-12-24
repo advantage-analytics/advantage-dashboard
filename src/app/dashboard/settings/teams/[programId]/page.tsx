@@ -20,6 +20,20 @@ import {
 import { plansHaveBegun } from "@/lib/billing/plans";
 import { loginRedirectPath } from "@/lib/auth/request-path";
 
+/** The program's name, from the memberships the page itself checks. */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ programId: string }>;
+}) {
+  const { programId } = await params;
+  const workspace = await getWorkspaceContext();
+  const program = workspace?.available.find(
+    (candidate) => candidate.kind === "team" && candidate.id === programId,
+  );
+  return { title: program?.name ?? "Team" };
+}
+
 /**
  * Settings › Teams › one program.
  *

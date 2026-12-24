@@ -1,3 +1,4 @@
+import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminPage } from "@/components/admin/admin-page";
@@ -22,7 +23,22 @@ export const dynamic = "force-dynamic";
 /** Making copies derives the job's results file once; give it room. */
 export const maxDuration = 120;
 
-export const metadata = { title: "Practice copies" };
+/** One read per request, shared by the tab title and the page. */
+const loadOverview = cache((sessionId: string) =>
+  getPracticeOverview(sessionId),
+);
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ sessionId: string }>;
+}) {
+  const { sessionId } = await params;
+  const result = await loadOverview(sessionId).catch(() => null);
+  if (!result?.ok) return { title: "Practice copies" };
+  const { player1Name, player2Name } = result.key;
+  return { title: `${player1Name} vs ${player2Name} · Practice copies` };
+}
 
 export default async function PracticeCopiesPage({
   params,
@@ -31,7 +47,7 @@ export default async function PracticeCopiesPage({
 }) {
   const { sessionId } = await params;
   const [overview, labellers] = await Promise.all([
-    getPracticeOverview(sessionId),
+    loadOverview(sessionId),
     listLabellers(),
   ]);
   if (!overview.ok) {
