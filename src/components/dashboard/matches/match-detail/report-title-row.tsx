@@ -107,8 +107,8 @@ export function MatchReportAskLink() {
 
 /**
  * Clean match (prototype, Match Cleaning canvas board FlagCta option D): a
- * grey flag beside Ask with a small count in the yellow of the Check room's own flags:
- * what is left to check there (`match.toCheck`). Clicking it opens the Video
+ * grey flag beside Ask with a small blue count of what is left to check there
+ * (`match.toCheck`): a circle for one digit, an oval for two. Clicking it opens the Video
  * view with the film room in clean mode. Admins and internal accounts only
  * (`meta.canClean`), and absent at 0 — the ⋯ menu's "Clean match" row is
  * always there for them. A count of 0 never means the match is clean: the
@@ -154,7 +154,7 @@ export function MatchReportCleanFlag() {
         {count > 0 && (
           <span
             aria-hidden="true"
-            className="absolute top-0.5 right-0.5 inline-flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-[rgb(252,211,77)] px-[3px] text-[9px] leading-none font-semibold text-[var(--ink-900)] tabular-nums"
+            className="absolute top-0.5 right-0.5 inline-flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-[var(--blue)] px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums"
           >
             {count}
           </span>
