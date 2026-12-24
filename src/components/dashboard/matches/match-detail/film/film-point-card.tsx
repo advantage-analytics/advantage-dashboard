@@ -10,6 +10,7 @@ import {
   ListPlus,
   ListVideo,
   MoreHorizontal,
+  Pencil,
   Play,
 } from "lucide-react";
 
@@ -117,6 +118,7 @@ export const FilmPointCard = memo(function FilmPointCard({
   onStep,
   onToggleSaved,
   canCopyLink = false,
+  onEdit,
   onGoToFirst,
   onPlayFirst,
   notes,
@@ -135,6 +137,8 @@ export const FilmPointCard = memo(function FilmPointCard({
   onToggleSaved?: () => void;
   /** A link into the dashboard report; off on read-only reports. */
   canCopyLink?: boolean;
+  /** Open Check match on this point; absent for who may not check the match. */
+  onEdit?: (point: MatchPoint) => void;
   /** Seek to the applied cut's first point; absent when the cut holds none. */
   onGoToFirst?: () => void;
   /** Seek to the applied cut's first point and play it (the cover's Play). */
@@ -245,6 +249,19 @@ export const FilmPointCard = memo(function FilmPointCard({
         )}
         {point && canCopyLink && (
           <CopyPointLink matchId={matchId} pointId={point.id} />
+        )}
+        {point && onEdit && (
+          <ChromeTooltip label="Edit this point">
+            <button
+              type="button"
+              aria-label="Edit this point"
+              data-edit-point=""
+              onClick={() => onEdit(point)}
+              className={ICON_BUTTON}
+            >
+              <Pencil className="size-3.5" strokeWidth={1.5} />
+            </button>
+          </ChromeTooltip>
         )}
         {/* A verified match only: it decides itself (`FlagPointButton`). */}
         {point && <FlagPointButton point={point} />}

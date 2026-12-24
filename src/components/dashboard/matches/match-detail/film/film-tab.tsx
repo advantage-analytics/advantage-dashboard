@@ -1524,23 +1524,49 @@ export function FilmRoom({
   /**
    * Door three (Clean match prototype): the title row's flag or the ⋯ menu's
    * "Clean match" asked for the room in clean mode. It opens paused on the
-   * match's first point, and the ask is cleared so a later visit to
-   * Video does not open it again.
+   * point the viewer has open, else on the match's first, and the ask is
+   * cleared so a later visit to Video does not open it again.
    */
   const cleanRequested = cleanRequest.requested;
   const clearCleanRequest = cleanRequest.clear;
   const canClean = cleanRequest.canClean && clean !== null;
+  const openCheckOn = useCallback(
+    (pointId: string | null) => {
+      const stop = stops.find((s) => s.point.id === pointId) ?? stops[0];
+      playerRef.current?.pause();
+      setRoom({ time: stop?.start ?? 0, playing: false, clean: true });
+      writeRoomParam(true);
+    },
+    [stops, writeRoomParam],
+  );
   useEffect(() => {
     if (!cleanRequested) return;
     clearCleanRequest();
     if (!canClean) return;
-    // Cleaning starts at the start: the match's first point, at 0–0,
-    // wherever the report player was left standing.
-    const time = stops[0]?.start ?? 0;
-    playerRef.current?.pause();
-    setRoom({ time, playing: false, clean: true });
-    writeRoomParam(true);
-  }, [cleanRequested, clearCleanRequest, canClean, stops, writeRoomParam]);
+    // The ask is the external event, taken once: the clear above ends it.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    openCheckOn(displayedPointId);
+  }, [
+    cleanRequested,
+    clearCleanRequest,
+    canClean,
+    displayedPointId,
+    openCheckOn,
+  ]);
+  /**
+   * "Edit this point" on the card, before and after a match is all checked.
+   * Never on a match Verified by Advantage, where the card draws Flag in its
+   * place. As in the room, checking is of every point: the cut goes.
+   */
+  const { clearAll: clearFilmFilters } = filmFilters;
+  const editPoint = useCallback(
+    (point: MatchPoint) => {
+      leavePlaylist?.();
+      clearFilmFilters();
+      openCheckOn(point.id);
+    },
+    [leavePlaylist, clearFilmFilters, openCheckOn],
+  );
 
   // The room hands the playhead back as its exit starts (so the report frame
   // is already on the right picture under the shrinking room), then unmounts.
@@ -1805,6 +1831,7 @@ export function FilmRoom({
             // The link is to the dashboard report, which a share-page or
             // sample reader cannot open.
             canCopyLink={!readOnly}
+            onEdit={canClean && !match.verification ? editPoint : undefined}
             onGoToFirst={walkStops.length > 0 ? goToFirstPoint : undefined}
             onPlayFirst={walkStops.length > 0 ? playFirstPoint : undefined}
             notes={cardNotes}

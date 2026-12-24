@@ -83,7 +83,7 @@ import {
   type FilmListFilters,
 } from "./film-list-filters";
 import { FilmPlaylistEmptyState } from "./film-playlist-empty";
-import { useFollowScroll } from "./use-follow-scroll";
+import { followScrollTarget, useFollowScroll } from "./use-follow-scroll";
 import { usePointSwitch } from "./use-point-switch";
 import { useWellTurn } from "./use-well-turn";
 import { isNotAPoint } from "./clean/not-a-point";
@@ -657,6 +657,8 @@ export const PointList = memo(function PointList({
         : shotStops.filter((stop) => stop.point.id === closing),
     [shotStops, closing],
   );
+
+  useFindOpenPoint(listRef, cleaning, displayedPointId ?? null);
 
   // Going between watching and cleaning, the open point's shots are already
   // open: they unfold only for a point opened afterwards.
@@ -1635,6 +1637,39 @@ function useWidening(cleaning: boolean) {
     };
   }, [cleaning]);
   return rootRef;
+}
+
+/**
+ * Checking that starts on a point whose row is off screen brings the row to
+ * the top: Edit point opens that point, so its shots must be there to edit.
+ * A row in view stays exactly where it is.
+ */
+function useFindOpenPoint(
+  scroller: React.RefObject<HTMLElement | null>,
+  cleaning: boolean,
+  openId: string | null,
+) {
+  const before = useRef(cleaning);
+  useLayoutEffect(() => {
+    const started = cleaning && !before.current;
+    before.current = cleaning;
+    const box = scroller.current;
+    if (!started || openId === null || !box) return;
+    const row = box
+      .querySelector(`[data-point-id="${openId}"]`)
+      ?.getBoundingClientRect();
+    if (!row) return;
+    const { top, bottom } = box.getBoundingClientRect();
+    const at = {
+      top,
+      bottom,
+      scrollTop: box.scrollTop,
+      maxScrollTop: box.scrollHeight - box.clientHeight,
+    };
+    if (followScrollTarget("keep", row, at) === null) return;
+    const to = followScrollTarget("jump", row, at);
+    if (to !== null) box.scrollTo({ top: to });
+  }, [cleaning, openId, scroller]);
 }
 
 /**

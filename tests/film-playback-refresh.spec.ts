@@ -4588,3 +4588,66 @@ test("a viewer who may not check gets the same room with no Check match", async 
   await expect(page.locator(CLEAN_ACTION)).toHaveCount(0);
   await expect(page.getByText(/check match/i)).toHaveCount(0);
 });
+
+const EDIT_POINT = `${CARD} [data-edit-point]`;
+/** The point open in the checking list: its shots are the ones listed. */
+const openToCheck = (page: Page, id: string) =>
+  page.locator(`[data-clean-open-point] [data-shot-id="${id}-shot-1"]`);
+
+test("Edit this point opens Check match on that point, and leaving keeps it", async ({
+  page,
+}) => {
+  await openShell(page, "clean-edit-point", { clean: "1" });
+  await page.click(SHELL_ROW("c"));
+  await expect.poll(() => cardPoint(page)).toBe("c");
+  // The row already playing, clicked again, lets go of the hold: the list
+  // follows the film, and only the clock says which point is open.
+  await page.click(SHELL_ROW("c"));
+  await page.locator(EDIT_POINT).click();
+
+  const done = page.locator('[data-clean-action="done"]');
+  await expect(done).toBeVisible();
+  await expect(openToCheck(page, "c")).toBeVisible();
+
+  // Nothing was changed, so this only ends the checking: still on `c`, and
+  // the bar is still there to go back in.
+  await expect(done).toHaveText("Done");
+  await done.click();
+  await expect(page.locator('[data-clean-action="start"]')).toBeVisible();
+  await expect(
+    page.locator(`${DRAWER} [data-shot-well] [data-shot-id="c-shot-1"]`),
+  ).toBeVisible();
+  await page.locator('[data-clean-action="start"]').click();
+  await expect(done).toBeVisible();
+  await expect(openToCheck(page, "c")).toBeVisible();
+});
+
+test("a point is not editable by who may not check, nor once verified", async ({
+  page,
+}) => {
+  await openShell(page, "clean-edit-none");
+  await page.click(SHELL_ROW("c"));
+  await expect.poll(() => cardPoint(page)).toBe("c");
+  await expect(page.locator(EDIT_POINT)).toHaveCount(0);
+
+  await openShell(page, "clean-edit-verified", { clean: "1", verified: "1" });
+  await page.click(SHELL_ROW("c"));
+  await expect.poll(() => cardPoint(page)).toBe("c");
+  await expect(page.locator(EDIT_POINT)).toHaveCount(0);
+});
+
+test("Edit point from the room's bar brings an off-screen point into view", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "clean-edit-scrolls", {
+    clean: "1",
+    pad: "40",
+  });
+  await page.click(DRAWER_ROW("c"));
+  await parkDrawer(page, "end");
+  const row = page.locator(`${DRAWER} [data-point-id="c"]`);
+  await expect(row).not.toBeInViewport();
+  await page.locator('[data-clean-action="start"]').click();
+  await expect(openToCheck(page, "c")).toBeVisible();
+  await expect(row).toBeInViewport({ ratio: 1 });
+});
