@@ -204,7 +204,7 @@ export interface DetailsStepContentProps {
     /** The account's own player: their style is saved on the account. */
     isSelf: boolean;
     /** False when that player is a parent's junior, never named "You". */
-    isViewer?: boolean;
+    uploaderIsPlayer?: boolean;
     playerId: string | null;
     userId: string | null;
     /**
@@ -1303,7 +1303,7 @@ function DetailsStepContentImpl({
   }, [inDual, lineProgramKey, lineSlot, lookupScope]);
 
   // A parent's junior is the account's player but not the person reading this.
-  const isYou = subject.isSelf && subject.isViewer !== false;
+  const isYou = subject.isSelf && subject.uploaderIsPlayer !== false;
   // A roster player's saved style is the record — coach-set on the roster, or
   // the player's own once they have claimed the profile. It wins over their
   // last match, including a last-match guess already on screen because the

@@ -24,7 +24,8 @@ type Eligibility = UseUploadMatchWizardReturn["eligibility"];
  * Whose match this is, for "Drop Marcus's video here" and "Marcus at the
  * start". Null when it is the uploader's own — the copy then says "your" and
  * "You". A parent's junior is named: the court-end answer is about them, and
- * "You" would ask where the parent stood. A first name, because the sentence is spoken, not filed.
+ * "You" would ask where the parent stood. A first name, because the sentence
+ * is spoken, not filed.
  */
 export function subjectFirstNameOf({
   whoPlayed,

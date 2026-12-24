@@ -616,7 +616,7 @@ export function MatchStep() {
         whoPlayed.subject?.kind !== "roster" &&
         !scouting &&
         !adminOwner,
-      isViewer: whoPlayed.uploaderIsPlayer,
+      uploaderIsPlayer: whoPlayed.uploaderIsPlayer,
       playerId,
       userId: workspaces.viewer.id,
       rosterStyle: rosterRow ?? null,

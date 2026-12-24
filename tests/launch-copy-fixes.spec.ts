@@ -62,6 +62,19 @@ test.describe("a parent's junior", () => {
     }).render();
     expect(whoPlayed.uploaderIsPlayer).toBe(true);
   });
+
+  test("replaces the parent's name in a form saved before, and no other", () => {
+    for (const [stored, name] of [
+      ["riley  player", "Avery Reid"],
+      ["Sam Okafor", "Sam Okafor"],
+    ]) {
+      const { formData } = uploadWizardHarness({
+        juniorName: "Avery Reid",
+        storedFormData: { playerName: stored },
+      }).render();
+      expect(formData.playerName).toBe(name);
+    }
+  });
 });
 
 test("a player's invite says teammates see their team matches", () => {

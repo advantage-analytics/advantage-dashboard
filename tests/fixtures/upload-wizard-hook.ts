@@ -25,6 +25,7 @@ import { secondsLeft } from "@/lib/data/usage-format";
 import * as billingPlans from "@/lib/billing/plans";
 import * as planCopy from "@/lib/billing/plan-copy";
 import * as userPlan from "@/lib/user/plan";
+import * as personName from "@/lib/data/person-name";
 import type {
   UseUploadMatchWizardProps,
   UseUploadMatchWizardReturn,
@@ -509,6 +510,7 @@ export function uploadWizardHarness(
     // Pure too: the words a team's footer meter closes with from January 1.
     "@/lib/billing/plan-copy": planCopy,
     "@/lib/user/plan": userPlan,
+    "@/lib/data/person-name": personName,
     // Pure string constant shared with the admin upload file route's own 500
     // body; the hook string-matches it verbatim.
     "@/lib/admin/uploads/types": {
