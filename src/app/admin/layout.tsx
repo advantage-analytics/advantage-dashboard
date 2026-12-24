@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { AdminScrollRoot } from "@/components/admin/admin-scroll-root";
 import { LeaveGuardProvider } from "@/components/dashboard/leave-guard-context";
@@ -12,6 +13,11 @@ import {
 } from "@/lib/services/programs/admin-guard";
 import { createClient } from "@/lib/supabase/server";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
+
+// Matches, Teams, Ask and Labels exist outside admin too, so the tab says which.
+export const metadata: Metadata = {
+  title: { default: "Admin", template: "%s · Admin · Advantage" },
+};
 
 /**
  * The admin area, gated once for everything beneath it.

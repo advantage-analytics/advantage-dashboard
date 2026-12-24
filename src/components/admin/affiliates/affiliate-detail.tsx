@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { ReceiptText } from "lucide-react";
 
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { AdminBackLink } from "@/components/admin/admin-back-link";
 import { AdminPage } from "@/components/admin/admin-page";
 import { AffiliatePayDialog } from "@/components/admin/affiliates/affiliate-pay-dialog";
@@ -286,12 +286,12 @@ export function AffiliateDetail({
           </div>
         </div>
         {more > 0 && !showAll && (
-          <Link
+          <IntentLink
             href={`/admin/affiliates/${encodeURIComponent(affiliate.id)}?all=1`}
             className={cn(TEXT_LINK_CLASS, "mt-3 inline-block text-[12px]")}
           >
             Show all {affiliate.commissionCount}
-          </Link>
+          </IntentLink>
         )}
       </section>
     </AdminPage>

@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { SchoolPilotsPreview } from "./school-pilots-preview";
 
+export const metadata = { title: "School pilots" };
+
 /**
  * Admin › Pilots with its Schools view, full screen in the shipped admin
  * header, and the hours card a pilot team's coach sees. Made-up schools and no

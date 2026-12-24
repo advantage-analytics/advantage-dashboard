@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { SettingsCard } from "@/components/dashboard/settings/settings-card";
 import { RolePill } from "@/components/ui/role-pill";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
@@ -42,7 +42,7 @@ export function TeamsList({
           .join(" · ");
 
         return (
-          <Link
+          <IntentLink
             key={row.id}
             href={`/dashboard/settings/teams/${row.id}`}
             className={[
@@ -75,7 +75,7 @@ export function TeamsList({
               strokeWidth={1.5}
               aria-hidden="true"
             />
-          </Link>
+          </IntentLink>
         );
       })}
     </SettingsCard>

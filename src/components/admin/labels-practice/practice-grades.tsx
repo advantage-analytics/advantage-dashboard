@@ -1,9 +1,9 @@
 "use client";
 
 import { Fragment, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatePill } from "@/components/ui/state-pill";
 import type { PracticeCopyRow } from "@/lib/data/practice-server";
@@ -229,12 +229,12 @@ export function PracticeGrades({
                         : "—"}
                     </span>
                     <span className="flex justify-end gap-4">
-                      <Link
+                      <IntentLink
                         href={`/admin/labels/${copy.id}`}
                         className="text-[13px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
                       >
                         Open
-                      </Link>
+                      </IntentLink>
                       <button
                         type="button"
                         className="text-[13px] font-medium text-[var(--danger)] hover:opacity-80"

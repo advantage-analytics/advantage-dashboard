@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { Handshake } from "lucide-react";
 
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { RowChevron } from "@/components/admin/admin-cells";
 import {
   PendingBar,
@@ -91,7 +91,7 @@ export function AffiliatesTable({
 
 function AffiliateRow({ row }: { row: AdminAffiliateRow }) {
   return (
-    <Link
+    <IntentLink
       href={`/admin/affiliates/${encodeURIComponent(row.id)}`}
       className={cn(
         ROW,
@@ -156,7 +156,7 @@ function AffiliateRow({ row }: { row: AdminAffiliateRow }) {
       <span className={cn(AFFILIATE_COL.chevron, "flex items-center")}>
         <RowChevron />
       </span>
-    </Link>
+    </IntentLink>
   );
 }
 

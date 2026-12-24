@@ -134,13 +134,13 @@ export function SignUpForm({
       {joinProgram ? (
         <FormHeader
           eyebrow={`Joining ${joinProgram}`}
-          title="Create Account."
+          title="Create your account."
           description="The confirmation email brings you back to the invitation. Nothing is shared until you press Join there."
         />
       ) : (
         <FormHeader
           eyebrow="Sign up"
-          title="Create Account."
+          title="Create your account."
           description="Unlock data-driven insights and performance tracking for your game."
         />
       )}
