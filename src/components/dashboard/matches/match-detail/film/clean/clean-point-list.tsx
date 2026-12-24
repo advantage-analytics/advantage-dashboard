@@ -164,7 +164,7 @@ import {
   type UnreadScore,
 } from "./clean-flags";
 import { withAirLanding } from "./clean-label-points";
-import { GAME_RIGHT_KEY, oneWinnerExplains, unlocked } from "./clean-games";
+import { GAME_RIGHT_KEY, neededMoves, unlocked } from "./clean-games";
 import { asksAboutAd, NO_AD_KEY } from "./clean-scoring";
 import { askedWords, CleanQuestion } from "./clean-question";
 import { CleanScoringStrip } from "./clean-scoring-strip";
@@ -359,29 +359,26 @@ export function useCleanTools({
   const { onShiftGameOverflow } = operations;
   const questions = useMemo(() => {
     if (!on || !canDrag) return null;
-    // A dragged start says nothing about a game adding up.
-    const over = gameOverflow(unlocked(rows), adScoring, null, startScore);
-    const asked = overflowBandQuestions(
-      over,
+    return neededMoves(
+      overflowBandQuestions(
+        // A dragged start says nothing about a game adding up.
+        gameOverflow(unlocked(rows), adScoring, null, startScore),
+        scores.games,
+        rows,
+        marks.serveSides,
+        // The room's list shows no point numbers.
+        false,
+      ),
       scores.games,
-      rows,
-      marks.serveSides,
-      // The room's list shows no point numbers.
-      false,
     );
-    // One wrong winner explains a long game: its last points are its own, so
-    // the next game does not offer to take them.
-    const own = new Set(
-      over
-        .filter((g) => oneWinnerExplains(rows, g, adScoring, startScore))
-        .flatMap((g) => g.leftovers.map((p) => p.id)),
-    );
-    for (const [key, { actions }] of asked) {
-      if (actions.every((a) => a.kind === "move" && own.has(a.fromPointId)))
-        asked.delete(key);
-    }
-    return asked;
   }, [on, canDrag, rows, adScoring, startScore, scores.games, marks]);
+
+  // A point past its game's end says so in its own score: "40-Game".
+  const issues = guide?.games.issues;
+  const pastScores = useMemo(
+    () => new Map(issues?.flatMap((g) => [...(g.past ?? [])])),
+    [issues],
+  );
 
   // Ad or no-ad: asked about where the points say the match was filed wrong,
   // and changed at any time from the ⋯.
@@ -442,6 +439,7 @@ export function useCleanTools({
     return {
       on,
       flags,
+      pastScores,
       RowEnd,
       RowLead,
       Shots,
@@ -626,74 +624,80 @@ export function useCleanTools({
         // labelled link beside them.
         const ask = (
           text: string,
-          /** Why, and what a press does: short lines, never wrapped. */
+          /** Why it is asked, where the words alone don't say: short lines. */
           [why, ...then]: string[],
           look: (() => void) | null,
           actions: { label: string; run: () => void }[],
-        ) => (
-          <>
+        ) => {
+          // Pressing the words goes to the point to look at, so "Check" need
+          // not be spelled beside them in a header this narrow.
+          const words = (
             <button
               type="button"
-              data-game-flag=""
-              aria-label={look ? `${text}. Check` : text}
+              data-game-check=""
               draggable={false}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={look ?? undefined}
-              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:opacity-0 group-focus-within/band:delay-75 group-hover/band:opacity-0 group-hover/band:delay-75 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hidden"
+              className="min-w-0 cursor-pointer truncate rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
             >
-              <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
+              {text}
             </button>
-            <span
-              data-game-question=""
-              // From past the game's name to the row's end: longer words are cut,
-              // never drawn over the name. Raised: the score and server it
-              // replaces come after it, and faded out they still took its
-              // clicks ("It’s right" could not be pressed).
-              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] z-[1] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
-            >
-              <Flag
-                className="size-3 shrink-0"
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-              {/* Pressing the words goes to the point to look at, so
-                  "Check" need not be spelled beside them in a header this
-                  narrow. */}
-              {/* Why it is asked, and what a press does: under the words it
-                  explains, flush with the row's end. */}
-              <ChromeTooltip
-                label={why}
-                detail={then}
-                side="bottom"
-                align="end"
-                sideOffset={8}
+          );
+          return (
+            <>
+              <button
+                type="button"
+                data-game-flag=""
+                aria-label={look ? `${text}. Check` : text}
+                draggable={false}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={look ?? undefined}
+                className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:opacity-0 group-focus-within/band:delay-75 group-hover/band:opacity-0 group-hover/band:delay-75 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hidden"
               >
-                <button
-                  type="button"
-                  data-game-check=""
-                  draggable={false}
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onClick={look ?? undefined}
-                  className="min-w-0 cursor-pointer truncate rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
-                >
-                  {text}
-                </button>
-              </ChromeTooltip>
-              {actions.map((a) => (
-                <button
-                  key={a.label}
-                  type="button"
-                  draggable={false}
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onClick={a.run}
-                  className="shrink-0 cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
-                >
-                  {a.label}
-                </button>
-              ))}
-            </span>
-          </>
-        );
+                <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
+              </button>
+              <span
+                data-game-question=""
+                // From past the game's name to the row's end: longer words are cut,
+                // never drawn over the name. Raised: the score and server it
+                // replaces come after it, and faded out they still took its
+                // clicks ("It’s right" could not be pressed).
+                className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] z-[1] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
+              >
+                <Flag
+                  className="size-3 shrink-0"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                {why === undefined ? (
+                  words
+                ) : (
+                  <ChromeTooltip
+                    label={why}
+                    detail={then}
+                    side="bottom"
+                    align="end"
+                    sideOffset={8}
+                  >
+                    {words}
+                  </ChromeTooltip>
+                )}
+                {actions.map((a) => (
+                  <button
+                    key={a.label}
+                    type="button"
+                    draggable={false}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onClick={a.run}
+                    className="shrink-0 cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+                  >
+                    {a.label}
+                  </button>
+                ))}
+              </span>
+            </>
+          );
+        };
         const right = (g: { firstPointId: string }) => ({
           label: "It’s right",
           run: () => dismissSuggestion(g.firstPointId, GAME_RIGHT_KEY),
@@ -701,12 +705,8 @@ export function useCleanTools({
         if (issue) {
           return ask(
             issue.text,
-            issue.kind === "over"
-              ? [
-                  ...(q?.title.split("\n") ?? ["The game was won earlier."]),
-                  "Click to check the point that won it.",
-                ]
-              : ["These points don’t finish the game.", "Click to check them."],
+            // The rows below say it: their scores read "40-Game".
+            [],
             () => onSelectPoint(issue.lookId ?? issue.pointId),
             [right(issue)],
           );
@@ -790,6 +790,7 @@ export function useCleanTools({
     dropPoints,
     drag,
     flags,
+    pastScores,
     questions,
     names,
     session,
@@ -2326,8 +2327,9 @@ function isCut(shot: LabelShot): boolean {
 }
 
 /**
- * A deleted shot, in its place until Done: what it read, all in one faint
- * ink, and "Deleted" where its call was. Reached for, that becomes Put back.
+ * A deleted shot, in its place until Done: what it read, all in one faint ink.
+ * Where its call was is Put back, always there and in the ink of the Delete
+ * it undoes: a "Deleted" that turned into it on hover showed both at once.
  */
 function CutShotRow({
   shot,
@@ -2354,27 +2356,20 @@ function CutShotRow({
       <span className="truncate">{shot.hitter ? names[shot.hitter] : "—"}</span>
       <span className="truncate">{stroke}</span>
       <span className="truncate">{spinLabel(shot.stroke, shot.spin)}</span>
-      <span
-        className={cn(
-          "absolute right-[14px]",
-          onRestore &&
-            "transition-opacity duration-[var(--duration-hover)] group-focus-within/cut:opacity-0 group-hover/cut:opacity-0 touch:opacity-0",
-        )}
-      >
-        Deleted
-      </span>
       {onRestore ? (
         <button
           type="button"
           data-restore-shot=""
-          aria-label={`Put back ${stroke.toLowerCase()}`}
+          aria-label={`Put back deleted ${stroke.toLowerCase()}`}
           onClick={onRestore}
-          className="absolute top-1/2 right-[9px] inline-flex h-6 -translate-y-1/2 cursor-pointer items-center gap-[5px] rounded-[var(--radius-button)] px-[5px] text-[11px] font-medium text-white/80 opacity-0 transition-opacity duration-[var(--duration-hover)] group-hover/cut:opacity-100 hover:bg-white/[0.12] hover:text-white focus-visible:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:opacity-100"
+          className="absolute top-1/2 right-[9px] inline-flex h-6 -translate-y-1/2 cursor-pointer items-center gap-[5px] rounded-[var(--radius-button)] px-[5px] text-[11px] font-medium text-white/55 transition-colors duration-[var(--duration-hover)] group-hover/cut:text-white/85 hover:bg-white/[0.12] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
         >
           <Undo2 className="size-[11px]" strokeWidth={1.6} aria-hidden="true" />
           Put back
         </button>
-      ) : null}
+      ) : (
+        <span className="absolute right-[14px]">Deleted</span>
+      )}
     </div>
   );
 }

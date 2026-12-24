@@ -507,6 +507,48 @@ test("an added point is saved once it has a winner, and refuses the save before"
   });
 });
 
+test("a stored point called a let is flagged as one, so nothing counts it", () => {
+  const before = toLabelPoints(match());
+  const published = stored(before);
+  const plan = (points = published.points) =>
+    planCleanSave({
+      matchId: MATCH,
+      published: { ...published, points },
+      before,
+      after: before.map((x) =>
+        x.id === "p1" ? applyLabelPointPatch(x, { ending: "let_replayed" }) : x,
+      ),
+      adScoring: true,
+      bestOf: 3,
+      start: null,
+      newId: () => "n",
+    });
+  const first = plan().updatePoints.find((u) => u.id === "p1")!.patch;
+  expect(first).toMatchObject({ result_type: "Let" });
+  expect(first.flags).toContain("let_replayed");
+  expect(plan().moved).toBe(true);
+
+  // Saved before the flag was written: opened as a let, healed by a save.
+  const opened = toLabelPoints(
+    match().map((p) => (p.id === "p1" ? { ...p, resultType: "Let" } : p)),
+  );
+  expect(opened.find((p) => p.id === "p1")!.ending).toBe("let_replayed");
+  const healed = planCleanSave({
+    matchId: MATCH,
+    published: stored(opened),
+    before: opened,
+    after: opened,
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  });
+  expect(healed.updatePoints).toEqual([
+    { id: "p1", patch: { flags: ["winner_guessed", "let_replayed"] } },
+  ]);
+  expect(healed.moved).toBe(true);
+});
+
 test("a stored point the cleaning never held keeps its place", () => {
   const before = toLabelPoints(match());
   const published = stored(before);
