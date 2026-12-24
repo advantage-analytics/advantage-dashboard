@@ -392,7 +392,9 @@ const SCENES: Record<string, () => ReactNode> = {
 
 export function LabelBoardStates({ scene }: { scene: string }) {
   const draw = SCENES[scene];
-  if (draw) return draw();
+  // Both layouts, /admin and /label, are white; the bare page behind is not.
+  if (draw)
+    return <div className="min-h-dvh bg-[var(--surface-card)]">{draw()}</div>;
   return (
     <main className="flex flex-col gap-2 p-14">
       <h1 className="text-display">Label board and match states</h1>
