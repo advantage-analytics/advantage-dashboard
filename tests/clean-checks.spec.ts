@@ -4,6 +4,8 @@ import {
   checkQuestion,
   endingCheck,
   settledEnding,
+  VOLLEY_QUESTION,
+  volleyCheck,
   winnerMovedByCheck,
   winnerMovedWords,
   type VendorCalls,
@@ -14,7 +16,12 @@ import {
   roomMarks,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import {
+  asQuestion,
+  cleanHints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/clean-rail";
+import { patchShotRows } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { labelScores } from "@/lib/services/labels/score";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
@@ -236,4 +243,90 @@ test("C goes round: in, out, net", () => {
   expect(nextCall("out")).toBe("net");
   expect(nextCall("net")).toBe("in");
   expect(nextCall(null)).toBe("in");
+});
+
+/* ── Was this a volley? ────────────────────────────────────────────────── */
+
+/** A rally whose third shot, a forehand, was hit `fromNet` metres from the net. */
+function atNet(fromNet: number, bounced = true): LabelPoint[] {
+  const types = ["First Serve", "Backhand", "Forehand", "Backhand"];
+  return toLabelPoints([
+    pt({
+      id: "v",
+      videoTime: 1,
+      serverIsPlayer1: true,
+      wonByPlayer1: false,
+      resultType: "Backhand Winner",
+      shots: types.map((shotType, i) => ({
+        id: `v${i + 1}`,
+        shotNumber: i + 1,
+        isPlayer1: i % 2 === 0,
+        shotType,
+        spinType: null,
+        zone: null,
+        result: "In",
+        videoTime: i + 1,
+        bounceVideoTime: null,
+        contactX: 0,
+        contactY: i === 2 ? 11.885 - fromNet : i % 2 === 0 ? 0 : 23,
+        landingX: i === 1 && !bounced ? null : 0,
+        landingY: i === 1 && !bounced ? null : i % 2 === 0 ? 18 : 5,
+      })),
+    }),
+  ]);
+}
+const volleyStops = (rows: LabelPoint[]) =>
+  cleanGuide(
+    {
+      rows,
+      scores: labelScores(rows, true, null),
+      marks: roomMarks(rows),
+      adScoring: true,
+      startScore: null,
+      calls: {},
+    },
+    null,
+    { p1: "Lee", p2: "Kim" },
+    null,
+  ).stops.filter((stop) => "label" in stop && stop.label === VOLLEY_QUESTION);
+
+test("a groundstroke hit at the net is asked about, one from the back is not", () => {
+  expect(volleyCheck(atNet(4)[0])).toMatchObject({
+    shotId: "v3",
+    stroke: "forehand",
+  });
+  expect(volleyCheck(atNet(9)[0])).toBeNull();
+  // Further back, but the ball before it was never seen to bounce.
+  expect(volleyCheck(atNet(9, false)[0])).toMatchObject({ noBounce: true });
+});
+
+test("the volley question is a point to check until a no, a volley or a tick", () => {
+  const rows = atNet(4);
+  expect(volleyStops(rows)).toHaveLength(1);
+  const { dismissKey } = volleyCheck(rows[0])!;
+  expect(volleyStops([{ ...rows[0], dismissed: [dismissKey] }])).toEqual([]);
+  expect(volleyStops([{ ...rows[0], checkedAt: "now" }])).toEqual([]);
+  expect(
+    volleyStops(patchShotRows(rows, "v3", { stroke: "forehand_volley" })),
+  ).toEqual([]);
+});
+
+test("the open point asks it, and its yes makes that shot a volley", () => {
+  const rows = atNet(4);
+  const patches: unknown[] = [];
+  const hint = cleanHints(rows[0], roomMarks(rows), { p1: "Lee", p2: "Kim" }, {
+    calls: {},
+    onPatchPoint: () => {},
+    onPatchShot: (...args: unknown[]) => patches.push(args),
+    operations: {},
+    onEndPointAt: () => {},
+    onCallShot: () => {},
+    onSettlePoint: () => {},
+  } as unknown as Parameters<typeof cleanHints>[3]).find(
+    (h) => h.label === VOLLEY_QUESTION,
+  )!;
+  expect(hint).toMatchObject({ afterShotId: "v3", dismissKey: "volley:v3" });
+  expect(asQuestion(hint).asks).toBe(true);
+  hint.actions[0].run();
+  expect(patches).toEqual([["v3", { stroke: "forehand_volley" }]]);
 });

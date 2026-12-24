@@ -152,6 +152,8 @@ import {
   CHECK_CODE,
   checkQuestion,
   endingCheck,
+  VOLLEY_QUESTION,
+  volleyCheck,
   type EndingCheck,
   type VendorCalls,
 } from "./clean-checks";
@@ -1803,8 +1805,9 @@ export function gameMoves(
 
 /**
  * The checks' questions a reviewer is asked on the open point, each under its
- * shot: the ones that can move the score and can be answered. The greys (a
- * placement, a volley) are the console's own business. Y reads the same list.
+ * shot: the ones that can move the score and can be answered, then whether a
+ * shot at the net was a volley. The other grey (a placement) is the console's
+ * own business. Y reads the same list.
  */
 export function cleanHints(
   point: LabelPoint,
@@ -1847,6 +1850,26 @@ export function cleanHints(
       afterShotId: check.shotId,
       dismissKey: hintDismissKey(CHECK_CODE[check.kind]),
       ...checkAnswer(check, point, names, edit),
+    });
+  }
+  // A shot already asked about waits: whether it counts comes first.
+  const volley = volleyCheck(point);
+  if (volley && !hints.some((hint) => hint.afterShotId === volley.shotId)) {
+    const { shotId, stroke, noBounce, dismissKey } = volley;
+    hints.push({
+      code: "groundstroke_at_net",
+      label: VOLLEY_QUESTION,
+      detail: noBounce
+        ? `The ball before it has no bounce. Yes makes it a ${stroke} volley.`
+        : `It was hit from inside the service line. Yes makes it a ${stroke} volley.`,
+      afterShotId: shotId,
+      dismissKey,
+      actions: [
+        {
+          label: "Yes",
+          run: () => edit.onPatchShot(shotId, { stroke: `${stroke}_volley` }),
+        },
+      ],
     });
   }
   return hints;

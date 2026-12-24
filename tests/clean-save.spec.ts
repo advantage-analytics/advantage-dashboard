@@ -231,6 +231,53 @@ test("a point checked before its ending was saved gets it with the next save", (
   ]);
 });
 
+/** `p2` as one serve nothing came back from, stored as the analysis files it. */
+function planAce(edit: (rows: LabelPoint[]) => LabelPoint[], cleaned = false) {
+  const source = match().map((p) =>
+    p.id === "p2"
+      ? {
+          ...p,
+          resultType: "Service Winner",
+          cleaned,
+          shots: p.shots!.slice(0, 1),
+        }
+      : p,
+  );
+  const before = toLabelPoints(source);
+  const published = stored(before, true, []);
+  const row = published.points.find((p) => p.id === "p2")!;
+  row.result_type = "Service Winner";
+  if (cleaned) row.flags = ["self_cleaned"];
+  return planCleanSave({
+    matchId: MATCH,
+    published,
+    before,
+    after: edit(before),
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "new",
+  });
+}
+
+test("a checked ace is saved as one, not as the analysis's service winner", () => {
+  const p = planAce((r) => rows(checkPointRows(r, "p2", "now")));
+  expect(p.updatePoints).toEqual([
+    { id: "p2", patch: { result_type: "Ace", flags: ["self_cleaned"] } },
+  ]);
+  expect(p.moved).toBe(true);
+});
+
+test("an ace checked before that was saved gets it with the next save", () => {
+  expect(planAce((r) => r, true).updatePoints).toEqual([
+    { id: "p2", patch: { result_type: "Ace" } },
+  ]);
+});
+
+test("a serve nobody checked stays a service winner: a return may be missing", () => {
+  expect(isEmptyPlan(planAce((r) => r))).toBe(true);
+});
+
 test("a point unticked after an earlier save is no longer checked", () => {
   const before = toLabelPoints(match()).map((x) =>
     x.id === "p2" || x.id === "p3" ? { ...x, checkedAt: "earlier" } : x,

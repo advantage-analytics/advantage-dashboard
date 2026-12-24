@@ -302,6 +302,19 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
         touched.add(id);
       }
     }
+    // The analysis cannot tell an ace from a return that missed, so it stores
+    // every serve with no shot after it as a service winner; both readings
+    // above call it an ace. Only a tick settles it: over 24 labelled matches
+    // an analyst agreed on 38 of 117 (2026-12-23), and found a return the
+    // analysis had missed on 34 more.
+    if (
+      stored.result_type === "Service Winner" &&
+      point.result_type === "Ace" &&
+      row != null &&
+      row.checkedAt !== null
+    ) {
+      patch(id).result_type = point.result_type;
+    }
   }
 
   const regrouped =

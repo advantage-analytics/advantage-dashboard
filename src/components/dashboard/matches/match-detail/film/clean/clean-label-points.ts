@@ -198,19 +198,26 @@ export function withCheckedEnding(row: LabelPoint): LabelPoint {
   };
 }
 
-/** The points `withCheckedEnding` filled in, in order: their store has none. */
+/**
+ * The checked points whose store does not say how they ended as the rows do,
+ * in order: ones `withCheckedEnding` filled in, and aces an earlier save left
+ * stored as the analysis's service winner. The next save writes them
+ * (`planCleanSave`).
+ */
 export function filledEndings(
   seeded: readonly LabelPoint[],
   source: readonly Pick<MatchPoint, "id" | "resultType">[],
 ): string[] {
-  const bare = new Set(source.filter((p) => !p.resultType).map((p) => p.id));
+  const stored = new Map(source.map((p) => [p.id, p.resultType]));
   return seeded
     .filter(
       (row) =>
         row.checkedAt !== null &&
         row.ending !== null &&
         !isNonPointEnding(row.ending) &&
-        bare.has(row.id),
+        stored.has(row.id) &&
+        (!stored.get(row.id) ||
+          (row.ending === "ace" && stored.get(row.id) === "Service Winner")),
     )
     .map((row) => row.id);
 }
