@@ -20,6 +20,8 @@ import {
   FloatMenuDivider,
   type FloatMenuTone,
 } from "@/components/ui/float-menu";
+import { UnseenItem } from "./label-menu-unseen";
+import { canSeePoint, isUnseen } from "@/lib/services/labels/unseen";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { cn } from "@/lib/utils";
 import type { LabelPointPatch } from "@/lib/services/labels/edit";
@@ -365,7 +367,31 @@ export function PointMenuItems({
         }}
       />
     ) : null;
+  const unseen = isUnseen(point);
+  const setUnseen = operations.onSetUnseen;
   const groups: { name: string; rows: React.ReactNode[] }[] = [
+    {
+      name: "Seen",
+      rows: [
+        // Nobody said who won it: there would be nothing left of the point.
+        may("letOrNotAPoint") &&
+        setUnseen &&
+        point.winner !== null &&
+        !isNonPointEnding(point.ending) &&
+        (!unseen || canSeePoint(point)) ? (
+          <UnseenItem
+            key="unseen"
+            label="Can’t see this point"
+            chosen={unseen}
+            tone={tone}
+            onSelect={() => {
+              close();
+              setUnseen([point.id], !unseen);
+            }}
+          />
+        ) : null,
+      ],
+    },
     {
       name: "Point",
       rows: [

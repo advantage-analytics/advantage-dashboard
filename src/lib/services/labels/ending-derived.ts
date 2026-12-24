@@ -156,7 +156,7 @@ export function winnerVouched(
  * placing one hit turns the shots after it across the net (`settleEnds`), and
  * a landing carried along with them is nobody's word about that ball.
  */
-function landedElsewhere(
+export function landedElsewhere(
   shot: Pick<LabelShot, "landingX" | "landingY">,
   was: { x: number | null; y: number | null },
 ): boolean {

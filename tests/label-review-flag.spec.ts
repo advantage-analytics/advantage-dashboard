@@ -1239,7 +1239,7 @@ test.describe("reviewItemTarget", () => {
       videoTime: null,
     });
     // The slot after b is done (a stroke was added there): c's is the open one.
-    const p = rally();
+    const p = rally(["c", { hitter: "p2" }], ["d", { hitter: "p2" }]);
     const done = {
       ...p,
       shots: [

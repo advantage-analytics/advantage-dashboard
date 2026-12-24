@@ -53,6 +53,33 @@ test.describe("lastBallNearNet", () => {
     ).toBe("net_by_trajectory");
   });
 
+  test("not a landing the labeller put there, though one the analysis read is", () => {
+    const near = labelShot("last", "p", {
+      stroke: "forehand",
+      result: "in",
+      contactX: 0,
+      contactY: 1,
+      landingX: 2,
+      landingY: NET + 0.4,
+    });
+    const seed = (landing_y: number) => ({
+      hitter: near.hitter,
+      stroke: near.stroke,
+      result: near.result,
+      spin: near.spin,
+      contact_x: 0,
+      contact_y: 1,
+      landing_x: 2,
+      landing_y,
+      video_time: 2,
+    });
+    const asked = (last: Partial<LabelShot>) =>
+      lastBallNearNet(endingOn(last), true) !== null;
+    expect(asked({ seed: seed(NET + 0.4) })).toBe(true);
+    expect(asked({ status: "edited", seed: seed(NET + 6) })).toBe(false);
+    expect(asked({ status: "added" })).toBe(false);
+  });
+
   test("not a deeper ball, one on the hitter's own side, a miss, a call the labeller made, or a serve", () => {
     for (const last of [
       { landingY: NET + 1.2 },

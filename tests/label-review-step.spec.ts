@@ -406,7 +406,7 @@ test.describe("targets", () => {
       videoTime: null,
     };
     const s = step(
-      rally(),
+      rally({}, ["c", { hitter: "p2" }]),
       marksOf(
         { [POINT]: [mark("same_player_consecutive", { hitter: "p2" })] },
         {},

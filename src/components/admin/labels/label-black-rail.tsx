@@ -1423,6 +1423,7 @@ export function LabelBlackRail({
                         onSetGameServer={editable ? onSetGameServer : undefined}
                         combine={combineOptions?.get(gameKey(band))}
                         onCombineGames={onCombineGames}
+                        onSetUnseen={edit.operations?.onSetUnseen}
                         drag={
                           bandDragHandlers && band !== scores.games[0]
                             ? bandDragHandlers

@@ -29,6 +29,7 @@ import {
 } from "@/lib/services/labels/session";
 import { groundstrokeAtNet } from "@/lib/services/labels/marks-state";
 import { hintDismissKey, volleyKey } from "@/lib/services/labels/suggestions";
+import { lastPlayed, playedOffVideo } from "@/lib/services/labels/unseen";
 import { SINGLES_HALF_WIDTH_M } from "@/lib/services/splitstep/derivation/court";
 import { COURT_LENGTH_M } from "../film-court";
 
@@ -82,25 +83,8 @@ function beyond(shot: LabelShot): number | null {
 
 type EndedPoint = Pick<LabelPoint, "shots" | "ending" | "winner">;
 
-/** The stroke a point's ending is read off: its last, lets aside. */
-export const lastPlayed = (
-  point: Pick<LabelPoint, "shots">,
-): LabelShot | null =>
-  liveShotsInOrder(point, false)
-    .filter((s) => !isLetServe(s))
-    .at(-1) ?? null;
-
-/**
- * A point the score says was played, with no stroke on the video. There is
- * nothing to read an ending off, so none is asked for: it is checked, and
- * saved, with its winner alone, as a label publish writes it
- * (`publishEnding`'s `off_video`).
- */
-export function playedOffVideo(point: EndedPoint): boolean {
-  return (
-    point.ending === null && point.winner !== null && lastPlayed(point) === null
-  );
-}
+// The rule for a point nobody saw is shared with the label console.
+export { lastPlayed, playedOffVideo };
 
 /**
  * How a point with no ending ended, where its strokes are enough to say so;

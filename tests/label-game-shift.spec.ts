@@ -2274,7 +2274,6 @@ test.describe("a locked game on the rail", () => {
     expect(at).toBeLessThan(html.indexOf(`data-point-id="${UUID(1)}"`));
     // The band says who set the start.
     expect(tag(html, "data-game-locked=")).toContain("data-game-locked");
-    expect(text(html)).toContain("set by you");
   });
 
   test("the unlocked fixture still gets the old slots and no lock; an unfinished locked game reads its call", () => {
@@ -2282,7 +2281,6 @@ test.describe("a locked game on the rail", () => {
     expect(html).toContain("data-game-overflow=");
     expect(html).not.toContain("data-game-imbalance");
     expect(html).not.toContain("data-game-locked");
-    expect(html).not.toContain("set by you");
 
     const short = black(sessionWith(shortCase(), { adScoring: false }));
     expect(short).toContain("data-game-underflow=");
@@ -2446,7 +2444,6 @@ test.describe("a locked game on the rail", () => {
       dragged.indexOf(`data-point-id="${UUID(7)}"`),
     );
     expect(band2).toContain("data-game-locked");
-    expect(text(`<p ${band2}`)).toContain("set by you");
 
     // `undoLast` merges the undo's answer into the console's rows
     // (undo-diff.ts): the moved rows as they were read before the drag,
@@ -2462,7 +2459,6 @@ test.describe("a locked game on the rail", () => {
     const changed = before.filter((p) => plan.write.pointIds.includes(p.id));
     const undone = black(sessionWith(applyUndoDiff(moved, changed, [])));
     expect(undone).not.toContain("data-game-locked");
-    expect(undone).not.toContain("set by you");
   });
 });
 

@@ -29,6 +29,7 @@ import type {
   GameShiftSummary,
 } from "@/lib/services/labels/game-shift";
 import type { LabelMarks, LabelSuggestion } from "@/lib/services/labels/marks";
+import { isUnseen } from "@/lib/services/labels/unseen";
 import {
   isNonPointEnding,
   isWithdrawnAdd,
@@ -218,10 +219,18 @@ export const BlackPointRow = memo(function BlackPointRow({
   // A point the labeller just added: nothing on it yet, so the two lines say
   // what to do next.
   const fresh = isNewPoint(point);
-  const sentence = fresh ? NEW_POINT_TITLE : pointSentence(shown, names);
+  // Checked with a winner and no stroke: nobody can see it (unseen.ts).
+  const unseen = point.checkedAt !== null && isUnseen(point);
+  const sentence = fresh
+    ? NEW_POINT_TITLE
+    : unseen
+      ? "Not on video"
+      : pointSentence(shown, names);
   const detail = fresh
     ? newPointDetail(point, edit.points, edit.fileOffset)
-    : pointDetail(shown, edit.fileOffset, edit.hands);
+    : unseen
+      ? "score only"
+      : pointDetail(shown, edit.fileOffset, edit.hands);
   // The rail's rows go along so a "Same side twice" question reads settled
   // once a point the labeller added sits between the two (marks-state.ts).
   const rowMarks = pointRowMarks(point, marks, names, sentence, edit.points);

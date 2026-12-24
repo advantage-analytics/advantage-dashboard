@@ -56,6 +56,7 @@ import type {
   LabelSide,
 } from "@/lib/services/labels/session";
 import { applyDismiss } from "@/lib/services/labels/suggestions";
+import { planSeen, planUnseen } from "@/lib/services/labels/unseen";
 import { FILM_URL } from "./film";
 import { FULL_NAMES, NET_HEIGHT, missingShotGame } from "../fixture";
 
@@ -387,6 +388,17 @@ function memory(start: LabelPoint[]) {
     shiftGameOverflow: no,
     pullGamePoints: no,
     switchPlayers: no,
+    setPointsUnseen: async (_session, ids, unseen) => {
+      const named = rows.filter((p) => ids.includes(p.id));
+      const next = new Map(
+        (unseen
+          ? planUnseen(named, new Date().toISOString())
+          : planSeen(named, true)
+        ).map((p) => [p.id, p]),
+      );
+      write(rows.map((p) => next.get(p.id) ?? p));
+      return { ok: true, points: [...next.values()] };
+    },
     updateSessionFields: no,
   };
   // Every write waits its turn, as the server takes them.

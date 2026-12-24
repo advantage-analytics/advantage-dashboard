@@ -204,6 +204,8 @@ export function serveServedAgain(
   const serve = a[0];
   if (!serve || a.length > REPLAY_MAX_STROKES) return null;
   if (!isServeStroke(serve.stroke) || serve.result !== "in") return null;
+  // Called in by the labeller: neither a let nor a fault, and said so.
+  if (serve.resultCalled) return null;
   if (a.slice(1).some((shot) => isServeStroke(shot.stroke))) return null;
   if (!b[0] || !isServeStroke(b[0].stroke)) return null;
   if (serve.videoTime === null || b[0].videoTime === null) return null;

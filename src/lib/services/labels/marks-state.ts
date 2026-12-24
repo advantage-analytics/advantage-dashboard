@@ -21,6 +21,7 @@ import { BASELINE_M, SERVICE_LINE_M } from "../splitstep/derivation/court";
 import { landingTakesContact } from "./volley-link";
 import { approachShotIndices, isAirStroke } from "./approach-shot";
 import {
+  landedElsewhere,
   deriveEnding,
   storedEndingContradicted,
   winnerContradicted,
@@ -97,6 +98,7 @@ export type MarkStateShot = Pick<
       | "afterEventId"
       | "eventId"
       | "videoTime"
+      | "hitter"
       | "siteRemoval"
       | "statusBeforeDelete"
     >
@@ -474,6 +476,8 @@ export function pointEndedEarly(
           dismissed.has(pointEndedKey(s.id)) ||
           s.status === "edited" ||
           s.status === "added" ||
+          // Called by hand, even as the analysis had it (the row stays kept).
+          s.resultCalled ||
           // A stroke added and deleted by mistake was never looked at. After
           // a miss the labeller called, deleting one stroke of several
           // answers nothing about the rest: the question stays while any is
@@ -559,6 +563,14 @@ export function lastBallNearNet(
   // Stored in and read in: a ball stored as a miss whose landing reads in
   // is "Different ending?"'s to ask, not a second question about the net.
   if (last.resultCalled || last.result !== "in") return null;
+  // So is a landing they put there, or a whole stroke.
+  if (last.status === "added") return null;
+  if (
+    last.seed &&
+    landedElsewhere(last, { x: last.seed.landing_x, y: last.seed.landing_y })
+  ) {
+    return null;
+  }
   if (effectiveShotResult(last) !== "in") return null;
   const depth = pastNet(last);
   if (depth === null || depth >= NEAR_NET_M) return null;
@@ -574,7 +586,8 @@ export function lastBallNearNet(
  * "No landing on the last shot": the point's last live stroke has no landing
  * placed and the labeller has not marked it unclear. The result is derived
  * from the coordinates, so until the bounce is placed the ending stays
- * whatever was stored.
+ * whatever was stored. Not once the labeller has called the ball in, out or
+ * net themself (`labellerCall`): that says how it ended, bounce or none.
  */
 export function lastLandingMissing(
   point: Pick<LabelPoint, "shots">,
@@ -582,6 +595,7 @@ export function lastLandingMissing(
 ): Extract<LabelMark, { code: "last_landing_missing" }> | null {
   const last = liveShotsInOrder(point, ghosts).at(-1);
   if (!last || !landingMissingOn(last)) return null;
+  if (last.result !== null && labellerCall(last)) return null;
   return {
     code: "last_landing_missing",
     tier: "hint",

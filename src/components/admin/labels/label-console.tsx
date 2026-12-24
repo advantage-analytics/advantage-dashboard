@@ -40,6 +40,8 @@ import {
   type LabelPointPatch,
   type LabelShotPatch,
 } from "@/lib/services/labels/edit";
+import { planSeen, planUnseen } from "@/lib/services/labels/unseen";
+import type { LabelUnseenResult } from "@/lib/services/labels/unseen-session";
 import type {
   LabelPointEditResult,
   LabelShotEditResult,
@@ -2554,6 +2556,43 @@ export function LabelConsole({
   }
 
   /**
+   * "Can't see this point" and "Can't see this game" (unseen.ts): the strokes
+   * leave, the winners stay and the points are checked. `unseen` false brings
+   * the strokes back.
+   */
+  function setPointsUnseen(pointIds: readonly string[], unseen: boolean) {
+    const run = operations?.setPointsUnseen;
+    if (!run) return;
+    const named = new Set(pointIds);
+    const before = points.filter(
+      (p) =>
+        named.has(p.id) &&
+        p.status !== "deleted" &&
+        !p.id.startsWith(PENDING_POINT_PREFIX),
+    );
+    if (before.length === 0) return;
+    const after = unseen
+      ? planUnseen(before, new Date().toISOString())
+      : planSeen(before, drawsGhosts(marks));
+    if (before.some((p) => p.shots.some((s) => s.id === placement.shotId))) {
+      setPlacement(NO_PLACEMENT);
+    }
+    const open = before.some((p) => p.id === currentPointId);
+    if (open) setFoldedPointId(unseen ? currentPointId : null);
+    void runOperation(
+      (rows) => applyUndoDiff(rows, after, []),
+      () =>
+        run(
+          session.id,
+          before.map((p) => p.id),
+          unseen,
+        ),
+      (rows, result) => applyUndoDiff(rows, result.points, []),
+      (rows) => applyUndoDiff(rows, before, []),
+    );
+  }
+
+  /**
    * "Switch N points" (court-end.ts): "Switch players" on each of a game's
    * points whose strokes sit at the other player's end, as one write and one
    * ⌘Z.
@@ -3546,6 +3585,7 @@ export function LabelConsole({
     onSplitPoint: splitPoint,
     onCombinePoints: combinePoints,
     onSwitchPlayers: switchPlayers,
+    onSetUnseen: operations?.setPointsUnseen ? setPointsUnseen : undefined,
     onMovePoint: requestMove,
     onSetChecked: setChecked,
     onAddShot: addShot,
@@ -5703,6 +5743,16 @@ export interface LabelConsoleOperations {
    * Switches `pointId`'s players; never `server`. Returns what was written.
    */
   switchPlayers: (pointId: string) => Promise<LabelPlayerSwitchResult>;
+  /**
+   * Takes the named points' strokes out and keeps their winners, or brings
+   * the strokes back, as one Undo step (unseen-session.ts). Absent: no
+   * "Can't see this point" or game.
+   */
+  setPointsUnseen?: (
+    sessionId: string,
+    pointIds: string[],
+    unseen: boolean,
+  ) => Promise<LabelUnseenResult>;
   /**
    * Switches the players on every named point in one action (court-end.ts),
    * one ⌘Z. Absent: no "Switch N points" slot.

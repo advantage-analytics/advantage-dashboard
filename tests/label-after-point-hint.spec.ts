@@ -87,6 +87,18 @@ test.describe("pointEndedEarly", () => {
     expect(three).toBeNull();
   });
 
+  test("settled once the labeller calls the ball after it, even as the analysis had it", () => {
+    const shots = (over: object) => [
+      stroke("a", IN),
+      stroke("b", LONG),
+      stroke("c", IN, over),
+    ];
+    expect(pointEndedEarly({ shots: shots({}) }, true)).not.toBeNull();
+    expect(
+      pointEndedEarly({ shots: shots({ resultCalled: true }) }, true),
+    ).toBeNull();
+  });
+
   test("a miss the labeller called, anywhere, with any number of strokes after it", () => {
     // Marked out by the labeller (the stored call left its seed): three
     // strokes after it are more than the edit removes on its own.
@@ -592,6 +604,19 @@ test.describe("lastLandingMissing and lastShotUnresolved", () => {
     };
     expect(lastLandingMissing(half, true)).toEqual(MISSING);
     expect(lastShotUnresolved(half, true)).toEqual(UNRESOLVED);
+  });
+
+  test("a last ball the labeller called says how it ended, landing or none", () => {
+    for (const result of ["in", "out", "net"] as const) {
+      const last = stroke("b", null, { result, videoTime: 2 });
+      const asked = (over: object) =>
+        lastLandingMissing(
+          { shots: [stroke("a", IN, { videoTime: 1 }), { ...last, ...over }] },
+          true,
+        );
+      expect(asked({})).toEqual(MISSING);
+      expect(asked({ status: "edited", resultCalled: true })).toBeNull();
+    }
   });
 
   test("the last LIVE stroke, in video order; a point with none says nothing", () => {

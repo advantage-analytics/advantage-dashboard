@@ -137,6 +137,11 @@ export interface LabelRowOperations {
   ) => void;
   /** Switch a point's players by hand (`player-swap.ts`). */
   onSwitchPlayers: (pointId: string) => void;
+  /**
+   * "Can't see" on these points, or taken off again (unseen.ts); absent: not
+   * offered.
+   */
+  onSetUnseen?: (pointIds: readonly string[], unseen: boolean) => void;
 }
 
 /**

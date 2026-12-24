@@ -1426,7 +1426,25 @@ test.describe("Add all missing shots after a split", () => {
       },
     ],
   });
-  const count = (marks: LabelMarks, session = labelSessionFixture()) =>
+  /** The fixture with the return read as the server's: two in a row. */
+  const twice = () => {
+    const session = labelSessionFixture();
+    return {
+      ...session,
+      points: session.points.map((point) => ({
+        ...point,
+        shots: point.shots.map((shot) =>
+          shot.id === "s-return"
+            ? {
+                ...shot,
+                hitter: point.shots.find((s) => s.id === "s-serve")!.hitter,
+              }
+            : shot,
+        ),
+      })),
+    };
+  };
+  const count = (marks: LabelMarks, session = twice()) =>
     railProps({ ...SAVES, session, marks }).missingShots;
 
   test("counts a suggestion under the point that holds its stroke now", () => {
@@ -1438,7 +1456,7 @@ test.describe("Add all missing shots after a split", () => {
   });
 
   test("a dismissal on the point that holds the stroke answers it", () => {
-    const session = labelSessionFixture();
+    const session = twice();
     const dismissed = {
       ...session,
       points: session.points.map((point) =>

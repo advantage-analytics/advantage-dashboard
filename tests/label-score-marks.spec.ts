@@ -363,6 +363,11 @@ test.describe("let_or_fault: a serve called in, then served again", () => {
     expect(ask(pair())?.params).toMatchObject({ likely: "fault", why: null });
   });
 
+  test("not once the labeller has called the serve in", () => {
+    expect(ask(pair())).not.toBeNull();
+    expect(ask(pair({ first: { resultCalled: true } }))).toBeNull();
+  });
+
   test("a second serve in the later point rules the fault out", () => {
     const second = labelShot("b2", "b", {
       stroke: "second_serve",

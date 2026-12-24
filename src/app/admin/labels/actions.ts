@@ -113,6 +113,10 @@ import {
   type LabelUndoResult,
 } from "@/lib/services/labels/undo-session";
 import {
+  setLabelPointsUnseen,
+  type LabelUnseenResult,
+} from "@/lib/services/labels/unseen-session";
+import {
   addMissingShots,
   type LabelAddMissingShotsResult,
   type MissingShotAdd,
@@ -723,6 +727,20 @@ export async function redoLabelOpAction(
   sessionId: string,
 ): Promise<LabelRedoResult> {
   return withLabelOp("Redo", () => redoLabelOp(sessionId));
+}
+
+/**
+ * "Can't see this point" / "Can't see this game" (unseen-session.ts), or the
+ * same taken off again: the shots leave the match, the winners stay, one ⌘Z.
+ */
+export async function setLabelPointsUnseenAction(
+  sessionId: string,
+  pointIds: string[],
+  unseen: boolean,
+): Promise<LabelUnseenResult> {
+  return withLabelOp(unseen ? "Can’t see" : "Bring shots back", () =>
+    setLabelPointsUnseen(sessionId, pointIds, unseen),
+  );
 }
 
 /**
