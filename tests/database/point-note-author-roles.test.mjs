@@ -7,9 +7,13 @@ import { PGlite } from "@electric-sql/pglite";
  * `point_note_author_roles(uuid)` (20261215200000): the team role of each
  * note author on one match. The migration runs for real against the tables
  * and helpers it reads, cut down from the live catalog of 2026-12-15.
+ *
+ * The behaviour tests run with 20261224201934 on top, which has both note
+ * author functions check the caller's workspace once instead of per point.
  */
 
 const MIGRATION = "20261215200000_point_note_author_roles.sql";
+const CHECK_ONCE = "20261224201934_point_note_authors_check_once.sql";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -33,9 +37,9 @@ const T1 = id(31);
 const T2 = id(32);
 const P1 = id(41);
 
-const migrationSql = () =>
+const migrationSql = (file = MIGRATION) =>
   readFile(
-    new URL(`../../supabase/migrations/${MIGRATION}`, import.meta.url),
+    new URL(`../../supabase/migrations/${file}`, import.meta.url),
     "utf8",
   );
 
@@ -197,6 +201,7 @@ async function migrated() {
 async function withDb(fn) {
   const db = await migrated();
   try {
+    await db.exec(await migrationSql(CHECK_ONCE));
     await fn(db);
   } finally {
     await db.close();
@@ -428,3 +433,74 @@ test("the file creates one function, replaces and drops nothing, and grants noth
     /grant execute on function public\.point_note_author_roles\(uuid\) to authenticated, service_role;/,
   );
 });
+
+// ── 20261224201934: one workspace check per call ────────────────────────────
+
+const authors = async (db, match) =>
+  (
+    await db.query(
+      "select * from public.point_note_authors($1) order by user_id",
+      [match],
+    )
+  ).rows;
+
+test("checking once answers every caller as checking every point did", async () => {
+  const db = await migrated();
+  try {
+    // A match with points and no notes, and one with neither.
+    await db.exec(`
+      insert into matches(id, created_by, program_id) values
+        ('${id(23)}', '${COACH}', '${HOME}'), ('${id(24)}', '${COACH}', '${HOME}');
+      insert into points(id, match_id) values ('${id(51)}', '${id(23)}');
+    `);
+    const answers = async () => {
+      const all = {};
+      for (let who = 1; who <= 9; who++)
+        for (const match of [TEAM_MATCH, PERSONAL_MATCH, id(23), id(24)])
+          all[`${who} ${match}`] = await as(db, id(who), async () => [
+            await authors(db, match),
+            await roles(db, match),
+          ]);
+      return all;
+    };
+    const grants = async () =>
+      (
+        await db.query(
+          `select proname, proacl::text, prosecdef, provolatile, proconfig
+             from pg_proc where proname like 'point_note_author%' order by 1`,
+        )
+      ).rows;
+    const before = [await answers(), await grants()];
+    await db.exec(await migrationSql(CHECK_ONCE));
+    assert.deepEqual([await answers(), await grants()], before);
+    assert.equal(before[0][`1 ${TEAM_MATCH}`][0].length, 3);
+  } finally {
+    await db.close();
+  }
+});
+
+test("a match of many points asks for the workspace once per call", () =>
+  withDb(async (db) => {
+    await db.exec(`
+      insert into points(id, match_id)
+        select gen_random_uuid(), '${TEAM_MATCH}' from generate_series(1, 200);
+      analyze points; analyze point_notes;
+      create sequence workspace_checks;
+      alter function public.point_in_my_workspace(uuid) rename to point_in_my_workspace_real;
+      create function public.point_in_my_workspace(p_point_id uuid) returns boolean
+        language sql stable security definer set search_path = '' as $$
+        select nextval('public.workspace_checks') > 0
+           and public.point_in_my_workspace_real(p_point_id);
+      $$;
+    `);
+    const checks = async () =>
+      Number(
+        (await db.query("select nextval('workspace_checks') as n")).rows[0].n,
+      );
+    for (const read of [authors, roles]) {
+      const start = await checks();
+      assert.equal((await as(db, COACH, () => read(db, TEAM_MATCH))).length, 3);
+      // One of the two steps is this test's own nextval.
+      assert.equal((await checks()) - start, 2);
+    }
+  }));
