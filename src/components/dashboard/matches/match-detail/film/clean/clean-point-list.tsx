@@ -86,6 +86,7 @@ import {
   gameOverflow,
   planGameCombine,
   planGameSplit,
+  rowsByGame,
 } from "@/lib/services/labels/game-shift";
 import {
   drawsGhosts,
@@ -169,7 +170,7 @@ import {
 } from "./clean-flags";
 import { withAirLanding } from "./clean-label-points";
 import { GAME_RIGHT_KEY, neededMoves, unlocked } from "./clean-games";
-import { isUnseen, isUnseenGame } from "./clean-unseen";
+import { isUnseen, isUnseenGame, liveIn } from "./clean-unseen";
 import { asksAboutAd, NO_AD_KEY } from "./clean-scoring";
 import { askedWords, CleanQuestion } from "./clean-question";
 import { CleanScoringStrip } from "./clean-scoring-strip";
@@ -338,7 +339,20 @@ export function useCleanTools({
       );
       return hint?.label ?? null;
     },
-    [rowById, marks, names, session, onAnswerLastShot, operations],
+    // The session is a new object each render: its stable parts alone.
+    [
+      rowById,
+      marks,
+      names,
+      session.patchPoint,
+      session.patchShot,
+      session.endPointAt,
+      session.calls,
+      session.callShot,
+      session.settlePoint,
+      onAnswerLastShot,
+      operations,
+    ],
   );
   // A point's flag: its first open question, or the score stop's words.
   const flags = useMemo(() => {
@@ -421,14 +435,7 @@ export function useCleanTools({
   );
   // The games nobody can see, each one row (`isUnseenGame`).
   const unseenGames = useMemo(() => {
-    const byGame = new Map<string, LabelPoint[]>();
-    for (const row of rows) {
-      if (row.status === "deleted") continue;
-      const key = gameKey(row);
-      const inGame = byGame.get(key);
-      if (inGame) inGame.push(row);
-      else byGame.set(key, [row]);
-    }
+    const byGame = rowsByGame(rows.filter((p) => p.status !== "deleted"));
     const games = new Map<string, { detail: string }>();
     for (const band of scores.games) {
       const inGame = byGame.get(gameKey(band)) ?? [];
@@ -1208,6 +1215,15 @@ const RowEnd = memo(function RowEnd({
   );
 });
 
+/** A row's end with nothing left to press: the tick alone. */
+function DoneTick({ label }: { label: string }) {
+  return (
+    <span className="flex size-[22px] shrink-0 items-center justify-center text-[var(--success)]">
+      <Check className="size-3.5" strokeWidth={2.2} aria-label={label} />
+    </span>
+  );
+}
+
 const RowEndParts = memo(function RowEndParts({
   point,
   open,
@@ -1222,13 +1238,7 @@ const RowEndParts = memo(function RowEndParts({
   const checked = point.checkedAt !== null;
   const justChecked = useJustChecked(checked);
   const number = point.pointIndex + 1;
-  if (verified) {
-    return (
-      <span className="flex size-[22px] shrink-0 items-center justify-center text-[var(--success)]">
-        <Check className="size-3.5" strokeWidth={2.2} aria-label="Verified" />
-      </span>
-    );
-  }
+  if (verified) return <DoneTick label="Verified" />;
   const tick = (
     <button
       type="button"
@@ -1641,9 +1651,7 @@ function GameMenuItems({
   const first = rowById.get(pointId);
   if (!first) return null;
   const key = gameKey(first);
-  const live = session.rows.filter(
-    (p) => p.status !== "deleted" && gameKey(p) === key,
-  );
+  const live = liveIn(session.rows, key);
   const last = live[live.length - 1] ?? first;
   const winner = session.scores.games.find((g) => gameKey(g) === key)?.winner;
   const unseen = isUnseenGame(live);
@@ -1729,11 +1737,7 @@ function GameMenuItems({
 
 /** The one row of a game nobody can see: checked. Its menu is the game's. */
 const UnseenGameEnd = memo(function UnseenGameEnd() {
-  return (
-    <span className="flex size-[22px] shrink-0 items-center justify-center text-[var(--success)]">
-      <Check className="size-3.5" strokeWidth={2.2} aria-label="Checked" />
-    </span>
-  );
+  return <DoneTick label="Checked" />;
 });
 
 /** One way of a paired row: what it does, and what its arrow says on hover. */
@@ -2179,7 +2183,7 @@ export function cleanHints(
   if (volley && !hints.some((hint) => hint.afterShotId === volley.shotId)) {
     const { shotId, stroke, noBounce, dismissKey } = volley;
     const answer = (side: "forehand" | "backhand") => ({
-      label: side === "forehand" ? "Forehand volley" : "Backhand volley",
+      label: STROKE_LABEL[`${side}_volley`],
       shortcut: side === "forehand" ? "F" : "B",
       run: () => edit.onPatchShot(shotId, { stroke: `${side}_volley` }),
     });
@@ -2461,7 +2465,6 @@ function OpenPoint({
     ? cleanHints(point, session.marks, names, edit)
     : [];
   const accepted = acceptedHint(hints, point, pickedShotId);
-  const volley = hints.find((h) => h.code === VOLLEY_CODE) ?? null;
   const shotIds = new Set(shots.map((s) => s.id));
   const hintRows = (shotId: string | null) =>
     hints
@@ -2488,7 +2491,7 @@ function OpenPoint({
               accepted={hint === accepted}
               answerKeys={
                 hint === accepted &&
-                (hint !== volley || volleyKeysOn(hint, pickedShotId))
+                (hint.code !== VOLLEY_CODE || volleyKeysOn(hint, pickedShotId))
               }
               onRefuse={
                 hint.dismissKey

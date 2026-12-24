@@ -13,6 +13,7 @@
  * Pure, no I/O, safe on the client.
  */
 
+import { MARK_LABEL } from "@/lib/services/labels/marks-copy";
 import {
   deriveEnding,
   type DerivedEnding,
@@ -184,7 +185,7 @@ export function endingCheck(
 }
 
 /** What the room asks of a groundstroke that may have been a volley. */
-export const VOLLEY_QUESTION = "Volley?";
+export const VOLLEY_QUESTION = MARK_LABEL.groundstroke_at_net;
 
 export interface VolleyCheck {
   shotId: string;

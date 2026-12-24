@@ -13,7 +13,10 @@
  * Pure, no I/O, safe on the client.
  */
 
-import { applyLabelPointPatch } from "@/lib/services/labels/edit";
+import {
+  applyLabelPointPatch,
+  applyLabelShotPatch,
+} from "@/lib/services/labels/edit";
 import {
   deriveEnding,
   endingPatchTo,
@@ -30,6 +33,7 @@ import {
 } from "@/lib/services/labels/point-insert";
 import { gameKey, isCountedPoint } from "@/lib/services/labels/score";
 import {
+  isMissedResult,
   isNonPointEnding,
   isWithdrawnAdd,
   type LabelPoint,
@@ -43,23 +47,28 @@ import {
 import { lastPlayed, playedOffVideo } from "./clean-checks";
 import { landingForCall } from "./clean-direction";
 import { NO_HANDS } from "@/components/admin/labels/label-format";
-import { applyLabelShotPatch } from "@/lib/services/labels/edit";
 
-const isMissed = (result: string | null) =>
-  result === "out" || result === "net";
-
-const replace = (
+export const replace = (
   rows: readonly LabelPoint[],
   id: string,
   next: (point: LabelPoint) => LabelPoint,
 ): LabelPoint[] => rows.map((p) => (p.id === id ? next(p) : p));
 
-const liveIn = (rows: readonly LabelPoint[], key: string) =>
+/** A game's points, the deleted ones left out. */
+export const liveIn = (rows: readonly LabelPoint[], key: string) =>
   rows.filter((p) => p.status !== "deleted" && gameKey(p) === key);
 
-/** A point that counts, with a winner and nothing to see of it. */
+/**
+ * A point that counts, with a winner and nothing to see of it. Said so (it is
+ * checked), or with no stroke at all: one whose last stroke was just deleted,
+ * to add the right one, keeps its shots open.
+ */
 export function isUnseen(point: LabelPoint): boolean {
-  return point.status !== "deleted" && playedOffVideo(point);
+  return (
+    point.status !== "deleted" &&
+    playedOffVideo(point) &&
+    (point.checkedAt !== null || point.shots.length === 0)
+  );
 }
 
 /** Every point of the game that counts can't be seen: it folds to one row. */
@@ -136,6 +145,14 @@ export function canSeeAgain(points: readonly LabelPoint[]): boolean {
   return points.some((p) => isUnseen(p) && p.shots.length > 0);
 }
 
+/** Whether both hold the same strokes, whatever was done to them. */
+function sameStrokes(a: LabelPoint, b: LabelPoint): boolean {
+  const ids = new Set(a.shots.map((s) => s.id));
+  return (
+    a.shots.length === b.shots.length && b.shots.every((s) => ids.has(s.id))
+  );
+}
+
 /** The mark taken off again: each point as it was read, to check once more. */
 export function seeRows(
   rows: readonly LabelPoint[],
@@ -148,8 +165,10 @@ export function seeRows(
     if (!ids.has(p.id) || !isUnseen(p) || p.shots.length === 0) return p;
     const before = was.get(p.id);
     // As the analysis read it, in the game it is in now. Not where its server
-    // changed since: its strokes would be the wrong way round.
-    if (before && before.server === p.server) {
+    // changed since: its strokes would be the wrong way round. Nor where it
+    // took strokes in or gave them away (combined, split): those would be lost
+    // or be in two points.
+    if (before && before.server === p.server && sameStrokes(before, p)) {
       return {
         ...before,
         pointIndex: p.pointIndex,
@@ -161,7 +180,7 @@ export function seeRows(
         checkedAt: null,
       };
     }
-    return settleEnding({
+    return settlePointEnding({
       ...p,
       shots: p.shots.map(applyShotRestore),
       dismissed: p.dismissed.filter((k) => k !== GAME_RIGHT_KEY),
@@ -174,7 +193,8 @@ export function seeRows(
   return next;
 }
 
-function settleEnding(point: LabelPoint): LabelPoint {
+/** A point's ending, ended-by and winner as its strokes now read (`deriveEnding`). */
+export function settlePointEnding(point: LabelPoint): LabelPoint {
   const now = deriveEnding(point, false);
   const patch = now ? endingPatchTo(point, now) : null;
   return patch ? applyLabelPointPatch(point, patch) : point;
@@ -202,7 +222,11 @@ export function winPointRows(
     );
   }
   const result =
-    last.hitter === side ? "in" : isMissed(last.result) ? last.result : "out";
+    last.hitter === side
+      ? "in"
+      : isMissedResult(last.result)
+        ? last.result
+        : "out";
   const called = point.shots.map((shot) => {
     if (shot.id !== last.id) return shot;
     const next = applyLabelShotPatch(shot, { result, result_called: true });
@@ -210,7 +234,7 @@ export function winPointRows(
     const landing = landingForCall(next, NO_HANDS);
     return landing ? applyLabelShotPatch(next, landing) : next;
   });
-  const won = settleEnding({ ...point, shots: called });
+  const won = settlePointEnding({ ...point, shots: called });
   // A first serve alone: missed, it is a fault and no point at all.
   if (won.winner !== side) {
     return {
@@ -248,7 +272,7 @@ export function winGameRows(
     last = lastCounted();
   }
   if (last?.winner !== side) {
-    if (last && isUnseen(last)) {
+    if (last && playedOffVideo(last)) {
       now = replace(now, last.id, (p) => ({ ...p, winner: side }));
     } else {
       const end = liveIn(now, key).at(-1);

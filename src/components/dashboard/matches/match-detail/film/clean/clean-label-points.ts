@@ -16,6 +16,7 @@
 
 import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { playedOffVideo, settledEnding } from "./clean-checks";
+import { isUnseen } from "./clean-unseen";
 import { NOT_A_POINT } from "./not-a-point";
 import {
   countedServeIndex,
@@ -576,7 +577,7 @@ export function toMatchPoints(
       gameNumber: row.gameNumber ?? template.gameNumber,
       serverIsPlayer1,
       shots,
-      offVideo: playedOffVideo(row),
+      offVideo: isUnseen(row),
       rallyLength: sameRally
         ? original.rallyLength
         : playedLength(row, sideOf(serverIsPlayer1)),

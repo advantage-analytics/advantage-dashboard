@@ -147,6 +147,9 @@ import {
   seeRows,
   winGameRows,
   winPointRows,
+  liveIn,
+  replace,
+  settlePointEnding,
 } from "./clean-unseen";
 import {
   filledEndings,
@@ -447,14 +450,6 @@ function pointOfShot(rows: readonly LabelPoint[], shotId: string) {
   return rows.find((p) => p.shots.some((s) => s.id === shotId)) ?? null;
 }
 
-function replace(
-  rows: readonly LabelPoint[],
-  id: string,
-  next: (point: LabelPoint) => LabelPoint,
-): LabelPoint[] {
-  return rows.map((p) => (p.id === id ? next(p) : p));
-}
-
 /** A shot change, with the point's ending following it as the console's does. */
 function withShotChange(
   rows: readonly LabelPoint[],
@@ -521,11 +516,7 @@ function withVolleyLink(
 
 /** A point's ending, ended-by and winner as its strokes now read (`deriveEnding`). */
 function settleEnding(rows: readonly LabelPoint[], id: string): LabelPoint[] {
-  return replace(rows, id, (p) => {
-    const now = deriveEnding(p, false);
-    const patch = now ? endingPatchTo(p, now) : null;
-    return patch ? applyLabelPointPatch(p, patch) : p;
-  });
+  return replace(rows, id, settlePointEnding);
 }
 
 /**
@@ -1438,7 +1429,18 @@ export function shiftRows(
   fromPointId: string,
   start: LabelStartScore | null = null,
 ): LabelPoint[] | { error: string } {
-  const plan = planGameShift(rows, adScoring, fromPointId, null, start);
+  return shiftPlanned(rows, rows, adScoring, fromPointId, start);
+}
+
+/** The shift planned on `planOn`, written to `rows`. */
+function shiftPlanned(
+  rows: readonly LabelPoint[],
+  planOn: readonly LabelPoint[],
+  adScoring: boolean,
+  fromPointId: string,
+  start: LabelStartScore | null,
+): LabelPoint[] | { error: string } {
+  const plan = planGameShift(planOn, adScoring, fromPointId, null, start);
   if ("error" in plan) return plan;
   return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
 }
@@ -1453,15 +1455,7 @@ export function moveLeftoverRows(
   fromPointId: string,
   start: LabelStartScore | null = null,
 ): LabelPoint[] | { error: string } {
-  const plan = planGameShift(
-    unlocked(rows),
-    adScoring,
-    fromPointId,
-    null,
-    start,
-  );
-  if ("error" in plan) return plan;
-  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+  return shiftPlanned(rows, unlocked(rows), adScoring, fromPointId, start);
 }
 
 /**
@@ -2039,9 +2033,7 @@ export function useCleanSession(
         const point = rows.find((p) => p.id === pointId);
         if (!point) return false;
         const key = gameKey(point);
-        const live = rows.filter(
-          (p) => p.status !== "deleted" && gameKey(p) === key,
-        );
+        const live = liveIn(rows, key);
         if (isUnseenGame(live)) {
           if (!canSeeAgain(live)) return operate(() => SHOTS_GONE);
           const ids = live.map((p) => p.id);

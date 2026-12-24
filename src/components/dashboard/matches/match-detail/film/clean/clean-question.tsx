@@ -84,14 +84,13 @@ export function answersOf(hint: PointHint) {
   const ends = /^Was this (shot|serve) out\?/.test(hint.label);
   return hint.actions.map((action, i) => ({
     ...action,
-    words:
-      where && i === 0
+    words: where
+      ? i === 0
         ? "In"
-        : where
-          ? action.label
-          : ends
-            ? "Yes, end point"
-            : "Yes",
+        : action.label
+      : ends
+        ? "Yes, end point"
+        : "Yes",
     letter: i === 0 ? ACCEPT_KEY : undefined,
   }));
 }
@@ -102,7 +101,7 @@ export function CleanQuestion({
   hint,
   names,
   accepted,
-  answerKeys = accepted,
+  answerKeys,
   onRefuse,
 }: {
   hint: PointHint;
@@ -110,7 +109,7 @@ export function CleanQuestion({
   /** The question the keys are on. */
   accepted: boolean;
   /** Its answers' keys, where another shot holds them for itself. */
-  answerKeys?: boolean;
+  answerKeys: boolean;
   /** No; absent where one of the answers has to be right. */
   onRefuse?: () => void;
 }) {

@@ -458,7 +458,11 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     scored = true,
     ended = true,
   ) => {
-    const flags = flagsOf(stored);
+    // Over what this save has already written: the first point left can open
+    // a game just said to be right.
+    const flags =
+      (patches.get(stored.id as string)?.flags as string[] | undefined) ??
+      flagsOf(stored);
     const next = [
       ...flags.filter(
         (flag) =>
@@ -524,8 +528,9 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     const flags = (patches.get(id)?.flags as string[]) ?? [
       ...flagsOf(storedPoint.get(id)!),
     ];
-    if (flags.includes(flag) === on) return;
+    if (flags.includes(flag) === on) return false;
     patch(id).flags = on ? [...flags, flag] : flags.filter((f) => f !== flag);
+    return true;
   };
   for (const id of storedPoint.keys()) {
     if (deleting.has(id) || !afterRow.has(id)) continue;
@@ -544,12 +549,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     const stored = storedPoint.get(point.labelPointId);
     if (!stored) continue;
     const isLet = isLetPointRow(point);
-    if (isLet === flagsOf(stored).includes(LET_REPLAYED_FLAG)) continue;
-    const flags = flagsOf({ ...stored, ...patches.get(point.labelPointId) });
-    patch(point.labelPointId).flags = isLet
-      ? [...flags, LET_REPLAYED_FLAG]
-      : flags.filter((flag) => flag !== LET_REPLAYED_FLAG);
-    letsMoved = true;
+    if (flagged(point.labelPointId, LET_REPLAYED_FLAG, isLet)) letsMoved = true;
   }
 
   const insertRows = [...insertPoints].map(([id, point]) => ({
@@ -938,7 +938,11 @@ export async function undoCleanSave(params: {
     !scoringStands &&
     !now.points.some((p) =>
       flagsOf(p).some(
-        (flag) => flag === SELF_CLEANED_FLAG || flag === SELF_EDITED_FLAG,
+        (flag) =>
+          flag === SELF_CLEANED_FLAG ||
+          flag === SELF_EDITED_FLAG ||
+          // A save that only said a game is right marks nothing else.
+          flag === GAME_SETTLED_FLAG,
       ),
     )
   ) {

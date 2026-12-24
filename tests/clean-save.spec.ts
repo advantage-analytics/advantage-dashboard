@@ -985,6 +985,34 @@ test("a save backs up the notes and tags on its points; undo returns a removed p
   expect(put("point_tag_links")).toEqual([tag("kept", "p4")]);
 });
 
+test("a save that only said a game is right can be undone", async () => {
+  const before = toLabelPoints(match());
+  const original = stored(before);
+  const key = `label-backups/${MATCH}/none/2026-12-23T00-00-00-000Z.json`;
+  const { db } = fakeDb(
+    {
+      processing_jobs: [{ id: "job", label_backup_keys: [key] }],
+      points: original.points.map((p, i) =>
+        i === 0 ? { ...p, flags: ["game_settled"] } : p,
+      ),
+      match_points_versions: [{ version: 9 }],
+    },
+    {
+      kind: "label-apply-backup",
+      version: 1,
+      matchId: MATCH,
+      sessionId: null,
+      points: original.points,
+      shots: original.shots,
+      bookmarks: [],
+      matchStats: [],
+    },
+    null,
+    "saved",
+  );
+  expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(true);
+});
+
 test("an undo of a match that moved meanwhile keeps its backup", async () => {
   const { points } = filedNoAd();
   const { db, removed } = scoringSaved(points, points, "changed");

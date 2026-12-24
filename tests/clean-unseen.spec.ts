@@ -17,6 +17,10 @@ import {
 import { roomMarks } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { buildAppliedRows, pointInsertRow } from "@/lib/services/labels/apply";
 import { planCleanSave } from "@/lib/services/labels/clean-save";
+import {
+  applyPointCombine,
+  planPointCombine,
+} from "@/lib/services/labels/point-combine";
 import { gameKey, labelScores } from "@/lib/services/labels/score";
 import type { LabelPoint } from "@/lib/services/labels/session";
 import { GAME_RIGHT_KEY } from "@/lib/services/labels/suggestions";
@@ -53,6 +57,35 @@ test("a point nobody can see keeps its winner, loses its shots and is checked", 
   // Said again, it is as it was read.
   const back = seeRows(rows, ["g1p2"], before);
   expect(back[1]).toEqual({ ...before[1], checkedAt: null });
+});
+
+test("seen again after a combine, it keeps the strokes it took in", () => {
+  const before = seeded();
+  const plan = planPointCombine(before, "g1p2", "below");
+  if ("error" in plan) throw new Error(plan.error);
+  const joined = applyPointCombine(before, plan.write);
+  const live = (p: LabelPoint) =>
+    p.shots.filter((s) => s.status !== "deleted").map((s) => s.id);
+  const back = seeRows(
+    ok(cantSeePointRows(joined, "g1p2", AT)),
+    ["g1p2"],
+    before,
+  );
+  expect(live(back[1])).toEqual(expect.arrayContaining(live(joined[1])));
+  expect(back[1].shots.map((s) => s.id)).toEqual(
+    joined[1].shots.map((s) => s.id),
+  );
+  expect(live(back[1]).length).toBeGreaterThan(live(before[1]).length);
+});
+
+test("a point whose last stroke was just deleted is not one that can't be seen", () => {
+  const before = seeded();
+  const marked = ok(cantSeePointRows(before, "g1p2", AT));
+  const editing = marked.map((p) =>
+    p.id === "g1p2" ? { ...p, checkedAt: null } : p,
+  );
+  expect(isUnseen(editing[1])).toBe(false);
+  expect(toMatchPoints(editing, before, UNSEEN_POINTS)[1].offVideo).toBe(false);
 });
 
 test("a game nobody can see is all of its points, and asks nothing more", () => {
@@ -205,6 +238,17 @@ test("saved: the point keeps its place on the film, and the game its answer", ()
   expect(isUnseenGame(inGame(reopened, 1))).toBe(true);
   expect(reopened[0].dismissed).toContain(GAME_RIGHT_KEY);
   expect(reopened[0].checkedAt).not.toBeNull();
+
+  // Said right while the point after it goes: the answer is kept.
+  const right = save(
+    ok(winGameRows(before, keyOf(before, 1), "p1", "new", AT)).map((p) =>
+      p.id === "g2p2" ? { ...p, ending: "not_a_point" as const } : p,
+    ),
+  );
+  expect(right.deletePoints).toEqual(["g2p2"]);
+  expect(right.updatePoints.find((p) => p.id === "g1p1")!.patch.flags).toEqual(
+    expect.arrayContaining(["self_edited", "game_settled"]),
+  );
 
   // A point added for the winner is saved as one that can't be seen.
   const added = save(
