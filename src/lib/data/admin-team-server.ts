@@ -46,7 +46,13 @@ import {
 } from "@/lib/data/admin-team-links";
 import type { ProgramUsage } from "@/lib/data/usage-server";
 import { currentBillingMonth } from "@/lib/services/splitstep/config";
-import { readProgramPlanRef } from "@/lib/billing/plan-fields";
+import {
+  pilotHoursOf,
+  readProgramPlanRef,
+  withPilotHours,
+  type PilotHoursEmbed,
+} from "@/lib/billing/plan-fields";
+import { readPilotAdminFacts } from "@/lib/data/school-pilots-server";
 import { allowanceFor } from "@/lib/services/splitstep/allowance";
 import { scopeToAllowance } from "@/lib/services/splitstep/quota";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
@@ -213,6 +219,12 @@ export interface AdminTeamPilot {
    * when it simply runs out on `endsOn`.
    */
   endedAt: string | null;
+  /** The team's own hours a month from January 1, 2027; null means 75. */
+  monthlyHours: number | null;
+  /** Admin only: the last day the vendor covers the team. */
+  freeUntil: string | null;
+  /** Admin only. */
+  note: string;
 }
 
 /**
@@ -489,6 +501,7 @@ interface RawProgram {
   pilot_approved_by: string | null;
   pilot_approved_at: string | null;
   pilot_ended_at: string | null;
+  program_pilot_hours?: PilotHoursEmbed;
 }
 
 interface RawClaim {
@@ -740,7 +753,11 @@ async function readUsage(
   billingMonth: string,
   tier: Pick<
     Workspace,
-    "orgType" | "pilotEligible" | "pilotEndsOn" | "pilotEndedAt"
+    | "orgType"
+    | "pilotEligible"
+    | "pilotEndsOn"
+    | "pilotEndedAt"
+    | "pilotMonthlyHours"
   >,
 ): Promise<ProgramUsage> {
   // The season plan decides the cap and its window from January 1, 2027, so
@@ -883,9 +900,8 @@ async function readPilot(
   viewerId: string,
 ): Promise<AdminTeamPilot> {
   const approvedBy = row.pilot_approved_by;
-
-  let approvedByName: string | null = null;
-  if (approvedBy) {
+  const readApprover = async (): Promise<string | null> => {
+    if (!approvedBy) return null;
     const { data, error } = await admin
       .from("users")
       .select("first_name, last_name")
@@ -903,10 +919,12 @@ async function readPilot(
       first_name: string | null;
       last_name: string | null;
     } | null;
-    approvedByName = user
-      ? rosterDisplayName(user.first_name, user.last_name)
-      : null;
-  }
+    return user ? rosterDisplayName(user.first_name, user.last_name) : null;
+  };
+  const [approvedByName, facts] = await Promise.all([
+    readApprover(),
+    readPilotAdminFacts(admin, [row.id]),
+  ]);
 
   return {
     endsOn: row.pilot_ends_on,
@@ -914,6 +932,9 @@ async function readPilot(
     approvedByName,
     approvedByIsViewer: approvedBy !== null && approvedBy === viewerId,
     endedAt: row.pilot_ended_at,
+    monthlyHours: pilotHoursOf(row.program_pilot_hours),
+    freeUntil: facts.get(row.id)?.freeUntil ?? null,
+    note: facts.get(row.id)?.note ?? "",
   };
 }
 
@@ -1399,11 +1420,14 @@ export const getAdminTeam = cache(
     const viewer = await requireAdminOrNotFound();
     const admin = createAdminClient();
 
-    const { data: programRow, error: programError } = await admin
-      .from("programs")
-      .select(PROGRAM_SELECT)
-      .eq("id", programId)
-      .maybeSingle();
+    const { data: programRow, error: programError } = await withPilotHours(
+      (embed) =>
+        admin
+          .from("programs")
+          .select(`${PROGRAM_SELECT}${embed}`)
+          .eq("id", programId)
+          .maybeSingle(),
+    );
 
     if (programError || !programRow) {
       if (programError) {
@@ -1479,6 +1503,7 @@ export const getAdminTeam = cache(
         pilotEligible,
         pilotEndsOn: row.pilot_ends_on,
         pilotEndedAt: row.pilot_ended_at,
+        pilotMonthlyHours: pilotHoursOf(row.program_pilot_hours),
       }),
       readPilot(admin, row, viewer.id),
       readPlan(programId),

@@ -55,6 +55,8 @@ export interface NoticeProgram {
   ownerUserId: string | null;
   /** `YYYY-MM-DD`, or null when no end date has been set yet. */
   pilotEndsOn: string | null;
+  /** Hours a month from January 1, or null for 75. */
+  pilotMonthlyHours: number | null;
 }
 
 export interface GeneralRecipient {
@@ -66,6 +68,7 @@ export interface PilotRecipient extends GeneralRecipient {
   programId: string;
   programName: string;
   pilotEndsOn: string | null;
+  pilotMonthlyHours: number | null;
 }
 
 export interface NoticeRecipients {
@@ -134,6 +137,7 @@ export function selectNoticeRecipients(input: {
       programId: program.id,
       programName: program.name,
       pilotEndsOn: program.pilotEndsOn,
+      pilotMonthlyHours: program.pilotMonthlyHours,
     });
   };
   for (const id of pilotIds) {

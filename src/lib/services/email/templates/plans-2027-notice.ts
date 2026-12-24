@@ -97,10 +97,13 @@ export interface Plans2027PilotNoticeInput {
   programId: string;
   /** `YYYY-MM-DD` — `programs.pilot_ends_on`. Formatted in UTC. */
   pilotEndsOn: string;
+  /** The team's own hours a month from January 1, 2027; null means 75. */
+  pilotMonthlyHours: number | null;
 }
 
 /**
- * Pilot teams' wording, approved by Cj on 2026-12-23. It leads with what does
+ * Pilot teams' wording, approved by Cj on 2026-12-23; the hours lines name the
+ * team's own figure since school pilots got one each. It leads with what does
  * NOT change for the team and that nothing is asked of the reader, then says
  * the one thing that does change (their personal workspace), so a coach
  * doesn't read about the new plans and think the pilot is over.
@@ -109,7 +112,7 @@ export function plans2027PilotNoticeEmail(
   input: Plans2027PilotNoticeInput,
 ): EmailMessage {
   const content: EmailContent = {
-    preheader: `Nothing changes for ${input.programName}, and there's nothing you need to do.`,
+    preheader: `${input.programName} stays on its pilot, and there's nothing you need to do.`,
     eyebrow: EYEBROW,
     heading: `Your team's pilot continues until ${pilotEnd(input.pilotEndsOn, { month: "long", year: "numeric" })}`,
     body: [
@@ -117,7 +120,7 @@ export function plans2027PilotNoticeEmail(
         { text: "Free beta hours end December 31, but not for " },
         { text: input.programName, strong: true },
         {
-          text: ". Your team can keep analyzing matches as it does today, at no charge. There's nothing you need to do.",
+          text: ". Your team can keep analyzing matches at no charge. There's nothing you need to do.",
         },
       ],
       [
@@ -131,7 +134,7 @@ export function plans2027PilotNoticeEmail(
       { label: "Team", value: input.programName },
       {
         label: "Hours",
-        value: `${getMonthlyCapHours("program")} a month, shared by the team`,
+        value: `${input.pilotMonthlyHours ?? getMonthlyCapHours("program")} a month from January 1, shared by the team`,
       },
       {
         label: "Pilot ends",

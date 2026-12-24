@@ -314,7 +314,7 @@ export function FileHoursNote({
   if (note.kind === "free-match") {
     return (
       <HoursNote
-        lead="Your first match is on us."
+        lead="Your next match is on us."
         rest={`Up to ${formatHoursLong(note.seconds)} of video, with no card or plan.`}
       />
     );

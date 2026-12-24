@@ -58,9 +58,9 @@ export async function answer(): Promise<Outcome> {
   return { ok: true, id: "conference", profileId: "profile" };
 }
 
-export const adminSetPilotEnd = answer;
+export const adminSaveSchoolPilot = answer;
 export const adminEndPilot = answer;
-export const adminSetPilotEligible = answer;
+export const adminRevokePilotPool = answer;
 export const adminUpdateProgramDetails = answer;
 export const adminRemoveProgramCrest = answer;
 export const adminUploadProgramCrest = answer;

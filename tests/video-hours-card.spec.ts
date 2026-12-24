@@ -14,6 +14,7 @@ import {
   type VideoHoursInput,
 } from "../src/lib/billing/video-hours-view";
 import { buildPlanPage } from "../src/lib/billing/plan-page-view";
+import { createLoader } from "./fixtures/vm-modules";
 
 const H = 3600;
 const M = 60;
@@ -193,11 +194,69 @@ test.describe("the free match tile's guards", () => {
   test("offered in the personal workspace only, read past the creator policy", () => {
     const page = read("src/app/dashboard/settings/plan/page.tsx");
     expect(page).toMatch(
-      /context\.active\.kind === "personal" &&\s*plan === "free"[\s\S]{0,120}readFreeMatchOpen\(/,
+      /context\.active\.kind === "personal"\s*\? readFreeMatchOpen\(own\)/,
     );
-    expect(page).toMatch(
-      /async function readFreeMatchOpen[\s\S]{0,200}createAdminClient\(\)/,
+    // Home's card asks the same reader, about the workspace on screen.
+    expect(read("src/app/dashboard/(home)/page.tsx")).toContain(
+      "readFreeMatchOpen(active)",
     );
+  });
+
+  test("open only for a Free account after plans begin, with no live row", async () => {
+    let requests = 0;
+    let answer: { count: number | null; error: unknown } = {
+      count: 0,
+      error: null,
+    };
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      then: (resolveRow: (value: typeof answer) => void) => resolveRow(answer),
+    };
+    const { readFreeMatchOpen } = createLoader({
+      stubs: {
+        "@/lib/supabase/admin": {
+          createAdminClient: () => ({
+            from: () => {
+              requests += 1;
+              return chain;
+            },
+          }),
+        },
+      },
+    }).load("src/lib/data/free-match-server.ts") as {
+      readFreeMatchOpen: (workspace: object, now: Date) => Promise<boolean>;
+    };
+    const free = { id: "u1", kind: "personal", orgType: null, plan: "free" };
+    const january = new Date("2027-01-01T00:00:00Z");
+    const december = new Date("2026-12-31T23:59:59Z");
+
+    expect(await readFreeMatchOpen(free, january)).toBe(true);
+    answer = { count: 1, error: null };
+    expect(await readFreeMatchOpen(free, january)).toBe(false);
+    answer = { count: null, error: { message: "down" } };
+    expect(await readFreeMatchOpen(free, january)).toBe(false);
+
+    // Nobody else costs a request.
+    requests = 0;
+    answer = { count: 0, error: null };
+    for (const [workspace, now] of [
+      [free, december],
+      [{ ...free, unlimitedVideo: true }, january],
+      [
+        {
+          ...free,
+          plan: "player",
+          planPeriodStart: "2026-12-20T00:00:00Z",
+          planPeriodEnd: "2027-01-20T00:00:00Z",
+        },
+        january,
+      ],
+      [{ ...free, kind: "team", orgType: "college" }, january],
+    ] as const) {
+      expect(await readFreeMatchOpen(workspace, now)).toBe(false);
+    }
+    expect(requests).toBe(0);
   });
 
   test("never hides hours the account holds: the hours card stays under it", () => {

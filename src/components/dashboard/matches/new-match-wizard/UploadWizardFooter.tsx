@@ -77,7 +77,7 @@ export function WizardQuotaMeter() {
     return (
       <PlainReadout>
         {selectedSeconds === undefined
-          ? `First match free · Up to ${hoursLeftLabel(quotaFreeMatchSeconds)}`
+          ? `Next match free · Up to ${hoursLeftLabel(quotaFreeMatchSeconds)}`
           : "Covered by your free match"}
       </PlainReadout>
     );
