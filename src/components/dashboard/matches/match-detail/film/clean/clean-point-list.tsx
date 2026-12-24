@@ -96,6 +96,7 @@ import {
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { countsFromFirstPoint, gameKey } from "@/lib/services/labels/score";
 import {
+  isNonPointEnding,
   isMissedResult,
   isServeStroke,
   liveShotsInOrder,
@@ -2443,6 +2444,12 @@ function CleanShotRow({
         // The film's own shot changes in place, as in the list watched: only
         // a shot picked by hand has the wash that travels.
         lit ? WELL_TONE.dark.lit : !picked && WELL_TONE.dark.rest,
+        // A let or a non-point counts for nothing, so its shots step back
+        // with its row. The one in use reads in full: they can all be edited.
+        isNonPointEnding(point.ending) &&
+          !picked &&
+          !lit &&
+          "[&:focus-within>*]:opacity-100 [&:hover>*]:opacity-100 [&>*]:opacity-50 [&>*]:transition-opacity",
       )}
     >
       <button
