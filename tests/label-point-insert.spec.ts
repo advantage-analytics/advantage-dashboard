@@ -652,6 +652,33 @@ function slot(html: string): string {
 }
 
 test.describe("a suggested point on the black rail", () => {
+  test("its No wears N, but not beside the open point's missing shot", () => {
+    const session = unchecked();
+    const shots = session.points.find((p) => p.id === P2)!.shots;
+    const wearsN = (suggestions: LabelSuggestion[]) => {
+      const html = renderConsole({
+        session,
+        video: null,
+        marks: { ...marksOf(), suggestions },
+        initialLayoutMode: "black",
+        initialExpandedPointId: P2,
+        operations: countingOperations().operations,
+        ...SAVES,
+      });
+      return /<kbd[^>]*>N</.test(slot(html));
+    };
+    expect(wearsN([SUGGESTION])).toBe(true);
+    const missing: LabelSuggestion = {
+      kind: "missing_shot",
+      key: "missing_shot:1",
+      pointId: P2,
+      afterShotId: shots[0].id,
+      hitter: "p1",
+      videoTime: null,
+    };
+    expect(wearsN([SUGGESTION, missing])).toBe(false);
+  });
+
   test("a slot between the pair's rows: one question, Yes and No — and a render writes nothing", () => {
     const { called, operations } = countingOperations();
     const html = black(unchecked(), marksOf(), operations);

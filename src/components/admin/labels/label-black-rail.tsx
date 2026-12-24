@@ -1,5 +1,6 @@
 "use client";
 
+import { missingShotAt } from "@/lib/services/labels/review-target";
 import {
   Fragment,
   useCallback,
@@ -872,8 +873,8 @@ export function LabelBlackRail({
   // at the open point, with its lead answer — a tiebreak to make, a point to
   // combine, leftovers to move, a serve order, a court end, a server, then
   // under it a next point to combine, or the short game after it. None while the point's own well has an answer
-  // to take (`acceptedHint`) or a missing-shot slot is armed: those come
-  // first. The row wears the key, and the console calls `run`.
+  // to take (`acceptedHint`) or a missing shot to add (`missingShotAt`, or an
+  // armed slot): those come first. The row wears the key, and the console calls `run`.
   const acceptRow = useMemo((): {
     kind:
       | "fold"
@@ -899,6 +900,8 @@ export function LabelBlackRail({
     ) {
       return null;
     }
+    // Nor beside the "Missing?" row N would dismiss: one row asks at a time.
+    if (marks && missingShotAt(point, marks, selectedShotId)) return null;
     const fold = foldBefore.get(id);
     const makeTiebreak = operations?.onFoldTiebreak;
     if (fold && makeTiebreak) {
