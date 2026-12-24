@@ -269,12 +269,21 @@ export const RAISED =
   "z-10 shadow-[var(--shadow-card-emphasis)] motion-safe:-translate-y-0.5";
 
 /** The button that covers a card. What else can be pressed sits above it. */
-export function OpenCard({ label, busy }: { label: string; busy?: boolean }) {
+export function OpenCard({
+  label,
+  busy,
+  expanded,
+}: {
+  label: string;
+  busy?: boolean;
+  expanded?: boolean;
+}) {
   return (
     <button
       type="button"
       aria-label={label}
       aria-busy={busy}
+      aria-expanded={expanded}
       disabled={busy}
       className="absolute inset-0 cursor-pointer rounded-[var(--radius-element)] disabled:cursor-default"
     />
@@ -294,6 +303,8 @@ export function AdminCard({
   justChecked = false,
   assigning = false,
   selected = false,
+  inside,
+  beside,
 }: {
   row: StateRow;
   /** Draw the hover state: the ⋯ that holds Remove from To do. */
@@ -306,6 +317,10 @@ export function AdminCard({
   assigning?: boolean;
   /** Its match is open beside the board. */
   selected?: boolean;
+  /** Opened in place: what the card shows once clicked, for its bar. */
+  inside?: React.ReactNode;
+  /** Opened in a small card next to it. */
+  beside?: React.ReactNode;
 }) {
   const lane = laneOf(row);
   const { state, detail } = stateOf(row);
@@ -341,6 +356,7 @@ export function AdminCard({
       <OpenCard
         label={`Open ${row.player1Name} vs ${row.player2Name}`}
         busy={opening}
+        expanded={inside || beside ? true : undefined}
       />
       <div className="flex flex-col px-3">
         <span className={cn(ROW_GRID, "h-[40px] w-full")}>
@@ -376,7 +392,10 @@ export function AdminCard({
             </span>
           ) : (
             <ChevronRight
-              className="size-[13px] shrink-0 text-[var(--ink-300)] transition-colors duration-200 group-hover:text-[var(--ink-700)]"
+              className={cn(
+                "size-[13px] shrink-0 text-[var(--ink-300)] transition-[color,rotate] duration-200 group-hover:text-[var(--ink-700)]",
+                inside && "rotate-90 text-[var(--ink-700)]",
+              )}
               strokeWidth={1.5}
               aria-hidden="true"
             />
@@ -384,7 +403,7 @@ export function AdminCard({
         </span>
       </div>
 
-      {row.flags && "total" in row.flags ? (
+      {!inside && row.flags && "total" in row.flags ? (
         <div className="px-3 pt-2.5">
           <Bar resolved={row.flags.resolved} total={row.flags.total} />
         </div>
@@ -430,6 +449,12 @@ export function AdminCard({
           {row.sentBack.note}
         </p>
       ) : null}
+      {inside ? <div className="px-3 pt-3 pb-0.5">{inside}</div> : null}
+      {beside ? (
+        <div className="absolute top-0 left-[calc(100%+12px)] z-20 w-[352px] cursor-default rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] p-4 shadow-[var(--shadow-dropdown)]">
+          {beside}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -441,6 +466,8 @@ export function ProposedAdminLanes({
   assigning,
   swap = {},
   open,
+  inside,
+  beside,
   scrolled = 0,
 }: {
   /** The `jobId` of the card whose Assign menu is open. */
@@ -449,6 +476,9 @@ export function ProposedAdminLanes({
   swap?: Record<string, StateRow>;
   /** The `jobId` of the card whose match is open beside the board. */
   open?: string;
+  /** What that card shows once opened: in place, or in a card next to it. */
+  inside?: React.ReactNode;
+  beside?: React.ReactNode;
   /** How far the lanes are scrolled sideways, in px. */
   scrolled?: number;
 }) {
@@ -487,6 +517,8 @@ export function ProposedAdminLanes({
                   row={swap[row.jobId] ?? row}
                   assigning={row.jobId === assigning}
                   selected={row.jobId === open}
+                  inside={row.jobId === open ? inside : undefined}
+                  beside={row.jobId === open ? beside : undefined}
                 />
               ))}
             </div>

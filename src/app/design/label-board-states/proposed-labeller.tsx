@@ -60,15 +60,18 @@ function mineWords(row: MineRow): {
 export function MineCard({
   row,
   panel = false,
+  games,
 }: {
   row: MineRow;
+  /** Its games in place of the bar. The card then has nothing left to open. */
+  games?: React.ReactNode;
   /** The match is open beside the board, which has the button then. */
   panel?: boolean;
 }) {
   const { state, detail, button } = mineWords(row);
   return (
     <article data-raise="" className={cn(CARD, RAISE, panel && RAISED)}>
-      <OpenCard label="Open your match" />
+      {games ? null : <OpenCard label="Open your match" />}
       <div className={cn(ROW_GRID, "h-[44px]")}>
         <Hours seconds={row.videoSeconds} />
         <UrgencyMark level={row.urgency} />
@@ -80,7 +83,9 @@ export function MineCard({
         </span>
       </div>
       <div className="flex flex-col gap-2 text-[12px] text-[var(--ink-600)] tabular-nums">
-        {row.flags && "total" in row.flags ? (
+        {games ? (
+          <div className="pb-1">{games}</div>
+        ) : row.flags && "total" in row.flags ? (
           <Bar resolved={row.flags.resolved} total={row.flags.total} />
         ) : null}
         <span>
@@ -96,7 +101,14 @@ export function MineCard({
       {panel ? null : (
         <Link
           href="#"
-          className={cn(advButton("primary", "md"), "relative w-full gap-1")}
+          className={cn(
+            advButton("primary", "md"),
+            "w-full gap-1",
+            // With no panel to open, the whole card is this button.
+            games
+              ? "static after:absolute after:inset-0 after:content-['']"
+              : "relative",
+          )}
         >
           {button}
           <ChevronRight
@@ -237,6 +249,7 @@ export function ProposedLabeller({
   justPublished = false,
   refusal = false,
   panel = false,
+  games,
   scrolled = 0,
 }: {
   held: MineRow | null;
@@ -244,6 +257,8 @@ export function ProposedLabeller({
   refusal?: boolean;
   /** A match is open beside the board. */
   panel?: boolean;
+  /** The held match's games, drawn on its card. */
+  games?: React.ReactNode;
   /** How far the lanes are scrolled sideways, in px. */
   scrolled?: number;
 }) {
@@ -294,7 +309,7 @@ export function ProposedLabeller({
           >
             <div className="flex flex-col gap-1">
               {held ? (
-                <MineCard row={held} panel={panel} />
+                <MineCard row={held} panel={panel} games={games} />
               ) : (
                 <LaneEmpty>Your match appears here once you claim.</LaneEmpty>
               )}

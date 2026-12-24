@@ -39,7 +39,9 @@ import {
   type OverviewState,
 } from "./proposed-overview";
 import {
+  LabellerOverviewCard,
   LabellerOverviewDrawer,
+  OverviewCard,
   OverviewDrawer,
   OverviewInFullScreen,
   OverviewOneScreen,
@@ -369,6 +371,21 @@ const SCENES: Record<string, () => ReactNode> = {
       () => (
         <LabelFrame>
           <LabellerOverviewDrawer state={state} />
+        </LabelFrame>
+      ),
+    ]),
+  ),
+  "overview-working-g-e": () => <OverviewCard state="working" where="inside" />,
+  "overview-published-g-e": () => (
+    <OverviewCard state="published" where="inside" />
+  ),
+  "overview-working-h-e": () => <OverviewCard state="working" where="beside" />,
+  ...Object.fromEntries(
+    (["working", "ready", "sentBack"] as const).map((state) => [
+      `overview-labeller-${state}-g-e`,
+      () => (
+        <LabelFrame>
+          <LabellerOverviewCard state={state} />
         </LabelFrame>
       ),
     ]),

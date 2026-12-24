@@ -781,6 +781,95 @@ export function LabellerOverviewDrawer({ state }: { state: LabellerPanel }) {
   );
 }
 
+// ── G and H: no drawer ─────────────────────────────────────────────────────
+
+/**
+ * What the drawer held that the card does not: which games, and the ways on.
+ * The film, the labeller, the due time and the upload are already on the card
+ * or on the labelling screen, so they go.
+ */
+function Opened({ r }: { r: Reading }) {
+  if (r.state === "published") {
+    return (
+      <div className="flex items-center justify-between gap-3 border-t border-[var(--border-hairline)] pt-2.5 text-[12px] whitespace-nowrap">
+        <span className="text-[var(--ink-600)] tabular-nums">
+          {r.live.changed} of {r.live.points} points changed
+        </span>
+        <span className="relative flex gap-4">
+          <button type="button" className={cn(LINK, "text-[12px]")}>
+            View labelling
+          </button>
+          <button type="button" className={cn(LINK, "text-[12px]")}>
+            Match report
+          </button>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <GameStrip r={r} />
+      <p className="text-[12px] text-[var(--ink-600)]">{offText(r)}</p>
+      <div className="flex items-center gap-2 pt-1">
+        <button
+          type="button"
+          className={cn(LINK, "relative mr-auto text-[12px]")}
+        >
+          Match report
+        </button>
+        <button
+          type="button"
+          className={cn(advButton("outline", "sm"), "relative")}
+        >
+          Publish
+        </button>
+        <button
+          type="button"
+          className={cn(advButton("primary", "sm"), "relative")}
+        >
+          Open labelling
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Proposed G: the card opens in place. Proposed H: in a small card by it. */
+export function OverviewCard({
+  state,
+  where,
+}: {
+  state: OverviewState;
+  where: "inside" | "beside";
+}) {
+  const [r] = useState(() => read(state, "admin"));
+  const row = {
+    ...OPEN_ROW[state === "published" ? "published" : "working"],
+    player1Name: r.names.p1,
+  };
+  return (
+    <AdminPage className="gap-8">
+      <ProposedAdminLanes
+        swap={{ [row.jobId]: row }}
+        open={row.jobId}
+        {...{ [where]: <Opened r={r} /> }}
+      />
+    </AdminPage>
+  );
+}
+
+/** Proposed G for a labeller: the games sit on their card, nothing opens. */
+export function LabellerOverviewCard({
+  state,
+}: {
+  state: "working" | "ready" | "sentBack";
+}) {
+  const [r] = useState(() =>
+    read(state === "sentBack" ? "working" : state, "labeller"),
+  );
+  return <ProposedLabeller held={HELD[state]} games={<GameStrip r={r} />} />;
+}
+
 // ── F: straight in ─────────────────────────────────────────────────────────
 
 /** Proposed F: no overview. The match opens on the work, its details in a menu. */
