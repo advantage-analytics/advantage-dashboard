@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import {
   dayLabel,
   timeLabel,
@@ -146,12 +147,12 @@ export function MatchPeekDrawer({
             Open report
           </Link>
           {row.labelHref && (
-            <Link
+            <IntentLink
               href={row.labelHref}
               className="text-[13px] text-[var(--ink-700)] transition-colors duration-200 hover:text-[var(--ink-900)]"
             >
               Open in Labels
-            </Link>
+            </IntentLink>
           )}
         </div>
       }

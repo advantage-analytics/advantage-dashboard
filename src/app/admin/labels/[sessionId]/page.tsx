@@ -1,6 +1,7 @@
 import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { AdminBackLink } from "@/components/admin/admin-back-link";
 import { AdminPage } from "@/components/admin/admin-page";
 import { LabelSessionConsole } from "@/components/admin/labels/label-session-console";
@@ -193,12 +194,12 @@ export default async function AdminLabelSessionPage({
             {session.kind === "practice" ? (
               <PracticeKeyLink sessionId={session.id} />
             ) : session.status === "complete" ? (
-              <Link
+              <IntentLink
                 href={`/admin/labels/${session.id}/practice`}
                 className={HEADER_LINK}
               >
                 Practice copies
-              </Link>
+              </IntentLink>
             ) : null}
             {/* The player's report, read-only in the admin chrome: what the
                 labels published, or what the analysis shows until they do. */}
@@ -224,8 +225,11 @@ async function PracticeKeyLink({ sessionId }: { sessionId: string }) {
   const sourceId = await readPracticeSourceId(sessionId);
   if (!sourceId) return null;
   return (
-    <Link href={`/admin/labels/${sourceId}/practice`} className={HEADER_LINK}>
+    <IntentLink
+      href={`/admin/labels/${sourceId}/practice`}
+      className={HEADER_LINK}
+    >
       Practice grades
-    </Link>
+    </IntentLink>
   );
 }

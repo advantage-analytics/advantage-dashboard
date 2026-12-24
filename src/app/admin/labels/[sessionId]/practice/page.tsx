@@ -1,6 +1,6 @@
 import { cache } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { AdminPage } from "@/components/admin/admin-page";
 import { CreatePracticeCopies } from "@/components/admin/labels-practice/create-practice-copies";
 import { PracticeGrades } from "@/components/admin/labels-practice/practice-grades";
@@ -67,12 +67,12 @@ export default async function PracticeCopiesPage({
         <h1 className="text-display">Practice copies</h1>
         <p className="text-body-sm mt-[9px]">
           {key.player1Name} v {key.player2Name}. This session is the answer key.{" "}
-          <Link
+          <IntentLink
             href={`/admin/labels/${key.id}`}
             className="font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
           >
             Open the key
-          </Link>
+          </IntentLink>
         </p>
       </div>
 
