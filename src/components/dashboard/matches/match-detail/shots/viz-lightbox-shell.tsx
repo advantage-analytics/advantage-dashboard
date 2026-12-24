@@ -59,6 +59,7 @@ import {
   LightboxCourt,
   framingCut,
   markAnchor,
+  markEnds,
   marksDrawn,
   pairContactPoint,
   type CourtOutline,
@@ -626,10 +627,7 @@ export function VizLightboxShell({
   const markPlaces = useMemo(
     () =>
       courtDots
-        .flatMap((dot) => [
-          markAnchor(cut, ends, dot),
-          pairContactPoint(cut, dot, ends),
-        ])
+        .flatMap((dot) => Object.values(markEnds(cut, ends, dot)))
         .filter((place) => place !== null),
     [courtDots, cut, ends],
   );

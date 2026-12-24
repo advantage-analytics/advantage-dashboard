@@ -142,7 +142,7 @@ function limitPan(
     next.z >= prev.z
       ? 1
       : clamp((next.z - limits.minZ) / (prev.z - limits.minZ), 0, 1);
-  return {
+  const held = {
     z: next.z,
     px: limitAxis(
       next.px,
@@ -165,6 +165,11 @@ function limitPan(
       keep,
     ),
   };
+  // A court held against an end stays the same object, so React skips the
+  // render for a drag or wheel that moved nothing.
+  return held.z === prev.z && held.px === prev.px && held.py === prev.py
+    ? prev
+    : held;
 }
 
 /**

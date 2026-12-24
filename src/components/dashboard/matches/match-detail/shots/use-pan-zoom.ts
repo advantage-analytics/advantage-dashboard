@@ -243,10 +243,10 @@ export function usePanZoom(
       setT(viewerFullCourtTransform(stage));
     } else {
       // A stage that grew has a higher floor: never left further out than it.
-      const z = Math.max(t.z, viewerPanLimits(cut, stage).minZ);
+      const z = Math.max(t.z, limits.minZ);
       setT(centreOn(stageCentreArtPoint(t, seeded.stage), z, ART, stage));
     }
-  }, [cut, chartCut, stage, cancelGlide]);
+  }, [cut, chartCut, stage, limits.minZ, cancelGlide]);
 
   const fit = useCallback(() => {
     if (locked || stage.w === 0 || stage.h === 0) return;

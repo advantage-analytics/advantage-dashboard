@@ -277,7 +277,7 @@ test("the segment readout: won and the card's average, or the share of errors", 
       {
         name: "Average",
         detail: `${wonAll} of ${serve.count}`,
-        value: `${serve.averagePct}%`,
+        value: `${Math.round((wonAll / serve.count) * 100)}%`,
         muted: true,
       },
     ],
@@ -318,7 +318,6 @@ test("the segment readout: won and the card's average, or the share of errors", 
     [],
   );
   expect(errors.segments.map((s) => s.key)).toEqual(["net", "wide"]);
-  expect(errors.averagePct).toBeNull();
   expect(
     wallSegmentReadout("errors", errors, errors.segments[0], "Rivera"),
   ).toEqual({

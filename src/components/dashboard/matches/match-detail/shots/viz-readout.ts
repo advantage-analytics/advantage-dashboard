@@ -392,7 +392,7 @@ export function rowReadout({
   part: number;
   whole: number;
   pct: number | null;
-  /** A share of the group's marks, rather than a rate won. */
+  /** A share of the group's marks, rather than a rate won — no average. */
   share?: boolean;
   average?: { name: string; won: number; count: number } | null;
 }): RowReadout {
@@ -406,7 +406,7 @@ export function rowReadout({
       value: pct === null ? "—" : `${pct}%`,
     },
   ];
-  if (average !== null && average.count > 0)
+  if (!share && average !== null && average.count > 0)
     rows.push({
       name: average.name,
       detail: `${average.won} of ${average.count}`,
@@ -450,16 +450,12 @@ export function statRowTooltip(
       whole: row.share ? group.count : row.count,
       pct: row.winPct,
       share: row.share,
-      average: row.share
-        ? null
-        : {
-            name:
-              cut === "serve" && group.label
-                ? `${group.label} average`
-                : "Average",
-            won: group.won,
-            count: group.count,
-          },
+      average: {
+        name:
+          cut === "serve" && group.label ? `${group.label} average` : "Average",
+        won: group.won,
+        count: group.count,
+      },
     }),
     hint: pressed ? "Click to show all again" : `Click to keep ${kept}`,
   };

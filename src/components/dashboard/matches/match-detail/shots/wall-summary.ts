@@ -98,9 +98,8 @@ export interface WallSummary {
    *  (`notDrawn === total > 0`): no wing is known, so the card draws no bar
    *  and no wing keys rather than three zeroes. */
   segments: WallSegment[];
-  /** Won of every segment together, rounded — the readout's "Average N%".
-   *  `null` on the errors card and when nothing landed in. */
-  averagePct: number | null;
+  /** Won of every segment together — the readout's average. */
+  won: number;
   /** The approaches card's points with no placement: counted in `total`,
    *  in no segment, drawn nowhere. `0` on every other card. */
   notDrawn: number;
@@ -219,7 +218,7 @@ export function wallSummaryFor(
       keyLead: `Won ${wonAll} of ${total}`,
       share: false,
       segments: noWings ? [] : segments,
-      averagePct: pct(drawnWon, drawnCount),
+      won: drawnWon,
       notDrawn,
       countNote: notDrawnNote(notDrawn),
       handNote: handAssumed ? HAND_ASSUMED_NOTE : null,
@@ -276,7 +275,7 @@ export function wallSummaryFor(
     keyLead,
     share,
     segments,
-    averagePct: share ? null : pct(won, count),
+    won,
     notDrawn: 0,
     countNote: null,
     handNote: null,
@@ -299,13 +298,7 @@ export function wallSegmentReadout(
     whole: summary.share ? summary.count : segment.count,
     pct: segment.pct,
     share: summary.share,
-    average: summary.share
-      ? null
-      : {
-          name: "Average",
-          won: summary.segments.reduce((n, s) => n + s.won, 0),
-          count: summary.count,
-        },
+    average: { name: "Average", won: summary.won, count: summary.count },
   });
 }
 
@@ -333,8 +326,7 @@ export function lightboxCountLine(
     if (summary.share) return summary.countLabel;
     // Nothing landed in: no "0 of those 0 won" to say.
     if (summary.count === 0) return summary.countLabel;
-    const won = summary.segments.reduce((n, s) => n + s.won, 0);
-    return `${summary.countLabel}, ${won} of those ${summary.count} won`;
+    return `${summary.countLabel}, ${summary.won} of those ${summary.count} won`;
   }
   // Approaches has no Depth group: its KPI holds the won count, over every
   // approach shown, drawn or not.
