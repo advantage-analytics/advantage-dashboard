@@ -6,7 +6,7 @@ import {
   type VendorCalls,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-checks";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
-import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/clean-rail";
+import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/next-call";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
 import { pt } from "./fixtures/film-point";

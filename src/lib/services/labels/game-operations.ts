@@ -31,7 +31,10 @@ import {
 import { livePointStatusAfter, type LivePointStatus } from "./edit";
 import type { LabelGame } from "./operations";
 import {
+  planPlayerFlip,
   planPlayerSwap,
+  rowsContradictServer,
+  type PlayerSwap,
   type ShotSwapWrite,
   type SwapShot,
 } from "./player-swap";
@@ -168,18 +171,25 @@ export function rotateServers(
  * and its strokes come back flipped in `shots`. Each status comes from
  * `labelPointStatusAfterChange` against the point's seed, over the whole
  * change.
+ *
+ * `restore` (game-end-fix.ts): a point that already has the server but is hit
+ * the other way round is switched too. Its winner goes with its strokes
+ * unless it is already the analysis's.
  */
 export function planGameServer(
   points: readonly GameServerPoint[],
   game: LabelGame,
   server: LabelSide,
+  { restore = false }: { restore?: boolean } = {},
 ): PlannedGameWrites {
   const live = livePointsOfGame(points, game);
   if (live.length === 0) return { error: "That game has no live points." };
   const servers = rotateServers(live, gameTypeOf(live), server);
   const shots: ShotSwapWrite[] = [];
   const writes = live.map((point, i): GamePointWrite => {
-    const swap = planPlayerSwap(point, servers[i]);
+    const swap =
+      planPlayerSwap(point, servers[i]) ??
+      (restore && point.server === servers[i] ? planRestore(point) : null);
     if (swap) shots.push(...swap.shots);
     return {
       id: point.id,
@@ -194,6 +204,19 @@ export function planGameServer(
     };
   });
   return { ok: true, writes, shots };
+}
+
+/** The switch back of a point whose strokes contradict the server it has. */
+function planRestore(point: GameServerPoint): PlayerSwap | null {
+  if (!rowsContradictServer(point)) return null;
+  const flipped = planPlayerFlip(point);
+  if (point.winner === null || point.winner !== point.seed?.winner) {
+    return flipped;
+  }
+  return {
+    ...flipped,
+    point: { winner: point.winner, ended_by: point.endedBy },
+  };
 }
 
 /**

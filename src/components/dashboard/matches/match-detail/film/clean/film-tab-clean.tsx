@@ -6,7 +6,7 @@ import { useMatchData } from "@/components/dashboard/matches/match-data-provider
 
 import { FilmRoom, type FilmRoomProps } from "../film-tab";
 import { CleanBar } from "./clean-bar";
-import type { VendorCalls } from "./clean-checks";
+import type { VendorBalls } from "./clean-checks";
 import { CleanCourtOverlay } from "./clean-court-overlay";
 import { cleanCallOf } from "./clean-edits";
 import { cleanGuide, nextAfterCheck } from "./clean-flags";
@@ -47,13 +47,13 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
   // The vendor's own ball calls, read once the room opens: cleaning's checks
   // on how a point ended ask for them.
   const [roomIsOpen, setRoomIsOpen] = useState(false);
-  const [vendorCalls, setVendorCalls] = useState<VendorCalls>();
+  const [vendorBalls, setVendorBalls] = useState<VendorBalls>();
   useEffect(() => {
-    if (!roomIsOpen || !loadCalls || vendorCalls) return;
+    if (!roomIsOpen || !loadCalls || vendorBalls) return;
     let gone = false;
     loadCalls(match.id).then(
-      (calls) => {
-        if (!gone) setVendorCalls(calls);
+      (balls) => {
+        if (!gone) setVendorBalls(balls);
       },
       // Offline or refused: the other checks still run.
       () => {},
@@ -61,12 +61,13 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
     return () => {
       gone = true;
     };
-  }, [roomIsOpen, loadCalls, vendorCalls, match.id]);
+  }, [roomIsOpen, loadCalls, vendorBalls, match.id]);
   const session = useCleanSession(
     points,
     match.adScoring ?? null,
     match.id,
-    vendorCalls,
+    vendorBalls?.calls,
+    vendorBalls?.netHeights,
   );
   const kit: CleanKit = { session, ui: CLEAN_UI, onRoomOpen: setRoomIsOpen };
   return <FilmRoom {...props} cleanKit={kit} />;

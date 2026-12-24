@@ -132,15 +132,6 @@ export function orderedShotTags(list: readonly unknown[]): LabelShotTag[] {
   return LABEL_SHOT_TAGS.filter((tag) => list.includes(tag));
 }
 
-/** `tags` with `tag` added, or taken away when it is there, in vocabulary order. */
-export function toggledShotTags(
-  tags: readonly LabelShotTag[],
-  tag: LabelShotTag,
-): LabelShotTag[] {
-  const on = tags.includes(tag);
-  return LABEL_SHOT_TAGS.filter((t) => (t === tag ? !on : tags.includes(t)));
-}
-
 export function isLabelSpin(value: unknown): value is LabelSpin {
   return (
     typeof value === "string" &&

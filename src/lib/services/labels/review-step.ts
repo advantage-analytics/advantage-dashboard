@@ -189,7 +189,9 @@ export function reviewItemThenLabel(item: ReviewItem): string {
     case 3:
       return has("first_serve_fault_alone")
         ? "say how the serve ended"
-        : "check the serves";
+        : has("let_or_fault")
+          ? "say whether the serve was a let or a fault"
+          : "check the serves";
     case 4:
       return has("last_landing_missing", "last_shot_unresolved") &&
         !has(

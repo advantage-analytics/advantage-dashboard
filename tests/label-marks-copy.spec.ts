@@ -48,6 +48,13 @@ function mark<C extends LabelMarkCode>(
 const SAMPLES: { [C in LabelMarkCode]: LabelMarkParams[C] } = {
   winner_disputed: { scoreWinner: "p2", lastStrokeWinner: "p1" },
   last_call_overruled: { vendorCall: "net", eventId: 7 },
+  let_or_fault: {
+    shotId: "s-serve",
+    side: "deuce",
+    gap: 9,
+    likely: "let",
+    why: "low",
+  },
   last_ball_against_game: { shotId: "s9", call: "out", gameWinner: "p1" },
   last_shot_untracked: { eventId: 7 },
   net_by_trajectory: {},
@@ -132,6 +139,7 @@ test.describe("mark copy", () => {
 
   test("the labels are the board's", () => {
     expect(MARK_LABEL).toEqual({
+      let_or_fault: "Let or fault?",
       winner_disputed: "Check the ending",
       winner_to_error_by_bounce: "Winner or error?",
       ending_suspect_line: "Close to the line",
@@ -188,34 +196,34 @@ test.describe("mark copy", () => {
 
   test("hover lines are the board's, with the players' names", () => {
     expect(markHover(sample("winner_disputed"), names)).toBe(
-      "The score says Goodman won, but the vendor’s last shot says Ace did. The ending is wrong more often than the winner.",
+      "The score says Goodman won, but the last shot says Ace. The ending is wrong more often than the winner.",
     );
     expect(markHover(sample("same_player_consecutive"), names)).toBe(
-      "Ace hit twice in a row. A shot in between was probably missed.",
+      "Ace hit twice in a row. A shot between is probably missing.",
     );
     expect(markHover(sample("phantom_strokes_dropped"), names)).toBe(
-      "Goodman swung at a serve that had already faulted. That swing isn’t part of the point, so it was removed.",
+      "Goodman swung at a serve that had already faulted, so the swing was removed.",
     );
     expect(markHover(sample("out_ball_rally_continued"), names)).toBe(
-      "The vendor called this ball out, but Ace played the next shot, so it’s stored as in.",
+      "Called out, but Ace played the next shot, so it’s stored as in.",
     );
     expect(markHover(sample("serve_fault"), names)).toBe(
-      "The vendor called the first serve out, but the returner hit it back and there was no second serve. It may be a fault the returner played anyway.",
+      "Called out, but the returner hit it back and no second serve followed. It may be a fault.",
     );
     expect(markHover(sample("second_serve_called_out"), names)).toBe(
-      "The vendor called the second serve out, but the returner hit it back, so it’s stored as in. Check whether it was a double fault.",
+      "Called out, but the returner hit it back. Check for a double fault.",
     );
     expect(markHover(sample("winner_to_error_by_bounce"), names)).toBe(
-      "The vendor’s tracking had the ball before this winner landing out. The point may be an error by Ace instead.",
+      "The ball before this winner was tracked landing out. It may be an error by Ace.",
     );
     expect(markHover(sample("service_court_repeat"), names)).toBe(
-      "Served from the deuce side two points running. A point may be missing, or this one was replayed.",
+      "Served from the deuce side two points running. A point may be missing or replayed.",
     );
     expect(markHover(sample("score_side_mismatch"), names)).toBe(
-      "At 0–15 the serve should come from the ad side. This one came from the deuce side.",
+      "At 0–15 the serve comes from the ad side. This one came from the deuce side.",
     );
     expect(markHover(sample("ending_stale"), names)).toBe(
-      "The shots add up to an error by Goodman, not the ending this point has. Check the clip: change it, or leave it if the shots are what's wrong.",
+      "The shots add up to an error by Goodman. Change the ending, or dismiss if the shots are wrong.",
     );
     expect(
       markHover(
@@ -223,25 +231,25 @@ test.describe("mark copy", () => {
         names,
       ),
     ).toBe(
-      "The shots add up to an ace, not the ending this point has. Check the clip: change it, or leave it if the shots are what's wrong.",
+      "The shots add up to an ace. Change the ending, or dismiss if the shots are wrong.",
     );
     expect(markHover(sample("second_serve_as_first"), names)).toBe(
       "Follows a faulted serve, so it is the second serve.",
     );
     expect(markHover(sample("shot_after_point_end"), names)).toBe(
-      "This shot reads as out, yet one more stroke follows it. If the point ended here, answer yes to mark it out and remove that stroke, or split it into its own point. If the call is wrong, fix the landing or dismiss this.",
+      "This shot reads as out, but one more follows. Remove it, split it into a new point, or fix the landing.",
     );
     expect(markHover(sample("last_landing_missing"), names)).toBe(
       "Place the last bounce to settle Out, Net or In.",
     );
     expect(markHover(sample("last_shot_unresolved"), names)).toBe(
-      "The last shot has no landing and no result, so the point’s ending is unknown.",
+      "The last shot has no landing and no result, so the ending is unknown.",
     );
     expect(markHover(sample("serve_after_serve_in"), names)).toBe(
       "A let that was played, or two points in one rally.",
     );
     expect(markHover(sample("serve_by_receiver"), names)).toBe(
-      `${names.p1} is typed as hitting a serve, but ${names.p2} is serving this point. If it is a rally shot, retype it: mid-rally it is most often an overhead. If the serve is ${names.p2}’s, change who hit it. If ${names.p1} did serve, change the server.`,
+      `Marked as a serve by ${names.p1}, but ${names.p2} serves this point. Fix the stroke, who hit it, or the server.`,
     );
   });
 

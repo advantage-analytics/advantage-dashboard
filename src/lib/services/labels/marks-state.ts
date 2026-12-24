@@ -33,6 +33,7 @@ import {
 } from "./marks";
 import {
   lastCallQuestion,
+  MARK_LABEL,
   placementQuestion,
   markHover,
   markLabel,
@@ -294,7 +295,8 @@ export function markState(
   // settled it.
   if (
     mark.code === "first_serve_fault_alone" ||
-    mark.code === "serve_by_receiver"
+    mark.code === "serve_by_receiver" ||
+    mark.code === "let_or_fault"
   ) {
     return checked ? "checked-as-is" : "open";
   }
@@ -509,7 +511,7 @@ function calledMissPlayedOn(live: readonly LabelShot[]): number {
 }
 
 /** A stroke with no landing placed, the labeller not having called it unclear. */
-function landingMissingOn(shot: LabelShot): boolean {
+export function landingMissingOn(shot: LabelShot): boolean {
   if (shot.landingX !== null && shot.landingY !== null) return false;
   return !shot.unclear.some((f) => f === "landing_x" || f === "landing_y");
 }
@@ -1671,6 +1673,7 @@ export const REVIEW_ITEMS: readonly ReviewItemDef[] = [
     id: 3,
     question: REVIEW_ITEM_QUESTION[3],
     codes: [
+      "let_or_fault",
       "second_serve_as_first",
       "first_serve_after_let",
       "hit_before_serve",
@@ -1882,6 +1885,7 @@ function reviewItemTone(
     case 3:
       // Two points in one is a point missing from the score.
       return has(
+        "let_or_fault",
         "second_serve_called_out",
         "first_serve_fault_alone",
         "serve_by_receiver",
@@ -2035,6 +2039,13 @@ export function foldReviewItems(
 export function reviewItemQuestion(
   item: Pick<ReviewItem, "id" | "question" | "members">,
 ): string {
+  if (item.id === 3) {
+    // Its own words while it is the one thing asked about the serves.
+    const open = item.members.filter((member) => member.state === "open");
+    if (open.length > 0 && open.every((m) => m.mark.code === "let_or_fault")) {
+      return MARK_LABEL.let_or_fault;
+    }
+  }
   if (item.id === 4) {
     for (const { mark } of item.members) {
       if (mark.code === "last_call_overruled") {

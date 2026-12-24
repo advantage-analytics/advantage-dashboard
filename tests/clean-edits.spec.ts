@@ -312,6 +312,8 @@ test.describe("the court's click: the hit on the hitter's half, the landing acro
     expect(courtClickEnd(true, true, true, "landing")).toBe("landing");
     // Nobody placed: what the room asked for.
     expect(courtClickEnd(true, null, false, "contact")).toBe("contact");
+    // And Shift the other of the two.
+    expect(courtClickEnd(true, null, true, "contact")).toBe("landing");
   });
 });
 

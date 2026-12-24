@@ -68,6 +68,7 @@ export function memberShotId(
   switch (mark.code) {
     case "same_player_consecutive":
       return openMissingShot(point, marks)?.afterShotId ?? null;
+    case "let_or_fault":
     case "shot_after_point_end":
     case "second_serve_as_first":
     case "first_serve_after_let":
@@ -170,6 +171,7 @@ function memberTarget(
   const last = live.at(-1)?.id ?? null;
   switch (mark.code) {
     case "same_player_consecutive":
+    case "let_or_fault":
     case "shot_after_point_end":
     case "serve_after_serve_in":
     case "serves_from_both_sides":

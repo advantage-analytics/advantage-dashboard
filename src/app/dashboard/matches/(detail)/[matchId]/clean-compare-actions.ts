@@ -8,11 +8,12 @@ import { requireAdmin } from "@/lib/services/programs/admin-guard";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
+  VendorBalls,
   VendorCall,
   VendorCalls,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-checks";
 import {
-  readVendorCalls,
+  readVendorBalls,
   vendorCall,
 } from "@/lib/services/labels/vendor-calls";
 
@@ -35,10 +36,11 @@ export type CleanCompareResult =
  * Off the job's stored results file, matched by contact time. Reads only, and
  * empty where there is no file: the checks that need it stay quiet.
  */
-export async function loadVendorCalls(matchId: string): Promise<VendorCalls> {
-  if (typeof matchId !== "string") return {};
-  if (!(await requireMatchChecker(matchId))) return {};
-  return readVendorCalls(createAdminClient(), matchId);
+export async function loadVendorCalls(matchId: string): Promise<VendorBalls> {
+  const none = { calls: {}, netHeights: {} };
+  if (typeof matchId !== "string") return none;
+  if (!(await requireMatchChecker(matchId))) return none;
+  return readVendorBalls(createAdminClient(), matchId);
 }
 
 /**

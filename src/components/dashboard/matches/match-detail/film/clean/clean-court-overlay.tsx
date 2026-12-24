@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { cn } from "@/lib/utils";
 import type { MatchShot } from "@/lib/data/match-points-server";
@@ -20,7 +20,12 @@ import {
   keepDepth,
   markDistance,
 } from "./clean-court-drag";
-import { cleanCallOf, courtClickEnd, type CourtPoint } from "./clean-edits";
+import {
+  cleanCallOf,
+  courtClickEnd,
+  otherEnd,
+  type CourtPoint,
+} from "./clean-edits";
 
 /**
  * Clean match (prototype): the court card's overlay in clean mode, drawn to
@@ -33,7 +38,10 @@ import { cleanCallOf, courtClickEnd, type CourtPoint } from "./clean-edits";
  *
  * Click empty court on the hitter's own half = where the shot was hit; on
  * the other half = where it landed (`courtClickEnd`), and the pointer shows
- * which before the click. Shift asks for the other one. The ring and the dot
+ * which before the click. Holding Shift asks for the other one, and what the
+ * pointer shows changes with the key, moved or not: over a mark too, which
+ * Shift does not pick up, so the hit and the landing can share a spot. Shift
+ * pressed while the button is down swaps what is being placed. The ring and the dot
  * can each be dragged, and go as far as the pointer did (`carryMark`): one
  * deeper than the drawing sits on its edge with its distance beside it, and
  * keeps that depth when it is moved sideways. One change per release, so each
@@ -154,8 +162,8 @@ export function CleanCourtOverlay({
       rect,
     };
   };
-  const nearOf = (p: Pct, rect: DOMRect): End | null => {
-    if (!selected) return null;
+  const nearOf = (p: Pct, rect: DOMRect, shift: boolean): End | null => {
+    if (!selected || shift) return null;
     const d = (q: Pct | null) =>
       q === null ? Infinity : markDistance(q, p, rect);
     const dh = d(pctOf(selected, "contact"));
@@ -165,14 +173,61 @@ export function CleanCourtOverlay({
     return null;
   };
 
+  /** Where the pointer last was over the court; null once it has left. */
+  const lastAt = useRef<Pct | null>(null);
+  /** The pointer over the court, no button down: what a click would do. */
+  const look = (p: Pct, rect: DOMRect, shift: boolean) => {
+    const grab = nearOf(p, rect, shift);
+    setNear(grab);
+    // Over empty court: what a click here would place.
+    setHover(
+      grab !== null || !selected
+        ? null
+        : !shift && onNetLine(p, rect)
+          ? netMark(p)
+          : { end: endAt(p, shift), at: p },
+    );
+  };
+  const onShift = (down: boolean) => {
+    const p = lastAt.current;
+    if (p === null || !boxRef.current) return;
+    if (!drag) return look(p, boxRef.current.getBoundingClientRect(), down);
+    // A press takes the key as it was then: letting go of Shift a moment
+    // before the button changes nothing, pressing it swaps the two.
+    if (drag.mark || !down) return;
+    setDrag(
+      drag.net
+        ? { end: endAt(p, true), at: p }
+        : { ...drag, end: otherEnd(drag.end) },
+    );
+  };
+  const latestShift = useRef(onShift);
+  useEffect(() => {
+    latestShift.current = onShift;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Shift" && !e.repeat) {
+        latestShift.current(e.type === "keydown");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+    };
+  }, []);
+
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !selected) return;
     e.stopPropagation();
     e.preventDefault();
     const { at: p, rect } = pointer(e);
     e.currentTarget.setPointerCapture(e.pointerId);
+    lastAt.current = p;
     setHover(null);
-    const grab = nearOf(p, rect);
+    const grab = nearOf(p, rect, e.shiftKey);
     const held = grab && metresOf(selected, grab);
     if (grab && held) {
       const from = courtPercent(held.x, held.y, youLow, box);
@@ -190,6 +245,7 @@ export function CleanCourtOverlay({
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const { at: p, rect } = pointer(e);
+    lastAt.current = p;
     if (drag?.mark) {
       const { from, press } = drag.mark;
       const by = { x: p.x - press.x, y: p.y - press.y };
@@ -215,16 +271,7 @@ export function CleanCourtOverlay({
       setDrag({ ...drag, at: p });
       return;
     }
-    const grab = nearOf(p, rect);
-    setNear(grab);
-    // Over empty court: what a click here would place.
-    setHover(
-      grab !== null || !selected
-        ? null
-        : !e.shiftKey && onNetLine(p, rect)
-          ? netMark(p)
-          : { end: endAt(p, e.shiftKey), at: p },
-    );
+    look(p, rect, e.shiftKey);
   };
   const onUp = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag || !selected) return;
@@ -282,11 +329,12 @@ export function CleanCourtOverlay({
     <div
       ref={boxRef}
       data-clean-court=""
-      aria-label="Court: click the hitter's half to place the hit, the other half to place the landing, the net for a shot into it (hold Shift to place on the net line instead); drag a mark to move it"
+      aria-label="Court: click the hitter's half to place the hit, the other half to place the landing, the net for a shot into it; hold Shift to place the other one instead, on the net line too; drag a mark to move it"
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerLeave={() => {
+        lastAt.current = null;
         setNear(null);
         setHover(null);
       }}

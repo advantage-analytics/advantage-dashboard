@@ -86,7 +86,7 @@ test.describe("lastBallNearNet", () => {
       p1: "Lee",
       p2: "Vargas",
     });
-    expect(hover).toContain("within a metre of the net");
+    expect(hover).toContain("within 1 m of the net");
   });
 });
 
@@ -106,7 +106,7 @@ test("the row offers Yes, make it net; Y takes the marked suggestion, or adds th
     "src/components/admin/labels/label-black-shot-row.tsx",
     "utf8",
   );
-  expect(row).toContain("accepted={hint === accepted}");
+  expect(row).toContain("accepted={edit.editable}");
   expect(row).toContain("{action === first ? <AcceptKeyChip /> : null}");
   const source = readFileSync(
     "src/components/admin/labels/label-console.tsx",
@@ -116,7 +116,7 @@ test("the row offers Yes, make it net; Y takes the marked suggestion, or adds th
   expect(source).toContain(
     "const action = hint ? firstHintAction(hint) : null;",
   );
-  expect(source).toContain("? () => acceptKey.current()");
+  expect(source).toContain(": () => acceptKey.current()");
 });
 
 test("Y reaches the row between points at the open one, after the point's own suggestions", () => {
@@ -142,7 +142,11 @@ test("Y reaches the row between points at the open one, after the point's own su
     "short",
   ]) {
     expect(rail).toContain(`kind: "${kind}"`);
-    expect(rail).toContain(`acceptKey={accepts === "${kind}"}`);
+    expect(rail).toContain(
+      kind === "point"
+        ? 'accepts === "point" ||'
+        : `acceptKey={accepts === "${kind}"}`,
+    );
   }
   expect(rail).toContain('operations.onCombinePoints(before.id, "below")');
   const source = readFileSync(

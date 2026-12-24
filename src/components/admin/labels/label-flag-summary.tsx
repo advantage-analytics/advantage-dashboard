@@ -24,6 +24,7 @@ import {
 import { dataFlagsLabel, toCheckLabel } from "@/lib/services/labels/marks-copy";
 import type { LabelPoint } from "@/lib/services/labels/session";
 import { cn } from "@/lib/utils";
+import { KeyCaps } from "./label-black-parts";
 import type { RailTone } from "./label-rail-tone";
 
 /** A row of a long item shows this many point numbers, then "+N". */
@@ -431,15 +432,9 @@ export function LabelFlagSummary({
 
 /** A key, as the menu's trailing hint. */
 function MenuKey({ tone, children }: { tone: RailTone; children: string }) {
+  if (tone === "dark") return <KeyCaps keys={children} />;
   return (
-    <Kbd
-      size="sm"
-      variant="flat"
-      mono
-      className={
-        tone === "dark" ? "bg-white/[0.08] text-white/60 shadow-none" : ""
-      }
-    >
+    <Kbd size="sm" variant="flat" mono>
       {children}
     </Kbd>
   );

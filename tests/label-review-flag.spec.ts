@@ -52,6 +52,13 @@ function mark<C extends LabelMarkCode>(
 const SAMPLES: { [C in LabelMarkCode]: LabelMarkParams[C] } = {
   winner_disputed: { scoreWinner: "p2", lastStrokeWinner: "p1" },
   last_call_overruled: { vendorCall: "out", eventId: 7 },
+  let_or_fault: {
+    shotId: "s-serve",
+    side: "deuce",
+    gap: 9,
+    likely: "let",
+    why: "low",
+  },
   last_ball_against_game: { shotId: "s9", call: "out", gameWinner: "p1" },
   last_shot_untracked: { eventId: 7 },
   net_by_trajectory: {},
@@ -406,6 +413,7 @@ test.describe("the item table", () => {
       ["same_player_consecutive"],
       ["shot_after_point_end", "last_shot_untracked"],
       [
+        "let_or_fault",
         "second_serve_as_first",
         "first_serve_after_let",
         "hit_before_serve",

@@ -385,7 +385,7 @@ test.describe("question and explanation per kind", () => {
     const s = step(rally(), marksOf({ [POINT]: [mark("pick_winner", {})] }));
     expect(s?.question).toBe("Who won?");
     expect(s?.explanation).toBe(
-      "The score, the last shot and the next serve don’t agree on who won. Watch the clip and choose.",
+      "The score, the last shot and the next serve disagree. Watch the clip and choose.",
     );
   });
 });

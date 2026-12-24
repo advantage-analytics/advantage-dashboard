@@ -12,9 +12,7 @@ import {
   useState,
 } from "react";
 import {
-  ArrowDown,
   ArrowLeftRight,
-  ArrowUp,
   Ban,
   Check,
   CornerDownRight,
@@ -30,6 +28,7 @@ import {
 
 import {
   acceptedHint,
+  hintTakesNo,
   type PointHint,
   pointHints,
 } from "@/components/admin/labels/label-black-mark";
@@ -55,6 +54,10 @@ import {
   type SideHands,
   type SideNames,
 } from "@/components/admin/labels/label-format";
+import {
+  MenuPairRow,
+  type PairWay,
+} from "@/components/admin/labels/label-menu-pair";
 import { pointMenuActions } from "@/components/admin/labels/label-point-menu";
 import { RAIL_TONE_CLASS } from "@/components/admin/labels/label-rail-tone";
 import {
@@ -87,6 +90,7 @@ import {
 import {
   drawsGhosts,
   isStrokeDataCode,
+  reviewItemQuestion,
 } from "@/lib/services/labels/marks-state";
 import {
   destinationServerIn,
@@ -215,20 +219,6 @@ function useCleanList(): CleanContext {
  * Everything writes through the in-browser session (`useCleanSession`); the
  * console's keys are `CleanRail`'s.
  */
-/** The key that does what a tray action does, drawn on it. */
-const TRAY_KEY: Partial<Record<ShotTrayAction["key"], string>> = {
-  before: "⇧A",
-  split: "X",
-  add: "A",
-  delete: "⌫",
-};
-
-const TRAY_WORDS: Partial<Record<ShotTrayAction["key"], string>> = {
-  before: "Add before",
-  split: "Split here",
-  delete: "Delete",
-};
-
 export function useCleanTools({
   on,
   session,
@@ -311,7 +301,14 @@ export function useCleanTools({
         unread.pointIds.has(stop.pointId)
       )
         continue;
-      const words = "items" in stop ? stop.items[0]?.question : stop.label;
+      const first = "items" in stop ? stop.items[0] : undefined;
+      // "Serves" (3) in its own words where all it asks is "Let or fault?".
+      const words =
+        "items" in stop
+          ? first?.id === 3
+            ? reviewItemQuestion(first)
+            : first?.question
+          : stop.label;
       if (words) out.set(stop.pointId, words);
     }
     return out;
@@ -1301,7 +1298,7 @@ function PointMenuItems({
     below: PairWay | null | undefined,
   ) =>
     above || below ? (
-      <PairRow
+      <MenuPairRow
         key={label}
         label={label}
         Icon={Icon}
@@ -1403,94 +1400,6 @@ function PointMenuItems({
       {group.rows}
     </Fragment>
   ));
-}
-
-/** One way of a paired row: what it does, and what its arrow says on hover. */
-interface PairWay {
-  run: () => void;
-  /** The move in a sentence, for the arrow's tooltip. */
-  says?: string;
-  /** It changes whose point it is: the arrow is amber. */
-  warns?: boolean;
-}
-
-function PairRow({
-  label,
-  Icon,
-  above,
-  below,
-  close,
-}: {
-  label: string;
-  Icon: LucideIcon;
-  above: PairWay | null;
-  below: PairWay | null;
-  close: () => void;
-}) {
-  const arrow = (where: "above" | "below", to: PairWay | null) => {
-    const Glyph = where === "above" ? ArrowUp : ArrowDown;
-    const name = `${label} ${where}`;
-    const button = (
-      <button
-        key={where}
-        type="button"
-        role="menuitem"
-        data-menu-way={where}
-        aria-label={name}
-        aria-disabled={to === null || undefined}
-        tabIndex={to === null ? -1 : undefined}
-        onClick={
-          to
-            ? () => {
-                close();
-                to.run();
-              }
-            : undefined
-        }
-        className={cn(
-          "flex size-[22px] items-center justify-center rounded-[var(--radius-cell)] transition-colors duration-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-          to
-            ? "cursor-pointer bg-white/[0.08] hover:bg-white/[0.16]"
-            : "cursor-default bg-white/[0.03]",
-          to === null
-            ? "text-white/20"
-            : to.warns
-              ? "text-[rgb(252,211,77)]"
-              : "text-white/85",
-        )}
-      >
-        <Glyph className="size-3" strokeWidth={1.8} aria-hidden="true" />
-      </button>
-    );
-    return to?.says ? (
-      <ChromeTooltip key={where} label={to.says} side="left" wrap>
-        {button}
-      </ChromeTooltip>
-    ) : (
-      button
-    );
-  };
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      data-menu-pair=""
-      className="flex items-center gap-2.5 py-[3px] pr-[5px] pl-[9px]"
-    >
-      <span className="w-3 shrink-0">
-        <Icon
-          className="-mt-px size-3 text-white/50"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
-      </span>
-      <span className="min-w-0 flex-1 text-[12px] text-white">{label}</span>
-      <span className="flex gap-1">
-        {arrow("above", above)}
-        {arrow("below", below)}
-      </span>
-    </div>
-  );
 }
 
 /**
@@ -1978,8 +1887,12 @@ export function asQuestion(hint: PointHint): PointHint & { asks: boolean } {
   return {
     ...hint,
     label: hint.label.slice(0, end + 1),
+    // "Served again 11 s later" is "Again in 11 s" at this width.
+    note: hint.note?.replace(/^Served again (\d+ s) later$/, "Again in $1"),
     actions,
-    asks: actions.some((action) => action.label.startsWith("Yes")),
+    asks:
+      hintTakesNo(hint) ||
+      actions.some((action) => action.label.startsWith("Yes")),
   };
 }
 
@@ -2151,24 +2064,9 @@ function OpenPoint({
             point,
             pointNumber: point.pointIndex + 1,
             operations,
-          })
-            .filter(
-              (a) => a.key !== "reset" && may(TRAY_ACTION_PERMISSION[a.key]),
-            )
-            // Four fit the 420px list only in fewer words; the button's
-            // name (`ariaLabel`) still says all of it.
-            .map((a, _i, all) => ({
-              ...a,
-              // One Add on most shots. A point's first shot has two, so
-              // each says which side of it.
-              label:
-                a.key === "add"
-                  ? all.some((other) => other.key === "before")
-                    ? "Add after"
-                    : "Add shot"
-                  : (TRAY_WORDS[a.key] ?? a.label),
-              ...(TRAY_KEY[a.key] ? { shortcut: TRAY_KEY[a.key] } : {}),
-            }));
+          }).filter(
+            (a) => a.key !== "reset" && may(TRAY_ACTION_PERMISSION[a.key]),
+          );
           // The first shot has no split. Add before takes its place in the
           // tray; where that is not offered either, a greyed Split keeps it.
           if (

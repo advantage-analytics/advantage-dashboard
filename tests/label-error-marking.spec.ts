@@ -147,7 +147,10 @@ test.describe("while it asks", () => {
     expect(consoleSource).toContain(
       "const courtEditable = editable && askedErrorShotId === null;",
     );
-    expect(consoleSource).toContain("editable={courtEditable}");
+    expect(consoleSource).toContain(
+      "const placing = isPlacing(expanded, panelPlacement, courtEditable);",
+    );
+    expect(consoleSource).toContain("placing && expanded ? (");
   });
 
   test("a refused save asks again only while the walk is on", () => {

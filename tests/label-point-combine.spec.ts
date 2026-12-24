@@ -1193,7 +1193,7 @@ test.describe("writeLabelPointCombine", () => {
 
   test("the entry point refuses without an admin, before a client is built", async () => {
     let built = 0;
-    const result = await combineLabelPoints(UUID(2), "above", {
+    const result = await combineLabelPoints(UUID(2), "above", undefined, {
       requireLabelActor: async () => null,
       createAdminClient: () => {
         built += 1;

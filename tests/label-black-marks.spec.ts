@@ -66,7 +66,7 @@ const DISPUTED = mark("winner_disputed", {
   lastStrokeWinner: "p1",
 });
 const DISPUTED_HOVER =
-  "The score says Vargas won, but the vendor’s last shot says Lee did. The ending is wrong more often than the winner.";
+  "The score says Vargas won, but the last shot says Lee. The ending is wrong more often than the winner.";
 
 /**
  * The fixture's second point — Lee's ace, one kept serve — as it was seeded:
@@ -643,7 +643,7 @@ test.describe("the hints read off the rows, with their answers", () => {
     const [chip] = chips(renderRow(point, marks));
     const lines = [chip.label];
     expect(lines.join(" ")).toContain(
-      "The vendor called the last ball out, and its landing isn’t placed.",
+      "The last ball was called out, and its landing isn’t placed.",
     );
     expect(lines.join(" ")).toContain(
       "Place the last bounce to settle Out, Net or In.",
@@ -810,8 +810,16 @@ test.describe("the hints read off the rows, with their answers", () => {
       ["shot", "s-net", { stroke: "backhand_volley" }],
       ["dismiss", point.id, "volley:s-net"],
     ]);
-    const html = renderWell(point, marksOf(point, []));
+    // The amber question under the same stroke first, then this one.
+    const settled = {
+      ...point,
+      dismissed: hints
+        .filter((h) => h !== volley && h.dismissKey)
+        .map((h) => h.dismissKey!),
+    };
+    const html = renderWell(settled, marksOf(settled, []));
     expect(html).toContain('data-point-hint="groundstroke_at_net"');
+    expect(html.match(/data-point-hint="/g)).toHaveLength(1);
   });
 
   test("Was the last ball in? answers with the vendor's call, until the result is changed", () => {
@@ -999,7 +1007,39 @@ test.describe("the hints read off the rows, with their answers", () => {
     expect(tag(html, 'data-row="suggested-end"')).toContain("outline-dashed");
   });
 
-  test("“No placement” is drawn grey, unlike the amber questions beside it", () => {
+  test("Let or fault? wears a key on every answer: Y the likely one, ⇧Y the other, N on No", () => {
+    const { BlackEndedSuggestion } = createLoader().load(WELL) as {
+      BlackEndedSuggestion: React.ComponentType<Record<string, unknown>>;
+    };
+    const row = (likely: "Let" | "Fault") =>
+      renderToStaticMarkup(
+        React.createElement(BlackEndedSuggestion, {
+          hint: {
+            code: "let_or_fault",
+            label: "Let or fault?",
+            detail: "",
+            dismissKey: "hint:let_or_fault",
+            actions: ["Let", "Fault"].map((label) => ({
+              label,
+              likely: label === likely,
+              run: () => {},
+            })),
+          },
+          point: fixturePoint(),
+          edit: { editable: true, operations: ROW_OPERATIONS },
+          accepted: true,
+          asks: true,
+          refuseKey: true,
+          otherKey: true,
+        }),
+      )
+        .replace(/<[^>]+>/g, "|")
+        .replace(/\|+/g, "|");
+    expect(row("Let")).toContain("|Let|Y|Fault|⇧|Y|No|N|");
+    expect(row("Fault")).toContain("|Let|⇧|Y|Fault|Y|No|N|");
+  });
+
+  test("“No placement” is grey, and waits for the amber question: the well asks one thing at a time", () => {
     const base = fixturePoint();
     const [serve] = base.shots;
     const point = {
@@ -1023,8 +1063,21 @@ test.describe("the hints read off the rows, with their answers", () => {
         },
       ],
     };
-    const html = renderWell(point, marksOf(point, []));
+    const { pointHints } = createLoader().load(MARK) as { pointHints: Hints };
+    const others = pointHints(point, marksOf(point, []), NAMES).filter(
+      (h) => h.code !== "placement_missing" && h.afterShotId,
+    );
+    expect(others.length).toBeGreaterThan(0);
+    const first = renderWell(point, marksOf(point, []));
+    expect(first.match(/data-point-hint="/g)).toHaveLength(1);
+    expect(first).not.toContain('data-point-hint="placement_missing"');
+    // Answered, the grey one takes its place, with N on its Dismiss.
+    const settled = { ...point, dismissed: others.map((h) => h.dismissKey!) };
+    const html = renderWell(settled, marksOf(settled, []), {
+      operations: ROW_OPERATIONS,
+    });
     const row = tag(html, 'data-point-hint="placement_missing"');
+    expect(html).toMatch(/Dismiss<span[^>]*><kbd[^>]*>N<\/kbd>/);
     expect(row).toContain("outline-white/20");
     expect(row).not.toContain("rail-amber");
   });

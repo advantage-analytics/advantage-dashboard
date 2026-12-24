@@ -17,7 +17,7 @@ export interface LabelShortcut {
   note?: string;
   /**
    * An admin's key only: the console ignores it for a labeller, and their
-   * sheet and guide leave it out (`shortcutGroupsFor`). The shot kinds.
+   * sheet and guide leave it out (`shortcutGroupsFor`). None today.
    */
   adminOnly?: boolean;
 }
@@ -33,48 +33,42 @@ export interface LabelShortcutGroup {
 
 export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
   {
-    label: "Playback",
+    // What a match is cleaned with, as Check match's sheet opens: the rest
+    // waits behind "All shortcuts".
+    label: "The essentials",
+    wide: true,
     items: [
+      {
+        keys: ["Y"],
+        action: "Yes to the question",
+        note: "⇧Y gives the other answer, such as Fault",
+      },
+      {
+        keys: ["N"],
+        action: "No to the question",
+        note: "Or dismiss it",
+      },
+      {
+        keys: ["⌘", "enter"],
+        action: "Check the point",
+        note: "And go to the next one",
+      },
+      { keys: ["↑", "↓"], action: "Previous or next shot" },
+      { keys: ["←", "→"], action: "Previous or next point" },
       { keys: ["space"], action: "Play or pause" },
-      { keys: ["←"], action: "Previous point" },
-      { keys: ["→"], action: "Next point" },
-      { keys: ["⇧", "D"], action: "Skip dead time" },
-      { keys: ["⇧", "L"], action: "Loop the point" },
-      { keys: ["M"], action: "Mute" },
+      { keys: ["C"], action: "Change the call", note: "In, out, net" },
+      {
+        keys: ["A"],
+        action: "Add a shot",
+        note: "After the selected one, or in the Missing shot? gap",
+      },
+      { keys: ["⌫"], action: "Delete the shot" },
+      { keys: ["⌘", "Z"], action: "Undo" },
     ],
   },
   {
-    label: "Move around",
-    items: [
-      { keys: ["↑"], action: "Previous shot" },
-      { keys: ["↓"], action: "Next shot" },
-      { keys: ["enter"], action: "Open the playing point" },
-      {
-        keys: ["esc"],
-        action: "Let go of the shot",
-        note: "Plays the whole point. Again to fold it",
-      },
-      {
-        keys: ["esc"],
-        action: "Leave full screen",
-        note: "Hold it, in Chrome or Edge. Elsewhere, the exit button",
-      },
-      {
-        keys: ["]"],
-        action: "Next score flag",
-        note: "With none open, the next error to mark",
-      },
-      {
-        keys: ["["],
-        action: "Previous score flag",
-        note: "With none open, the previous error to mark",
-      },
-      { keys: ["'"], action: "Next data flag" },
-      { keys: [";"], action: "Previous data flag" },
-    ],
-  },
-  {
-    label: "Selected shot",
+    label: "The shot",
+    more: true,
     items: [
       { keys: ["F"], action: "Forehand" },
       { keys: ["B"], action: "Backhand" },
@@ -96,65 +90,64 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
         action: "Spin",
         note: "Topspin, flat, backspin, sidespin",
       },
-      { keys: ["C"], action: "Contact or landing" },
-      { keys: ["X"], action: "Flip side" },
+      { keys: ["D"], action: "Change the direction" },
       {
         keys: ["H"],
         action: "Switch hitter",
         note: "To the other player. A serve may ask about the rest of the point",
       },
       { keys: ["T"], action: "Time to this frame" },
-      {
-        keys: ["N"],
-        action: "Net",
-        note: "Calls the shot Net. Again for where it landed",
-      },
-      {
-        keys: ["Y"],
-        action: "Accept the suggestion",
-        note: "The answer marked Y: on the open point, or on the row between points beside it. At a missing-shot row, adds the shot",
-      },
       { keys: ["L"], action: "Let", note: "On a serve. Again to undo" },
+      { keys: ["⇧", "A"], action: "Add a shot before" },
       {
-        keys: ["G"],
-        action: "Approach",
-        note: "On a rally shot. Again to undo",
-        adminOnly: true,
+        keys: ["⇧", "click"],
+        action: "Place the other one, hit or landing",
+        note: "The court places the hit on the hitter’s half, the landing across",
       },
       {
-        keys: ["L"],
-        action: "Lob",
-        note: "On a rally shot. Again to undo",
-        adminOnly: true,
+        keys: ["⌃", "scroll"],
+        action: "Zoom the court",
+        note: "Or pinch. Scroll to move around it",
       },
       {
-        keys: ["D"],
-        action: "Drop shot",
-        note: "On a rally shot. Again to undo",
-        adminOnly: true,
+        keys: ["X"],
+        action: "Split the point here",
+        note: "This shot and those after it become the next point",
       },
-      {
-        keys: ["P"],
-        action: "Passing shot",
-        note: "On a rally shot. Again to undo",
-        adminOnly: true,
-      },
+      { keys: ["R"], action: "Reset the shot" },
+      { keys: ["⇧", "R"], action: "Reset the point" },
     ],
   },
   {
-    label: "Edit",
+    label: "Getting around",
+    more: true,
     items: [
       {
-        keys: ["A"],
-        action: "Add shot after",
-        note: "With no shot selected, fills the Missing shot? gap",
+        keys: ["]"],
+        action: "Next score flag",
+        note: "With none open, the next error to mark",
       },
-      { keys: ["⇧", "A"], action: "Add shot before" },
-      { keys: ["R"], action: "Reset shot" },
-      { keys: ["⇧", "R"], action: "Reset point" },
-      { keys: ["⌫"], action: "Delete shot" },
-      { keys: ["⌘", "enter"], action: "Mark the point checked" },
-      { keys: ["⌘", "Z"], action: "Undo" },
+      {
+        keys: ["["],
+        action: "Previous score flag",
+        note: "With none open, the previous error to mark",
+      },
+      { keys: ["'"], action: "Next data flag" },
+      { keys: [";"], action: "Previous data flag" },
+      { keys: ["enter"], action: "Open the playing point" },
+      {
+        keys: ["esc"],
+        action: "Let go of the shot",
+        note: "Plays the whole point. Again to fold it",
+      },
+      {
+        keys: ["esc"],
+        action: "Leave full screen",
+        note: "Hold it, in Chrome or Edge. Elsewhere, the exit button",
+      },
+      { keys: ["⇧", "D"], action: "Skip dead time" },
+      { keys: ["⇧", "L"], action: "Loop the point" },
+      { keys: ["M"], action: "Mute" },
       { keys: ["⌘", "⇧", "Z"], action: "Redo" },
       { keys: ["⌘", "/"], action: "Show this sheet", note: "Or ?" },
     ],
@@ -178,8 +171,7 @@ export function isShortcutSheetKey(event: {
 
 /**
  * The sheet as `audience` sees it: a labeller's leaves out the admin-only
- * keys (the shot kinds), so their console, practice copies included, and
- * their guide read as they did before kinds existed.
+ * keys.
  */
 export function shortcutGroupsFor(
   audience: "admin" | "labeller",

@@ -14,8 +14,8 @@ import { cn } from "@/lib/utils";
 import { shortcutGroupsFor, type LabelShortcutGroup } from "./label-shortcuts";
 
 /**
- * The label console's shortcut sheet: every key it reads, in four groups
- * (`LABEL_SHORTCUT_GROUPS`), opened by ⌘ / or ? and by the rail header's
+ * The label console's shortcut sheet: the ten essentials, then every other
+ * key it reads (`LABEL_SHORTCUT_GROUPS`), opened by ⌘ / or ? and by the rail header's
  * keyboard button. The DS Dialog in its light form — the white surface the
  * console's confirms already portal out to over the black view — at
  * `ConfirmDialog`'s geometry (16px title over a 12px contract sentence, a 28px

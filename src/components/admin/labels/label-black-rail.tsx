@@ -29,6 +29,7 @@ import {
   FloatMenuNote,
 } from "@/components/ui/float-menu";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { combineNeighbour } from "@/lib/services/labels/point-combine";
 import type {
   LabelPointPatch,
   LabelShotPatch,
@@ -104,6 +105,7 @@ import {
   foldedPointIds,
   gameServeRepeatBeforePoints,
   gameServeRepeats,
+  type GameServeRepeat,
 } from "@/lib/services/labels/game-serve-order";
 import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions";
 import { LabelGameBand } from "./label-game-band";
@@ -130,6 +132,7 @@ import {
   openPointSuggestions,
 } from "./label-black-point-row";
 import { BlackShotsWell } from "./label-black-shot-row";
+import { useShotRowMotion } from "./shot-row-motion";
 import { labelHands, type SideHands, type SideNames } from "./label-format";
 import { RAIL_TONE_CLASS, type RailTone } from "./label-rail-tone";
 import {
@@ -190,7 +193,6 @@ export function LabelBlackRail({
   canRedo = false,
   tone = "dark",
   showSession = true,
-  shotKinds = false,
   permissions,
   overflowOnBands = false,
   onExit,
@@ -226,6 +228,7 @@ export function LabelBlackRail({
   onRemoveShotsAfter,
   onRestoreShots,
   onSetGameServer,
+  onAnswerServeRepeat,
   onFixTiebreakServe,
   onSwitchPlayersByEnd,
   onMoveGameBoundary,
@@ -286,8 +289,6 @@ export function LabelBlackRail({
   tone?: RailTone;
   /** Title, checked count and save line. False where the page shows them. */
   showSession?: boolean;
-  /** Shot kinds in the well (`EditContext.shotKinds`): admins only. */
-  shotKinds?: boolean;
   /** `EditContext.permissions`: what this rail may change. Absent: everything. */
   permissions?: ReadonlySet<RailAction>;
   /**
@@ -368,6 +369,8 @@ export function LabelBlackRail({
   onRemoveShotsAfter?: EditContext["onRemoveShotsAfter"];
   onRestoreShots?: EditContext["onRestoreShots"];
   onSetGameServer?: (game: LabelGame, server: LabelSide) => void;
+  /** "Same server two games in a row", answered (game-serve-order.ts). */
+  onAnswerServeRepeat?: (run: GameServeRepeat["run"]) => void;
   /** "Fix serve order" on a tiebreak off its order (tiebreak-serve.ts). */
   onFixTiebreakServe?: (game: LabelGame) => void;
   /** "Switch N points": players at each other's end (court-end.ts). */
@@ -543,7 +546,6 @@ export function LabelBlackRail({
       playOnLets,
       tone,
       fileOffset,
-      shotKinds,
       permissions,
     }),
     [
@@ -570,7 +572,6 @@ export function LabelBlackRail({
       playOnLets,
       tone,
       fileOffset,
-      shotKinds,
       permissions,
     ],
   );
@@ -600,7 +601,6 @@ export function LabelBlackRail({
       playOnLets,
       tone,
       fileOffset,
-      shotKinds,
       permissions,
       get selectedShotId() {
         return latestEdit.current.selectedShotId;
@@ -641,7 +641,6 @@ export function LabelBlackRail({
       playOnLets,
       tone,
       fileOffset,
-      shotKinds,
       permissions,
     ],
   );
@@ -659,6 +658,18 @@ export function LabelBlackRail({
   const slotBefore = useMemo(
     () => openPointSuggestions(points, marks),
     [points, marks],
+  );
+  // The same slots by the point above them, when it is the row right above.
+  const slotAfter = useMemo(
+    () =>
+      new Map(
+        [...slotBefore].flatMap(([pointId, slot]) =>
+          combineNeighbour(points, pointId, "above")?.id === slot.beforePointId
+            ? [[slot.beforePointId, slot] as const]
+            : [],
+        ),
+      ),
+    [slotBefore, points],
   );
   // Each set's tiebreak (6–6, or where the entered score puts it) and the
   // entered match tiebreak, by the first point each folds: on editable
@@ -859,13 +870,14 @@ export function LabelBlackRail({
   // The row between points the accept key (Y) answers: the first one drawn
   // at the open point, with its lead answer — a tiebreak to make, a point to
   // combine, leftovers to move, a serve order, a court end, a server, then
-  // the short game after it. None while the point's own well has an answer
+  // under it a next point to combine, or the short game after it. None while the point's own well has an answer
   // to take (`acceptedHint`) or a missing-shot slot is armed: those come
   // first. The row wears the key, and the console calls `run`.
   const acceptRow = useMemo((): {
     kind:
       | "fold"
       | "point"
+      | "point-below"
       | "overflow"
       | "serve-order"
       | "court-end"
@@ -918,10 +930,18 @@ export function LabelBlackRail({
       };
     }
     const repeat = serveRepeatBefore.get(id);
-    if (repeat && onSetGameServer) {
+    if (repeat && onAnswerServeRepeat) {
       return {
         kind: "serve-repeat",
-        run: () => onSetGameServer(repeat.game, repeat.expected),
+        run: () => onAnswerServeRepeat(repeat.run),
+      };
+    }
+    // The question under the open point, asked of it and the next one.
+    const below = slotAfter.get(id);
+    if (below && operations && allows(edit, "combinePoints")) {
+      return {
+        kind: "point-below",
+        run: () => operations.onCombinePoints(id, "below"),
       };
     }
     const short = underflowAfter.get(id);
@@ -945,6 +965,7 @@ export function LabelBlackRail({
     operations,
     foldBefore,
     slotBefore,
+    slotAfter,
     overflowBefore,
     overflowOnBands,
     serveOrderBefore,
@@ -953,7 +974,7 @@ export function LabelBlackRail({
     underflowAfter,
     onFixTiebreakServe,
     onSwitchPlayersByEnd,
-    onSetGameServer,
+    onAnswerServeRepeat,
     onPullGame,
     onAddPoint,
   ]);
@@ -999,6 +1020,7 @@ export function LabelBlackRail({
           onStartsAtZero: () => onSaveStartScore?.(zeroStartScore(firstServer)),
         })
       : null;
+  useShotRowMotion(scrollerRef);
   const editStartScore = () => {
     setStartEditing(true);
     scrollerRef?.current?.scrollTo({ top: 0 });
@@ -1445,7 +1467,11 @@ export function LabelBlackRail({
                         suggestion={slot}
                         point={point}
                         edit={edit}
-                        acceptKey={accepts === "point"}
+                        acceptKey={
+                          accepts === "point" ||
+                          (acceptRow?.kind === "point-below" &&
+                            slot.beforePointId === expandedPointId)
+                        }
                       />
                     ) : null}
                     {overflow &&
@@ -1478,7 +1504,7 @@ export function LabelBlackRail({
                       <BlackGameServeRepeat
                         repeat={serveRepeat}
                         names={names}
-                        onSetGameServer={onSetGameServer}
+                        onAnswer={onAnswerServeRepeat}
                         acceptKey={accepts === "serve-repeat"}
                       />
                     ) : null}

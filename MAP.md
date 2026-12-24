@@ -104,6 +104,10 @@ markers is hand-written — edit it as things move.
 | `/dashboard/team/settings` | [`src/app/dashboard/team/settings/page.tsx`](src/app/dashboard/team/settings/page.tsx) |
 | `/dashboard/team/statistics` | [`src/app/dashboard/team/statistics/page.tsx`](src/app/dashboard/team/statistics/page.tsx) |
 | `/dashboard/team/upload` | [`src/app/dashboard/team/upload/page.tsx`](src/app/dashboard/team/upload/page.tsx) |
+| `/design/admin-cleaning/check` | [`src/app/design/admin-cleaning/check/page.tsx`](src/app/design/admin-cleaning/check/page.tsx) |
+| `/design/admin-cleaning/console` | [`src/app/design/admin-cleaning/console/page.tsx`](src/app/design/admin-cleaning/console/page.tsx) |
+| `/design/admin-cleaning/court` | [`src/app/design/admin-cleaning/court/page.tsx`](src/app/design/admin-cleaning/court/page.tsx) |
+| `/design/admin-cleaning` | [`src/app/design/admin-cleaning/page.tsx`](src/app/design/admin-cleaning/page.tsx) |
 | `/design/admin-upload` | [`src/app/design/admin-upload/page.tsx`](src/app/design/admin-upload/page.tsx) |
 | `/design/ask-limits` | [`src/app/design/ask-limits/page.tsx`](src/app/design/ask-limits/page.tsx) |
 | `/design/ask/answers` | [`src/app/design/ask/answers/page.tsx`](src/app/design/ask/answers/page.tsx) |

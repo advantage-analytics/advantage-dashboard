@@ -1,3 +1,4 @@
+import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/next-call";
 import { expect, test } from "@playwright/test";
 
 import { readFileSync } from "node:fs";
@@ -10,10 +11,8 @@ import {
   hasEarlierServe,
   isErrorKindKey,
   isLetKey,
-  isNetKey,
   isStrokeKey,
   letKeyPatch,
-  netKeyPatch,
   nextErrorKind,
   strokeKeyChange,
   withServeHitter,
@@ -234,7 +233,7 @@ test.describe("stroke keys", () => {
   });
 });
 
-test.describe("A adds a shot, C switches contact and landing", () => {
+test.describe("A adds a shot, C changes the call", () => {
   const source = readFileSync(
     "src/components/admin/labels/label-console.tsx",
     "utf8",
@@ -332,7 +331,7 @@ test.describe("A adds a shot, C switches contact and landing", () => {
     expect(video).toContain("return videoRef.current?.currentTime ?? null;");
   });
 
-  test("A adds after the selected live stroke, else in the open Missing shot slot, else after the point's last; C flips the court's end", () => {
+  test("A adds after the selected live stroke, else in the open Missing shot slot, else after the point's last; C changes the call", () => {
     // Nothing selected: the point's open "Missing shot?" slot when its add
     // would write, the end of the rally (null) otherwise.
     expect(source).toContain(
@@ -353,9 +352,6 @@ test.describe("A adds a shot, C switches contact and landing", () => {
     expect(source).toMatch(
       /shot\.id === placement\.shotId && shot\.status !== "deleted",\n\s+\)\n\s+\? placement\.shotId\n\s+: null;/,
     );
-    expect(source).toContain(
-      'setTarget(placement.target === "contact" ? "landing" : "contact");',
-    );
     // Same reach as the stroke keys: never from a field, a menu or a dialog,
     // never with a modifier, never on a held key.
     // The stroke keys' guard, shared: one dispatcher, one reach check.
@@ -367,16 +363,16 @@ test.describe("A adds a shot, C switches contact and landing", () => {
     );
     // Delete / Backspace go through the tray's own confirm.
     expect(source).toContain('key === "Delete" || key === "Backspace"');
-    expect(source).toContain("? () => endKey.current()");
+    expect(source).toContain("? () => callKey.current()");
     // A shot key acts on the open point's stroke: a selection left in
     // another point gives way to the open point's first.
     expect(source).toMatch(
       /const keyShot = \(\s*accept: \(shot: LabelShot\) => boolean = \(\) => true,\s*unselected: "first" \| "last" = "first",\s*\): LabelShot \| null =>/,
     );
-    // N ends a point: with no stroke selected it takes the last one, and a
-    // split lets go of the stroke it was asked from so that N reaches it.
+    // C ends a point: with no stroke selected it takes the last one, and a
+    // split lets go of the stroke it was asked from so that C reaches it.
     expect(source).toContain(
-      'const shot = keyShot((s) => netKeyPatch(s) !== null, "last");',
+      'const shot = keyShot((s) => s.stroke !== null, "last");',
     );
     expect(source).toContain(
       ') ?? (unselected === "last" ? strokes.at(-1) : strokes[0]);',
@@ -384,10 +380,11 @@ test.describe("A adds a shot, C switches contact and landing", () => {
     expect(source).toContain(
       "if (anchor.shots.some((shot) => shot.id === placement.shotId)) {",
     );
-    // N again takes the call back, and the strokes that call removed with it.
-    // Only where the call given back leaves the ball in play, and only after
-    // the call's own write has landed: each settles the point's ending.
-    expect(source).toContain("owner && !isMissedResult(patch.result)");
+    // Back in play, the strokes a miss removed come back with the call, only
+    // after its own write has landed: each settles the point's ending.
+    expect(source).toContain(
+      'owner && result === "in" && (isMissedResult(was) || isLetServe(shot))',
+    );
     expect(source).toContain(
       "void patchShot(shot.id, patch).then((saved) => {",
     );
@@ -427,9 +424,12 @@ test.describe("A adds a shot, C switches contact and landing", () => {
       "afterAdd(shotId, () => operations.removeShotsAfter(shotId))",
     );
     expect(source).toContain("!addsInFlight.current.has(shotId) &&");
-    // X is the court's Flip side.
-    expect(source).toContain("? () => flipKey.current()");
-    expect(source).toContain("setPlacement(flipPlacement);");
+    // X splits the point at the selected stroke, D turns its direction.
+    expect(source).toContain("? () => splitKey.current()");
+    expect(source).toContain(
+      "rowOperations.onSplitPoint(owner.id, placement.shotId);",
+    );
+    expect(source).toContain("? () => directionKey.current()");
     expect(isStrokeKey("x")).toBe(false);
     // H gives the stroke to the other player, through the menu's own path,
     // so a serve still asks whether the rest of the point follows.
@@ -638,76 +638,41 @@ test.describe("L: a serve's let", () => {
     });
   });
 
-  test("N calls a stroke Net, and again gives back the landing's result", () => {
-    const rally = (fields: Parameters<typeof labelShot>[2] = {}) =>
-      labelShot("n-shot", "l-point", { stroke: "forehand", ...fields });
-    // Net is written as the labeller's call; the reading given back is not.
-    const NET = { result: "net", result_called: true };
-    expect(netKeyPatch(rally())).toEqual(NET);
-    expect(netKeyPatch(rally({ result: "out" }))).toEqual(NET);
-    // A serve takes it too, a let included.
-    expect(netKeyPatch(serve())).toEqual(NET);
-    expect(netKeyPatch(serve({ result: "let" }))).toEqual(NET);
-    // Unplaced: Net goes back to no result.
-    expect(netKeyPatch(rally({ result: "net" }))).toEqual({
-      result: null,
-      result_called: false,
-    });
-    // A landing that itself reads Net has nothing to take back.
-    const inTheNet = { contactX: 0, contactY: 0, landingX: 0, landingY: 2 };
-    expect(netKeyPatch(rally(inTheNet))).toBeNull();
-    // An untyped stroke has no Result menu, so no key.
-    expect(netKeyPatch(rally({ stroke: null }))).toBeNull();
-    // A vendor stroke: once the labeller's call differs from the seed's it
-    // stands, so N flips Out → Net and back.
-    const placedLong = { contactX: 1, contactY: 2, landingX: 1, landingY: 26 };
-    const seed = {
-      stroke: "forehand" as const,
-      hitter: "p1" as const,
-      result: "out" as const,
-      spin: null,
-      contact_x: 1,
-      contact_y: 2,
-      landing_x: 1,
-      landing_y: 26,
-      video_time: 10,
-    };
-    expect(netKeyPatch(rally({ ...placedLong, result: "out", seed }))).toEqual(
-      NET,
-    );
-    expect(
-      netKeyPatch(
-        rally({ ...placedLong, result: "net", seed, status: "edited" }),
-      ),
-    ).toEqual({ result: "out", result_called: false });
-    // The vendor seeded Net on a landing that reads Out: the landing wins
-    // until the labeller calls it. N writes Net flagged as their call
-    // (`result_called`), so it sticks although it equals the seed, and N again hands the call back to the landing.
-    const seededNet = rally({
-      ...placedLong,
-      result: "net",
-      seed: { ...seed, result: "net" },
-    });
-    expect(effectiveShotResult(seededNet)).toBe("out");
-    const called = netKeyPatch(seededNet);
-    expect(called).toEqual(NET);
-    const afterN = applyLabelShotPatch(seededNet, called!);
-    expect(afterN.resultCalled).toBe(true);
-    expect(effectiveShotResult(afterN)).toBe("net");
-    const back = netKeyPatch(afterN);
-    expect(back).toEqual({ result: "out", result_called: false });
-    expect(effectiveShotResult(applyLabelShotPatch(afterN, back!))).toBe("out");
-    expect(isNetKey("n")).toBe(true);
-    expect(isNetKey("N")).toBe(true);
-    expect(isStrokeKey("n")).toBe(false);
-    // Unshifted, and not gated to an admin as the shot kinds are.
-    expect(source).toMatch(
-      /: isNetKey\(key\) && !event\.shiftKey\s+\? \(\) => netKey\.current\(\)/,
-    );
-    const body = source.slice(source.indexOf("    netKey.current = () => {"));
+  test("C goes round in, out, net as the labeller's own call", () => {
+    expect(nextCall("in")).toBe("out");
+    expect(nextCall("out")).toBe("net");
+    expect(nextCall("net")).toBe("in");
+    // A let, or no call yet, starts from in.
+    expect(nextCall("let")).toBe("in");
+    expect(nextCall(null)).toBe("in");
+    expect(isStrokeKey("c")).toBe(false);
+    const body = source.slice(source.indexOf("    callKey.current = () => {"));
     const fn = body.slice(0, body.indexOf("\n    };\n"));
     expect(fn).toContain("if (!operable || confirm) return false;");
-    expect(fn).not.toContain("labeller");
+    expect(fn).toContain("{ result, result_called: true }");
+    expect(fn).not.toContain("labeller)");
+  });
+
+  test("⇧Y gives the question's other answer, never at an armed slot", () => {
+    expect(source).toMatch(
+      /event\.shiftKey\s+\? \(\) => otherKey\.current\(\)\s+: \(\) => acceptKey\.current\(\)/,
+    );
+    const body = source.slice(source.indexOf("    otherKey.current = () => {"));
+    const fn = body.slice(0, body.indexOf("\n    };\n"));
+    expect(fn).toContain("!expanded || armedHere()) return false;");
+    expect(fn).toContain("otherHintAction(hint)");
+  });
+
+  test("N answers the open question, and takes nothing with none", () => {
+    expect(source).toContain("? () => refuseKey.current()");
+    const body = source.slice(
+      source.indexOf("    refuseKey.current = () => {"),
+    );
+    const fn = body.slice(0, body.indexOf("\n    };\n"));
+    expect(fn).toContain(": askedHint()?.dismissKey;");
+    // An armed "Missing shot?" slot is what is asked, so N is its Dismiss.
+    expect(fn).toContain("const slot = armedHere();");
+    expect(fn).toContain("if (!key) return false;");
   });
 
   test("L either case; ⇧ is read off the event, so Caps Lock keeps both keys", () => {
@@ -1419,7 +1384,7 @@ test.describe("a click on a placed end selects it", () => {
     expect(markEndAt([bare], TOP, NO_ZOOM, at(-2, 8), BOX, none)).toBeNull();
   });
 
-  test("the court asks before it places; the console selects through `selectShot`", () => {
+  test("the court asks before it places", () => {
     const court = readFileSync(
       "src/components/admin/labels/label-court.tsx",
       "utf8",
@@ -1438,13 +1403,6 @@ test.describe("a click on a placed end selects it", () => {
     );
     expect(panel).toContain(
       "onSelectShot={placing ? onSelectShot : undefined}",
-    );
-    const console = readFileSync(
-      "src/components/admin/labels/label-console.tsx",
-      "utf8",
-    );
-    expect(console).toContain(
-      "onSelectShot={(shotId, end) => selectShot(shotId, end)}",
     );
   });
 });

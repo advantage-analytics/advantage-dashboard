@@ -248,50 +248,17 @@ test("an expanded point folds its shots out in video order", () => {
   const ids = [...panel.matchAll(/data-shot-id="([^"]+)"/g)].map((m) => m[1]);
   expect(ids).toEqual(["s-serve", "s-return", "s-added"]);
   const panelText = text(panel);
-  // Number · time · player's name · stroke · spin · hit at · landed at ·
-  // placement · kind · result.
+  // Number · time · player's name · stroke · spin · direction · result.
+  expect(panelText).toContain("1 41:12.0 Lee First serve Flat T In 2 ");
   expect(panelText).toContain(
-    "1 41:12.0 Lee First serve Flat -0.80 -0.32 0.60 17.79 T In 2 ",
-  );
-  expect(panelText).toContain(
-    "2 41:13.1 Vargas Backhand Topspin 1.80 24.49 -2.10 3.49 Crosscourt — No kind In",
+    "2 41:13.1 Vargas Backhand Topspin Crosscourt In",
   );
   // The added stroke has no spin yet: an em dash, named.
   expect(panelText).toContain(
-    "3 41:14.4 Lee Forehand — Not set -2.30 -1.02 4.20 24.90 Crosscourt — No kind Out",
+    "3 41:14.4 Lee Forehand — Not set Crosscourt Out",
   );
   expect(panelText.indexOf("Deleted shot")).toBeLessThan(
     panelText.indexOf("41:14.4"),
-  );
-});
-
-test("a wide position is in the markup whole — as text, and on its court button", () => {
-  // A copy: the fixture's rows are shared between calls.
-  const session = structuredClone(labelSessionFixture());
-  const serve = session.points
-    .flatMap((point) => point.shots)
-    .find((shot) => shot.id === "s-serve")!;
-  Object.assign(serve, { contactX: -3.21, contactY: 18.4 });
-  const asText = render({
-    session,
-    video: null,
-    initialExpandedPointId: FIXTURE_POINT_IDS.P1,
-  });
-  expect(text(rowMarkup(asText, 'data-shot-id="s-serve"'))).toContain(
-    " -3.21 18.40 ",
-  );
-  const editing = rowMarkup(
-    render({
-      session,
-      video: null,
-      initialExpandedPointId: FIXTURE_POINT_IDS.P1,
-      initialSelectedShotId: "s-serve",
-      ...SAVES,
-    }),
-    'data-shot-id="s-serve"',
-  );
-  expect(editing).toContain(
-    'aria-label="Shot 1 hit at: -3.21, 18.40 — place on the court"',
   );
 });
 
@@ -342,8 +309,7 @@ test("the court is board 08's art, showing the rally one stroke at a time (T22)"
 });
 
 test("a selected stroke is on the court alone, at full strength (T22)", () => {
-  // Editable: the zoomed half, the return's ring and dot and nothing else —
-  // not the serve, not the added forehand.
+  // Editable: the placing court, whole, under the return's own heading.
   const html = render({
     session: labelSessionFixture(),
     video: null,
@@ -352,16 +318,19 @@ test("a selected stroke is on the court alone, at full strength (T22)", () => {
     initialVideoTime: 2477.7,
     ...SAVES,
   });
-  expect(html).toContain('data-court-view="far"');
-  expect(count(html, /data-court-hit/g)).toBe(1);
-  expect(count(html, /data-court-landed/g)).toBe(1);
-  expect(html).toMatch(/data-court-hit=""[^>]*style="opacity:1;/);
-  expect(html).toMatch(/data-court-landed=""[^>]*style="opacity:1;/);
-  const hitAt = fromCourtInHalf("far", { x: 1.8, y: 24.49 });
-  expect(html).toContain(
-    `data-court-hit="" cx="${hitAt.sx.toFixed(2)}%" cy="${hitAt.sy.toFixed(2)}%"`,
-  );
-  expect(count(html, /data-selected-ring="contact"/g)).toBe(1);
+  expect(html).toContain('data-place-court=""');
+  // The return's own landing is the only one numbered: no next shot.
+  const placing = html.slice(html.indexOf("data-clean-court"));
+  expect(placing.match(/text-\[9px\] leading-none/g)).toHaveLength(1);
+  expect(html).toContain('data-court-view="whole"');
+  expect(html).toMatch(/data-court-title=""[^>]*>Shot 2 · Backhand · /);
+  // The pointer says hit or landing: no sentence, no key, no zoom buttons,
+  // and no estimate box until there is something to call one.
+  expect(html).not.toContain("Shift swaps them");
+  expect(html).not.toContain("data-court-legend");
+  expect(html).not.toContain("data-court-zoom");
+  expect(html).not.toContain("data-court-estimate-box");
+  expect(html).not.toContain("data-court-steps");
 
   // Read-only: the whole court, still that one stroke.
   const readOnly = render({
@@ -386,10 +355,9 @@ test("a selected stroke with no coordinates yet is a blank court, still clickabl
     initialVideoTime: 2490.2,
     ...SAVES,
   });
-  expect(html).toMatch(/<button[^>]*data-court-target/);
-  expect(html).toContain('aria-label="Click where shot 1 was hit. ');
-  expect(courtMarks(html)).not.toContain("<circle");
-  expect(html).not.toContain("data-selected-ring");
+  expect(html).toContain('data-clean-court=""');
+  expect(html).toMatch(/data-court-title=""[^>]*>Shot 1 · /);
+  expect(html).not.toContain("data-court-label");
 });
 
 test("the video is the signed file, or a quiet frame without one", () => {
@@ -817,7 +785,7 @@ test.describe("the two layouts", () => {
       expect(black.indexOf("data-label-video-frame")).toBeLessThan(
         black.indexOf("data-label-black-court"),
       );
-      expect(black).toContain("data-court-legend");
+      expect(black).toContain("data-court-title");
       // The transport stays with the player.
       expect(black).toContain('aria-label="Previous point"');
       expect(black).toContain('role="slider"');
@@ -970,8 +938,8 @@ test.describe("a flag jump lands on the point's review step", () => {
 
   test("a court click answers the step only on its own stroke, once both ends are placed — closing its item outside review mode too", () => {
     const placeSource = consoleSource.slice(
-      consoleSource.indexOf("  function place(point: CourtPoint)"),
-      consoleSource.indexOf("  function setTarget("),
+      consoleSource.indexOf("  function place(end: PlacementTarget"),
+      consoleSource.indexOf("  function placeInNet("),
     );
     // Only once both ends are placed. The step's own stroke: in review mode
     // the step is noted (and the console moves on), outside it the queue
@@ -987,7 +955,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(placeSource).not.toContain("growing");
     // The point's live strokes go in, so a landing moves on to the next.
     expect(placeSource).toMatch(
-      /nextPlacement\(\s*placement,\s*point,\s*labelShotValues\(shot\),\s*strokes,?\s*\)/,
+      /nextPlacement\(\s*from,\s*point,\s*\{ \.\.\.labelShotValues\(shot\), \.\.\.across \},\s*strokes,?\s*\)/,
     );
     expect(placeSource).toContain("placementNotice(");
     // The link: the notice reads the same rule the write does, and a landing
@@ -995,8 +963,27 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(placeSource).toMatch(
       /landingTakesContact\(\s*\{ \.\.\.shot, result: patch\.result \?\? shot\.result \},\s*following,\s*landingOnly,?\s*\)/,
     );
-    expect(placeSource).toContain("playedOnPatch(next.patch, shot, following)");
-    expect(placeSource).toContain("patchShot(shot.id, patch, { landingOnly })");
+    expect(placeSource).toContain(
+      "playedOnPatch({ ...across, ...next.patch }, shot, following)",
+    );
+    // A landing taken across the net with its contact moves alone.
+    expect(placeSource).toContain(
+      "landingOnly: landingOnly || across !== null,",
+    );
+    // A dragged mark keeps its stroke, and so does the last one's landing.
+    expect(placeSource).toContain(
+      "const state = dragged || next.state.shotId === null ? from : next.state;",
+    );
+    // The net: the landing on it and the call, answering the step as above.
+    const netSource = consoleSource.slice(
+      consoleSource.indexOf("  function placeInNet("),
+      consoleSource.indexOf('  // The court\'s "Linked to shot N"'),
+    );
+    expect(netSource).toContain("landing_y: BASELINE_M,");
+    expect(netSource).toContain('result: "net",');
+    expect(netSource).toContain("result_called: true,");
+    expect(netSource).toContain("noteAnswered();");
+    expect(netSource).toContain("closeQueuedItem();");
     // The toggle on ends apart puts the landing back to reading the contact.
     expect(consoleSource).toMatch(
       /"clearLanding" in toggled[\s\S]{0,120}positionPatch\(labelShotValues\(shot\), "landing", null\)/,
@@ -1178,8 +1165,8 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(effect).toContain("}, [stepKey, points, confirm, reviewMode]);");
     // The writes that arm it: a court placement, a dismiss.
     const place = consoleSource.slice(
-      consoleSource.indexOf("  function place(point: CourtPoint) {"),
-      consoleSource.indexOf("  // The court panel's Contact / Landing switch"),
+      consoleSource.indexOf("  function place(end: PlacementTarget"),
+      consoleSource.indexOf("  function placeInNet("),
     );
     expect(place).toContain("noteAnswered();");
     expect(consoleSource).toContain(
@@ -1188,8 +1175,8 @@ test.describe("a flag jump lands on the point's review step", () => {
     // A jump clears it: the next flagged point is `]`'s to reach, not the
     // console's own.
     expect(findGapSource).toContain("pendingAdvance.current = null;");
-    // Two callers now: a placement and a dismiss (answers are gone).
-    expect(consoleSource.match(/noteAnswered\(\);/g)).toHaveLength(2);
+    // Three callers: a placement, a click on the net and a dismiss.
+    expect(consoleSource.match(/noteAnswered\(\);/g)).toHaveLength(3);
   });
 
   test("↓ and ] still step after a jump that selected a stroke", () => {
@@ -1377,7 +1364,8 @@ test.describe("review mode: the step asked inline in the rail", () => {
   });
 
   /** The fixture's ace stored as the receiver's winner: item 4 asks about it. */
-  function reviewSession(): LabelSession {
+  /** `asks`: the ending disagrees with the landing, which the well asks itself. */
+  function reviewSession(asks = false): LabelSession {
     const session = labelSessionFixture();
     return {
       ...session,
@@ -1386,14 +1374,14 @@ test.describe("review mode: the step asked inline in the rail", () => {
           ? {
               ...point,
               checkedAt: null,
-              ending: "winner" as const,
-              endedBy: "p2" as const,
+              ending: asks ? ("winner" as const) : point.ending,
+              endedBy: asks ? ("p2" as const) : point.endedBy,
               shots: point.shots.map((s) => ({
                 ...s,
                 contactX: -1,
                 contactY: -0.4,
-                landingX: 0.6,
-                landingY: 17.79,
+                landingX: asks ? 0.6 : null,
+                landingY: asks ? 17.79 : null,
               })),
             }
           : point,
@@ -1419,6 +1407,7 @@ test.describe("review mode: the step asked inline in the rail", () => {
       ...SAVES,
     });
     const note = html.indexOf('data-review-inline="4"');
+
     expect(note).toBeGreaterThan(html.indexOf('data-shot-id="s-ace"'));
     // Inside the point's own well, under its one stroke.
     expect(shotPanel(html, FIXTURE_POINT_IDS.P2)).toContain(
@@ -1430,14 +1419,28 @@ test.describe("review mode: the step asked inline in the rail", () => {
     expect(line).not.toContain("data-court");
     expect(html).not.toContain("data-review-question");
     expect(html).not.toContain("data-review-answers");
-    // One placing court, the left panel's, zoomed to the selected end.
-    expect(count(html, /data-court-target=""/g)).toBe(1);
+    // One placing court, the left panel's.
+    expect(count(html, /data-clean-court=""/g)).toBe(1);
     const panel = html.slice(html.indexOf("data-court-panel"));
-    expect(panel).toContain("data-court-target");
-    expect(html).toMatch(/data-court-panel=""[\s\S]*?data-court-view="near"/);
+    expect(panel).toContain("data-clean-court");
   });
 
-  test("outside review mode the same selection is the left panel's: no block, the panel zoomed", () => {
+  test("a question the well asks itself takes the note's place: one hint at a time", () => {
+    const html = render({
+      session: reviewSession(true),
+      marks: EMPTY_MARKS,
+      video: null,
+      initialExpandedPointId: FIXTURE_POINT_IDS.P2,
+      initialSelectedShotId: "s-ace",
+      initialReviewMode: true,
+      initialVideoTime: 2490.2,
+      ...SAVES,
+    });
+    expect(count(html, /data-point-hint="/g)).toBe(1);
+    expect(html).not.toContain("data-review-inline");
+  });
+
+  test("outside review mode the same selection is the left panel's: no block, the panel placing", () => {
     const html = render({
       session: reviewSession(),
       marks: EMPTY_MARKS,
@@ -1448,8 +1451,7 @@ test.describe("review mode: the step asked inline in the rail", () => {
       ...SAVES,
     });
     expect(html).not.toContain("data-review-inline");
-    expect(count(html, /data-court-target=""/g)).toBe(1);
-    expect(html).toMatch(/data-court-panel=""[\s\S]*?data-court-steps/);
+    expect(count(html, /data-clean-court=""/g)).toBe(1);
     expect(html).not.toContain("data-court-info");
     // Read-only: no block either way.
     const readOnly = render({
@@ -1459,7 +1461,7 @@ test.describe("review mode: the step asked inline in the rail", () => {
       initialExpandedPointId: FIXTURE_POINT_IDS.P2,
       initialReviewMode: true,
     });
-    expect(readOnly).not.toContain("data-court-target");
+    expect(readOnly).not.toContain("data-clean-court");
     expect(readOnly).toContain('data-review-inline="4"');
     expect(readOnly).not.toContain("data-review-answers");
   });
@@ -1563,7 +1565,7 @@ test.describe("a review answer's writes go through the console's own handlers", 
     // The estimate box writes `unclear` through the rail's shot edit, for
     // the end the last click placed (`estimateEnd`).
     expect(consoleSource).toContain(
-      "setPlacedEnd({ shotId: shot.id, target: placement.target });",
+      "setPlacedEnd({ shotId: shot.id, target: end });",
     );
     expect(consoleSource).toContain(
       "estimatePatch(shot.unclear, end.target, estimate)",
@@ -1626,16 +1628,17 @@ test.describe("Enter and ⌘ Enter", () => {
     "utf8",
   );
 
-  test("Enter unfolds the open point; ⌘ Enter toggles its check once per press", () => {
+  test("Enter unfolds the open point; ⌘ Enter checks it once per press and goes on", () => {
     expect(consoleSource).toContain(
       'if (key === "Enter") unfoldOpenPoint.current();',
     );
     expect(consoleSource).toMatch(
       /if \(chord\) \{\n(\s+\/\/[^\n]*\n)*\s+if \(event\.repeat\) return;[\s\S]{0,120}toggleOpenPointCheck\.current\(\);/,
     );
-    expect(consoleSource).toContain(
-      "void setChecked(expanded.id, expanded.checkedAt === null);",
-    );
+    expect(consoleSource).toContain("void setChecked(expanded.id, checks);");
+    // Unchecking stays; checking takes the next point's first stroke.
+    expect(consoleSource).toContain("if (!checks) return;");
+    expect(consoleSource).toContain("if (first) selectShot(first.id);");
   });
 
   test("every check takes the rows as true first, and no tick when that save fails", () => {

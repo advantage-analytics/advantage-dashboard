@@ -648,7 +648,9 @@ export function fixSettledServeRepeats(
       })),
   }));
   const servers = new Map<string, LabelSide>();
-  for (const repeat of gameServeRepeats(rows)) {
+  for (const repeat of gameServeRepeats(rows, undefined, {
+    byStrokes: true,
+  })) {
     if (repeat.autofix) servers.set(gameKey(repeat.game), repeat.expected);
   }
   if (servers.size === 0) return points;

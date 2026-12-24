@@ -77,6 +77,7 @@ import { serveHitterPatch } from "./clean-edits";
 import { cleaningExport, downloadCleaning } from "./clean-export";
 import type { CleanGuide } from "./clean-flags";
 import { cleanShortcutGroups } from "./clean-shortcuts";
+import { nextCall } from "./next-call";
 import type { CleanSession } from "./use-clean-session";
 
 /**
@@ -592,11 +593,6 @@ export function CleanRail({
       {children(tools)}
     </CleanListContext>
   );
-}
-
-/** C's round: a let, or no call yet, starts from in. */
-export function nextCall(call: LabelShot["result"]): "in" | "out" | "net" {
-  return call === "in" ? "out" : call === "out" ? "net" : "in";
 }
 
 const NOTHING: ReadonlySet<RailAction> = new Set();

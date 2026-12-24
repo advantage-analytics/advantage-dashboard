@@ -48,9 +48,13 @@ import {
   applyGameWrites,
   planGameServer,
   planGameType,
+  type GamePointWrite,
   type PlannedGameWrites,
 } from "@/lib/services/labels/game-operations";
-import type { LabelGameWriteResult } from "@/lib/services/labels/game-operations-session";
+import type {
+  LabelGameServersResult,
+  LabelGameWriteResult,
+} from "@/lib/services/labels/game-operations-session";
 import {
   applyGameShift,
   GAME_PULL_ADD_POINT,
@@ -67,7 +71,10 @@ import {
   type LabelMarks,
 } from "@/lib/services/labels/marks";
 import type { LabelPointEndingSynced } from "@/lib/services/labels/ending-session";
-import { positionPatch } from "@/lib/services/labels/shot-derived";
+import {
+  effectiveShotResult,
+  positionPatch,
+} from "@/lib/services/labels/shot-derived";
 import {
   followerAnswer,
   landingLinkToggle,
@@ -170,8 +177,10 @@ import {
   settlePointCombine,
   withdrawPointCombine,
   type CombineDirection,
+  type OpeningServeCall,
   type PointCombineSaved,
 } from "@/lib/services/labels/point-combine";
+import { letReplayPoint } from "@/lib/services/labels/let-replay";
 import type { LabelCombinePointsResult } from "@/lib/services/labels/point-combine-session";
 import {
   applyShotReset,
@@ -241,7 +250,6 @@ import {
   estimateEnd,
   estimatePatch,
   type PlacedEnd,
-  flipPlacement,
   hitterHalf,
   nextPlacement,
   placementNotice,
@@ -265,7 +273,7 @@ import {
 import { LabelShortcutsDialog } from "./label-shortcuts-dialog";
 import { isShortcutSheetKey } from "./label-shortcuts";
 import { LabelCourtPanel, isPlacing } from "./label-court-panel";
-import type { PointInfo } from "./label-point-info";
+import { LabelPlaceCourt } from "./label-place-court";
 import {
   NO_OPENED_COUNT,
   ReviewNote,
@@ -282,7 +290,19 @@ import {
   layoutAfterFullscreenRequest,
   type LabelLayoutMode,
 } from "./label-layout";
-import { sideNames } from "./label-format";
+import { labelHands, placementLabel, sideNames } from "./label-format";
+import {
+  directionOptions,
+  directionPatch,
+  serveSideByOrder,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
+import {
+  hitterFarAt,
+  landingAcross,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-ends";
+import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/next-call";
+import { canSplitAtShot } from "@/lib/services/labels/point-split";
+import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 import { LABELLER_SIDE_NAMES } from "@/lib/services/labels/labeller-view";
 import {
   currentPointOf,
@@ -308,12 +328,22 @@ import {
   sessionScoreMismatch,
 } from "@/lib/services/labels/set-scores";
 import { planSetCut, setCutKey } from "@/lib/services/labels/set-cut";
-import { acceptedHint, firstHintAction, pointHints } from "./label-black-mark";
-import { ACCEPT_KEY } from "./label-black-parts";
+import {
+  firstHintAction,
+  otherHintAction,
+  pointHints,
+  shownHint,
+} from "./label-black-mark";
+import { ACCEPT_KEY, REFUSE_KEY } from "./label-black-parts";
 import {
   autoGameFix,
   autoGameFixKey,
 } from "@/lib/services/labels/game-auto-shift";
+import {
+  gameEndFixes,
+  gameEndFixKey,
+  type GameEndFix,
+} from "@/lib/services/labels/game-end-fix";
 import {
   gameServeFix,
   gameServeFixKey,
@@ -357,10 +387,6 @@ import {
   errorKindShotId,
   flagKeyShot,
   isLetKey,
-  isNetKey,
-  netKeyPatch,
-  shotTagForKey,
-  tagKeyPatch,
   isUnforcedKey,
   letKeyPatch,
   frameTimePatch,
@@ -431,10 +457,14 @@ function useOncePerKey(
     }
   });
   const pending = key !== null && !tried.has(key);
+  // React's development mode runs a first effect twice, before `tried` is
+  // read again: the second pass would send the same write, and Undo would
+  // take back that one alone.
+  const sent = useRef<string | null>(null);
   useEffect(() => {
-    if (!pending || !ready || key === null) return;
+    if (!pending || !ready || key === null || sent.current === key) return;
+    sent.current = key;
     // The key is marked in the same pass that runs it: that is the "once".
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setTried(new Set(tried).add(key));
     const keepKey = (settled: boolean) => {
       try {
@@ -448,6 +478,32 @@ function useOncePerKey(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending, ready, key, name]);
   return pending;
+}
+
+/** The console that last wrote to each session, since the page was loaded. */
+const WRITERS = Symbol.for("advantage.label-console.writers");
+
+/**
+ * Load the page again when this console starts from rows an earlier one in
+ * the same page has since written to: after an error's "Try again", or a code
+ * change in development, it is handed the rows the page was loaded with, and
+ * a labeller would answer questions already answered and add shots twice.
+ */
+function useReloadIfStale(sessionId: string, worked: boolean) {
+  const [self] = useState(() => Symbol());
+  useEffect(() => {
+    const store = window as unknown as Record<
+      symbol,
+      Map<string, symbol> | undefined
+    >;
+    const writers = (store[WRITERS] ??= new Map());
+    const writer = writers.get(sessionId);
+    if (writer !== undefined && writer !== self) {
+      window.location.reload();
+    } else if (worked) {
+      writers.set(sessionId, self);
+    }
+  }, [sessionId, worked, self]);
 }
 
 /**
@@ -1521,6 +1577,11 @@ export function LabelConsole({
   if (autoHeld && saveStatus.pending > fieldSaves && !undoing && !redoing) {
     setAutoHeld(false);
   }
+  // Whether the viewer has written to the rows in this visit: someone else's
+  // session is theirs to work on from then, not one they are looking in on.
+  const [worked, setWorked] = useState(false);
+  if (!worked && saveStatus.pending > fieldSaves) setWorked(true);
+  useReloadIfStale(session.id, worked);
   const canRedo =
     editable &&
     Boolean(operations?.redo) &&
@@ -1933,17 +1994,17 @@ export function LabelConsole({
     runGameShift(plan, () => fold_(session.id, setNumber));
   }
 
-  // The console's two writes of its own, each on settled rows and each tried
-  // once (`useOncePerKey`). Never on a practice copy, which is graded on what
-  // its labeller did, nor on a session labelled without marks; and not after
+  // The console's writes of its own, each on settled rows and each tried once
+  // (`useOncePerKey`). Never on a practice copy, which is graded on what its
+  // labeller did (but for `endFixes` below, `settlesEnds`), nor on a session labelled without marks; and not after
   // an Undo or Redo until the labeller's next own write, so ⌘Z is never
   // answered by the console putting the same thing back.
-  // Nor by someone looking in on a session assigned to another labeller.
+  // Nor by someone looking in on a session assigned to another labeller;
+  // `endFixes` does run there once they have made a change of their own.
+  const settlesEnds =
+    editable && liveMarks !== null && (!session.assignedToOther || worked);
   const autoFixes =
-    editable &&
-    session.kind !== "practice" &&
-    liveMarks !== null &&
-    !session.assignedToOther;
+    settlesEnds && !session.assignedToOther && session.kind !== "practice";
   const rowsSettled =
     saveStatus.pending === 0 &&
     fieldSaves === 0 &&
@@ -2025,15 +2086,60 @@ export function LabelConsole({
     },
   );
 
+  // Whole games left the wrong way round (game-end-fix.ts): given back their
+  // server and players once the set before them is right, all at once. On a
+  // practice copy too: what it undoes is the console's own ripple, never an
+  // answer of the labeller's. After the two above, which move games.
+  const setGameServersAction = operations?.setGameServers;
+  const endFixes = useMemo(() => {
+    if (!settlesEnds || !setGameServersAction) return null;
+    if (gameFixPending || cutPending) return null;
+    if (points.some((p) => p.id.startsWith(PENDING_POINT_PREFIX))) return null;
+    const fixes = gameEndFixes({
+      points,
+      games: scores.games,
+      finalScore: sessionFields.finalScore,
+      matchScore: session.matchScore,
+      videoEndsEarly: sessionFields.videoEndsEarly,
+      startScore,
+    });
+    return fixes.length > 0 ? fixes : null;
+  }, [
+    settlesEnds,
+    setGameServersAction,
+    gameFixPending,
+    cutPending,
+    points,
+    scores,
+    sessionFields.finalScore,
+    sessionFields.videoEndsEarly,
+    session.matchScore,
+    startScore,
+  ]);
+  const endFixPending = useOncePerKey(
+    `${session.id}:end-fix`,
+    endFixes ? gameEndFixKey(endFixes) : null,
+    rowsSettled,
+    () => (endFixes ? (setGameServers(endFixes) ?? true) : true),
+  );
+
   // One player serves every point of an ordinary game (game-serve-fix.ts): a
   // game whose rows say otherwise is put right — the game's server given to
   // every point, a point hit the other way round switched as a whole, a serve
   // alone given to the wrong player handed back. After any cut still to run.
   const serveFix = useMemo(() => {
     if (!autoFixes || !operations || cutPending || gameFixPending) return null;
+    if (endFixPending) return null;
     if (points.some((p) => p.id.startsWith(PENDING_POINT_PREFIX))) return null;
     return gameServeFix(points);
-  }, [autoFixes, operations, cutPending, gameFixPending, points]);
+  }, [
+    autoFixes,
+    operations,
+    cutPending,
+    gameFixPending,
+    endFixPending,
+    points,
+  ]);
   useOncePerKey(
     `${session.id}:serve-fix`,
     serveFix ? gameServeFixKey(serveFix) : null,
@@ -2148,17 +2254,21 @@ export function LabelConsole({
    * later row becomes an empty tombstone. The server answers with the kept
    * point's ending as its joined rows derive it (`settlePointCombine`).
    */
-  function combinePoints(pointId: string, direction: CombineDirection) {
+  function combinePoints(
+    pointId: string,
+    direction: CombineDirection,
+    openingServe?: OpeningServeCall,
+  ) {
     if (!operations) return;
     if (pointId.startsWith(PENDING_POINT_PREFIX)) return;
-    const plan = planPointCombine(points, pointId, direction);
+    const plan = planPointCombine(points, pointId, direction, openingServe);
     if ("error" in plan) return refuse(plan.error);
     const kept = points.find((point) => point.id === plan.write.keptId);
     const removed = points.find((point) => point.id === plan.write.removedId);
     if (!kept || !removed) return;
     void runOperation<PointCombineSaved>(
       (rows) => applyPointCombine(rows, plan.write),
-      () => operations.combinePoints(pointId, direction),
+      () => operations.combinePoints(pointId, direction, openingServe),
       (rows, result) => settlePointCombine(rows, result),
       (rows) => withdrawPointCombine(rows, kept, removed),
     ).then((saved) => {
@@ -2864,15 +2974,24 @@ export function LabelConsole({
     return runOperation(
       (rows) => applyShotSwaps(applyGameWrites(rows, plan.writes), plan.shots),
       call,
-      (rows, result) =>
-        applyShotSwaps(
-          takeFields(
-            rows,
-            new Map(result.points.map((p) => [p.id, p])),
-            GAME_WRITE_FIELDS,
-          ),
+      (rows, result) => {
+        const saved = new Map(result.points.map((p) => [p.id, p]));
+        // Points the write stopped short of go back as they were read.
+        const unsaved = new Map(
+          [...before].filter(([pointId]) => !saved.has(pointId)),
+        );
+        const kept =
+          unsaved.size === 0
+            ? rows
+            : applyShotSwaps(
+                takeFields(rows, unsaved, GAME_WRITE_FIELDS),
+                shotSwapsOf([...unsaved.values()].flatMap((p) => p.shots)),
+              );
+        return applyShotSwaps(
+          takeFields(kept, saved, GAME_WRITE_FIELDS),
           result.shots,
-        ),
+        );
+      },
       (rows) =>
         applyShotSwaps(
           takeFields(rows, before, GAME_WRITE_FIELDS),
@@ -2893,6 +3012,30 @@ export function LabelConsole({
       () => operations.setGameServer(session.id, game, server),
       rows,
     );
+  }
+
+  /** Several games given their servers as one write, one ⌘Z (game-end-fix.ts). */
+  function setGameServers(fixes: GameEndFix[]) {
+    const run = operations?.setGameServers;
+    if (!run) return;
+    const writes: GamePointWrite[] = [];
+    const shots: ShotSwapWrite[] = [];
+    for (const { game, server } of fixes) {
+      const plan = planGameServer(points, game, server, { restore: true });
+      if ("error" in plan) continue;
+      writes.push(...plan.writes);
+      shots.push(...plan.shots);
+    }
+    return runGameOperation({ ok: true, writes, shots }, () =>
+      run(session.id, fixes),
+    );
+  }
+
+  /** One answer to "Same server two games in a row", its whole run at once. */
+  function answerServeRepeat(run: GameEndFix[]) {
+    if (run.length > 1 && operations?.setGameServers)
+      return setGameServers(run);
+    return setGameServer(run[0].game, run[0].server);
   }
 
   /**
@@ -2928,6 +3071,23 @@ export function LabelConsole({
           gameInSet: scores.points.get(point.id)?.gameInSet ?? null,
           follow,
         });
+        return;
+      }
+    }
+    // A serve marked a let and played again in the next point: the let and the
+    // combine are one write, and one undo (let-replay.ts).
+    if (
+      patch.result === "let" &&
+      owner &&
+      operations &&
+      !addsInFlight.current.has(shotId)
+    ) {
+      const replay = letReplayPoint(points, shotId, marks?.serveSides ?? {});
+      if (
+        replay &&
+        ![owner, replay].some((p) => p.id.startsWith(PENDING_POINT_PREFIX))
+      ) {
+        combinePoints(owner.id, "below", "let");
         return;
       }
     }
@@ -3093,12 +3253,9 @@ export function LabelConsole({
   const toggleGhost = useMemo(() => toggleIn(setOpenGhosts), []);
   const closeGhost = removeFrom(setOpenGhosts);
 
-  function confirmed(question: LabelConfirm, reason: LabelDeleteReason | null) {
+  function confirmed(question: LabelConfirm) {
     setConfirm(null);
     switch (question.kind) {
-      case "delete-shot":
-        if (reason) deleteShot(question.shotId, reason);
-        return;
       case "delete-point":
         deletePoint(question.pointId);
         return;
@@ -3154,14 +3311,14 @@ export function LabelConsole({
   // identity for the console's life (`useLatestHandlers`) and runs whatever
   // this render defined.
   const rowOperations = useLatestHandlers<LabelRowOperations>({
-    onAskDeleteShot: (shotId, shotNumber, pointNumber) => {
-      // A stroke the labeller added goes at once: it records nothing the
-      // scorer needs and leaves no row, so there is nothing to confirm.
-      if (findShot(points, shotId)?.status === "added") {
-        deleteShot(shotId, "other");
-        return;
-      }
-      setConfirm({ kind: "delete-shot", shotId, shotNumber, pointNumber });
+    // At once, with no question: Undo is one key away. The reason
+    // `label_shots` wants is what the strokes before it say, else "other".
+    onAskDeleteShot: (shotId) => {
+      const shots = pointOfShot(points, shotId)?.shots ?? [];
+      deleteShot(
+        shotId,
+        suggestedDeleteReason(shots, shotId, drawsGhosts(marks)) ?? "other",
+      );
     },
     onAskDeletePoint: (pointId) => {
       const point = points.find((p) => p.id === pointId);
@@ -3222,6 +3379,7 @@ export function LabelConsole({
     removeShotsAfter,
     restoreShots,
     setGameServer,
+    answerServeRepeat,
     moveGameBoundary: requestMoveBoundary,
     fixTiebreakServe,
     switchPlayersByEnd,
@@ -3240,7 +3398,7 @@ export function LabelConsole({
       void updateSessionFields({ start_score: start }),
   });
 
-  // Enter unfolds the open point and ⌘ Enter checks or unchecks it; Space and
+  // Enter unfolds the open point; ⌘ Enter checks it and goes on, or unchecks it; Space and
   // ← / → drive the video; ] and [ go to the next and previous open flag.
   // Never from inside a control, where those keys already mean something.
   const unfoldOpenPoint = useRef<() => void>(() => {});
@@ -3254,30 +3412,33 @@ export function LabelConsole({
   // ↑ and ↓: the previous and next stroke of the open point.
   const stepShot = useRef<(direction: 1 | -1) => void>(() => {});
   // F B V O S and 1–4: the selected stroke's Stroke or Spin (stroke-keys.ts).
-  // A adds a stroke; C switches the court between contact and landing.
+  // A adds a stroke.
   // True when the key was the selected stroke's to take.
   const strokeKey = useRef<(key: string) => boolean>(() => false);
   // A: add a stroke after the selected one, else after the open point's last.
   // ⇧A: add one before the selected one, else before the open point's first
   // (a serve the vendor missed).
-  // C: the court's other end — contact ↔ landing — for the selected stroke.
-  // X: Flip side — the placing half across the net, as the court's button.
+  // C: the selected stroke's call — in, out, net.
+  // D: its direction, the next one across the court.
+  // X: split the point at the selected stroke.
   // H: the selected stroke's hitter to the other player, as its row's menu.
   // T: the selected stroke's time = the frame the film stands on.
   // E: forced ↔ unforced on the stroke that ended the point in an error.
-  // Delete / Backspace: delete the selected stroke, through the same confirm
-  // as its tray's Delete shot.
+  // Delete / Backspace: delete the selected stroke, exactly as
+  // its tray's Delete shot does: at once.
   const addShotKey = useRef<() => boolean>(() => false);
   const addShotBeforeKey = useRef<() => boolean>(() => false);
   const deleteShotKey = useRef<() => boolean>(() => false);
-  const endKey = useRef<() => boolean>(() => false);
-  const flipKey = useRef<() => boolean>(() => false);
+  const callKey = useRef<() => boolean>(() => false);
+  const directionKey = useRef<() => boolean>(() => false);
+  const splitKey = useRef<() => boolean>(() => false);
   const hitterKey = useRef<() => boolean>(() => false);
   const timeKey = useRef<() => boolean>(() => false);
   const errorKindKey = useRef<() => boolean>(() => false);
   const letKey = useRef<() => boolean>(() => false);
-  const tagKey = useRef<(key: string) => boolean>(() => false);
-  const netKey = useRef<() => boolean>(() => false);
+  const refuseKey = useRef<() => boolean>(() => false);
+  // ⇧Y: the open question's other answer ("Fault" where Y is "Let").
+  const otherKey = useRef<() => boolean>(() => false);
   // Y: the open point's suggestion, answered (label-black-mark.tsx
   // `acceptedHint`) — or, at an armed "Missing shot?" slot, the shot added.
   const acceptKey = useRef<() => boolean>(() => false);
@@ -3575,7 +3736,14 @@ export function LabelConsole({
     };
     toggleOpenPointCheck.current = () => {
       if (!operable || confirm || !expanded) return;
-      void setChecked(expanded.id, expanded.checkedAt === null);
+      const checks = expanded.checkedAt === null;
+      void setChecked(expanded.id, checks);
+      if (!checks) return;
+      // On to the next point, its first stroke in hand.
+      const at = points.findIndex((p) => p.id === expanded.id);
+      const next = points.slice(at + 1).find((p) => p.status !== "deleted");
+      const first = next && liveShotsInOrder(next, drawsGhosts(marks))[0];
+      if (first) selectShot(first.id);
     };
     stepToFlag.current = (direction, kind) => {
       if (confirm) return;
@@ -3743,28 +3911,69 @@ export function LabelConsole({
       selectShot(first.id, undefined, { seek: false });
       return first;
     };
-    endKey.current = () => {
-      if (!editable || confirm) return false;
-      const selected = placement.shotId;
-      const shot = keyShot();
+    // C: the selected stroke's call, the next of in, out and net
+    // (`nextCall`). With no stroke selected it is the point's last one: that
+    // call ends the point. Always the labeller's own call.
+    callKey.current = () => {
+      if (!operable || confirm) return false;
+      const shot = keyShot((s) => s.stroke !== null, "last");
       if (!shot) return false;
-      if (shot.id === selected) {
-        setTarget(placement.target === "contact" ? "landing" : "contact");
-      } else {
-        // Just selected, on whichever end it opened: C takes the other.
-        setPlacement((current) =>
-          setPlacementTarget(
-            current,
-            current.target === "contact" ? "landing" : "contact",
-            shot.contactY,
-          ),
-        );
+      const was = effectiveShotResult(shot);
+      const result = nextCall(was);
+      // Back in play, the strokes a miss or a let took out come back with it,
+      // when they are all that follows (`deadBallRun`), after the call's own
+      // write has landed, since each of the two settles the point's ending.
+      const owner = pointOfShot(points, shot.id);
+      const run =
+        owner && result === "in" && (isMissedResult(was) || isLetServe(shot))
+          ? deadBallRun(owner.shots, shot.id, drawsGhosts(marks))
+          : [];
+      const patch: LabelShotPatch = { result, result_called: true };
+      if (!owner || run.length === 0) {
+        requestPatchShot(shot.id, patch);
+        return true;
       }
+      void patchShot(shot.id, patch).then((saved) => {
+        if (saved) restoreShots(owner.id, run);
+      });
       return true;
     };
-    flipKey.current = () => {
-      if (!editable || confirm || !keyShot()) return false;
-      setPlacement(flipPlacement);
+    // D: the selected stroke's direction, the next one across the court. The
+    // landing moves with it, and a stroke with no hit placed takes the one
+    // the game so far gives it (clean-direction.ts).
+    directionKey.current = () => {
+      if (!operable || confirm) return false;
+      const picked = keyShot((s) => s.stroke !== null);
+      const owner = picked && pointOfShot(points, picked.id);
+      if (!picked || !owner) return false;
+      const ghosts = drawsGhosts(marks);
+      const shot = withFilledLanding(
+        picked,
+        nextLiveStroke(owner, picked.id, ghosts),
+      );
+      const hands = labelHands(points, session.enteredHands);
+      const guess = {
+        pointShots: liveShotsInOrder(owner, ghosts),
+        serveSide: serveSideByOrder(points, owner.id),
+        hitterFar: hitterFarAt(points, picked.id, startScore),
+      };
+      const ways = directionOptions(shot, hands, guess);
+      const way =
+        ways[
+          (ways.indexOf(placementLabel(shot, hands) ?? "") + 1) % ways.length
+        ];
+      const patch = way ? directionPatch(shot, way, hands, guess) : null;
+      if (patch) requestPatchShot(picked.id, patch);
+      return true;
+    };
+    // X: split the point at the selected stroke, as its tray's Split does.
+    // Only a stroke the labeller chose: never one the key would pick.
+    splitKey.current = () => {
+      if (!operable || confirm) return false;
+      const owner = openPointOfSelectedShot();
+      if (!owner || placement.shotId === null) return false;
+      if (!canSplitAtShot(owner, placement.shotId)) return false;
+      rowOperations.onSplitPoint(owner.id, placement.shotId);
       return true;
     };
     // A stroke with no hitter takes the one an added stroke would
@@ -3841,14 +4050,12 @@ export function LabelConsole({
     };
     // L on a serve marks it a let, and again gives it back the result its
     // landing reads (`letKeyPatch`), as the Serve result menu does: only
-    // where that menu offers Let. On a rally stroke L is an admin's Lob
-    // (`tagKeyPatch`); a labeller's rally stroke does not take the key, and
-    // is never selected by it.
+    // where that menu offers Let. A rally stroke does not take the
+    // key, and is never selected by it.
     letKey.current = () => {
       if (!operable || confirm) return false;
       const patchFor = (shot: LabelShot) =>
-        letKeyPatch(shot, session.playOnLets) ??
-        (labeller ? null : tagKeyPatch(shot, "lob"));
+        letKeyPatch(shot, session.playOnLets);
       const shot = keyShot((s) => patchFor(s) !== null);
       const patch = shot && patchFor(shot);
       if (!shot || !patch) return false;
@@ -3873,60 +4080,10 @@ export function LabelConsole({
       });
       return true;
     };
-    // N calls the selected stroke Net, and again gives it back the result its
-    // landing reads (`netKeyPatch`), as the Result menu does. With no stroke
-    // selected it is the point's last one: a ball into the net ends the point. Every stroke
-    // with a type takes it, and a labeller's console too.
-    netKey.current = () => {
-      if (!operable || confirm) return false;
-      const shot = keyShot((s) => netKeyPatch(s) !== null, "last");
-      const patch = shot && netKeyPatch(shot);
-      if (!shot || !patch) return false;
-      // N again takes the call back. Where that leaves the ball in play (its
-      // landing reads in, or nothing is placed), the strokes the call removed
-      // come back with it, when they are all that follows (`deadBallRun`) —
-      // after the call's own write has landed, since each of the two settles
-      // the point's ending. Given back to Out, the ball is still a miss and
-      // nothing returns.
-      const owner = pointOfShot(points, shot.id);
-      const run =
-        owner && !isMissedResult(patch.result)
-          ? deadBallRun(owner.shots, shot.id, drawsGhosts(marks))
-          : [];
-      if (!owner || run.length === 0) {
-        requestPatchShot(shot.id, patch);
-        return true;
-      }
-      void patchShot(shot.id, patch).then((saved) => {
-        if (saved) restoreShots(owner.id, run);
-      });
-      return true;
-    };
-    // G / D / P toggle the selected rally stroke's kind (`tagKeyPatch`):
-    // approach, drop shot, passing — and L, lob, through `letKey` above. A
-    // serve takes none of them.
-    tagKey.current = (key) => {
-      // Shot kinds are the stats' answer key: an admin's alone.
-      if (labeller || !operable || confirm) return false;
-      const tag = shotTagForKey(key);
-      if (!tag) return false;
-      const shot = keyShot((s) => tagKeyPatch(s, tag) !== null);
-      const patch = shot && tagKeyPatch(shot, tag);
-      if (!shot || !patch) return false;
-      requestPatchShot(shot.id, patch);
-      return true;
-    };
-    acceptKey.current = () => {
-      if (!operable || confirm || !expanded) return false;
-      // The slot a flag jump armed: its "Add shot".
-      if (
-        armedSlot &&
-        armedSlot.pointId === expanded.id &&
-        placement.shotId === null
-      ) {
-        return addShotKey.current();
-      }
-      const hint = acceptedHint(
+    /** The question Y, ⇧Y and N answer on the open point: the one drawn. */
+    const askedHint = () =>
+      expanded &&
+      shownHint(
         pointHints(expanded, liveMarks, names, {
           onPatchPoint: railHandlers.patchPoint,
           onPatchShot: railHandlers.patchShot,
@@ -3935,7 +4092,45 @@ export function LabelConsole({
         }),
         expanded,
         placement.shotId,
+        liveMarks !== null && openMissingShot(expanded, liveMarks) !== null,
       );
+    /** The slot a flag jump armed, while it is the one thing asked. */
+    const armedHere = () =>
+      armedSlot &&
+      armedSlot.pointId === expanded?.id &&
+      placement.shotId === null
+        ? armedSlot
+        : null;
+    // ⇧Y: the question's other answer.
+    otherKey.current = () => {
+      if (!operable || confirm || !expanded || armedHere()) return false;
+      const hint = askedHint();
+      const action = hint ? otherHintAction(hint) : null;
+      if (!action) return false;
+      action.run();
+      return true;
+    };
+    // N: that question's No, or its Dismiss; at an armed slot, the slot's.
+    refuseKey.current = () => {
+      if (!operable || confirm || !expanded) return false;
+      const slot = armedHere();
+      const key = slot
+        ? liveMarks?.suggestions.find(
+            (s) =>
+              s.kind === "missing_shot" &&
+              s.pointId === slot.pointId &&
+              s.afterShotId === slot.afterShotId,
+          )?.key
+        : askedHint()?.dismissKey;
+      if (!key) return false;
+      rowOperations.onDismissSuggestion(expanded.id, key);
+      return true;
+    };
+    acceptKey.current = () => {
+      if (!operable || confirm || !expanded) return false;
+      // The slot a flag jump armed: its "Add shot".
+      if (armedHere()) return addShotKey.current();
+      const hint = askedHint();
       const action = hint ? firstHintAction(hint) : null;
       if (action) {
         action.run();
@@ -4111,8 +4306,8 @@ export function LabelConsole({
       }
       // A stroke key reaches the selected stroke from a focused cell too (a
       // cell is a button), and so do A / ⇧A (add a stroke after / before),
-      // C (contact ↔ landing), X (flip side), H (hitter), T (time = frame), E
-      // (forced ↔ unforced), L (let or lob), N (net), D / G / P (shot kinds),
+      // C (call), D (direction), X (split here), H (hitter), T (time = frame),
+      // E (forced ↔ unforced), L (let), Y / N (the question),
       // Delete / Backspace (delete the stroke)
       // and R / ⇧R (ask to reset the stroke / point); a text field, a menu and
       // a dialog keep all of them.
@@ -4123,27 +4318,29 @@ export function LabelConsole({
           ? event.shiftKey
             ? () => addShotBeforeKey.current()
             : () => addShotKey.current()
-          : lower === "c"
-            ? () => endKey.current()
-            : lower === "x"
-              ? () => flipKey.current()
-              : lower === "h" && !event.shiftKey
-                ? () => hitterKey.current()
-                : lower === "t" && !event.shiftKey
-                  ? () => timeKey.current()
-                  : isErrorKindKey(key) && !event.shiftKey
-                    ? () => errorKindKey.current()
-                    : isUnforcedKey(key) && !event.shiftKey
-                      ? () => unforcedKey.current()
-                      : isLetKey(key) && !event.shiftKey
-                        ? () => letKey.current()
-                        : isNetKey(key) && !event.shiftKey
-                          ? () => netKey.current()
-                          : lower === ACCEPT_KEY.toLowerCase() &&
+          : lower === "c" && !event.shiftKey
+            ? () => callKey.current()
+            : lower === "x" && !event.shiftKey
+              ? () => splitKey.current()
+              : lower === "d" && !event.shiftKey
+                ? () => directionKey.current()
+                : lower === "h" && !event.shiftKey
+                  ? () => hitterKey.current()
+                  : lower === "t" && !event.shiftKey
+                    ? () => timeKey.current()
+                    : isErrorKindKey(key) && !event.shiftKey
+                      ? () => errorKindKey.current()
+                      : isUnforcedKey(key) && !event.shiftKey
+                        ? () => unforcedKey.current()
+                        : isLetKey(key) && !event.shiftKey
+                          ? () => letKey.current()
+                          : lower === REFUSE_KEY.toLowerCase() &&
                               !event.shiftKey
-                            ? () => acceptKey.current()
-                            : shotTagForKey(key) && !event.shiftKey
-                              ? () => tagKey.current(key)
+                            ? () => refuseKey.current()
+                            : lower === ACCEPT_KEY.toLowerCase()
+                              ? event.shiftKey
+                                ? () => otherKey.current()
+                                : () => acceptKey.current()
                               : lower === "r"
                                 ? event.shiftKey
                                   ? () => resetPointKey.current()
@@ -4287,28 +4484,37 @@ export function LabelConsole({
       : null,
   );
 
-  function place(point: CourtPoint) {
+  /**
+   * `end` of the selected stroke put at `point` on the court. A click goes on
+   * to what is placed next; a mark dragged (`dragged`) keeps its stroke, and
+   * so does the landing of the point's last stroke.
+   */
+  function place(end: PlacementTarget, point: CourtPoint, dragged: boolean) {
     if (placement.shotId === null) return;
     const shot = findShot(points, placement.shotId);
     if (!shot) return;
+    const from = setPlacementTarget(placement, end, shot.contactY);
+    // A hit moved across the net keeps its ball going over it.
+    const across = end === "contact" ? landingAcross(shot, point.y) : null;
     const owner = pointOfShot(points, shot.id);
     const strokes = owner ? liveShotsInOrder(owner, drawsGhosts(marks)) : [];
     const next = nextPlacement(
-      placement,
+      from,
       point,
-      labelShotValues(shot),
+      { ...labelShotValues(shot), ...across },
       strokes,
     );
     if (!next) return;
+    const state = dragged || next.state.shotId === null ? from : next.state;
     stopReplay();
     // The stroke after this one, and whether its contact moves with this
     // landing (volley-link.ts).
     const following = owner
       ? nextLiveStroke(owner, shot.id, drawsGhosts(marks))
       : null;
-    const patch = playedOnPatch(next.patch, shot, following);
+    const patch = playedOnPatch({ ...across, ...next.patch }, shot, following);
     const contactMoves =
-      placement.target === "landing" &&
+      end === "landing" &&
       landingTakesContact(
         { ...shot, result: patch.result ?? shot.result },
         following,
@@ -4332,23 +4538,42 @@ export function LabelConsole({
     }
     // A landing that moved the court on to the next stroke says so.
     const nextNumber =
-      next.state.shotId === null
+      state.shotId === null
         ? -1
-        : strokes.findIndex((s) => s.id === next.state.shotId);
+        : strokes.findIndex((s) => s.id === state.shotId);
     const notice = placementNotice(
-      placement,
-      next.state,
+      from,
+      state,
       nextNumber === -1 ? null : nextNumber + 1,
       contactMoves,
     );
     setPlacementNoticeState(
-      notice && next.state.shotId
-        ? { shotId: next.state.shotId, text: notice }
-        : null,
+      notice && state.shotId ? { shotId: state.shotId, text: notice } : null,
     );
-    setPlacement(next.state);
-    setPlacedEnd({ shotId: shot.id, target: placement.target });
-    void patchShot(shot.id, patch, { landingOnly });
+    setPlacement(state);
+    setPlacedEnd({ shotId: shot.id, target: end });
+    void patchShot(shot.id, patch, {
+      landingOnly: landingOnly || across !== null,
+    });
+  }
+
+  /** A click on the net: the ball came down there, and it is called Net. */
+  function placeInNet(x: number) {
+    if (placement.shotId === null) return;
+    const shot = findShot(points, placement.shotId);
+    if (!shot) return;
+    stopReplay();
+    if (reviewMode && step?.target.shotId === shot.id) noteAnswered();
+    else if (step?.target.shotId === shot.id) closeQueuedItem();
+    setPlacementNoticeState(null);
+    setPlacement(setPlacementTarget(placement, "landing", shot.contactY));
+    setPlacedEnd({ shotId: shot.id, target: "landing" });
+    requestPatchShot(shot.id, {
+      landing_x: Math.round(x * 100) / 100,
+      landing_y: BASELINE_M,
+      result: "net",
+      result_called: true,
+    });
   }
 
   // The court's "Linked to shot N": on ends apart it puts the landing back to
@@ -4547,26 +4772,6 @@ export function LabelConsole({
       estimatePatch(shot.unclear, end.target, estimate),
     );
   }
-  // One line about the open point for the left panel while the film runs.
-  const pointInfo = useMemo<PointInfo | null>(() => {
-    if (!expanded) return null;
-    const live = liveShotsInOrder(expanded, drawsGhosts(liveMarks));
-    const at =
-      playing?.pointId === expanded.id
-        ? live.findIndex((shot) => shot.id === playing.shotId)
-        : -1;
-    return {
-      score: scores.points.get(expanded.id)?.scoreBefore ?? null,
-      server: expanded.server ? names[expanded.server] : null,
-      rallyLength: live.length,
-      rallySoFar: at === -1 ? null : at + 1,
-      // The same queue the review asks from (`keep`): a question an edit
-      // elsewhere on the point settled is still to review until answered.
-      openItems: liveMarks
-        ? openReviewItems(expanded, liveMarks, points, keep).length
-        : 0,
-    };
-  }, [expanded, liveMarks, playing, scores, names, points, keep]);
   // The left court is the one placement surface, in review too: the rail
   // only notes what to fix (`ReviewNote`).
   const panelPlacement = placement;
@@ -4574,34 +4779,40 @@ export function LabelConsole({
   // stray click there must not move what the question is about.
   const courtEditable = editable && askedErrorShotId === null;
   const placing = isPlacing(expanded, panelPlacement, courtEditable);
-  const courtPanel = (
-    <LabelCourtPanel
-      point={expanded}
-      names={names}
-      placement={panelPlacement}
-      editable={courtEditable}
-      playingShotId={playing?.shotId ?? null}
-      ghosts={drawsGhosts(liveMarks)}
-      info={pointInfo}
-      onEstimate={courtEditable ? setEstimate : undefined}
-      placedEnd={placedEnd}
-      clock={clock}
-      notice={
-        placementNoticeState &&
-        placement.shotId === placementNoticeState.shotId &&
-        placement.target === "contact"
-          ? placementNoticeState.text
-          : null
-      }
-      landingOnly={landingOnly}
-      onLandingLink={courtEditable ? toggleLandingLink : undefined}
-      onPlace={place}
-      // A click on a mark already drawn opens that stroke on that end.
-      onSelectShot={(shotId, end) => selectShot(shotId, end)}
-      onTarget={setTarget}
-      onFlip={() => setPlacement(flipPlacement)}
-    />
-  );
+  const courtNotice =
+    placementNoticeState &&
+    placement.shotId === placementNoticeState.shotId &&
+    placement.target === "contact"
+      ? placementNoticeState.text
+      : null;
+  const courtPanel =
+    placing && expanded ? (
+      <LabelPlaceCourt
+        points={points}
+        point={expanded}
+        names={names}
+        placement={panelPlacement}
+        startScore={startScore}
+        ghosts={drawsGhosts(liveMarks)}
+        placedEnd={placedEnd}
+        notice={courtNotice}
+        landingOnly={landingOnly}
+        onLandingLink={toggleLandingLink}
+        onEstimate={setEstimate}
+        onPlace={place}
+        onNet={placeInNet}
+      />
+    ) : (
+      <LabelCourtPanel
+        point={expanded}
+        names={names}
+        placement={panelPlacement}
+        editable={false}
+        playingShotId={playing?.shotId ?? null}
+        ghosts={drawsGhosts(liveMarks)}
+        clock={clock}
+      />
+    );
   // The review step, noted in the rail under the stroke it is about.
   const reviewInline =
     expanded && askedErrorShotId !== null
@@ -4620,6 +4831,7 @@ export function LabelConsole({
         ? {
             pointId: expanded.id,
             afterShotId: inlineAnchor.shotId,
+            note: true,
             node: (
               <ReviewNote
                 step={step}
@@ -4632,7 +4844,6 @@ export function LabelConsole({
         : null;
   const rail = (
     <LabelBlackRail
-      shotKinds={!labeller}
       tone={fullScreen ? "dark" : "light"}
       showSession={fullScreen}
       scores={scores}
@@ -4681,6 +4892,9 @@ export function LabelConsole({
       onRemoveShotsAfter={operable ? railHandlers.removeShotsAfter : undefined}
       onRestoreShots={operable ? railHandlers.restoreShots : undefined}
       onSetGameServer={operable ? railHandlers.setGameServer : undefined}
+      onAnswerServeRepeat={
+        operable ? railHandlers.answerServeRepeat : undefined
+      }
       onFixTiebreakServe={operable ? railHandlers.fixTiebreakServe : undefined}
       onSwitchPlayersByEnd={
         operable && operations?.switchPlayersByEnd
@@ -5033,15 +5247,6 @@ export function LabelConsole({
           names={names}
           onCancel={() => setConfirm(null)}
           onConfirm={confirmed}
-          initialReason={
-            confirm?.kind === "delete-shot"
-              ? suggestedDeleteReason(
-                  pointOfShot(points, confirm.shotId)?.shots ?? [],
-                  confirm.shotId,
-                  drawsGhosts(marks),
-                )
-              : null
-          }
           // A submitted session takes no edits, so Publish's "Mark
           // errors" has nowhere to go: Reopen is the way back to them.
           onAlternative={
@@ -5134,6 +5339,14 @@ export interface LabelConsoleOperations {
     game: LabelGame,
     server: LabelSide,
   ) => Promise<LabelGameWriteResult>;
+  /**
+   * `setGameServer` on several games as one Undo step (game-end-fix.ts).
+   * Absent, the console never puts whole games right by itself.
+   */
+  setGameServers?: (
+    sessionId: string,
+    games: GameEndFix[],
+  ) => Promise<LabelGameServersResult>;
   /** Game, tiebreak or match tiebreak, for a whole game. */
   setGameType: (
     sessionId: string,
@@ -5195,6 +5408,7 @@ export interface LabelConsoleOperations {
   combinePoints: (
     pointId: string,
     direction: CombineDirection,
+    openingServe?: OpeningServeCall,
   ) => Promise<LabelCombinePointsResult>;
   /**
    * Switches `pointId`'s players; never `server`. Returns what was written.

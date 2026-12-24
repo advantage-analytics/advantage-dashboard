@@ -12,13 +12,6 @@ import type { SideNames } from "./label-format";
  */
 export type LabelConfirm =
   | {
-      kind: "delete-shot";
-      shotId: string;
-      /** As the rail numbers it: live strokes, 1…n. */
-      shotNumber: number;
-      pointNumber: number;
-    }
-  | {
       kind: "delete-point";
       pointId: string;
       pointNumber: number;
@@ -288,14 +281,6 @@ export function labelConfirmCopy(
   names: SideNames,
 ): LabelConfirmCopy {
   switch (confirm.kind) {
-    case "delete-shot":
-      return {
-        title: `Delete shot ${confirm.shotNumber}?`,
-        description: `It comes off point ${confirm.pointNumber} and stops counting in the rally. You can undo this from the point's shots.`,
-        confirmLabel: "Delete shot",
-        pendingLabel: "Deleting…",
-        tone: "danger",
-      };
     case "delete-point":
       return {
         title: `Delete point ${confirm.pointNumber}?`,

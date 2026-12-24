@@ -70,7 +70,7 @@ test.describe("pointEndedEarly", () => {
     });
     expect(hintLabel(one!)).toBe("Did the point end here? 1 shot follows");
     expect(markHover(one!, NAMES)).toBe(
-      "This shot reads as out, yet one more stroke follows it. If the point ended here, answer yes to mark it out and remove that stroke, or split it into its own point. If the call is wrong, fix the landing or dismiss this.",
+      "This shot reads as out, but one more follows. Remove it, split it into a new point, or fix the landing.",
     );
 
     const three = pointEndedEarly(
@@ -107,7 +107,7 @@ test.describe("pointEndedEarly", () => {
     expect(three?.params).toEqual({ shotId: "b", after: ["c", "d", "e"] });
     expect(hintLabel(three!)).toBe("Did the point end here? 3 shots follow");
     expect(markHover(three!, NAMES)).toBe(
-      "This shot is marked as a miss, yet 3 more strokes follow it. If the point ended here, answer yes to remove them, or split them into their own point. If the call is wrong, change the result or dismiss this.",
+      "Marked as a miss, but 3 shots follow. Remove them, split them into a new point, or change the result.",
     );
     // Deleting one of them by hand leaves the question on the rest.
     expect(
@@ -376,7 +376,7 @@ test.describe("endingStale", () => {
         NAMES,
       ),
     ).toBe(
-      "The shots add up to a service winner by Lee, not the ending this point has. Check the clip: change it, or leave it if the shots are what's wrong.",
+      "The shots add up to a service winner by Lee. Change the ending, or dismiss if the shots are wrong.",
     );
   });
 
@@ -549,7 +549,7 @@ test.describe("lastLandingMissing and lastShotUnresolved", () => {
       "Place the last bounce to settle Out, Net or In.",
     );
     expect(markHover(lastShotUnresolved(open, true)!, NAMES)).toBe(
-      "The last shot has no landing and no result, so the point’s ending is unknown.",
+      "The last shot has no landing and no result, so the ending is unknown.",
     );
     // A stored result settles the ending but not the landing.
     const stored = {
@@ -798,15 +798,15 @@ test.describe("placementMissing", () => {
     };
     expect(words("contact")).toEqual([
       "No contact point",
-      "This return has no contact point, so return placement can’t tell crosscourt from down the line. Place it, or dismiss this if the video doesn’t show it.",
+      "This return has no contact point, so its direction can’t be read. Place it, or dismiss if the video doesn’t show it.",
     ]);
     expect(words("landing")).toEqual([
       "No landing",
-      "This return has no landing, so return placement can’t count it. Place the bounce, or dismiss this if the video doesn’t show it.",
+      "This return has no landing, so return placement skips it. Place it, or dismiss if the video doesn’t show it.",
     ]);
     expect(words("both")).toEqual([
       "No contact point or landing",
-      "This return has no contact point or landing, so return placement can’t count it. Place them, or dismiss this if the video doesn’t show them.",
+      "This return has no contact point or landing, so return placement skips it. Place them, or dismiss if the video doesn’t show them.",
     ]);
   });
 
@@ -963,13 +963,13 @@ test.describe("placementMissing", () => {
   test("the hover says which stroke, and that the stats lose it", () => {
     const names = { p1: "Ann", p2: "Bea" };
     expect(markHover(asked("s", "serve") as never, names)).toContain(
-      "serve placement can’t count it",
+      "serve placement skips it",
     );
     expect(markHover(asked("r", "return") as never, names)).toContain(
-      "return placement can’t count it",
+      "return placement skips it",
     );
     expect(markHover(asked("t", "shot") as never, names)).toContain(
-      "how the point opened or ended",
+      "This shot has no",
     );
   });
 });
@@ -1053,7 +1053,7 @@ test.describe("servesFromBothSides", () => {
     });
     expect(hintLabel(hint!)).toBe("Serves from both sides");
     expect(markHover(hint!, NAMES)).toBe(
-      "The same player serves from the deuce side and from the ad side in this point. A server only changes sides for a new point, so this is most often two points in one: split at the second of them.",
+      "The server changes sides mid-point. Usually that’s two points: split at the second.",
     );
     // With a rally between them too.
     expect(
@@ -1336,7 +1336,7 @@ test.describe("hitBeforeServe", () => {
     expect(
       markHover(hitBeforeServe({ shots: rows("let") }, true)!, NAMES),
     ).toBe(
-      "2 shots were hit before the serve was played again. Nothing is in play until then: remove them unless the serve was really in.",
+      "2 shots were hit before the serve was replayed. Remove them unless the serve was in.",
     );
     // A serve called in is "Serve after a serve in play"'s question, not this one.
     expect(hitBeforeServe({ shots: rows("in") }, true)).toBeNull();
@@ -1369,7 +1369,7 @@ test.describe("firstServeAfterLet", () => {
       params: { shotId: "b" },
     });
     expect(markHover(firstServeAfterLet({ shots: rows }, true)!, NAMES)).toBe(
-      "Only a let comes before it, and a let is replayed with the same serve: this is the first serve.",
+      "Only a let comes before it, so this is still the first serve.",
     );
     // A fault before it makes it the second serve after all.
     expect(

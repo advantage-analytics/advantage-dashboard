@@ -3,7 +3,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { railAmber } from "./label-rail-tone";
 
@@ -23,22 +22,52 @@ export const ACCEPT_KEY = "Y";
  */
 export const REFUSE_KEY = "N";
 
+const KEY_CAP_TONE = {
+  dark: "bg-white/[0.1] text-white/65 shadow-[inset_0_-1px_0_rgba(255,255,255,0.08)]",
+  /** On the blue primary button, where the dark cap's ink would sink. */
+  primary:
+    "bg-white/20 text-white shadow-[inset_0_-1px_0_rgba(255,255,255,0.14)]",
+} as const;
+
+/**
+ * A shortcut as keycaps, one per key: "⇧A" is Shift, then A. The one chip of
+ * the label console and Check match, so a key looks the same in both.
+ */
+export function KeyCaps({
+  keys,
+  tone = "dark",
+  className,
+}: {
+  keys: string;
+  tone?: keyof typeof KEY_CAP_TONE;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("inline-flex shrink-0 gap-[2px]", className)}
+    >
+      {[...keys].map((key, i) => (
+        <kbd
+          key={i}
+          className={cn(
+            "inline-flex h-4 min-w-4 items-center justify-center rounded-[var(--radius-cell)] px-[3px] font-sans text-[10px] leading-none font-medium",
+            KEY_CAP_TONE[tone],
+          )}
+        >
+          {key}
+        </kbd>
+      ))}
+    </span>
+  );
+}
+
 /**
  * The key on the answer Y takes: drawn on the one suggestion row the accept
  * key would answer, so what the key does is on screen before it is pressed.
  */
 export function AcceptKeyChip({ letter = ACCEPT_KEY }: { letter?: string }) {
-  return (
-    <Kbd
-      size="sm"
-      variant="flat"
-      mono
-      data-accept-key=""
-      className="ml-1.5 bg-white/[0.08] text-white/60 shadow-none"
-    >
-      {letter}
-    </Kbd>
-  );
+  return <KeyCaps keys={letter} className="ml-1.5" />;
 }
 
 /**

@@ -76,6 +76,7 @@ import {
   applyPointCombine,
   planPointCombine,
   type CombineDirection,
+  type OpeningServeCall,
 } from "@/lib/services/labels/point-combine";
 import { applyDismiss } from "@/lib/services/labels/suggestions";
 import {
@@ -223,7 +224,11 @@ export interface CleanSession {
    */
   endPointAt(pointId: string, shotId: string, call?: "out" | "net"): void;
   /** Two points of one game as one: the later one's shots join the earlier. */
-  combinePoints(pointId: string, direction: CombineDirection): void;
+  combinePoints(
+    pointId: string,
+    direction: CombineDirection,
+    openingServe?: OpeningServeCall,
+  ): void;
   /** Answer a question on a point with "no": its key is dismissed. */
   dismissSuggestion(pointId: string, key: string): void;
   /** A game's leftover points into the next game, on down the match. */
@@ -876,7 +881,9 @@ export function settleServeOrderRows(
   let now = rows as LabelPoint[];
   const done = new Set<string>();
   for (let pass = 0; pass < 24; pass += 1) {
-    const repeat = gameServeRepeats(now).find((r) => r.autofix);
+    const repeat = gameServeRepeats(now, undefined, { byStrokes: true }).find(
+      (r) => r.autofix,
+    );
     const order = repeat
       ? undefined
       : tiebreakServeOrders(now).find(
@@ -1266,6 +1273,8 @@ export function useCleanSession(
   keepAs: string | null = null,
   /** The vendor's calls on the match's own shots (`loadVendorCalls`). */
   sourceCalls: VendorCalls = NO_CALLS,
+  /** Each ball's height over the net, read with those calls. */
+  netHeights?: Readonly<Record<string, number>>,
 ): CleanSession {
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
@@ -1420,7 +1429,10 @@ export function useCleanSession(
   );
   // The serve sides off the seeded rows, so the side checks ("Wrong side for
   // the score", "Same side twice") run in the room as in the console.
-  const baseMarks = useMemo(() => roomMarks(seeded), [seeded]);
+  const baseMarks = useMemo(
+    () => ({ ...roomMarks(seeded), netHeights }),
+    [seeded, netHeights],
+  );
   const marks = useMemo(
     () => withLiveScoreMarks(baseMarks, rows, adScoring, scores, startScore),
     [baseMarks, rows, adScoring, scores, startScore],
@@ -1586,9 +1598,9 @@ export function useCleanSession(
       [operate],
     ),
     combinePoints: useCallback(
-      (pointId, direction) => {
+      (pointId, direction, openingServe) => {
         operate((r) => {
-          const plan = planPointCombine(r, pointId, direction);
+          const plan = planPointCombine(r, pointId, direction, openingServe);
           return "error" in plan ? plan : applyPointCombine(r, plan.write);
         });
       },

@@ -484,6 +484,18 @@ test.describe("the checks' questions", () => {
     expect(ended.asks).toBe(true);
   });
 
+  test("Let or fault? takes a No, and its note is short enough for the list", () => {
+    const let_ = asQuestion({
+      code: "let_or_fault",
+      label: "Let or fault?",
+      detail: "",
+      note: "Served again 11 s later",
+      actions: [{ label: "Let", run }],
+    } as unknown as Parameters<typeof asQuestion>[0]);
+    expect(let_.asks).toBe(true);
+    expect(let_.note).toBe("Again in 11 s");
+  });
+
   test("an ending the question names is not named again in its answer", () => {
     const ending = hint(
       "ending_stale",
@@ -615,7 +627,7 @@ test.describe("the point menu while cleaning", () => {
   );
   const menu = clean.slice(
     clean.indexOf("function PointMenuItems("),
-    clean.indexOf("interface PairWay"),
+    clean.indexOf("export function structureMoves("),
   );
 
   test("a row is its words: no second line under any of them", () => {

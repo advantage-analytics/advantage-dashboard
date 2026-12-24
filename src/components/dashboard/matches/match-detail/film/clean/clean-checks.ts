@@ -30,6 +30,13 @@ export type VendorCall = "in" | "out" | "net";
 /** By shot id; a shot with none was never called, or is not the vendor's. */
 export type VendorCalls = Readonly<Record<string, VendorCall>>;
 
+/** What the vendor's file says of each ball of a match, by shot id. */
+export interface VendorBalls {
+  calls: VendorCalls;
+  /** Metres over the net, where the file has it. */
+  netHeights: Readonly<Record<string, number>>;
+}
+
 export type EndingCheck =
   | { kind: "double_fault"; shotId: string; call: "out" | "net" }
   | {

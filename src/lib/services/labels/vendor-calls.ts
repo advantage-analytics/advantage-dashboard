@@ -2,6 +2,7 @@ import { fetchAllPages } from "@/lib/data/paged-query";
 import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
 import type { AdminClient } from "@/lib/supabase/admin";
 import type {
+  VendorBalls,
   VendorCall,
   VendorCalls,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-checks";
@@ -28,6 +29,15 @@ export async function readVendorCalls(
   db: AdminClient,
   matchId: string,
 ): Promise<VendorCalls> {
+  return (await readVendorBalls(db, matchId)).calls;
+}
+
+/** `readVendorCalls`, with each ball's height over the net beside its call. */
+export async function readVendorBalls(
+  db: AdminClient,
+  matchId: string,
+): Promise<VendorBalls> {
+  const none: VendorBalls = { calls: {}, netHeights: {} };
   const { data: job } = await db
     .from("processing_jobs")
     .select("results_object_key, start_time_seconds")
@@ -40,24 +50,32 @@ export async function readVendorCalls(
       results_object_key: string;
       start_time_seconds: number | string | null;
     }>();
-  if (!job) return {};
+  if (!job) return none;
   const file = await db.storage
     .from(RESULTS_BUCKET)
     .download(job.results_object_key);
-  if (file.error || !file.data) return {};
+  if (file.error || !file.data) return none;
   let raw: unknown;
   try {
     raw = JSON.parse(await file.data.text());
   } catch {
-    return {};
+    return none;
   }
-  if (!Array.isArray(raw)) return {};
+  if (!Array.isArray(raw)) return none;
   const start = Number(job.start_time_seconds ?? 0) || 0;
   const strokes = raw
-    .flatMap((s: { time?: unknown; in?: unknown; net_hit?: unknown }) => {
+    .flatMap((s: Record<string, unknown>) => {
       const call = vendorCall(s.in, s.net_hit);
+      // The vendor's new name first, as `parse.ts` reads it.
+      const height = s.ball_height_at_net_m ?? s.height_at_net_m;
       return typeof s.time === "number" && call
-        ? [{ at: s.time + start, call }]
+        ? [
+            {
+              at: s.time + start,
+              call,
+              height: typeof height === "number" ? height : null,
+            },
+          ]
         : [];
     })
     .sort((a, b) => a.at - b.at);
@@ -71,15 +89,17 @@ export async function readVendorCalls(
       .range(from, to)
       .returns<{ id: string; video_time: number }[]>(),
   );
-  if (!shots) return {};
+  if (!shots) return none;
   const calls: Record<string, VendorCall> = {};
+  const netHeights: Record<string, number> = {};
   for (const shot of shots) {
     const near = strokes[nearest(strokes, shot.video_time)];
     if (near && Math.abs(near.at - shot.video_time) <= SAME_STROKE_S) {
       calls[shot.id] = near.call;
+      if (near.height !== null) netHeights[shot.id] = near.height;
     }
   }
-  return calls;
+  return { calls, netHeights };
 }
 
 /** The index in `strokes`, sorted by time, closest to `at`. */

@@ -25,6 +25,10 @@
  *   (`replayedServeGap`). Measured over the 9 label sessions on 2026-10-09:
  *   7 fired, 5 combined by the labeller, 0 wrong on reviewed points.
  *
+ * - Let or fault: when the earlier point was one serve called in and the serve
+ *   came again within 16 s, the question is that serve's (`let_or_fault`,
+ *   `serveServedAgain`) and the repeat is not raised beside it.
+ *
  * - The side a point was served from is the labeller's before the vendor's
  *   (`labelledServeSide`): an opening serve whose contact the labeller placed
  *   or moved, then the point's own `serve_side`, then the vendor's tracking
@@ -146,6 +150,61 @@ export function replayedServeGap(
   return Math.round(gap);
 }
 
+/** The longest a serve and the one played again after it are apart, seconds. */
+const SERVED_AGAIN_MAX_GAP = 16;
+/** Under this height over the net (m) the serve was mostly a let. */
+const LET_HEIGHT_M = 1.05;
+
+/**
+ * "Let or fault?" (`let_or_fault`) on `before`: one serve, called in, with at
+ * most one stroke after it, and `after` opening with the same player's serve
+ * within `SERVED_AGAIN_MAX_GAP` of it. The caller has already read both from
+ * one side of one game. Null otherwise.
+ *
+ * A second serve inside `after` rules a fault out; with none, the serve's
+ * height over the net says which is likelier, and with no height it is the
+ * commoner fault.
+ */
+export function serveServedAgain(
+  before: ScoreMarkInput,
+  after: ScoreMarkInput,
+  side: LabelServeSide,
+  netHeights: Readonly<Record<string, number>> = {},
+): Extract<LabelMark, { code: "let_or_fault" }> | null {
+  if (!before.shots || !after.shots) return null;
+  if (before.server === null || before.server !== after.server) return null;
+  const a = liveShotsInOrder({ shots: before.shots }, true);
+  const b = liveShotsInOrder({ shots: after.shots }, true);
+  const serve = a[0];
+  if (!serve || a.length > REPLAY_MAX_STROKES) return null;
+  if (!isServeStroke(serve.stroke) || serve.result !== "in") return null;
+  if (a.slice(1).some((shot) => isServeStroke(shot.stroke))) return null;
+  if (!b[0] || !isServeStroke(b[0].stroke)) return null;
+  if (serve.videoTime === null || b[0].videoTime === null) return null;
+  const gap = b[0].videoTime - serve.videoTime;
+  if (gap <= 0 || gap > SERVED_AGAIN_MAX_GAP) return null;
+  const height = netHeights[serve.id];
+  const why = b.slice(1).some((shot) => shot.stroke === "second_serve")
+    ? "second_serve"
+    : height === undefined
+      ? null
+      : height < LET_HEIGHT_M
+        ? "low"
+        : "clear";
+  return {
+    code: "let_or_fault",
+    tier: "count",
+    scope: "point",
+    params: {
+      shotId: serve.id,
+      side,
+      gap: Math.round(gap),
+      likely: why === "low" || why === "second_serve" ? "let" : "fault",
+      why,
+    },
+  };
+}
+
 /** The marks and suggestions the labelled score raises, by point id. */
 export interface LiveScoreMarks {
   points: Record<string, LabelMark[]>;
@@ -185,13 +244,18 @@ export function liveScoreMarks(
    * at its `points`, as the scoreboard's does. Null: at 0–0.
    */
   start: LabelStartScore | null = null,
+  netHeights: Readonly<Record<string, number>> = {},
 ): LiveScoreMarks {
   const scores = given ?? labelScores(points, adScoring, start);
   const out: LiveScoreMarks = { points: {}, suggestions: [] };
   const runs = new Map<string, GameRun>();
+  // The live row above: what "Let or fault?" would combine with.
+  let above: string | null = null;
 
   for (const point of points) {
     if (point.status === "deleted") continue;
+    const rowAbove = above;
+    above = point.id;
     if (point.setNumber === null || point.gameNumber === null) continue;
     const key = gameKey(point);
     let run = runs.get(key);
@@ -249,22 +313,32 @@ export function liveScoreMarks(
           !run.decided &&
           !decidingPoint(run, adScoring)
         ) {
-          (out.points[point.id] ??= []).push({
-            code: "service_court_repeat",
-            tier: "count",
-            scope: "point",
-            params: { side: actual },
-          });
-          const replayGap = replayedServeGap(before.point, point);
-          out.suggestions.push({
-            kind: "missing_point",
-            key: "missing_point",
-            pointId: point.id,
-            beforePointId: before.id,
-            side: actual,
-            pointNumbers: [before.number, point.pointIndex + 1],
-            ...(replayGap === null ? {} : { replayGap }),
-          });
+          // Asked under the serve itself, and once: the later point then has
+          // no "Same side twice" of its own, whatever the answer.
+          const again =
+            before.id === rowAbove
+              ? serveServedAgain(before.point, point, actual, netHeights)
+              : null;
+          if (again) {
+            (out.points[before.id] ??= []).push(again);
+          } else {
+            (out.points[point.id] ??= []).push({
+              code: "service_court_repeat",
+              tier: "count",
+              scope: "point",
+              params: { side: actual },
+            });
+            const replayGap = replayedServeGap(before.point, point);
+            out.suggestions.push({
+              kind: "missing_point",
+              key: "missing_point",
+              pointId: point.id,
+              beforePointId: before.id,
+              side: actual,
+              pointNumbers: [before.number, point.pointIndex + 1],
+              ...(replayGap === null ? {} : { replayGap }),
+            });
+          }
         }
         run.previous = {
           id: point.id,
@@ -376,6 +450,7 @@ export function withLiveScoreMarks(
     marks.serveSides,
     scores,
     start,
+    marks.netHeights,
   );
   const merged: Record<string, LabelMark[]> = { ...marks.points };
   for (const list of [

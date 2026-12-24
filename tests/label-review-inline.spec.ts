@@ -8,7 +8,6 @@ import {
   startPlacement,
   type PlacementState,
 } from "@/components/admin/labels/court-placement";
-import { pointInfoLine } from "@/components/admin/labels/label-point-info";
 import {
   NO_OPENED_COUNT,
   inlineReviewAnchor,
@@ -354,40 +353,5 @@ test("n of m counts from the point's opening total: answering moves 1 of 2 to 2 
   expect(openedCount(after, "p", { total: 3 })).toEqual({
     pointId: "p",
     total: 3,
-  });
-});
-
-test.describe("the court panel's information line (`pointInfoLine`)", () => {
-  test("score · server · how far the rally has got · what is to review", () => {
-    expect(
-      pointInfoLine({
-        score: "30–15",
-        server: "Lee",
-        rallyLength: 5,
-        rallySoFar: 3,
-        openItems: 2,
-      }),
-    ).toBe("30–15 · Lee serving · shot 3 of 5 · 2 to review");
-  });
-
-  test("nothing playing: the rally's length; nulls dropped; nothing open says nothing", () => {
-    expect(
-      pointInfoLine({
-        score: null,
-        server: null,
-        rallyLength: 1,
-        rallySoFar: null,
-        openItems: 0,
-      }),
-    ).toBe("1 shot");
-    expect(
-      pointInfoLine({
-        score: "Game–30",
-        server: "Vargas",
-        rallyLength: 0,
-        rallySoFar: null,
-        openItems: 1,
-      }),
-    ).toBe("Game–30 · Vargas serving · no shots · 1 to review");
   });
 });

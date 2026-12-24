@@ -54,7 +54,9 @@ import {
 } from "@/lib/services/labels/reset-session";
 import {
   setLabelGameServer,
+  setLabelGameServers,
   setLabelGameType,
+  type LabelGameServersResult,
   type LabelGameWriteResult,
 } from "@/lib/services/labels/game-operations-session";
 import {
@@ -84,7 +86,10 @@ import {
   splitLabelPoint,
   type LabelSplitPointResult,
 } from "@/lib/services/labels/point-split-session";
-import type { CombineDirection } from "@/lib/services/labels/point-combine";
+import type {
+  CombineDirection,
+  OpeningServeCall,
+} from "@/lib/services/labels/point-combine";
 import {
   combineLabelPoints,
   type LabelCombinePointsResult,
@@ -289,6 +294,19 @@ export async function setLabelGameServerAction(
 ): Promise<LabelGameWriteResult> {
   return withLabelOp("Set server", () =>
     setLabelGameServer(sessionId, game, server),
+  );
+}
+
+/**
+ * The console's own fix (game-end-fix.ts): each named game given its server,
+ * the players switched where a serve contradicts it, as one Undo step.
+ */
+export async function setLabelGameServersAction(
+  sessionId: string,
+  games: { game: LabelGame; server: LabelSide }[],
+): Promise<LabelGameServersResult> {
+  return withLabelOp("Put players right", () =>
+    setLabelGameServers(sessionId, games),
   );
 }
 
@@ -511,9 +529,10 @@ export async function splitLabelPointAction(
 export async function combineLabelPointsAction(
   pointId: string,
   direction: CombineDirection,
+  openingServe?: OpeningServeCall,
 ): Promise<LabelCombinePointsResult> {
   return withLabelOp("Combine points", () =>
-    combineLabelPoints(pointId, direction),
+    combineLabelPoints(pointId, direction, openingServe),
   );
 }
 

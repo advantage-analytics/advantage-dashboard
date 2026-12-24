@@ -968,22 +968,22 @@ export const BlackCourtEndSwap = memo(function BlackCourtEndSwap({
 
 /**
  * Two games in a row served by one player (game-serve-order.ts): a slot above
- * the first point of the game the serving strokes argue against. "Give it to
+ * the first point of the later game: the one before it is taken as right. "Give it to
  * {name}" is the game band's server change — every point's `server`, and the
  * players switched on each point whose serve contradicts it.
  */
 export const BlackGameServeRepeat = memo(function BlackGameServeRepeat({
   repeat,
   names,
-  onSetGameServer,
+  onAnswer,
   acceptKey = false,
 }: {
   /** The row the accept key (Y) answers: its answer wears the key. */
   acceptKey?: boolean;
   repeat: GameServeRepeat;
   names: SideNames;
-  /** The console's server change; absent, the slot only reads. */
-  onSetGameServer?: (game: LabelGame, server: LabelSide) => void;
+  /** The console's server change over the whole run; absent, it only reads. */
+  onAnswer?: (run: GameServeRepeat["run"]) => void;
 }) {
   const reason = gameServeRepeatReason(repeat, names);
   const details = [
@@ -997,14 +997,14 @@ export const BlackGameServeRepeat = memo(function BlackGameServeRepeat({
     anchor: repeat.pointId,
     title: "Same server two games in a row",
     reason,
-    action: onSetGameServer ? (
+    action: onAnswer ? (
       <BlackTextAction
         ink="amber"
         data-game-serve-fix=""
         aria-label={`${label} game ${repeat.gameInSet}: ${reason}`}
         onClick={(event) => {
           event.stopPropagation();
-          onSetGameServer(repeat.game, repeat.expected);
+          onAnswer(repeat.run);
         }}
       >
         {label}

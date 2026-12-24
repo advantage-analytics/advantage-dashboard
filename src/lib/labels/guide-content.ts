@@ -13,7 +13,7 @@
  * labeller can tell the guide they read from the one in front of them.
  */
 
-export const GUIDE_VERSION = "2026-11-14";
+export const GUIDE_VERSION = "2026-12-23";
 
 export type GuideBlock =
   | { kind: "paragraph"; text: string }
@@ -101,6 +101,8 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       list(
         "Two points in one row: select the first shot of the second point and choose Split point here. That shot and every shot after it become a new point below.",
         "One point across two rows: open the point menu (the … button on the row) and choose Combine with point above or Combine with point below.",
+        "A serve called in, then the same player serves again: the row under that serve asks Let or fault? Let and Fault each join the two rows and call the first serve. No keeps both points.",
+        "A serve you mark a let as the last shot of its row: when the next row is that serve played again, from the same side, the two rows join by themselves. Undo takes back both.",
         "A point with no row at all: choose Add point above or Add point below in the same menu.",
         "A let that was replayed: choose Mark as a let. The score skips it. Count this point puts it back.",
       ),
@@ -132,6 +134,9 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       p(
         "Players change ends after the first game, then every two games, and every six points in a tiebreak. When a game’s shots sit at the wrong end, an amber slot appears above the first of those points: Players at the wrong end.",
       ),
+      p(
+        "Once a set matches its score, the console knows who starts the next set at each end and who serves first. It then puts whole games in that set right by itself when their players are the wrong way round. One undo takes it back, and it leaves a game alone if you checked a point in it that would change.",
+      ),
       list(
         "Switch players, or Switch 4 points when there are several, swaps the hitter on every shot of those points. The winner swaps with them. The server stays.",
         "For one point, Switch players is also in the point menu.",
@@ -149,7 +154,7 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       list(
         "In a game, this changes the server on every point of the game and recalculates the scores after it.",
         "In a tiebreak, it sets who serves first, and the serve rotates 1-2-2 from that player.",
-        "When two games in a row are served by the same player, an amber slot names who should serve. Its button gives the game to that player.",
+        "When two games in a row are served by the same player, an amber slot on the later game names who should serve it. Its button, or Y, gives the game to that player and carries on down the set until the servers alternate. One undo takes it all back.",
       ),
       p(
         "Click the game’s name on the band to change its type: Game, Tiebreak or Match tiebreak.",

@@ -128,6 +128,12 @@ export const LABEL_ONLY_FLAGS = {
    * boundary drag. Read off the live rows, never the vendor's file.
    */
   LAST_BALL_AGAINST_GAME: "last_ball_against_game",
+  /**
+   * A lone serve called in, then the same player's serve from the same side
+   * seconds later: a let or a fault the vendor scored as a point. Read off the
+   * live rows, on the EARLIER point (score-marks.ts `serveServedAgain`).
+   */
+  LET_OR_FAULT: "let_or_fault",
 } as const;
 
 /**
@@ -227,6 +233,11 @@ export const LABEL_ONLY_FLAGS = {
  *   42 points and half of them had no winner, ending, server or game fix.
  * - `return_in_landing_out`: the labeller left the return as it was on 46 of
  *   69 points (67%). The publish note still counts them (session-status.ts).
+ *
+ * 2026-12-23: `let_or_fault` is new and counted. On the 52 finished sessions
+ * it fires 99 times: the serve was a fault on 56, a let on 29, and stayed in
+ * on 14. Inside one point there is nothing to ask: the serve before a second
+ * serve already reads out or net.
  */
 export const LABEL_MARK_META = {
   [POINT_FLAGS.WINNER_DISPUTED]: { tier: "count", scope: "point" },
@@ -246,6 +257,7 @@ export const LABEL_MARK_META = {
   [LABEL_ONLY_FLAGS.LAST_CALL_OVERRULED]: { tier: "count", scope: "point" },
   [LABEL_ONLY_FLAGS.LAST_SHOT_UNTRACKED]: { tier: "count", scope: "point" },
   [LABEL_ONLY_FLAGS.LAST_BALL_AGAINST_GAME]: { tier: "hint", scope: "point" },
+  [LABEL_ONLY_FLAGS.LET_OR_FAULT]: { tier: "count", scope: "point" },
   [POINT_FLAGS.NET_BY_TRAJECTORY]: { tier: "count", scope: "point" },
   [POINT_FLAGS.SEGMENT_PROPOSAL_DIFFERS]: { tier: "count", scope: "point" },
   [POINT_FLAGS.ENDING_SUSPECT_LINE]: { tier: "hint", scope: "point" },
@@ -351,6 +363,16 @@ export interface LabelMarkParams {
     shotId: string;
     call: "in" | "out";
     gameWinner: LabelSide;
+  };
+  let_or_fault: {
+    /** The serve called in: what the answer calls. */
+    shotId: string;
+    side: LabelServeSide;
+    /** Seconds from this serve to the one after it. */
+    gap: number;
+    likely: "let" | "fault";
+    /** What `likely` was read off; null when nothing says. */
+    why: "low" | "clear" | "second_serve" | null;
   };
   /**
    * `by: "landing"` when the console raised it off the rows (marks-state.ts
@@ -515,6 +537,8 @@ export interface LabelMarks {
   suggestions: LabelSuggestion[];
   /** Label point id → the side its opening serve was hit from, when known. */
   serveSides: Record<string, LabelServeSide>;
+  /** Label shot id → a serve's height over the net (m), where the file has it. */
+  netHeights?: Readonly<Record<string, number>>;
   /**
    * Serves whose landing reads wrong only for their contact, by shot id
    * (serve-contact-slip.ts): read off the labelled score on every render
@@ -977,6 +1001,7 @@ export function buildLabelMarks(
     suggestions: [],
     serveSides: {},
   };
+  const netHeights: Record<string, number> = {};
   // Set only on a stalled stream, so an ordinary match's marks are unchanged.
   const stall = stalledScoreStream(transcript.points);
   if (stall) marks.scoreStalled = stall;
@@ -998,6 +1023,11 @@ export function buildLabelMarks(
     const serveSide = openingServeSide(rally);
     if (serveSide && !(pointId in marks.serveSides)) {
       marks.serveSides[pointId] = serveSide;
+    }
+    const serve = rally?.serves[0];
+    const serveId = serve && shotIdByEvent.get(serve.eventId);
+    if (serveId && serve.heightAtNetM !== null) {
+      netHeights[serveId] = serve.heightAtNetM;
     }
     const sideOf = labelSides(
       rally ?? { rallyId: point.rally_id, strokes: [], server: "", serves: [] },
@@ -1075,5 +1105,6 @@ export function buildLabelMarks(
     }
   }
 
+  if (Object.keys(netHeights).length > 0) marks.netHeights = netHeights;
   return marks;
 }

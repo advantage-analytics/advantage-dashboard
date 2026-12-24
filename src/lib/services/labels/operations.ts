@@ -341,13 +341,13 @@ export function deadBallReason(
 }
 
 /**
- * The reason the delete dialog opens on for `shotId`, read off the live
+ * The reason a deleted `shotId` is kept with, read off the live
  * strokes before it: hit after the point ended when the ball straight before
  * it — or an earlier one the labeller called — is out or in the net, hit
  * after a fault when that miss is a second serve (a
  * double fault) or the stroke straight before is a faulted first serve the
- * returner swung at. Null when nothing before it says the ball was dead: the
- * labeller picks.
+ * returner swung at. Null when nothing before it says the ball was dead:
+ * the console keeps "other".
  */
 export function suggestedDeleteReason(
   shots: readonly LabelShot[],

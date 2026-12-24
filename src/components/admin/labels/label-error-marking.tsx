@@ -2,10 +2,10 @@
 
 import { CornerDownRight, Flag } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { Kbd } from "@/components/ui/kbd";
 import { ERROR_STOP_LABEL } from "@/lib/services/labels/flag-nav";
 import type { LabelErrorKind } from "@/lib/services/labels/session";
 import { advButton } from "@/lib/ui/adv-button";
+import { KeyCaps } from "./label-black-parts";
 import { ERROR_KIND_CHOICES } from "./label-black-shot-row";
 
 /**
@@ -120,14 +120,7 @@ export function LabelErrorQuestion({
               className="inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] bg-white/[0.10] px-2 text-[11px] font-medium whitespace-nowrap text-white transition-colors duration-150 hover:bg-white/[0.18] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
             >
               {label}
-              <Kbd
-                size="sm"
-                variant="flat"
-                mono
-                className="bg-white/[0.08] text-white/60 shadow-none"
-              >
-                {key}
-              </Kbd>
+              <KeyCaps keys={key} />
             </button>
           );
         })}
@@ -204,14 +197,7 @@ export function LabelErrorPrompt({
         className={advButton("primary", "sm")}
       >
         Start
-        <Kbd
-          size="sm"
-          variant="flat"
-          mono
-          className="bg-white/20 text-white shadow-none"
-        >
-          ]
-        </Kbd>
+        <KeyCaps keys="]" tone="primary" />
       </button>
     </Strip>
   );

@@ -10,6 +10,7 @@ import {
   labelledServeSide,
   liveScoreMarks,
   replayedServeGap,
+  serveServedAgain,
   withLiveScoreMarks,
   type ScoreMarkPoint,
 } from "@/lib/services/labels/score-marks";
@@ -312,6 +313,97 @@ test.describe("Same side twice", () => {
   });
 });
 
+test.describe("let_or_fault: a serve called in, then served again", () => {
+  /** One serve at 10 s, then a point opening `gap` later. */
+  const pair = ({
+    gap = 9,
+    first = {},
+    second = [],
+    after = [],
+  }: {
+    gap?: number;
+    first?: Partial<LabelShot>;
+    after?: LabelShot[];
+    second?: LabelShot[];
+  } = {}) => {
+    n = 0;
+    const serve = (id: string, pointId: string, videoTime: number) =>
+      labelShot(id, pointId, {
+        stroke: "first_serve",
+        hitter: "p1",
+        result: "in",
+        videoTime,
+      });
+    return [
+      {
+        ...point("a"),
+        shots: [{ ...serve("a1", "a", 10), ...first }, ...after],
+      },
+      { ...point("b"), shots: [serve("b1", "b", 10 + gap), ...second] },
+    ];
+  };
+  const DEUCE = { a: "deuce", b: "deuce" } as const;
+  const ask = (
+    points: ReturnType<typeof pair>,
+    heights: Record<string, number> = {},
+  ) => serveServedAgain(points[0], points[1], "deuce", heights);
+
+  test("low over the net leans let, clear of it fault, unmeasured fault with no reason", () => {
+    expect(ask(pair(), { a1: 0.98 })?.params).toEqual({
+      shotId: "a1",
+      side: "deuce",
+      gap: 9,
+      likely: "let",
+      why: "low",
+    });
+    expect(ask(pair(), { a1: 1.4 })?.params).toMatchObject({
+      likely: "fault",
+      why: "clear",
+    });
+    expect(ask(pair())?.params).toMatchObject({ likely: "fault", why: null });
+  });
+
+  test("a second serve in the later point rules the fault out", () => {
+    const second = labelShot("b2", "b", {
+      stroke: "second_serve",
+      hitter: "p1",
+      videoTime: 27,
+    });
+    expect(ask(pair({ second: [second] }), { a1: 1.4 })?.params).toMatchObject({
+      likely: "let",
+      why: "second_serve",
+    });
+  });
+
+  test("not asked past 16 s, of a serve already called, or after a rally", () => {
+    expect(ask(pair({ gap: 16 }))).not.toBeNull();
+    expect(ask(pair({ gap: 17 }))).toBeNull();
+    for (const result of ["let", "out", "net", null] as const) {
+      expect(ask(pair({ first: { result } })), String(result)).toBeNull();
+    }
+    const rally = [2, 3, 4].map((i) =>
+      labelShot(`a${i}`, "a", {
+        stroke: "forehand",
+        hitter: i % 2 ? "p1" : "p2",
+        videoTime: 10 + i,
+      }),
+    );
+    expect(ask(pair({ after: rally }))).toBeNull();
+  });
+
+  test("it sits on the serve's own point, in place of the later point's repeat", () => {
+    const points = pair();
+    const marks = liveScoreMarks(points, true, DEUCE);
+    expect(codes(marks, "a")).toContain("let_or_fault");
+    expect(codes(marks, "b")).not.toContain("service_court_repeat");
+    expect(marks.suggestions).toEqual([]);
+    // Served later than that, the repeat is asked as before.
+    const late = liveScoreMarks(pair({ gap: 25 }), true, DEUCE);
+    expect(codes(late, "a")).not.toContain("let_or_fault");
+    expect(codes(late, "b")).toContain("service_court_repeat");
+  });
+});
+
 test.describe("withLiveScoreMarks", () => {
   test("appends to the file's marks and suggestions, and leaves the rest alone", () => {
     n = 0;
@@ -518,7 +610,7 @@ test.describe("the console reads them live", () => {
         .map((member) => markHover(member.mark, { p1: "Lee", p2: "Vargas" }))
         .join(" "),
     ).toMatch(
-      /At 0–15 the serve should come from the ad side\. This one came from the deuce side\./,
+      /At 0–15 the serve comes from the ad side\. This one came from the deuce side\./,
     );
     // Two flags on one point: one point, and amber — the serve-side marks
     // are the score again since 2026-11-19 (marks.ts `DATA_MARK_CODES`).

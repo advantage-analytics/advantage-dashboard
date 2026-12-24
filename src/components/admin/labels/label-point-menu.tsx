@@ -1,26 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import {
-  ArrowDownToLine,
   ArrowLeftRight,
-  ArrowUpToLine,
   Ban,
-  ChevronLeft,
-  ChevronRight,
   CornerDownRight,
   Merge,
   MoreHorizontal,
-  Rows2,
+  Plus,
   RotateCcw,
+  Rows2,
+  Trash2,
   Undo2,
+  type LucideIcon,
 } from "lucide-react";
 import {
   FloatMenu,
-  FloatMenuDivider,
   FloatMenuItem,
   FloatMenuLabel,
-  FloatMenuNote,
   type FloatMenuTone,
 } from "@/components/ui/float-menu";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
@@ -35,10 +32,12 @@ import { leftoverIds, planGameSplit } from "@/lib/services/labels/game-shift";
 import {
   destinationServerIn,
   gameInSetOf,
+  moveNeedsServerSwitch,
   neighbourGames,
 } from "@/lib/services/labels/operations";
 import {
   canSwitchPlayers,
+  moveSwapsPlayers,
   rowsContradictServer,
   servingShot,
 } from "@/lib/services/labels/player-swap";
@@ -51,6 +50,7 @@ import {
   type LabelRowOperations,
   type RailAction,
 } from "./label-row-parts";
+import { MenuPairRow } from "./label-menu-pair";
 
 /**
  * The patch that makes a let or a non-point a played point again: the ending
@@ -88,7 +88,7 @@ export function countPointPatch(
  *   game (point-combine.ts).
  * - `switchPlayers`: on every live point with a stroke that names a hitter
  *   (player-swap.ts). When the rows contradict the server it `contradicts`, and
- *   the menu lists it first.
+ *   the menu tags it.
  * - `markLet` / `markNotAPoint`: one point patch; null once the point is
  *   either. `countPoint` puts the ending back (`countPointPatch`).
  * - `move`: the games either side of the point; empty with no neighbouring
@@ -122,14 +122,20 @@ export function pointMenuActions(
   combineBelow: { description: string; run: () => void } | null;
   switchPlayers: {
     description: string;
-    /** The rows say the other side served: listed first, and why. */
+    /** The rows say the other side served. */
     contradicts: boolean;
     run: () => void;
   } | null;
   markLet: (() => void) | null;
   markNotAPoint: (() => void) | null;
   countPoint: (() => void) | null;
-  move: { key: string; label: string; description?: string; run: () => void }[];
+  move: {
+    key: string;
+    label: string;
+    /** What moving changes besides the game; the console asks before it does. */
+    tag?: string;
+    run: () => void;
+  }[];
   shiftOverflow: (() => void) | null;
   /** "Start a new game here": null at a game's first point or in a tiebreak. */
   newGame: (() => void) | null;
@@ -197,8 +203,16 @@ export function pointMenuActions(
       const server = destinationServerIn(context.points, point.id, game);
       return {
         key: `${game.setNumber}-${game.gameNumber}`,
-        label: `Set ${game.setNumber} · Game ${gameInSetOf(context.points, game)}`,
-        description: server ? `${context.names[server]} serving` : undefined,
+        label:
+          game.setNumber === point.setNumber
+            ? `Move to game ${gameInSetOf(context.points, game)}`
+            : `Move to set ${game.setNumber}, game ${gameInSetOf(context.points, game)}`,
+        tag:
+          server === null || !moveNeedsServerSwitch(point, server)
+            ? undefined
+            : moveSwapsPlayers(point, server)
+              ? "players switch"
+              : "server changes",
         run: () => operations.onMovePoint(point.id, game),
       };
     }),
@@ -222,8 +236,10 @@ const POINT_MENU_ACTIONS: readonly RailAction[] = [
 ];
 
 /**
- * The row's ⋯: a 22px trigger in the rail's ink. Two panels in one menu: the
- * actions and, behind "Move to game…", the games either side of the point.
+ * The row's ⋯: a 22px trigger in the rail's ink, over the menu Check match has
+ * (`clean-point-list.tsx`): one line a row under Point and Game, an arrow each
+ * way where an action has a direction, and an amber tag for what the words
+ * cannot say. Undo covers a wrong guess.
  */
 export function PointMenu({
   point,
@@ -243,66 +259,7 @@ export function PointMenu({
   ghosts?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [panel, setPanel] = useState<"actions" | "move">("actions");
-  // The requests are planned only while the menu is open: planning rescans
-  // the session's rows, and a closed menu on every row would do it per render.
-  const planned = open
-    ? pointMenuActions(point, { ...edit, ghosts }, operations)
-    : null;
-  // What this rail may change (`RailAction`); the console allows everything.
-  const may = (action: RailAction) => allows(edit, action);
-  const actions = planned
-    ? {
-        ...planned,
-        combineAbove: may("combinePoints") ? planned.combineAbove : null,
-        combineBelow: may("combinePoints") ? planned.combineBelow : null,
-        switchPlayers: may("switchPlayers") ? planned.switchPlayers : null,
-        markLet: may("letOrNotAPoint") ? planned.markLet : null,
-        markNotAPoint: may("letOrNotAPoint") ? planned.markNotAPoint : null,
-        countPoint: may("letOrNotAPoint") ? planned.countPoint : null,
-        move: may("movePoint") ? planned.move : [],
-        newGame: may("gameBoundary") ? planned.newGame : null,
-        shiftOverflow: may("gameBoundary") ? planned.shiftOverflow : null,
-        reset: may("resetPoint") ? planned.reset : null,
-      }
-    : null;
-  const canInsert = may("insertPoint");
-  const canDelete = may("deletePoint");
-  const offersAnything = POINT_MENU_ACTIONS.some(may);
-  const close = () => {
-    setOpen(false);
-    setPanel("actions");
-  };
-  /** Close, then run the request — every row's `onSelect`. */
-  const pick = (run: () => void) => () => {
-    close();
-    run();
-  };
-  const iconInk = menu === "dark" ? "text-white/50" : "text-[var(--ink-500)]";
-  const iconClass = cn("size-3", iconInk);
-  // Only while open, as the actions are: it scans the session's rows.
-  const now =
-    open && point.setNumber !== null && point.gameNumber !== null
-      ? `Now in set ${point.setNumber} · game ${gameInSetOf(edit.points, { setNumber: point.setNumber, gameNumber: point.gameNumber })}`
-      : undefined;
-  // "Switch players": first of all when the rows contradict the server,
-  // after the Combine items otherwise.
-  const switchItem = actions?.switchPlayers ? (
-    <FloatMenuItem
-      label="Switch players"
-      description={actions.switchPlayers.description}
-      icon={
-        <ArrowLeftRight
-          className={iconClass}
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
-      }
-      onSelect={pick(actions.switchPlayers.run)}
-    />
-  ) : null;
-  const switchFirst = actions?.switchPlayers?.contradicts === true;
-  if (!offersAnything) return null;
+  if (!POINT_MENU_ACTIONS.some((action) => allows(edit, action))) return null;
   return (
     <span
       data-cell=""
@@ -314,8 +271,8 @@ export function PointMenu({
         <span className="inline-flex">
           <FloatMenu
             open={open}
-            onOpenChange={(next) => (next ? setOpen(true) : close())}
-            width={232}
+            onOpenChange={setOpen}
+            width={236}
             tone={menu}
             label={`Point ${number} actions`}
             trigger={
@@ -338,218 +295,170 @@ export function PointMenu({
               </button>
             }
           >
-            {!actions ? null : panel === "move" ? (
-              <>
-                <FloatMenuItem
-                  label="Back"
-                  icon={
-                    <ChevronLeft
-                      className={iconClass}
-                      strokeWidth={1.5}
-                      aria-hidden="true"
-                    />
-                  }
-                  onSelect={() => setPanel("actions")}
-                />
-                <FloatMenuDivider />
-                <FloatMenuLabel>Move point {number} to</FloatMenuLabel>
-                {actions.move.map((game) => (
-                  <FloatMenuItem
-                    key={game.key}
-                    label={game.label}
-                    description={game.description}
-                    onSelect={pick(game.run)}
-                  />
-                ))}
-                <FloatMenuNote>
-                  Only the games either side of this point.
-                </FloatMenuNote>
-              </>
-            ) : (
-              <>
-                {switchFirst ? (
-                  <>
-                    {switchItem}
-                    <FloatMenuDivider />
-                  </>
-                ) : null}
-                {canInsert ? (
-                  <>
-                    <FloatMenuItem
-                      label="Add point above"
-                      description={`An empty point before point ${number}`}
-                      icon={
-                        <ArrowUpToLine
-                          className={iconClass}
-                          strokeWidth={1.5}
-                          aria-hidden="true"
-                        />
-                      }
-                      onSelect={pick(actions.addAbove)}
-                    />
-                    <FloatMenuItem
-                      label="Add point below"
-                      description={`An empty point after point ${number}`}
-                      icon={
-                        <ArrowDownToLine
-                          className={iconClass}
-                          strokeWidth={1.5}
-                          aria-hidden="true"
-                        />
-                      }
-                      onSelect={pick(actions.addBelow)}
-                    />
-                  </>
-                ) : null}
-                {actions.combineAbove ? (
-                  <FloatMenuItem
-                    label="Combine with point above"
-                    description={actions.combineAbove.description}
-                    icon={
-                      <Merge
-                        className={iconClass}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    }
-                    onSelect={pick(actions.combineAbove.run)}
-                  />
-                ) : null}
-                {actions.combineBelow ? (
-                  <FloatMenuItem
-                    label="Combine with point below"
-                    description={actions.combineBelow.description}
-                    icon={
-                      <Merge
-                        className={cn("size-3 rotate-180", iconInk)}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    }
-                    onSelect={pick(actions.combineBelow.run)}
-                  />
-                ) : null}
-                {switchFirst ? null : switchItem}
-                {canInsert ||
-                actions.combineAbove ||
-                actions.combineBelow ||
-                (!switchFirst && switchItem) ? (
-                  <FloatMenuDivider />
-                ) : null}
-                {actions.markLet ? (
-                  <FloatMenuItem
-                    label="Mark as a let"
-                    description="Replayed. The score skips it."
-                    icon={
-                      <RotateCcw
-                        className={iconClass}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    }
-                    onSelect={pick(actions.markLet)}
-                  />
-                ) : null}
-                {actions.markNotAPoint ? (
-                  <FloatMenuItem
-                    label="Not a point"
-                    description="Not part of the match. The score skips it."
-                    icon={
-                      <Ban
-                        className={iconClass}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    }
-                    onSelect={pick(actions.markNotAPoint)}
-                  />
-                ) : null}
-                {actions.countPoint ? (
-                  <FloatMenuItem
-                    label="Count this point"
-                    description="It was played. The score counts it again."
-                    icon={
-                      <Undo2
-                        className={iconClass}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    }
-                    onSelect={pick(actions.countPoint)}
-                  />
-                ) : null}
-                {actions.markLet ||
-                actions.markNotAPoint ||
-                actions.countPoint ? (
-                  <FloatMenuDivider />
-                ) : null}
-                {actions.move.length > 0 ? (
-                  <FloatMenuItem
-                    label="Move to game…"
-                    description={now}
-                    trailing={
-                      <ChevronRight
-                        className="size-3"
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    }
-                    onSelect={() => setPanel("move")}
-                  />
-                ) : null}
-                {actions.newGame ? (
-                  <FloatMenuItem
-                    label="Start a new game here"
-                    description="This point and the rest of its game, served by the other player"
-                    icon={
-                      <Rows2
-                        className={iconClass}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    }
-                    onSelect={pick(actions.newGame)}
-                  />
-                ) : null}
-                {actions.shiftOverflow ? (
-                  <FloatMenuItem
-                    label="Move leftover points to the next game"
-                    description="This game is already won before this point"
-                    icon={
-                      <CornerDownRight
-                        className={iconClass}
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    }
-                    onSelect={pick(actions.shiftOverflow)}
-                  />
-                ) : null}
-                {actions.reset ? (
-                  <FloatMenuItem
-                    label="Reset"
-                    description="Back to the values it was seeded with"
-                    onSelect={pick(actions.reset)}
-                  />
-                ) : null}
-                {canDelete &&
-                (actions.move.length > 0 ||
-                  actions.newGame ||
-                  actions.shiftOverflow ||
-                  actions.reset) ? (
-                  <FloatMenuDivider />
-                ) : null}
-                {canDelete ? (
-                  <FloatMenuItem
-                    label="Delete point"
-                    onSelect={pick(actions.remove)}
-                  />
-                ) : null}
-              </>
-            )}
+            {/* Planned only while open: it scans every row, and a closed menu
+                on every row would do it per render. */}
+            {open ? (
+              <PointMenuItems
+                point={point}
+                edit={edit}
+                operations={operations}
+                tone={menu}
+                ghosts={ghosts}
+                close={() => setOpen(false)}
+              />
+            ) : null}
           </FloatMenu>
         </span>
       </ChromeTooltip>
     </span>
   );
+}
+
+/** What the open menu lists. */
+export function PointMenuItems({
+  point,
+  edit,
+  operations,
+  tone,
+  ghosts,
+  close,
+}: {
+  point: LabelPoint;
+  edit: EditContext;
+  operations: LabelRowOperations;
+  tone: FloatMenuTone;
+  ghosts: boolean;
+  close: () => void;
+}) {
+  const plan = pointMenuActions(point, { ...edit, ghosts }, operations);
+  // What this rail may change (`RailAction`); the console allows everything.
+  const may = (action: RailAction) => allows(edit, action);
+  const dark = tone === "dark";
+  const item = (
+    label: string,
+    Icon: LucideIcon,
+    run: (() => void) | null | undefined,
+    tag?: string,
+  ) =>
+    run ? (
+      <FloatMenuItem
+        key={label}
+        label={label}
+        className="items-center rounded-[var(--radius-button)]"
+        meta={
+          tag ? (
+            <span
+              data-menu-tag=""
+              className={cn(
+                "whitespace-nowrap",
+                dark ? "text-[rgb(252,211,77)]" : "text-[var(--warning-text)]",
+              )}
+            >
+              {tag}
+            </span>
+          ) : undefined
+        }
+        icon={
+          <Icon
+            className={cn(
+              "-mt-px size-3",
+              dark ? "text-white/50" : "text-[var(--ink-500)]",
+            )}
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        }
+        onSelect={() => {
+          close();
+          run();
+        }}
+      />
+    ) : null;
+  const groups: { name: string; rows: React.ReactNode[] }[] = [
+    {
+      name: "Point",
+      rows: [
+        may("insertPoint") ? (
+          <MenuPairRow
+            key="add"
+            label="Add a point"
+            Icon={Plus}
+            above={{ run: plan.addAbove }}
+            below={{ run: plan.addBelow }}
+            close={close}
+            tone={tone}
+          />
+        ) : null,
+        may("combinePoints") && (plan.combineAbove || plan.combineBelow) ? (
+          <MenuPairRow
+            key="combine"
+            label="Combine with point"
+            Icon={Merge}
+            above={
+              plan.combineAbove && {
+                run: plan.combineAbove.run,
+                says: plan.combineAbove.description,
+              }
+            }
+            below={
+              plan.combineBelow && {
+                run: plan.combineBelow.run,
+                says: plan.combineBelow.description,
+              }
+            }
+            close={close}
+            tone={tone}
+          />
+        ) : null,
+        may("switchPlayers")
+          ? item(
+              "Switch players",
+              ArrowLeftRight,
+              plan.switchPlayers?.run,
+              // The serve was hit by the player who is not the point's
+              // server: the cue that this is the point to switch.
+              plan.switchPlayers?.contradicts ? "serve disagrees" : undefined,
+            )
+          : null,
+        ...(may("letOrNotAPoint")
+          ? [
+              item("Mark as a let", RotateCcw, plan.markLet),
+              item("Not a point", Ban, plan.markNotAPoint),
+              item("Count this point", Undo2, plan.countPoint),
+            ]
+          : []),
+        may("resetPoint") ? item("Reset point", RotateCcw, plan.reset) : null,
+        may("deletePoint") ? item("Delete point", Trash2, plan.remove) : null,
+      ],
+    },
+    {
+      name: "Game",
+      rows: [
+        ...(may("movePoint")
+          ? plan.move.map((game) =>
+              item(game.label, CornerDownRight, game.run, game.tag),
+            )
+          : []),
+        ...(may("gameBoundary")
+          ? [
+              item("Start a new game here", Rows2, plan.newGame),
+              item(
+                "Move leftovers to next game",
+                CornerDownRight,
+                plan.shiftOverflow,
+              ),
+            ]
+          : []),
+      ],
+    },
+  ];
+  return groups
+    .map((group) => ({ ...group, rows: group.rows.filter(Boolean) }))
+    .filter((group) => group.rows.length > 0)
+    .map((group) => (
+      <Fragment key={group.name}>
+        <FloatMenuLabel>{group.name}</FloatMenuLabel>
+        {group.rows}
+      </Fragment>
+    ));
 }

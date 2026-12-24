@@ -1,0 +1,346 @@
+"use client";
+
+import { useState } from "react";
+import {
+  LabelConsole,
+  type LabelConsoleOperations,
+} from "@/components/admin/labels/label-console";
+import { addShotRows } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import {
+  applyLabelPointPatch,
+  applyLabelShotPatch,
+} from "@/lib/services/labels/edit";
+import {
+  applyGameWrites,
+  planGameServer,
+} from "@/lib/services/labels/game-operations";
+import {
+  applyShotSwaps,
+  type ShotSwapWrite,
+} from "@/lib/services/labels/player-swap";
+import type { LabelMarks } from "@/lib/services/labels/marks";
+import {
+  applyPointDelete,
+  applyPointRestore,
+  applyShotDelete,
+  applyShotRestore,
+  applyShotsRemoved,
+  applyShotsRestored,
+  shotsRemovedAfter,
+} from "@/lib/services/labels/operations";
+import {
+  applyPointCombine,
+  planPointCombine,
+} from "@/lib/services/labels/point-combine";
+import {
+  applyPointSplit,
+  draftSplitPoint,
+  planPointSplit,
+} from "@/lib/services/labels/point-split";
+import { applyShotReset } from "@/lib/services/labels/reset";
+import type {
+  LabelPoint,
+  LabelSession,
+  LabelShot,
+} from "@/lib/services/labels/session";
+import { applyDismiss } from "@/lib/services/labels/suggestions";
+import { FILM_URL } from "./film";
+import { FULL_NAMES, NET_HEIGHT, fixtureGame } from "../fixture";
+
+const NOT_HERE = "Not on this test page.";
+const no = async () => ({ error: NOT_HERE });
+
+/** The rows as a server would hold them, and the console's writes to them. */
+function memory(start: LabelPoint[]) {
+  let rows = start;
+  let past: LabelPoint[][] = [];
+  let future: LabelPoint[][] = [];
+  const write = (next: LabelPoint[]) => {
+    past = [...past, rows];
+    future = [];
+    rows = next;
+  };
+  /** What the console needs to redraw after `rows` went back or forward. */
+  const goTo = (next: LabelPoint[]) => {
+    const was = rows;
+    rows = next;
+    return {
+      changed: rows.filter((p) => !was.includes(p)),
+      removedPointIds: was
+        .filter((p) => !rows.some((r) => r.id === p.id))
+        .map((p) => p.id),
+    };
+  };
+  const shotOf = (id: string) =>
+    rows.flatMap((p) => p.shots).find((s) => s.id === id);
+  const setShot = (id: string, next: (shot: LabelShot) => LabelShot) => {
+    write(
+      rows.map((p) =>
+        p.shots.some((s) => s.id === id)
+          ? { ...p, shots: p.shots.map((s) => (s.id === id ? next(s) : s)) }
+          : p,
+      ),
+    );
+    return shotOf(id)!;
+  };
+  const setPoint = (id: string, next: (point: LabelPoint) => LabelPoint) => {
+    write(rows.map((p) => (p.id === id ? next(p) : p)));
+    return rows.find((p) => p.id === id)!;
+  };
+
+  const operations: LabelConsoleOperations = {
+    deleteShot: async (id, reason) => ({
+      ok: true,
+      status: setShot(id, (s) => applyShotDelete(s, reason)).status,
+    }),
+    restoreShot: async (id) => ({
+      ok: true,
+      status: setShot(id, applyShotRestore).status,
+    }),
+    removeShotsAfter: async (id) => {
+      const point = rows.find((p) => p.shots.some((s) => s.id === id))!;
+      const removed = shotsRemovedAfter(point.shots, id, true).map((s) => ({
+        id: s.id,
+        statusBeforeDelete: s.status as "kept" | "edited" | "added",
+      }));
+      setPoint(point.id, (p) => ({
+        ...p,
+        shots: applyShotsRemoved(p.shots, removed),
+      }));
+      return { ok: true, removed };
+    },
+    restoreShots: async (ids) => {
+      const restored = ids.map((id) => ({
+        id,
+        status: shotOf(id)?.statusBeforeDelete ?? ("kept" as const),
+      }));
+      write(
+        rows.map((p) =>
+          p.shots.some((s) => ids.includes(s.id))
+            ? { ...p, shots: applyShotsRestored(p.shots, restored) }
+            : p,
+        ),
+      );
+      return { ok: true, restored };
+    },
+    deletePoint: async (id) => ({
+      ok: true,
+      status: setPoint(id, applyPointDelete).status,
+    }),
+    restorePoint: async (id) => ({
+      ok: true,
+      status: setPoint(id, applyPointRestore).status,
+    }),
+    addShot: async (pointId, afterId, _film, shotId) => {
+      const id = shotId ?? crypto.randomUUID();
+      const next = addShotRows(rows, pointId, afterId, id);
+      if ("error" in next) return next;
+      write(next);
+      return { ok: true, shot: shotOf(id)! };
+    },
+    setChecked: async (id, checked) => ({
+      ok: true,
+      checkedAt: setPoint(id, (p) => ({
+        ...p,
+        checkedAt: checked ? new Date().toISOString() : null,
+      })).checkedAt,
+    }),
+    resetShot: async (id) => ({
+      ok: true,
+      status: setShot(id, applyShotReset).status,
+    }),
+    dismissSuggestion: async (id, key) => ({
+      ok: true,
+      dismissed: setPoint(id, (p) => applyDismiss(p, key)).dismissed ?? [],
+    }),
+    combinePoints: async (id, direction, openingServe) => {
+      const plan = planPointCombine(rows, id, direction, openingServe);
+      if ("error" in plan) return plan;
+      const combine = plan.write;
+      write(applyPointCombine(rows, combine));
+      return {
+        ok: true,
+        kept: { id: combine.keptId, ...combine.kept },
+        removed: { id: combine.removedId, ...combine.removed },
+        retyped: combine.retyped.map(({ shotId }) => {
+          const { stroke, result, hitter, status } = shotOf(shotId)!;
+          return { id: shotId, stroke, result, hitter, status };
+        }),
+        cleared: combine.cleared.map((shotId) => ({
+          id: shotId,
+          status: "deleted" as const,
+          status_before_delete: "kept" as const,
+          delete_reason: "dead_ball_after_fault" as const,
+        })),
+      };
+    },
+    splitPoint: async (pointId, shotId) => {
+      const plan = planPointSplit(rows, pointId, shotId);
+      if ("error" in plan) return plan;
+      const id = crypto.randomUUID();
+      write(
+        applyPointSplit(
+          rows,
+          pointId,
+          draftSplitPoint(plan.write.insert, id),
+          plan.write,
+        ),
+      );
+      const point = rows.find((p) => p.id === id)!;
+      return {
+        ok: true,
+        point,
+        anchor: { id: pointId, ...plan.write.anchor },
+      };
+    },
+    undo: async () => {
+      const last = past.at(-1);
+      if (!last) {
+        return {
+          ok: true,
+          undone: null,
+          remaining: 0,
+          redoable: future.length,
+          changed: [],
+          removedPointIds: [],
+        };
+      }
+      past = past.slice(0, -1);
+      future = [rows, ...future];
+      return {
+        ok: true,
+        undone: "Edit",
+        remaining: past.length,
+        redoable: future.length,
+        ...goTo(last),
+      };
+    },
+    redo: async () => {
+      const [next, ...rest] = future;
+      if (!next) {
+        return {
+          ok: true,
+          redone: null,
+          remaining: 0,
+          changed: [],
+          removedPointIds: [],
+        };
+      }
+      past = [...past, rows];
+      future = rest;
+      return {
+        ok: true,
+        redone: "Edit",
+        remaining: future.length,
+        ...goTo(next),
+      };
+    },
+    movePoint: no,
+    resetPoint: no,
+    setGameServer: no,
+    setGameServers: async (_session, games) => {
+      const was = rows;
+      const shots: ShotSwapWrite[] = [];
+      let next = rows;
+      for (const { game, server } of games) {
+        const plan = planGameServer(next, game, server, { restore: true });
+        if ("error" in plan) return plan;
+        next = applyShotSwaps(applyGameWrites(next, plan.writes), plan.shots);
+        shots.push(...plan.shots);
+      }
+      write(next);
+      return {
+        ok: true,
+        points: rows
+          .filter((p) => !was.includes(p))
+          .map((p) => ({
+            id: p.id,
+            server: p.server!,
+            gameType: p.gameType,
+            status: p.status,
+            winner: p.winner,
+            endedBy: p.endedBy,
+          })),
+        shots,
+        stopped: null,
+      };
+    },
+    setGameType: no,
+    restoreSiteRemoval: no,
+    insertPoint: no,
+    shiftGameOverflow: no,
+    pullGamePoints: no,
+    switchPlayers: no,
+    updateSessionFields: no,
+  };
+  return {
+    operations,
+    onSaveShot: async (
+      id: string,
+      patch: Parameters<typeof applyLabelShotPatch>[1],
+    ) => ({
+      ok: true as const,
+      status: setShot(id, (s) => applyLabelShotPatch(s, patch)).status,
+    }),
+    onSavePoint: async (
+      id: string,
+      patch: Parameters<typeof applyLabelPointPatch>[1],
+    ) => ({
+      ok: true as const,
+      status: setPoint(id, (p) => applyLabelPointPatch(p, patch)).status,
+    }),
+  };
+}
+
+export function ConsoleTry({
+  rows,
+  score = null,
+}: {
+  /** Another match than the made-up game, and the score it was entered with. */
+  rows?: LabelPoint[];
+  score?: LabelSession["finalScore"];
+} = {}) {
+  const [{ session, marks, saves }] = useState(() => {
+    const points = rows ?? fixtureGame();
+    const session: LabelSession = {
+      id: "admin-cleaning-try",
+      jobId: null,
+      matchId: "admin-cleaning-try",
+      status: "labelling",
+      derivationVersion: "try",
+      player1Name: FULL_NAMES.p1,
+      player2Name: FULL_NAMES.p2,
+      adScoring: true,
+      marksEnabled: true,
+      playOnLets: false,
+      finalScore: score,
+      videoEndsEarly: null,
+      // The game's first two points are before the ones listed.
+      startScore: null,
+      matchScore: null,
+      bestOf: 3,
+      points,
+    };
+    const marks: LabelMarks = {
+      points: {},
+      shots: {},
+      suggestions: [],
+      serveSides: Object.fromEntries(
+        points.flatMap((p) => (p.serveSide ? [[p.id, p.serveSide]] : [])),
+      ),
+      netHeights: Object.fromEntries(
+        Object.entries(NET_HEIGHT).map(([id, h]) => [`${id}-1`, h]),
+      ),
+    };
+    return { session, marks, saves: memory(points) };
+  });
+  return (
+    <LabelConsole
+      session={session}
+      marks={marks}
+      video={{ url: FILM_URL, startTimeSeconds: 605 }}
+      initialLayoutMode="black"
+      {...saves}
+    />
+  );
+}

@@ -246,9 +246,10 @@ test.describe("the console and the server", () => {
     // Not on a practice copy, nor on a session labelled without marks.
     // Nor by anyone on a session assigned to another labeller.
     for (const gate of [
-      'session.kind !== "practice" &&',
-      "liveMarks !== null &&",
-      "!session.assignedToOther;",
+      'settlesEnds && !session.assignedToOther && session.kind !== "practice";',
+      // Whole switched games do go back there, once the viewer has made a
+      // change of their own (`worked`).
+      "editable && liveMarks !== null && (!session.assignedToOther || worked);",
     ]) {
       expect(consoleSource).toContain(gate);
     }

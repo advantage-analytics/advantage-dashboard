@@ -200,7 +200,7 @@ const NAMES = { p1: "Lee", p2: "Vargas" };
 type MenuActions = {
   addAbove: () => void;
   addBelow: () => void;
-  move: { label: string; description?: string; run: () => void }[];
+  move: { label: string; tag?: string; run: () => void }[];
   switchPlayers: {
     description: string;
     contradicts: boolean;
@@ -333,53 +333,14 @@ test.describe("delete", () => {
     expect(calls).toEqual({ deletePoint: [[P4]] });
   });
 
-  test("a shot delete asks why, and writes nothing without a reason", () => {
-    const confirm = {
-      kind: "delete-shot",
-      shotId: "s-return",
-      shotNumber: 2,
-      pointNumber: 1,
-    } as const;
-    const { LabelConfirmDialog } = loader().load(
-      "src/components/admin/labels/label-confirm-dialog.tsx",
-    ) as { LabelConfirmDialog: React.ComponentType<Props> };
-    const confirmed: unknown[][] = [];
-    const draw = (initialReason: string | null) => {
-      dialogs = [];
-      const html = renderToStaticMarkup(
-        React.createElement(LabelConfirmDialog, {
-          confirm,
-          names: { p1: "Lee", p2: "Vargas" },
-          onCancel: () => {},
-          onConfirm: (...args: unknown[]) => confirmed.push(args),
-          initialReason,
-        }),
-      );
-      return { html, dialog: dialogs.at(-1)! };
-    };
-
-    const { dialog } = draw(null);
-    expect(dialog).toMatchObject({
-      title: "Delete shot 2?",
-      confirmLabel: "Delete shot",
-      tone: "danger",
-    });
-    expect(String(dialog.description)).toBe(
-      "It comes off point 1 and stops counting in the rally. You can undo this from the point's shots.",
-    );
-    // The reason picker: the five reasons, as a radio group.
-    const picker = renderToStaticMarkup(dialog.children as React.ReactElement);
-    expect(picker).toContain('role="radiogroup"');
-    expect(count(picker, /role="radio"/g)).toBe(5);
-    expect(text(picker)).toBe(
-      "Why are you deleting it? Hit after a fault Hit after the point ended Not a shot Counted twice Something else",
-    );
-
-    (dialog.onConfirm as () => void)();
-    expect(confirmed).toEqual([]);
-
-    (draw("not_a_stroke").dialog.onConfirm as () => void)();
-    expect(confirmed).toEqual([[confirm, "not_a_stroke"]]);
+  test("a shot delete asks nothing: it is written at once, with a reason", async () => {
+    const { calls, operations } = spies();
+    const rail = railProps({ ...SAVES, operations });
+    const rows = rail.operations as { onAskDeleteShot: (id: string) => void };
+    rows.onAskDeleteShot("s-return");
+    await Promise.resolve();
+    expect(calls).toEqual({ deleteShot: [["s-return", "other"]] });
+    expect(dialogs).toEqual([]);
   });
 });
 
@@ -419,11 +380,11 @@ test.describe("move point", () => {
     // P1's neighbours share its game; P2 and P4 each have one to move to.
     expect(menuActions(P1, operations).move).toEqual([]);
     const from2 = menuActions(P2, operations).move;
-    expect(from2.map((game) => [game.label, game.description])).toEqual([
-      ["Set 1 · Game 2", "Vargas serving"],
+    expect(from2.map((game) => [game.label, game.tag])).toEqual([
+      ["Move to game 2", "players switch"],
     ]);
     expect(menuActions(P4, operations).move.map((game) => game.label)).toEqual([
-      "Set 1 · Game 1",
+      "Move to game 1",
     ]);
 
     // Picking one only asks: the console owns the "switch players?" confirm.
@@ -631,30 +592,63 @@ test.describe("mark as a let / not a point", () => {
     expect(unseeded.patches).toEqual([[P1, { ending: null }]]);
   });
 
-  test("the ⋯ menu's order: a contradicting switch, the adds, the combines, the switch, the endings, the move, the delete", () => {
-    const source = readFileSync(
-      "src/components/admin/labels/label-point-menu.tsx",
-      "utf8",
+  /** Point `pointId`'s open menu, its rows in order, on either tone. */
+  function openMenu(pointId: string, tone: "dark" | "light" = "dark") {
+    const session = labelSessionFixture();
+    const { operations, asked } = askSpies();
+    const { PointMenuItems } = loader().load(MENU) as {
+      PointMenuItems: React.ComponentType<Props>;
+    };
+    const html = renderToStaticMarkup(
+      React.createElement(PointMenuItems, {
+        point: session.points.find((point) => point.id === pointId),
+        edit: { points: session.points, names: NAMES, editable: true },
+        operations,
+        tone,
+        ghosts: false,
+        close: () => {},
+      }),
     );
+    return { html, asked };
+  }
+
+  test("the ⋯ menu is Check match's: one line a row, under Point and Game", () => {
+    const words = openMenu(P2).html.replace(/<[^>]+>/g, "|");
     const order = [
-      "{switchFirst ? (",
-      'label="Add point above"',
-      'label="Add point below"',
-      'label="Combine with point above"',
-      'label="Combine with point below"',
-      "{switchFirst ? null : switchItem}",
-      'label="Mark as a let"',
-      'description="Replayed. The score skips it."',
-      'label="Not a point"',
-      'description="Not part of the match. The score skips it."',
-      'label="Count this point"',
-      'description="It was played. The score counts it again."',
-      'label="Move to game…"',
-      'label="Delete point"',
-    ].map((needle) => source.indexOf(needle));
+      "Point",
+      "Add a point",
+      "Combine with point",
+      "Switch players",
+      "Mark as a let",
+      "Not a point",
+      "Delete point",
+      "Game",
+      "Move to game 2",
+    ].map((label) => words.indexOf(`|${label}|`));
     expect(order.every((at) => at > -1)).toBe(true);
     expect(order).toEqual([...order].sort((x, y) => x - y));
-    expect(source).toContain('label="Switch players"');
+    // Neither a second line under a row nor a second panel behind one.
+    expect(words).not.toContain("The score skips it");
+    expect(words).not.toContain("Move to game…");
+  });
+
+  test("an action with a direction is one row with an arrow each way", () => {
+    const { html } = openMenu(P1);
+    for (const way of ["above", "below"]) {
+      expect(html).toContain(`aria-label="Add a point ${way}"`);
+      expect(html).toContain(`aria-label="Combine with point ${way}"`);
+    }
+    // The match's first point has none above it: dimmed where it stands.
+    expect(html).toMatch(
+      /aria-label="Combine with point above"[^>]*aria-disabled="true"/,
+    );
+    expect(html).not.toMatch(
+      /aria-label="Combine with point below"[^>]*aria-disabled/,
+    );
+  });
+
+  test("on the light rail the menu's inks are the page's", () => {
+    expect(openMenu(P2, "light").html).not.toMatch(/text-white|bg-white/);
   });
 });
 

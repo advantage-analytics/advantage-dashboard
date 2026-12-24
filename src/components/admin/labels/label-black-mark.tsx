@@ -37,6 +37,7 @@ import {
   secondServeAsFirst,
   firstServeAfterLet,
   hitBeforeServe,
+  isStrokeDataCode,
   serveAfterServeIn,
   servesFromBothSides,
   withoutRepeatedLastCall,
@@ -146,6 +147,10 @@ export function MarkChip({
 export interface PointHintAction {
   label: string;
   run: () => void;
+  /** The answer Y gives, where it is not simply the first. */
+  likely?: boolean;
+  /** What the answer does, when its word alone does not say. */
+  says?: string;
 }
 
 /** One hint of the open point: its label, its sentence and its answers. */
@@ -155,6 +160,8 @@ export interface PointHint {
   label: string;
   /** Its hover sentence — `markHover`, with the players' names. */
   detail: string;
+  /** Quiet words after the label, where there is room for them. */
+  note?: string;
   /** The answers the hint offers, when the console can write them. */
   actions: readonly PointHintAction[];
   /**
@@ -288,7 +295,14 @@ export function pointRowMarks(
   let hover: ChipHover;
   if (text !== null && open.length === 1) {
     const [item] = open;
-    hover = chipHover(text, openEvidence(item, names));
+    // "Serves" and "Game & serve order" name a topic, not what is wrong: with
+    // one thing open, the hover leads with that thing instead.
+    const asked = item.members.filter((member) => member.state === "open");
+    const topic = item.id === 3 || item.id === 6;
+    hover = chipHover(
+      topic && asked.length === 1 ? hintLabel(asked[0].mark, names) : text,
+      openEvidence(item, names),
+    );
   } else if (text !== null) {
     hover = chipHover(
       text,
@@ -375,6 +389,7 @@ export function pointHints(
   // result.
   const lastCall = lastCallAnswer(point, count, ghosts);
   const hints = [
+    ...count.filter((mark) => mark.code === "let_or_fault"),
     ...(lastCall ? [lastCall.mark] : []),
     // "Net or out?" asks about the same last ball; with that answer offered
     // it is one question too many.
@@ -423,6 +438,9 @@ export function pointHints(
         code: mark.code,
         label: hintLabel(mark, names),
         detail: markHover(mark, names),
+        ...(mark.code === "let_or_fault"
+          ? { note: `Served again ${mark.params.gap} s later` }
+          : {}),
         actions,
         afterShotId,
         dismissKey,
@@ -450,6 +468,7 @@ function hintShotId(
     case "last_call_overruled":
       return lastCallShotId;
     case "last_ball_against_game":
+    case "let_or_fault":
       return mark.params.shotId;
     case "second_serve_as_first":
     case "first_serve_after_let":
@@ -501,12 +520,79 @@ export function acceptedHint(
 }
 
 /**
+ * The one hint the console's well draws, so a point asks one thing at a time:
+ * the next takes its place once this one is answered. A question with an
+ * answer comes first, the selected stroke's before any other, then the amber
+ * ones (they can move the score) before the grey; a note with no answer comes
+ * last, and a grey one waits for the point's missing-shot rows too
+ * (`slotOpen`). Y, ⇧Y and N answer exactly this row. Check match draws them
+ * all and asks `acceptedHint`.
+ */
+export function shownHint(
+  hints: readonly PointHint[],
+  point: Pick<LabelPoint, "shots">,
+  selectedShotId: string | null,
+  slotOpen = false,
+): PointHint | null {
+  const order = new Map(
+    point.shots
+      .filter((shot) => shot.status !== "deleted")
+      .map((shot, i) => [shot.id, i]),
+  );
+  const rank = (hint: PointHint): number[] => {
+    const answers = hint.actions.length > 0;
+    const selected = hint.afterShotId === selectedShotId;
+    return [
+      answers && selected ? 0 : 1,
+      answers ? 0 : 1,
+      isStrokeDataCode(hint.code) ? 1 : 0,
+      selected ? 0 : 1,
+      order.get(hint.afterShotId!) ?? 0,
+    ];
+  };
+  return (
+    hints
+      .filter(
+        (hint) =>
+          hint.afterShotId !== undefined &&
+          order.has(hint.afterShotId) &&
+          !(
+            slotOpen &&
+            hint.actions.length === 0 &&
+            isStrokeDataCode(hint.code)
+          ),
+      )
+      .toSorted((a, b) => {
+        const [x, y] = [rank(a), rank(b)];
+        const at = x.findIndex((value, i) => value !== y[i]);
+        return at === -1 ? 0 : x[at] - y[at];
+      })[0] ?? null
+  );
+}
+
+/** The hint's other answer, which ⇧Y gives: "Fault" where Y is "Let". */
+export function otherHintAction(hint: PointHint): PointHintAction | null {
+  const first = firstHintAction(hint);
+  return hint.actions.find((action) => action !== first) ?? null;
+}
+
+/**
  * The answer the accept key gives a hint: its yes — "Yes, remove N" under
  * "Did the point end here?", not the split its row draws before it. A split
  * is the answer only where it is the one offered.
  */
 export function firstHintAction(hint: PointHint): PointHintAction | null {
-  return hint.actions[0] ?? null;
+  return (
+    hint.actions.find((action) => action.likely) ?? hint.actions[0] ?? null
+  );
+}
+
+/**
+ * Whether waving the hint away is an answer to it, "No", rather than a
+ * Dismiss. "Let or fault?" always is: the serve was good.
+ */
+export function hintTakesNo(hint: PointHint): boolean {
+  return hint.code === "let_or_fault";
 }
 
 /**
@@ -562,6 +648,26 @@ function hintActions(
           // The labeller's call, as the N key and the Result menu write it.
           run: () =>
             onPatchShot(lastBallId, { result: "net", result_called: true }),
+        },
+      ];
+    }
+    case "let_or_fault": {
+      if (!operations) return [];
+      const answer = (call: "let" | "out") => () =>
+        operations.onCombinePoints(point.id, "below", call);
+      // The two never swap places; only the likely one takes Y.
+      return [
+        {
+          label: "Let",
+          likely: mark.params.likely === "let",
+          says: "Marks this serve a let. The next serve joins this point.",
+          run: answer("let"),
+        },
+        {
+          label: "Fault",
+          likely: mark.params.likely === "fault",
+          says: "Marks this serve out. The next serve joins this point as the second serve.",
+          run: answer("out"),
         },
       ];
     }

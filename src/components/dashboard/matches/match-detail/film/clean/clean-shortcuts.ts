@@ -107,7 +107,7 @@ const GROUPS: readonly (Omit<LabelShortcutGroup, "items"> & {
       },
       {
         keys: ["⇧", "Click"],
-        action: "Place the other end",
+        action: "Place the other one, hit or landing",
         note: "The court places the hit on the hitter's half, the landing across",
         needs: "positions",
       },
