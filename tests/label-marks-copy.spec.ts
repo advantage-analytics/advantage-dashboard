@@ -184,14 +184,10 @@ test.describe("mark copy", () => {
 
   test("the header has one total's words", () => {
     expect(toCheckLabel(0)).toBe("Nothing left to check");
-    expect(toCheckLabel(1)).toBe("1 point to review");
-    expect(toCheckLabel(332)).toBe("332 points to review");
-    expect(dataFlagsLabel(1)).toBe(
-      "1 data point: wrong data that rarely moves the score",
-    );
-    expect(dataFlagsLabel(39)).toBe(
-      "39 data points: wrong data that rarely moves the score",
-    );
+    expect(toCheckLabel(1)).toBe("1 point to fix");
+    expect(toCheckLabel(332)).toBe("332 points to fix");
+    expect(dataFlagsLabel(1)).toBe("1 point worth a look");
+    expect(dataFlagsLabel(39)).toBe("39 points worth a look");
   });
 
   test("hover lines are the board's, with the players' names", () => {
@@ -608,7 +604,7 @@ test.describe("the row roll-up", () => {
     });
     // An item-6-only point reads the item, not its member's label.
     expect(chipOf([sample("tiebreak_score_off_six_all")])).toMatchObject({
-      text: "Game & serve order",
+      text: "Right game and server?",
       count: 1,
     });
   });
@@ -629,9 +625,9 @@ test.describe("the row roll-up", () => {
     });
   });
 
-  test("two open items read as a count", () => {
+  test("two open items read as the first question", () => {
     expect(chipOf([sample("winner_disputed"), sample("pick_winner")])).toEqual({
-      text: "Review · 2",
+      text: "How did the last ball end?",
       count: 2,
       state: "open",
       tone: "score",

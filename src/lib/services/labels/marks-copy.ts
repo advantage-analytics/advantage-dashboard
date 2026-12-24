@@ -218,10 +218,10 @@ export function hintLabel(mark: LabelMark, names?: MarkNames): string {
 export const REVIEW_ITEM_QUESTION = {
   1: "Missing shot?",
   2: "Extra shots?",
-  3: "Serves",
+  3: "Are the serves right?",
   4: "How did the last ball end?",
   5: "Who won?",
-  6: "Game & serve order",
+  6: "Right game and server?",
   7: "Shot placement",
   8: "Volley?",
 } as const;
@@ -283,15 +283,15 @@ export function removeAfterLabel(count: number): string {
 
 // ── The rail header's total ─────────────────────────────────────────────────
 
-/** "41 points to review" — the header's count of flagged points, as a sentence. */
+/** "36 points to fix" — the header's count of flagged points, as a sentence. */
 export function toCheckLabel(count: number): string {
   if (count === 0) return "Nothing left to check";
-  return `${count} ${count === 1 ? "point" : "points"} to review`;
+  return `${count} ${count === 1 ? "point" : "points"} to fix`;
 }
 
-/** "12 data points" — the header's grey count, beside the amber one. */
+/** "12 points worth a look" — the header's grey count, beside the amber one. */
 export function dataFlagsLabel(count: number): string {
-  return `${count} data ${count === 1 ? "point" : "points"}: wrong data that rarely moves the score`;
+  return `${count} ${count === 1 ? "point" : "points"} worth a look`;
 }
 
 /** The grey list's note on a match whose vendor tracking lost many serves. */

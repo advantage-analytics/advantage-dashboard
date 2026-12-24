@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { volleyKeyAction } from "@/components/admin/labels/label-black-mark";
 import { answersOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-question";
 import {
   checkQuestion,
@@ -21,10 +22,7 @@ import {
   toLabelPoints,
   toMatchPoints,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
-import {
-  cleanHints,
-  volleyKeyAction,
-} from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
+import { cleanHints } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/next-call";
 import {
   callShotRows,

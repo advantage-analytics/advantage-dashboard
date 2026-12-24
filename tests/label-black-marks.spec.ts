@@ -304,7 +304,7 @@ test.describe("the chip on the point row", () => {
     expect(all[0].label).toContain(DISPUTED_HOVER);
   });
 
-  test("two open items are one chip: Review · 2, a line per item", () => {
+  test("two open amber items are one chip: the first asked, the others in its hover", () => {
     const point = fixturePoint();
     const html = renderRow(
       point,
@@ -313,12 +313,10 @@ test.describe("the chip on the point row", () => {
     const all = chips(tail(html));
     expect(all).toHaveLength(1);
     expect(all[0].state).toBe("open");
-    expect(all[0].text).toBe("Review · 2");
+    expect(all[0].text).toBe("How did the last ball end?");
     expect(all[0].tag).toContain('data-mark-count="2"');
     expect(all[0].tag).toContain("rail-amber");
-    expect(all[0].label).toBe(
-      "Review · 2. 4 · How did the last ball end? 5 · Who won?",
-    );
+    expect(all[0].label).toBe("How did the last ball end? Also: Who won?");
   });
 });
 
@@ -616,7 +614,7 @@ test.describe("the hints read off the rows, with their answers", () => {
       /<button[^>]*data-point-hint-action="second_serve_as_first"[^>]*>.*?<span[^>]*>Make it a second serve</,
     );
     const asked = review(retyped(), marksOf(retyped(), []))!;
-    expect([asked.id, asked.question]).toEqual([3, "Serves"]);
+    expect([asked.id, asked.question]).toEqual([3, "Are the serves right?"]);
     expect(answers(asked)).toEqual([
       "Make it a second serve",
       "Dismiss",
@@ -792,8 +790,23 @@ test.describe("the hints read off the rows, with their answers", () => {
     expect(volley.label).toBe("Volley?");
     expect(volley.afterShotId).toBe("s-net");
     expect(volley.dismissKey).toBe("volley:s-net");
-    expect(volley.actions.map((a) => a.label)).toEqual(["Make it a volley"]);
-    volley.actions[0].run();
+    // Each side named, in one order, with its own key; Y takes the read side.
+    expect(volley.actions.map((a) => a.label)).toEqual([
+      "Forehand volley",
+      "Backhand volley",
+    ]);
+    const { firstHintAction, volleyKeyAction } = createLoader().load(MARK) as {
+      firstHintAction: (h: unknown) => { label: string } | null;
+      volleyKeyAction: (
+        h: unknown,
+        key: string,
+        picked: string | null,
+      ) => { label: string } | null;
+    };
+    expect(firstHintAction(volley)?.label).toBe("Backhand volley");
+    expect(volleyKeyAction(volley, "f", null)?.label).toBe("Forehand volley");
+    expect(volleyKeyAction(volley, "f", "s-ret")).toBeNull();
+    volley.actions[1].run();
     expect(patched).toEqual([["shot", "s-net", { stroke: "backhand_volley" }]]);
     // With the console's operations, the answer is stored too: turning it
     // back into a groundstroke after the clip does not ask again.
@@ -805,10 +818,10 @@ test.describe("the hints read off the rows, with their answers", () => {
           patched.push(["dismiss", ...args]),
       },
     } as never).filter((h) => h.code === "groundstroke_at_net");
-    withOps.actions[0].run();
+    withOps.actions[1].run();
     expect(patched).toEqual([
-      ["shot", "s-net", { stroke: "backhand_volley" }],
       ["dismiss", point.id, "volley:s-net"],
+      ["shot", "s-net", { stroke: "backhand_volley" }],
     ]);
     // The amber question under the same stroke first, then this one.
     const settled = {

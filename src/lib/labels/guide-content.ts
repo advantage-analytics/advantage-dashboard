@@ -13,7 +13,7 @@
  * labeller can tell the guide they read from the one in front of them.
  */
 
-export const GUIDE_VERSION = "2026-12-23";
+export const GUIDE_VERSION = "2026-12-24";
 
 export type GuideBlock =
   | { kind: "paragraph"; text: string }
@@ -73,8 +73,8 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       ),
       p("Above the points, the rail keeps two flag lists:"),
       list(
-        "Amber flags are things that can change the score. ] goes to the next amber stop and [ to the previous one. Amber stops also include the slots drawn between rows, such as a game that is already won or not finished, and a set whose score does not add up.",
-        "Grey flags are wrong data that rarely changes the score. ' goes to the next one and ; to the previous one. A grey flag goes when its point is checked.",
+        "Amber flags are the points to fix first: the ones most likely to have the wrong winner or ending. ] goes to the next amber stop and [ to the previous one. Amber stops also include the slots drawn between rows, such as a game that is already won or not finished, and a set whose score does not add up.",
+        "Grey flags are points worth a look: less likely to be wrong, or data that rarely changes the score. ' goes to the next one and ; to the previous one. A grey flag goes when its point is checked.",
       ),
       p(
         "When no amber flag is left, the rail asks about errors: each missed last shot can be marked forced (E) or unforced (U). With no amber flag open, ] and [ walk through the errors still to mark.",

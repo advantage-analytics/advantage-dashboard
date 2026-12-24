@@ -318,6 +318,10 @@ const PointRowBody = memo(function PointRowBody({
   const number = point.pointIndex + 1;
   const checked = point.checkedAt !== null;
   const slide = pointRowSlide(Boolean(operations), playing);
+  // A let or a non-point counts for nothing, so its words step back.
+  const uncounted = isNonPointEnding(point.ending);
+  // A point past its game's end says so in its own score ("Game–30").
+  const pastGame = !fresh && (score?.includes("Game") ?? false);
 
   return (
     <>
@@ -337,6 +341,7 @@ const PointRowBody = memo(function PointRowBody({
           "group/row @container relative cursor-pointer transition-colors duration-200",
           playing ? "bg-white/[0.08]" : "hover:bg-white/[0.06]",
         )}
+        data-uncounted={uncounted ? "" : undefined}
       >
         <span
           data-point-number=""
@@ -359,7 +364,10 @@ const PointRowBody = memo(function PointRowBody({
             event.stopPropagation();
             onToggle?.(point.id);
           }}
-          className="flex min-w-0 cursor-pointer flex-col gap-px rounded-[var(--radius-button)] text-left focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+          className={cn(
+            uncounted && "opacity-50",
+            "flex min-w-0 cursor-pointer flex-col gap-px rounded-[var(--radius-button)] text-left focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+          )}
         >
           <span
             data-point-sentence=""
@@ -407,8 +415,13 @@ const PointRowBody = memo(function PointRowBody({
         {/* A new point has no score of its own until its winner is set. */}
         <span
           data-point-score=""
-          className={cn("mono tabular truncate text-right text-[11px]", slide)}
-          style={{ color: SCORE_INK }}
+          data-past-score={pastGame ? "" : undefined}
+          className={cn(
+            "mono tabular truncate text-right text-[11px]",
+            uncounted && "opacity-50",
+            slide,
+          )}
+          style={{ color: pastGame ? "var(--rail-amber)" : SCORE_INK }}
         >
           {(fresh ? null : score) ?? (
             <>

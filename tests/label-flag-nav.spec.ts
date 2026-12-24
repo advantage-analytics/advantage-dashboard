@@ -74,10 +74,10 @@ test("groups are the items in order, each point once, counted in points", () => 
   expect(groups.map((g) => [g.name, g.count])).toEqual([
     ["Missing shot?", 1],
     ["Extra shots?", 1],
-    ["Serves", 1],
+    ["Are the serves right?", 1],
     ["How did the last ball end?", 2],
     ["Who won?", 1],
-    ["Game & serve order", 2],
+    ["Right game and server?", 2],
   ]);
   // One row per item, keyed by its id, so the lists keep their rows.
   expect(groups[3].rows).toEqual([
@@ -118,7 +118,7 @@ test.describe("openFlags", () => {
     const open = openFlags(
       rows,
       marksOf({
-        x: ["pick_winner", "winner_disputed", "second_serve_called_out"],
+        x: ["pick_winner", "winner_disputed", "first_serve_fault_alone"],
       }),
     );
     expect(open).toHaveLength(1);

@@ -62,12 +62,12 @@ import {
   volleyKey,
 } from "@/lib/services/labels/suggestions";
 import { cn } from "@/lib/utils";
-import type { SideNames } from "./label-format";
+import { STROKE_LABEL, type SideNames } from "./label-format";
 import type { EditContext } from "./label-row-parts";
 
 /**
  * The rail's marks: a point's review flag (`reviewFlag`, marks-state.ts) is
- * the one chip on its row (`MarkChip`) — amber when it can move the score,
+ * the one chip on its row (`MarkChip`) — amber when it is one to fix first,
  * grey when it is about the data. The open point's review step is asked in
  * the court panel (review-step.ts `reviewStep`). These components only draw:
  * `pointRowMarks` and `pointHints` decide what, with words and states from
@@ -79,7 +79,7 @@ export interface MarkChipProps {
   text: string | null;
   count: number;
   state: MarkState;
-  /** Amber for a mark that can move the score, grey for one about the data. */
+  /** Amber for one to fix first, grey for one worth a look. */
   tone?: MarkTone;
   /** The accessible name: a Radix tooltip renders nothing until it opens. */
   hover: string;
@@ -90,7 +90,7 @@ export interface MarkChipProps {
 }
 
 /**
- * One chip. Amber while its flag is open and can move the score; grey,
+ * One chip. Amber while its flag is open and one to fix first; grey,
  * filled, while it is only about the data (`tone`); a quiet outline, and no
  * words, once nothing on it is open. Under a 600px row (the nearest
  * `@container`) the words are not drawn and the chip is its icon, so the
@@ -278,8 +278,8 @@ const openEvidence = (item: ReviewItem, names: SideNames) => {
  * added between the two.
  *
  * The hover's name is the chip's words. One open item has its open members'
- * evidence under it, a line each; several are "N · question", one line an
- * item. With nothing open, the members say what became of them
+ * evidence under it, a line each; several name
+ * the others, a line each. With nothing open, the members say what became of them
  * (`stateHoverParts`).
  */
 export function pointRowMarks(
@@ -297,7 +297,7 @@ export function pointRowMarks(
   let hover: ChipHover;
   if (text !== null && open.length === 1) {
     const [item] = open;
-    // "Serves" and "Game & serve order" name a topic, not what is wrong: with
+    // "Are the serves right?" and "Right game and server?" are broad: with
     // one thing open, the hover leads with that thing instead.
     const asked = item.members.filter((member) => member.state === "open");
     const topic = item.id === 3 || item.id === 6;
@@ -308,7 +308,7 @@ export function pointRowMarks(
   } else if (text !== null) {
     hover = chipHover(
       text,
-      open.map((item) => `${item.id} · ${reviewItemQuestion(item)}`),
+      open.slice(1).map((item) => `Also: ${reviewItemQuestion(item)}`),
     );
   } else {
     const pointAdded = missingPointAdded(point, marks.suggestions, points);
@@ -525,7 +525,7 @@ export function acceptedHint(
  * The one hint the console's well draws, so a point asks one thing at a time:
  * the next takes its place once this one is answered. A question with an
  * answer comes first, the selected stroke's before any other, then the amber
- * ones (they can move the score) before the grey; a note with no answer comes
+ * ones before the grey; a note with no answer comes
  * last, and a grey one waits for the point's missing-shot rows too
  * (`slotOpen`). Y, ⇧Y and N answer exactly this row. Check match draws them
  * all and asks `acceptedHint`.
@@ -572,6 +572,30 @@ export function shownHint(
   );
 }
 
+/**
+ * Whether F and B answer the volley question: with its shot picked, or none.
+ * With another shot picked they are that shot's own Forehand and Backhand.
+ */
+export function volleyKeysOn(
+  hint: PointHint,
+  pickedShotId: string | null,
+): boolean {
+  return (
+    hint.code === "groundstroke_at_net" &&
+    (pickedShotId === null || pickedShotId === hint.afterShotId)
+  );
+}
+
+/** What F or B answers on `hint`, the one the keys are on. */
+export function volleyKeyAction(
+  hint: PointHint | null,
+  key: string,
+  pickedShotId: string | null,
+): PointHint["actions"][number] | null {
+  if (!hint || !volleyKeysOn(hint, pickedShotId)) return null;
+  return hint.actions.find((a) => a.shortcut === key.toUpperCase()) ?? null;
+}
+
 /** The hint's other answer, which ⇧Y gives: "Fault" where Y is "Let". */
 export function otherHintAction(hint: PointHint): PointHintAction | null {
   const first = firstHintAction(hint);
@@ -591,10 +615,11 @@ export function firstHintAction(hint: PointHint): PointHintAction | null {
 
 /**
  * Whether waving the hint away is an answer to it, "No", rather than a
- * Dismiss. "Let or fault?" always is: the serve was good.
+ * Dismiss. "Let or fault?" always is: the serve was good. So is "Volley?":
+ * the ball bounced first.
  */
 export function hintTakesNo(hint: PointHint): boolean {
-  return hint.code === "let_or_fault";
+  return hint.code === "let_or_fault" || hint.code === "groundstroke_at_net";
 }
 
 /**
@@ -763,21 +788,24 @@ function hintActions(
     case "groundstroke_at_net": {
       if (!onPatchShot) return [];
       const { shotId, stroke } = mark.params;
-      return [
-        {
-          label: HINT_ACTION_LABEL.groundstroke_at_net,
-          run: () => {
-            // The S key's write: the volley link follows it (volley-link.ts).
-            onPatchShot(shotId, { stroke: `${stroke}_volley` });
-            // Answered for good: retyping it back to a groundstroke after
-            // watching the clip does not ask again.
-            const key = volleyKey(shotId);
-            if (operations && isSuggestionKey(key)) {
-              operations.onDismissSuggestion(point.id, key);
-            }
-          },
+      const answer = (side: "forehand" | "backhand"): PointHintAction => ({
+        label: STROKE_LABEL[`${side}_volley`],
+        shortcut: side === "forehand" ? "F" : "B",
+        likely: side === stroke,
+        run: () => {
+          // Answered for good: retyping it back to a groundstroke after
+          // watching the clip does not ask again. Stored first, so the first
+          // undo takes back the stroke.
+          const key = volleyKey(shotId);
+          if (operations && isSuggestionKey(key)) {
+            operations.onDismissSuggestion(point.id, key);
+          }
+          // The volley link follows the write (volley-link.ts).
+          onPatchShot(shotId, { stroke: `${side}_volley` });
         },
-      ];
+      });
+      // The two never swap places; Y takes the side the analysis read.
+      return [answer("forehand"), answer("backhand")];
     }
     default:
       return [];

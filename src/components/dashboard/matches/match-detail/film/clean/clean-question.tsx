@@ -35,7 +35,6 @@ const WORDS: Readonly<Record<string, string>> = {
   "No ending yet": "How did it end?",
   "How did the last ball end?": "How did it end?",
   "Who won?": "Who won this point?",
-  "Game & serve order": "Right game and server?",
 };
 
 /**

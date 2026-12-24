@@ -116,9 +116,9 @@ export function LabelFlagSummary({
   extraStops?: readonly ScoreStop[];
   /**
    * Which list this control is for. `score` (the default) is the amber one:
-   * the marks that can move the score, the score that does not add up and
+   * the marks to fix first, the score that does not add up and
    * the questions between rows, stepped with `]` and `[`. `data` is the grey
-   * one beside it: wrong data that rarely moves the score, stepped with the
+   * one beside it: what is worth a look, stepped with the
    * two keys under those, `'` and `;`. The caller passes each its own list.
    */
   kind?: FlagList;
@@ -262,7 +262,7 @@ export function LabelFlagSummary({
       {noticeChip}
       {next && onGoToPoint ? (
         <ChromeTooltip
-          label={`${data ? "Next data flag" : "Next flag"} · point ${next.pointNumber}`}
+          label={`${data ? "Next worth a look" : "Next to fix"} · point ${next.pointNumber}`}
           detail={[
             flagStopLabel(next),
             totalLabel,
@@ -331,7 +331,7 @@ export function LabelFlagSummary({
             data-score-mismatch={score ? "" : undefined}
             aria-label={
               data
-                ? "Every open data flag"
+                ? "Everything worth a look"
                 : score
                   ? "Every open flag, and the score that doesn’t add up"
                   : "Every open flag"
@@ -352,7 +352,7 @@ export function LabelFlagSummary({
       >
         {next && onGoToPoint ? (
           <FloatMenuItem
-            label={data ? "Next data flag" : "Next flag"}
+            label={data ? "Next worth a look" : "Next to fix"}
             description={`Point ${next.pointNumber} · ${flagStopLabel(next)}`}
             trailing={<MenuKey tone={tone}>{keys.next}</MenuKey>}
             onSelect={() => go(next.pointId)}
@@ -360,7 +360,7 @@ export function LabelFlagSummary({
         ) : null}
         {prev && onGoToPoint && prev.pointId !== next?.pointId ? (
           <FloatMenuItem
-            label={data ? "Previous data flag" : "Previous flag"}
+            label={data ? "Previous worth a look" : "Previous to fix"}
             description={`Point ${prev.pointNumber} · ${flagStopLabel(prev)}`}
             trailing={<MenuKey tone={tone}>{keys.prev}</MenuKey>}
             onSelect={() => go(prev.pointId)}
@@ -421,8 +421,8 @@ export function LabelFlagSummary({
           <FloatMenuNote>
             {notice ? `${notice.detail} ` : null}
             {data
-              ? "Wrong data that rarely moves the score. Each goes when its point is checked, except a serve landing nobody placed."
-              : "Only what can move the score. Wrong data is the grey list beside this one."}
+              ? "Less likely to be wrong. Each goes when its point is checked, except a serve landing nobody placed."
+              : "Most likely to be wrong. The grey list has the rest."}
           </FloatMenuNote>
         ) : null}
       </FloatMenu>

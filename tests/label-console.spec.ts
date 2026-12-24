@@ -191,8 +191,8 @@ test("the admin's overview is one column: flags left, the upload's inputs, the p
   ).toEqual([
     "Score adds up",
     "Every point can be written",
-    "Nothing open that can move the score",
-    "Wrong data fixed",
+    "Nothing left to fix first",
+    "Nothing left worth a look",
     "Every game finished",
     "Every error marked",
   ]);
@@ -1042,7 +1042,7 @@ test.describe("a flag jump lands on the point's review step", () => {
       /const fromGreyJump =\s*reviewMode && askFirst !== null && askFirst\.pointId === expanded\?\.id/,
     );
     expect(consoleSource).toMatch(
-      /fromGreyJump\s*\?\s*greyJumpFirstItem\(expanded, liveMarks, points, keep\)/,
+      /\(fromGreyJump \? greyJumpFirstItem : amberFirstItem\)\(\s*expanded,\s*liveMarks,\s*points,\s*keep,\s*\)/,
     );
     // With no step the point opens as before, at its first stroke.
     expect(findGapSource).toContain("seekToPointStart(point);");
@@ -2020,13 +2020,15 @@ test.describe("the admin's overview, read off the design fixture", () => {
     expect(targets).toEqual([
       ["Score adds up", "Set 2", "p-98"],
       ["Every point can be written", "Point 12", "p-12"],
-      ["Nothing open that can move the score", "Point 39", "p-39"],
-      ["Wrong data fixed", "Point 35", "p-35"],
+      ["Nothing left to fix first", "Point 39", "p-39"],
+      ["Nothing left worth a look", "Point 35", "p-35"],
       ["Every game finished", "Set 1 · Game 3", firstOfGame3],
       ["Every error marked", null, null],
     ]);
     const out = text(html);
-    expect(out).toContain("Wrong data fixed 64 flags open on 64 points.");
+    expect(out).toContain(
+      "Nothing left worth a look 64 flags open on 64 points.",
+    );
     expect(out).not.toContain("Every point checked");
   });
 
@@ -2053,9 +2055,7 @@ test.describe("the admin's overview, read off the design fixture", () => {
     for (const extra of [{}, { startOpenCounts: null }]) {
       const { html } = page("admin", false, extra);
       const line = progressLine(html);
-      expect(text(line)).toContain(
-        "69 flags left: 5 can move the score, 64 wrong data",
-      );
+      expect(text(line)).toContain("67 flags left: 3 to fix, 64 worth a look");
       expect(text(line)).not.toContain("resolved");
       expect(line).not.toContain('role="img"');
       expect(line).not.toContain('role="progressbar"');
@@ -2064,15 +2064,15 @@ test.describe("the admin's overview, read off the design fixture", () => {
   });
 
   test("with no starting count, the line takes the console's open count, as the boards do", () => {
-    // openFlags here is 5 + 64; the console's count also holds the set that
+    // openFlags here is 3 + 64; the console's count also holds the set that
     // doesn't add up, one more amber. The boards read that saved pair.
     const { html } = page("admin", false, {
       startOpenCounts: null,
-      openCounts: { amber: 6, grey: 64 },
+      openCounts: { amber: 4, grey: 64 },
     });
     const line = progressLine(html);
     expect(text(line)).toContain(
-      "70 flags left: 5 can move the score, the score doesn't add up, 64 wrong data",
+      "68 flags left: 3 to fix, the score doesn't add up, 64 worth a look",
     );
     expect(line).not.toContain('role="progressbar"');
   });
@@ -2091,35 +2091,35 @@ test.describe("the admin's overview, read off the design fixture", () => {
   });
 
   test("with a starting count the line reads X of Y flags resolved, over a bar", () => {
-    // Y = 8 + 70 = 78 at the start; 69 open now (openFlags: 5 + 64), so 9.
+    // Y = 8 + 70 = 78 at the start; 67 open now (openFlags: 3 + 64), so 11.
     const { html } = page("admin", false, {
       startOpenCounts: { amber: 8, grey: 70 },
     });
     const line = progressLine(html);
     expect(text(line)).toContain(
-      "9 of 78 flags resolved 69 left: 5 can move the score, 64 wrong data",
+      "11 of 78 flags resolved 67 left: 3 to fix, 64 worth a look",
     );
     expect(text(line)).not.toContain("flags left:");
     expect(count(line, /role="progressbar"/g)).toBe(1);
-    expect(line).toContain('aria-valuenow="9"');
+    expect(line).toContain('aria-valuenow="11"');
     expect(line).toContain('aria-valuemax="78"');
     expect(line).toContain('aria-valuemin="0"');
   });
 
   test("X counts the console's open pair, the same source as Y, and floors at 0", () => {
     // The console's amber counts the set that doesn't add up, which openFlags
-    // leaves out: 6 + 64 = 70 open of 78, so 8. The split names that one
-    // apart, so "can move the score" says 5, as the checklist's row does.
+    // leaves out: 4 + 64 = 68 open of 78, so 10. The split names that one
+    // apart, so "to fix" says 3, as the checklist's row does.
     const counted = progressLine(
       page("admin", false, {
         startOpenCounts: { amber: 8, grey: 70 },
-        openCounts: { amber: 6, grey: 64 },
+        openCounts: { amber: 4, grey: 64 },
       }).html,
     );
     expect(text(counted)).toContain(
-      "8 of 78 flags resolved 70 left: 5 can move the score, the score doesn't add up, 64 wrong data",
+      "10 of 78 flags resolved 68 left: 3 to fix, the score doesn't add up, 64 worth a look",
     );
-    expect(counted).toContain('aria-valuenow="8"');
+    expect(counted).toContain('aria-valuenow="10"');
     expect(counted).toContain('aria-valuemax="78"');
 
     // More open now than at the start: nothing resolved, never below zero.

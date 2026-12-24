@@ -219,7 +219,13 @@ test.describe("a grey jump across two gaps", () => {
     // Gaps on strokes 1 and 3; the game and serve order question, amber, on stroke 1.
     const p = rally({}, ["a", unplaced], ["c", unplaced]);
     const sides = {
-      [POINT]: [mark("tiebreak_score_off_six_all", {})],
+      [POINT]: [
+        mark("score_side_mismatch", {
+          score: "0-15",
+          expected: "ad",
+          actual: "deuce",
+        }),
+      ],
     };
     const both = marksOf(sides, {
       a: [placement("a", "serve")],

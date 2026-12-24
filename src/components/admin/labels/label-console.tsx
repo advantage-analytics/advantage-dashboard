@@ -89,6 +89,7 @@ import { labelScores } from "@/lib/services/labels/score";
 import {
   acceptAsIs,
   drawsGhosts,
+  firstServeAfterLet,
   type ReviewItemId,
 } from "@/lib/services/labels/marks-state";
 import {
@@ -100,6 +101,7 @@ import {
 import { openMissingShot } from "@/lib/services/labels/review-target";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
+  amberFirstItem,
   greyJumpFirstItem,
   openReviewItems,
   reviewStep,
@@ -230,6 +232,7 @@ import { applySiteRemovalRestore } from "@/lib/services/labels/site-removal";
 import type { LabelSiteRemovalRestoreResult } from "@/lib/services/labels/site-removal-session";
 import {
   applyDismiss,
+  hintDismissKey,
   suggestionState,
 } from "@/lib/services/labels/suggestions";
 import type { LabelDismissSuggestionResult } from "@/lib/services/labels/suggestions-session";
@@ -331,6 +334,7 @@ import { planSetCut, setCutKey } from "@/lib/services/labels/set-cut";
 import {
   firstHintAction,
   otherHintAction,
+  volleyKeyAction,
   pointHints,
   shownHint,
 } from "./label-black-mark";
@@ -673,7 +677,7 @@ export function LabelConsole({
   upload?: LabelUploadInfo | null;
   /** A confirm open on first render — for specs. */
   initialConfirm?: LabelConfirm | null;
-  /** Site-removed strokes shown as their struck-through row on first render. */
+  /** Site-removed strokes shown as their faint row on first render. */
   initialOpenGhostIds?: readonly string[];
   /** The video's position on first render, on the analysis clock — for specs. */
   initialVideoTime?: number | null;
@@ -880,7 +884,7 @@ export function LabelConsole({
   // The end the last court click placed: what "Off screen, so this is an
   // estimate" speaks for until the labeller picks another stroke or end.
   const [placedEnd, setPlacedEnd] = useState<PlacedEnd | null>(null);
-  // The site-removed strokes the rail shows as their struck-through row.
+  // The site-removed strokes the rail shows as their faint row.
   const [openGhosts, setOpenGhosts] = useState<ReadonlySet<string>>(
     () => new Set(initialOpenGhostIds ?? []),
   );
@@ -2169,6 +2173,36 @@ export function LabelConsole({
     },
   );
 
+  // The serve after a let is the let's own serve again, so a first one after a
+  // first serve's let: nothing to ask. (Joining the replay's point says it in
+  // that write, point-combine.ts; this is the two already in one point.)
+  const letReplayFix = useMemo(() => {
+    if (!autoFixes) return null;
+    for (const point of points) {
+      if (point.status === "deleted" || point.checkedAt !== null) continue;
+      const mark = firstServeAfterLet(point, drawsGhosts(marks));
+      const shot = point.shots.find((s) => s.id === mark?.params.shotId);
+      if (
+        mark &&
+        // Only as the analysis filed it: a second serve the labeller chose
+        // stays theirs.
+        shot?.seed?.stroke === "second_serve" &&
+        !point.dismissed.includes(hintDismissKey(mark.code))
+      ) {
+        return mark.params.shotId;
+      }
+    }
+    return null;
+  }, [autoFixes, points, marks]);
+  useOncePerKey(
+    `${session.id}:let-replay`,
+    letReplayFix,
+    rowsSettled,
+    async () =>
+      letReplayFix === null ||
+      Boolean(await patchShot(letReplayFix, { stroke: "first_serve" })),
+  );
+
   /**
    * The mirror of `shiftGameOverflow`: a game left unfinished pulls the next
    * game's first rows in until it is decided (`planGamePull`). A plan that says
@@ -2572,8 +2606,13 @@ export function LabelConsole({
     const queued =
       reviewQueue?.pointId === target ? reviewQueue.keep : undefined;
     const first =
-      arm && list === "data" && point && liveMarks
-        ? greyJumpFirstItem(point, liveMarks, points, queued)
+      arm && point && liveMarks
+        ? (list === "data" ? greyJumpFirstItem : amberFirstItem)(
+            point,
+            liveMarks,
+            points,
+            queued,
+          )
         : undefined;
     setAskFirst(first === undefined ? null : { pointId: target, item: first });
     if (arm && editable && point && liveMarks) {
@@ -3497,9 +3536,9 @@ export function LabelConsole({
       startScore,
     ],
   );
-  // The two lists the rail's header steps: what can move the score — the
+  // The two lists the rail's header steps: what to fix first — the
   // amber flagged points, the set that doesn't add up and every amber slot
-  // between the rows — and the grey flagged points, which are wrong data.
+  // between the rows — and the grey flagged points, which are worth a look.
   const flagStops = useMemo(() => {
     const slots: readonly FlagStop[] = slotJumpStops;
     if (!liveMarks) return { score: slots, data: [] as FlagStop[] };
@@ -3617,7 +3656,7 @@ export function LabelConsole({
       startScore,
     ],
   );
-  // Forced or unforced, asked once nothing is left that can move the score
+  // Forced or unforced, asked once nothing is left to fix first
   // (`errorMarkingReady`), or sooner when the labeller says "Mark now". A third
   // list after the amber one: `]` and `[` carry on into it.
   const errorsToMark = useMemo(() => errorStops(points), [points]);
@@ -4165,6 +4204,16 @@ export function LabelConsole({
         if (spin) requestPatchShot(before.id, spin);
         return true;
       }
+      // F and B answer "Volley?" with its shot, or none, picked.
+      const volley = volleyKeyAction(
+        (!armedHere() && askedHint()) || null,
+        key,
+        placement.shotId,
+      );
+      if (volley) {
+        volley.run();
+        return true;
+      }
       const shot = keyShot();
       if (!shot) return false;
       const owner = points.find((p) => p.shots.some((s) => s.id === shot.id));
@@ -4671,9 +4720,12 @@ export function LabelConsole({
             // Read again at every step, not kept from the landing: answering
             // one gap moves "Shot placement" on to the next, which may sit
             // past an amber question it must not jump ahead of.
-            fromGreyJump
-              ? greyJumpFirstItem(expanded, liveMarks, points, keep)
-              : undefined,
+            (fromGreyJump ? greyJumpFirstItem : amberFirstItem)(
+              expanded,
+              liveMarks,
+              points,
+              keep,
+            ),
           )
         : null,
     [expanded, liveMarks, points, names, keep, fromGreyJump],
@@ -5236,6 +5288,7 @@ export function LabelConsole({
 
       {fullScreen ? (
         <LabelShortcutsDialog
+          dark
           audience={viewerKind}
           open={shortcutsOpen}
           onOpenChange={setShortcutsOpen}

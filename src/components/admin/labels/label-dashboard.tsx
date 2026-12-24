@@ -372,27 +372,27 @@ function publishChecks({
     amber.length > 0
       ? {
           state: "open",
-          title: "Nothing open that can move the score",
+          title: "Nothing left to fix first",
           detail: flagsOn(amber),
           target: pointTarget(firstFlag(amber)),
         }
       : {
           state: "done",
-          title: "Nothing open that can move the score",
-          detail: "No flag that can move the score is open.",
+          title: "Nothing left to fix first",
+          detail: "No amber flag is open.",
         };
   const wrongData: CheckItem =
     grey > 0
       ? {
           state: "open",
-          title: "Wrong data fixed",
+          title: "Nothing left worth a look",
           detail: `${flagsOn(greyFlags)} None blocks publishing.`,
           target: pointTarget(firstFlag(greyFlags)),
         }
       : {
           state: "done",
-          title: "Wrong data fixed",
-          detail: "No wrong data is flagged.",
+          title: "Nothing left worth a look",
+          detail: "No grey flag is open.",
         };
 
   return [
@@ -620,16 +620,16 @@ function FlagsLeft({
     ? startOpenCounts.amber + startOpenCounts.grey
     : 0;
   // The console's amber also holds the score that doesn't add up, which the
-  // checklist shows as its own "Score adds up" row. Named apart, the "can move
-  // the score" figure is the checklist's flags on points, and the total still
+  // checklist shows as its own "Score adds up" row. Named apart, the "to fix"
+  // figure is the checklist's flags on points, and the total still
   // matches the boards.
   const split = (counts: FlagCounts) => {
     const onPoints = Math.min(counts.amber, score);
     const unbalanced = counts.amber - onPoints;
     return [
-      `${onPoints} can move the score`,
+      `${onPoints} to fix`,
       ...(unbalanced > 0 ? ["the score doesn't add up"] : []),
-      `${counts.grey} wrong data`,
+      `${counts.grey} worth a look`,
     ].join(", ");
   };
   // The console's count when it hands one in, so this line and the boards

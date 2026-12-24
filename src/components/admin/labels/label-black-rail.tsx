@@ -387,7 +387,7 @@ export function LabelBlackRail({
    */
   slotStops?: readonly ScoreStop[];
   onSetGameType?: (game: LabelGame, type: LabelGameType) => void;
-  /** Ghosts shown as their struck-through row (the console's state). */
+  /** Ghosts shown as their faint row (the console's state). */
   openGhostIds?: ReadonlySet<string>;
   onToggleGhost?: (id: string) => void;
   playingPointId?: string | null;
@@ -491,8 +491,8 @@ export function LabelBlackRail({
     () => (marks ? openFlags(points, marks) : []),
     [points, marks],
   );
-  // Two lists in the header: amber for what can move the score, grey for
-  // wrong data.
+  // Two lists in the header: amber for what to fix first, grey for
+  // what is worth a look.
   const scoreMarks = useMemo(
     () => openMarks.filter((flag) => !flag.data),
     [openMarks],

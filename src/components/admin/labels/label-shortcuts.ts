@@ -67,8 +67,16 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
     label: "The shot",
     more: true,
     items: [
-      { keys: ["F"], action: "Forehand" },
-      { keys: ["B"], action: "Backhand" },
+      {
+        keys: ["F"],
+        action: "Forehand",
+        note: "Forehand volley on “Volley?”",
+      },
+      {
+        keys: ["B"],
+        action: "Backhand",
+        note: "Backhand volley on “Volley?”",
+      },
       { keys: ["V"], action: "Volley", note: "Again for a groundstroke" },
       { keys: ["O"], action: "Overhead" },
       { keys: ["S"], action: "Serve", note: "Again to switch 1st and 2nd" },
@@ -121,16 +129,16 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
     items: [
       {
         keys: ["]"],
-        action: "Next score flag",
+        action: "Next point to fix",
         note: "With none open, the next error to mark",
       },
       {
         keys: ["["],
-        action: "Previous score flag",
+        action: "Previous point to fix",
         note: "With none open, the previous error to mark",
       },
-      { keys: ["'"], action: "Next data flag" },
-      { keys: [";"], action: "Previous data flag" },
+      { keys: ["'"], action: "Next point worth a look" },
+      { keys: [";"], action: "Previous point worth a look" },
       { keys: ["enter"], action: "Open the playing point" },
       {
         keys: ["esc"],

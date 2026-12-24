@@ -97,8 +97,8 @@ export function partialPublishWarnings(
 }
 
 /**
- * Whether the console asks for the errors now: nothing is left that can move
- * the score or that a publish cannot write. Checking every point is not a
+ * Whether the console asks for the errors now: nothing is left to fix
+ * first or that a publish cannot write. Checking every point is not a
  * condition, and marking is never required: a publish with errors unmarked
  * reports plain Errors (`allErrorsJudged`).
  */

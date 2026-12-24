@@ -160,7 +160,9 @@ export function cleanFlagStops(
   );
   return [
     ...endings,
-    ...openFlags(rows, marks).filter((f) => !f.data && !answered(f.pointId)),
+    ...openFlags(rows, marks, "score").filter(
+      (f) => !f.data && !answered(f.pointId),
+    ),
     ...slots,
     ...volleys,
   ];

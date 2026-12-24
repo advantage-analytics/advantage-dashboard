@@ -433,7 +433,7 @@ const editContext = (overrides: Record<string, unknown> = {}) =>
 /**
  * The mark that describes the ghost (vendor stroke 402). It is `hidden`: the
  * console is never handed it, and a row handed it anyway draws no chip —
- * the ghost is the struck-through row, and that is all there is to draw.
+ * the ghost is the faint row, and that is all there is to draw.
  */
 function phantomMark(eventIds: number[] = [402]): LabelMark {
   const meta = LABEL_MARK_META.phantom_strokes_dropped;
@@ -523,7 +523,7 @@ test.describe("a ghost in the black well", () => {
     }
   });
 
-  test("shown: the struck-through row under the line, its reason and Restore", () => {
+  test("shown: the faint row under the line, its reason and Restore", () => {
     const point = point4();
     const html = renderWell(
       point,
@@ -551,7 +551,7 @@ test.describe("a ghost in the black well", () => {
     expect(reason).toContain("col-[6/-1]");
     expect(reason).toContain("min-w-0");
     expect(tag(row, "data-restore-site-removal")).toContain("shrink-0");
-    // The number's dash, then the struck values.
+    // The number's dash, then the faint values.
     expect(text(row)).toMatch(/^– /);
     expect(text(row)).toContain("Lee Forehand Topspin");
     expect(text(row)).not.toContain("24.60");
@@ -560,7 +560,8 @@ test.describe("a ghost in the black well", () => {
       const at = row.indexOf(`>${value}<`);
       expect(at, value).toBeGreaterThan(-1);
       const cell = row.slice(row.lastIndexOf("<", at), at + 1);
-      expect(cell, value).toContain("line-through");
+      expect(cell, value).toContain("32%");
+      expect(cell, value).not.toContain("line-through");
     }
 
     const restore = tag(row, "data-restore-site-removal");

@@ -593,9 +593,7 @@ test.describe("the console reads them live", () => {
     const p2 = row(html, P2);
     expect(p2).toContain('data-mark-state="open"');
     // The chip asks the game item among the point's open items.
-    expect(p2).toMatch(
-      /aria-label="Review · \d\.[^"]*6 · Game &amp; serve order/,
-    );
+    expect(p2).toMatch(/aria-label="[^"]*Right game and server\?/);
     // Its evidence reads the LABELLED score — "0–15", server first — not
     // anything the vendor read.
     const live = withLiveScoreMarks(marks, unchecked.points, true);
@@ -615,7 +613,7 @@ test.describe("the console reads them live", () => {
     // Two flags on one point: one point, and amber — the serve-side marks
     // are the score again since 2026-11-19 (marks.ts `DATA_MARK_CODES`).
     expect(p2).toContain('data-mark-tone="score"');
-    expect(html).toContain('aria-label="1 point to review"');
+    expect(html).toContain('aria-label="1 point to fix"');
     expect(
       markSummary(
         unchecked.points,

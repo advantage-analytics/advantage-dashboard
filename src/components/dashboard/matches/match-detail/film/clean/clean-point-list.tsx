@@ -35,6 +35,7 @@ import {
   hintTakesNo,
   type PointHint,
   pointHints,
+  volleyKeysOn,
 } from "@/components/admin/labels/label-black-mark";
 import {
   KeyCaps,
@@ -360,7 +361,7 @@ export function useCleanTools({
       )
         continue;
       const first = "items" in stop ? stop.items[0] : undefined;
-      // "Serves" (3) in its own words where all it asks is "Let or fault?".
+      // "Are the serves right?" (3) in its own words where all it asks is "Let or fault?".
       const words =
         "items" in stop
           ? first?.id === 3
@@ -2108,27 +2109,6 @@ export function cleanHints(
 }
 
 const VOLLEY_CODE = "groundstroke_at_net";
-
-/**
- * Whether F and B answer the volley question: with its shot picked, or none.
- * With another shot picked they are that shot's own Forehand and Backhand.
- */
-function volleyKeysOn(hint: PointHint, pickedShotId: string | null): boolean {
-  return (
-    hint.code === VOLLEY_CODE &&
-    (pickedShotId === null || pickedShotId === hint.afterShotId)
-  );
-}
-
-/** What F or B answers on `hint`, the one the keys are on. */
-export function volleyKeyAction(
-  hint: PointHint | null,
-  key: string,
-  pickedShotId: string | null,
-): PointHint["actions"][number] | null {
-  if (!hint || !volleyKeysOn(hint, pickedShotId)) return null;
-  return hint.actions.find((a) => a.shortcut === key.toUpperCase()) ?? null;
-}
 
 /**
  * "Did the point end here?" in the room's words. The console asks one thing

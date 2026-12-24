@@ -191,7 +191,7 @@ export interface EditContext {
    */
   onRemoveShotsAfter?: (pointId: string, shotId: string) => void;
   onRestoreShots?: (pointId: string, shotIds: string[]) => void;
-  /** Ghosts folded open to their struck-through row. */
+  /** Ghosts folded open to their faint row. */
   openGhostIds?: ReadonlySet<string>;
   onToggleGhost?: (id: string) => void;
   /** Every row, for the move menu's neighbouring games. */

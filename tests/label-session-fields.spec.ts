@@ -905,7 +905,7 @@ test.describe("the header's total", () => {
     expect(toCheck).toContain('aria-label="Nothing left to check"');
     // The grey list beside it is a control of its own.
     expect(tag(head, 'data-label-rail-data-count=""')).toMatch(
-      /aria-label="\d+ data points?: /,
+      /aria-label="\d+ points? worth a look"/,
     );
   });
 
@@ -914,7 +914,7 @@ test.describe("the header's total", () => {
     const session = labelSessionFixture();
     const head = header(black(session, EMPTY_MARKS));
     expect(tag(head, 'data-label-rail-to-check=""')).toContain(
-      'aria-label="1 point to review"',
+      'aria-label="1 point to fix"',
     );
     const chip = tag(head, 'data-label-score-stop=""');
     expect(chip).toContain(
@@ -967,7 +967,7 @@ test.describe("the header's total", () => {
     };
     const head = header(black(session, marks));
     const toCheck = tag(head, 'data-label-rail-to-check=""');
-    expect(toCheck).toContain('aria-label="1 point to review"');
+    expect(toCheck).toContain('aria-label="1 point to fix"');
 
     // Hints and hidden marks alone: nothing amber. The hints are the grey
     // count, and the control is named for them.
@@ -981,11 +981,11 @@ test.describe("the header's total", () => {
       header(black(session, quiet)),
       'data-label-rail-to-check=""',
     );
-    expect(quietCheck).not.toContain("to review");
+    expect(quietCheck).not.toContain("to fix");
     expect(quietCheck).not.toContain("rail-amber");
     expect(quietCheck).toContain('aria-label="Nothing left to check"');
     expect(
       tag(header(black(session, quiet)), 'data-label-rail-data-count=""'),
-    ).toMatch(/aria-label="\d+ data points?: /);
+    ).toMatch(/aria-label="\d+ points? worth a look"/);
   });
 });

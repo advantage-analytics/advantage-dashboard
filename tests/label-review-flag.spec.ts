@@ -221,12 +221,13 @@ test.describe("a Volley? question beside an amber question", () => {
     const asked = reviewStep(atNet, amber, [atNet], names, true, undefined, 8)!;
     expect(asked.item.id).toBe(8);
     expect(asked.target.shotId).toBe("a");
-    const volley = asked.answers.find((a) => a.id === "volley")!;
-    expect(volley.label).toBe("Make it a volley");
+    const volley = asked.answers.find((a) => a.id === "volley-forehand")!;
+    expect(volley.label).toBe("Forehand volley");
+    expect(asked.answers.some((a) => a.id === "volley-backhand")).toBe(true);
     // The stroke made a volley, and the question stored as answered.
     expect(volley.writes).toEqual([
-      { write: "shot", shotId: "a", patch: { stroke: "forehand_volley" } },
       { write: "dismiss", keys: ["volley:a"] },
+      { write: "shot", shotId: "a", patch: { stroke: "forehand_volley" } },
     ]);
   });
 
@@ -337,7 +338,7 @@ test.describe("a placement gap beside an amber question", () => {
         forehand({ id: "c", eventId: 10, videoTime: 3, ...placed }),
       ],
     });
-    const order = marksOf({ [POINT]: [sample("tiebreak_score_off_six_all")] });
+    const order = marksOf({ [POINT]: [sample("score_side_mismatch")] });
     expect(
       openReviewItems(middle, order, [middle]).map((item) => [
         item.id,
@@ -479,7 +480,7 @@ test.describe("the flag", () => {
     expect(flag?.items.map((item) => item.question)).toEqual([
       "Missing shot?",
       "How did the last ball end?",
-      "Game & serve order",
+      "Right game and server?",
     ]);
   });
 
@@ -594,17 +595,17 @@ test.describe("tone", () => {
     expect(tone(serves, 3)).toBe("data");
   });
 
-  test("item 3 is amber only for a double fault in question, a fault alone or a serve by the receiver", () => {
+  test("item 3 is amber only for a let in question, a fault alone, a serve by the receiver or from both sides", () => {
     expect(tone(flagOf([sample("second_serve_as_first")]), 3)).toBe("data");
     expect(tone(flagOf([sample("serve_in_landing_out")]), 3)).toBe("data");
-    expect(tone(flagOf([sample("second_serve_called_out")]), 3)).toBe("score");
+    expect(tone(flagOf([sample("second_serve_called_out")]), 3)).toBe("data");
     expect(tone(flagOf([sample("first_serve_fault_alone")]), 3)).toBe("score");
     expect(tone(flagOf([sample("serve_by_receiver")]), 3)).toBe("score");
     // Two points in one rally is a point missing from the score.
     expect(tone(flagOf([sample("serves_from_both_sides")]), 3)).toBe("score");
   });
 
-  test("item 4 is amber with a counted member or a contradicted winner, else grey", () => {
+  test("item 4 is amber with the last ball's call in doubt or a contradicted winner, else grey", () => {
     expect(tone(flagOf([sample("ending_suspect_line")]), 4)).toBe("data");
     expect(
       tone(
@@ -630,10 +631,10 @@ test.describe("tone", () => {
       params: { ...SAMPLES.segment_proposal_differs, systemic: true },
     } as LabelMark;
     expect(tone(flagOf([systemic]), 6)).toBe("data");
-    // A tiebreak off 6–6 beside it still makes the item amber.
-    expect(
-      tone(flagOf([systemic, sample("tiebreak_score_off_six_all")]), 6),
-    ).toBe("score");
+    // A serve from the wrong side beside it still makes the item amber.
+    expect(tone(flagOf([systemic, sample("score_side_mismatch")]), 6)).toBe(
+      "score",
+    );
   });
 
   test("Serve replayed is hidden: no item asks it (2026-12-07)", () => {
@@ -656,13 +657,30 @@ test.describe("tone", () => {
     );
   });
 
-  test("items 5 and 6 are the score", () => {
-    expect(tone(flagOf([sample("winner_guessed")]), 5)).toBe("score");
+  test("item 5 is amber with nobody named; a guess, a game cut and a tiebreak score are grey", () => {
+    expect(tone(flagOf([sample("winner_guessed")]), 5)).toBe("data");
     expect(tone(flagOf([sample("pick_winner")]), 5)).toBe("score");
-    expect(tone(flagOf([sample("segment_proposal_differs")]), 6)).toBe("score");
+    expect(tone(flagOf([sample("segment_proposal_differs")]), 6)).toBe("data");
     expect(tone(flagOf([sample("tiebreak_score_off_six_all")]), 6)).toBe(
-      "score",
+      "data",
     );
+  });
+
+  test("Check match's rule still asks all that can move the score", () => {
+    for (const code of [
+      "winner_guessed",
+      "second_serve_called_out",
+      "segment_proposal_differs",
+      "tiebreak_score_off_six_all",
+    ] as const) {
+      const p = point({});
+      const marks = marksOf({ [POINT]: [sample(code)] });
+      expect(reviewFlag(p, marks, [p], "score")?.tone, code).toBe("score");
+      expect(
+        openFlags([p], marks, "score").some((flag) => !flag.data),
+        code,
+      ).toBe(true);
+    }
   });
 
   test("the flag is amber if any item is", () => {

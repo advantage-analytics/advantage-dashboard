@@ -8,6 +8,7 @@ import {
   acceptedHint,
   firstHintAction,
   pointHints,
+  volleyKeyAction,
 } from "@/components/admin/labels/label-black-mark";
 import {
   ACCEPT_KEY,
@@ -67,7 +68,6 @@ import {
   cleanHints,
   CleanListContext,
   useCleanTools,
-  volleyKeyAction,
 } from "./clean-point-list";
 import {
   directionOptions,

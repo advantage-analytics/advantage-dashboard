@@ -107,7 +107,7 @@ test("the row offers Yes, make it net; Y takes the marked suggestion, or adds th
     "utf8",
   );
   expect(row).toContain("accepted={edit.editable}");
-  expect(row).toContain("{action === first ? <AcceptKeyChip /> : null}");
+  expect(row).toContain(") : action === first ? (");
   const source = readFileSync(
     "src/components/admin/labels/label-console.tsx",
     "utf8",

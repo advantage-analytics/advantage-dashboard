@@ -24,6 +24,7 @@ import {
   deriveEnding,
   storedEndingContradicted,
   winnerContradicted,
+  winnerSettledByHand,
 } from "./ending-derived";
 import {
   type LabelMark,
@@ -299,6 +300,18 @@ export function markState(
     mark.code === "let_or_fault"
   ) {
     return checked ? "checked-as-is" : "open";
+  }
+
+  // The last ball called by hand says who won: nothing is guessed any more.
+  if (
+    mark.code === "winner_guessed" &&
+    winnerSettledByHand({
+      shots: point.shots as LabelPoint["shots"],
+      ending: point.ending ?? null,
+      winner: point.winner ?? null,
+    })
+  ) {
+    return checked ? "checked" : "settled";
   }
 
   if (changeAnswers(mark.code, point)) return checked ? "checked" : "settled";
@@ -1602,7 +1615,7 @@ export function pointWinnerContradicted(
   return winnerContradicted(point, deriveEnding(point, drawsGhosts(marks)));
 }
 
-/** Amber (`score`) when a mark can move the score, grey (`data`) when it is about the data. */
+/** Amber (`score`) for what to fix first, grey (`data`) for what is worth a look. */
 export type MarkTone = "score" | "data";
 
 /** Most open first: a chip is as open as its most open member. */
@@ -1630,9 +1643,8 @@ export const PLACEMENT_ITEM: ReviewItemId = 7;
 const VOLLEY_ITEM: ReviewItemId = 8;
 
 /**
- * The items about one stroke's data alone: grey always, and beside an open
- * amber question they split off into the grey list (`openFlags`) rather than
- * ride on the amber chip (`reviewChip`).
+ * The items about one stroke's data alone: grey always, and drawn grey in the
+ * open point too.
  */
 export const STROKE_DATA_ITEMS: ReadonlySet<ReviewItemId> = new Set([
   PLACEMENT_ITEM,
@@ -1757,7 +1769,7 @@ export interface ReviewMember {
 export interface ReviewItem {
   id: ReviewItemId;
   question: string;
-  /** Amber when the item can move the score, grey when it is about the data. */
+  /** Amber when the item is one to fix first, grey when it is worth a look. */
   tone: MarkTone;
   /** `mostOpen` of its members' states. */
   state: MarkState;
@@ -1846,27 +1858,68 @@ function isDemoted(tone: MarkTone, items: readonly ReviewItem[]): boolean {
   );
 }
 
+/** Item 4's codes that say the last ball's call, or its ending, is in doubt. */
+const LAST_BALL_FIRST: readonly LabelMarkCode[] = [
+  "last_call_overruled",
+  "last_ball_against_game",
+  "result_type_unknown",
+  "winner_disputed",
+];
+
 /**
- * An item's tone from its members. Items 1 and 2 are never amber. "Missing
- * shot?" was amber until 2026-12-07 where the gap sat among the rally's last
- * three strokes; on the 19 complete sessions seeded from the November 2026
- * ball model (2,297 points) it was the only amber question on 139 points and
- * the winner was wrong on 13% of them, against 11% for a point with no flag;
- * a shot was added on 82% of its points wherever the gap sat;
- * item 3 only for a double
- * fault in question or a point stopping on a faulted first serve — not for
- * "Serve replayed", which moved the winner on 22% of its points, the base
- * rate (2026-11-05); item 4
- * when a counted mark or "Was the last ball out?" for a locked game
- * (`last_ball_against_game`) sits under it, or the point's winner is the
- * player its strokes say lost; item 5 is always the score; item 6 for every
- * member but a match-wide "Game cut differs" (`systemic`) — the serve-side
- * marks under it are the score again since 2026-11-19 (marks.ts
- * `DATA_MARK_CODES`); items 7 and 8 never. Like the
- * flag (`foldReviewItems`), an item speaks for its open members while any is
- * open, and for all of them once none is: a settled "Check the ending" does
- * not keep the grey hints still open beside it amber.
- * `contradicted` is `pointWinnerContradicted`, when the caller has it.
+ * Which rule makes an item amber. `first` is the console's: what to fix first
+ * (`reviewItemTone`). `score` adds everything else that can move the score
+ * (`canMoveScore`), the console's own rule until 2026-12-24: Check match still
+ * asks all of it, since its "N to check" and "Cleaned" are read off that.
+ */
+export type FlagRule = "first" | "score";
+
+/** What the `score` rule asks beyond the `first` one. */
+function canMoveScore(
+  id: ReviewItemId,
+  members: readonly ReviewMember[],
+): boolean {
+  switch (id) {
+    case 3:
+      return members.some(
+        ({ mark }) => mark.code === "second_serve_called_out",
+      );
+    case 4:
+      return members.some(({ mark }) => mark.tier === "count");
+    case 5:
+      return true;
+    case 6:
+      // A match-wide "Game cut differs" (`systemic`) is the entered score
+      // more than the point.
+      return members.some(
+        ({ mark }) =>
+          mark.code !== "segment_proposal_differs" || !mark.params.systemic,
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * An item's tone from its members: amber for the first list ("to fix"), grey
+ * for the second ("worth a look"). Amber is what most often means a wrong
+ * winner or ending, measured 2026-12-24 on the 25 finished matches: 36 points
+ * a match, down from 46, that still hold 60% of the wrong winners and 55% of
+ * the wrong endings (all 46 held 69% and 65%). Nothing left the lists: what is
+ * no longer amber is grey.
+ *
+ * - Item 3: a point cut in two or served by the wrong player. "Double fault?"
+ *   (`second_serve_called_out`) went grey.
+ * - Item 4: the last ball's call in doubt (`LAST_BALL_FIRST`), or the point's
+ *   winner is the player its strokes say lost. A last ball with no landing, or
+ *   one close to the line, is grey.
+ * - Item 5: only where nobody is named yet. A guessed winner went grey.
+ * - Item 6: a serve from the wrong side for the score.
+ *
+ * Like the flag (`foldReviewItems`), an item speaks for its open members while
+ * any is open, and for all of them once none is: a settled "Check the ending"
+ * does not keep the grey hints still open beside it amber. `contradicted` is
+ * `pointWinnerContradicted`, when the caller has it.
  */
 function reviewItemTone(
   id: ReviewItemId,
@@ -1874,10 +1927,12 @@ function reviewItemTone(
   point: LabelPoint,
   marks: LabelMarks,
   contradicted?: boolean,
+  rule: FlagRule = "first",
 ): MarkTone {
   const members = openOrAll(all, (member) => member.state);
   const has = (...codes: LabelMarkCode[]) =>
     members.some((member) => codes.includes(member.mark.code));
+  if (rule === "score" && canMoveScore(id, members)) return "score";
   switch (id) {
     case 1:
     case 2:
@@ -1886,7 +1941,6 @@ function reviewItemTone(
       // Two points in one is a point missing from the score.
       return has(
         "let_or_fault",
-        "second_serve_called_out",
         "first_serve_fault_alone",
         "serve_by_receiver",
         "serves_from_both_sides",
@@ -1894,22 +1948,16 @@ function reviewItemTone(
         ? "score"
         : "data";
     case 4:
-      // "Was the last ball out?" for a locked game moves the score: its
-      // answer hands the point to the other side.
-      return members.some((member) => member.mark.tier === "count") ||
-        has("last_ball_against_game") ||
+      return has(...LAST_BALL_FIRST) ||
+        // Never one of Check match's.
+        (rule === "first" && has("net_by_trajectory")) ||
         (contradicted ?? pointWinnerContradicted(point, marks))
         ? "score"
         : "data";
     case 5:
-      return "score";
+      return has("pick_winner") ? "score" : "data";
     case 6:
-      // A match-wide "Game cut differs" (`systemic`) is the entered score
-      // more than the point, so it reads grey; every other member is amber.
-      return members.some(
-        ({ mark }) =>
-          mark.code !== "segment_proposal_differs" || !mark.params.systemic,
-      )
+      return has("score_side_mismatch", "service_court_repeat")
         ? "score"
         : "data";
     case 7:
@@ -1938,6 +1986,7 @@ export function reviewFlag(
   point: LabelPoint,
   marks: LabelMarks,
   points: readonly LabelPoint[],
+  rule: FlagRule = "first",
 ): ReviewFlag | null {
   if (point.status === "deleted") return null;
   const { count } = pointRowMarkList(point, marks);
@@ -1971,7 +2020,7 @@ export function reviewFlag(
       dismissKey: memberDismissKey(mark),
     })),
   ];
-  return foldReviewItems(members, point, marks, contradicted);
+  return foldReviewItems(members, point, marks, contradicted, rule);
 }
 
 /**
@@ -1998,6 +2047,7 @@ export function foldReviewItems(
   marks: LabelMarks,
   /** `pointWinnerContradicted`, when the caller has already read it. */
   contradicted?: boolean,
+  rule: FlagRule = "first",
 ): ReviewFlag | null {
   const items: ReviewItem[] = [];
   for (const def of REVIEW_ITEMS) {
@@ -2008,14 +2058,14 @@ export function foldReviewItems(
     items.push({
       id: def.id,
       question: def.question,
-      tone: reviewItemTone(def.id, mine, point, marks, contradicted),
+      tone: reviewItemTone(def.id, mine, point, marks, contradicted, rule),
       state: mostOpen(mine.map((member) => member.state)),
       members: mine,
     });
   }
   if (items.length === 0) return null;
-  // Amber while an open item can move the score, or, with none open, while
-  // any item could: a point whose amber question is answered and whose grey
+  // Amber while an open item is one to fix first, or, with none open, while
+  // any item was: a point whose amber question is answered and whose grey
   // one is still open is a data point to review, not a score one.
   const tone = openOrAll(items, (item) => item.state).some(
     (item) => item.tone === "score",
@@ -2088,22 +2138,20 @@ export interface ReviewChip {
 /**
  * What the point row draws of its flag: null for a demoted flag, which the
  * row leaves off as the header leaves it out (the open point still asks it).
- * One open item is its own question (`reviewItemQuestion`), two or more are
- * "Review · N", and with none open the chip is the quiet outline, no words —
+ * It asks one thing, its first open question (`reviewItemQuestion`), and its
+ * hover lists any others; with none open the chip is the quiet outline, no words —
  * but only where a `count` mark is among the members, as the row drew it
  * before the flag: a flag of hints alone leaves no trace once answered, so a
  * finished match is not strewn with outlines. Every demoted signature is
  * hints alone, so a flag that would be demoted once checked draws nothing
- * either. Tone and state are the flag's. An amber chip does not speak for
- * "Shot placement" or "Volley?" (`STROKE_DATA_ITEMS`): either beside a
- * question that can move the score stays the grey list's (`openFlags`).
+ * either. Tone and state are the flag's. An amber chip speaks for its amber
+ * questions alone: a grey one beside them stays the grey list's (`openFlags`).
  */
 export function reviewChip(flag: ReviewFlag): ReviewChip | null {
   if (flag.demoted) return null;
   const open = flag.items.filter(
     (item) =>
-      item.state === "open" &&
-      (flag.tone !== "score" || !STROKE_DATA_ITEMS.has(item.id)),
+      item.state === "open" && (flag.tone !== "score" || item.tone === "score"),
   );
   if (
     open.length === 0 &&
@@ -2114,12 +2162,7 @@ export function reviewChip(flag: ReviewFlag): ReviewChip | null {
     return null;
   }
   return {
-    text:
-      open.length === 0
-        ? null
-        : open.length === 1
-          ? reviewItemQuestion(open[0])
-          : `Review · ${open.length}`,
+    text: open.length === 0 ? null : reviewItemQuestion(open[0]),
     count: flag.items.length,
     state: flag.state,
     tone: flag.tone,

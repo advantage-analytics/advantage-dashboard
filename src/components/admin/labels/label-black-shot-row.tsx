@@ -28,6 +28,7 @@ import {
   type LabelPoint,
   type LabelShot,
   type LabelSide,
+  isNonPointEnding,
 } from "@/lib/services/labels/session";
 import {
   labelShotValues,
@@ -722,6 +723,13 @@ export function BlackShotRow({
           // Dimmed on its cells, not the row, so the arrival and the focus
           // ring keep their own opacity; lit, it reads at full strength.
           pastEnd && !lit && "*:opacity-45",
+          // A let or a non-point counts for nothing, so its shots step back
+          // with its row. The one in use reads in full.
+          point &&
+            isNonPointEnding(point.ending) &&
+            !lit &&
+            !pastEnd &&
+            "[&:focus-within>*]:opacity-100 [&:hover>*]:opacity-100 [&>*]:opacity-50 [&>*]:transition-opacity",
         )}
       >
         <span data-shot-number="" className="flex h-[22px] items-center">
@@ -1004,7 +1012,7 @@ const TEXT_AFFORDANCE =
  * A ghost: a stroke the site removed before the transcript was built, neither
  * restored nor deleted by the labeller. At rest it is one quiet line with Show;
  * it takes no shot number and the rally count skips it. Shown (`openGhostIds`),
- * the stroke comes back struck through with its reason and Restore, which
+ * the stroke comes back faint with its reason and Restore, which
  * writes `site_removal_restored_at`.
  */
 export function BlackGhostShot({
@@ -1077,18 +1085,18 @@ export function BlackGhostShot({
           >
             –
           </span>
-          <Struck label="Not set" className="mono tabular text-[10px]">
+          <Gone label="Not set" className="mono tabular text-[10px]">
             {time}
-          </Struck>
-          <Struck label="Not set" className="text-[11px]">
+          </Gone>
+          <Gone label="Not set" className="text-[11px]">
             {hitter}
-          </Struck>
-          <Struck label="Not set" className="text-[11px] font-medium">
+          </Gone>
+          <Gone label="Not set" className="text-[11px] font-medium">
             {shot.stroke ? STROKE_LABEL[shot.stroke] : null}
-          </Struck>
-          <Struck label="Not set" className="text-[11px]">
+          </Gone>
+          <Gone label="Not set" className="text-[11px]">
             {spinLabel(shot.stroke, shot.spin)}
-          </Struck>
+          </Gone>
           <span
             data-ghost-reason=""
             className={cn(
@@ -1335,7 +1343,7 @@ export function BlackEndedSuggestion({
         const button = (
           <BlackTextAction
             key={action.label}
-            ink={action.likely ? "amber" : "plain"}
+            ink={action.likely && !grey ? "amber" : "plain"}
             icon={
               isSplit(action.label)
                 ? Split
@@ -1353,8 +1361,11 @@ export function BlackEndedSuggestion({
             }}
           >
             {action.label}
-            {action === first ? <AcceptKeyChip /> : null}
-            {action === other ? (
+            {action.shortcut && accepted ? (
+              <AcceptKeyChip letter={action.shortcut} />
+            ) : action === first ? (
+              <AcceptKeyChip />
+            ) : action === other ? (
               <AcceptKeyChip letter={`⇧${ACCEPT_KEY}`} />
             ) : null}
           </BlackTextAction>
@@ -1398,8 +1409,8 @@ const isSplit = (label: string) => label.startsWith("Split");
 /** Whether a hint's answer only takes strokes away ("Remove 3"). */
 const isRemoval = (label: string) => label.startsWith("Remove");
 
-/** A ghost row's value: struck through, or an unstruck em dash for none. */
-function Struck({
+/** A ghost row's value in the gone ink, or an em dash for none. */
+function Gone({
   children,
   className,
   label,
@@ -1411,7 +1422,7 @@ function Struck({
 }) {
   return (
     <span
-      className={cn("min-w-0 truncate", className, children && "line-through")}
+      className={cn("min-w-0 truncate", className)}
       style={children ? { color: GONE_INK } : undefined}
     >
       {children ?? <Dash label={label} />}

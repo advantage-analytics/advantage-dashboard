@@ -260,7 +260,8 @@ export function deadBetweenServes(shots: readonly CombinableShot[]): string[] {
  *   hitter was replayed: it becomes a let (`result: "let"`) — what "Serve
  *   after a serve in play" reads;
  * - then, when exactly two live serves that are not lets remain, the first
- *   is the first serve and the second the second.
+ *   is the first serve and the second the second;
+ * - and one alone after first-serve lets is the first serve played again.
  */
 export function combineServeRetypes(
   shots: readonly CombinableShot[],
@@ -298,6 +299,21 @@ export function combineServeRetypes(
     serves.forEach((shot, i) => {
       if (shot.stroke !== order[i]) patches.set(shot.id, { stroke: order[i] });
     });
+  }
+  // One serve left after nothing but first-serve lets is that first serve
+  // again: the analysis counts the let as the first and files it as a second.
+  const [only] = serves;
+  const lets = live.filter(
+    (shot) => isServeStroke(shot.stroke) && !serves.includes(shot),
+  );
+  if (
+    serves.length === 1 &&
+    only.stroke === "second_serve" &&
+    lets.length > 0 &&
+    lets.every((shot) => shot.stroke === "first_serve") &&
+    lets.every((shot) => live.indexOf(shot) < live.indexOf(only))
+  ) {
+    patches.set(only.id, { stroke: "first_serve" });
   }
   return live.flatMap((shot) => {
     const patch = patches.get(shot.id);
