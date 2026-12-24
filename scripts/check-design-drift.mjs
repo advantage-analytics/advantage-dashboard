@@ -106,6 +106,12 @@ const ALLOWED_HEX = {
     "#9FB3A5",
     "#9DB4CE",
     "#C9CBCE",
+    // A zone's wash, and a hexagon's green and the two tints between it and
+    // --danger: paint on the court, not on a card.
+    "#16305C",
+    "#E46B81",
+    "#92D892",
+    "#5DCD54",
   ],
 };
 

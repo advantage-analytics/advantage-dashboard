@@ -74,6 +74,17 @@ export const LIST_CARD_OVERFLOW = "@max-[852px]:overflow-x-auto";
 export const TEAM_LIST_CARD_OVERFLOW = "@max-[968px]:overflow-x-auto";
 
 /**
+ * Where the column names hold: under the page's header, or at the card's own
+ * top once the card is the scroll container (the two widths above). The page's
+ * offset inside the card pushed them down over the first row.
+ */
+export function listHeaderTop(scope: "personal" | "team") {
+  return scope === "personal"
+    ? "top-[var(--header-h)] @max-[852px]:top-0"
+    : "top-[var(--header-h)] @max-[968px]:top-0";
+}
+
+/**
  * Rows on a page of the list, drafts included: as many as fit a laptop window
  * with the page's title above and the page numbers below, so turning a page
  * needs no scrolling. The skeleton draws at most this many.

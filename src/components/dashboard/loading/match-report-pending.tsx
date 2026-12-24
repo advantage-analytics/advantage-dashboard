@@ -675,9 +675,9 @@ export function StatisticsPanePending() {
 /**
  * One wall card (`wall-card.tsx`): the court to the card's edges, then the
  * footer — a 16px title with its count, the 6px split bar and its key. Every
- * card's court, Serve included, is a 334:216 box capped at 300px.
+ * card's court, Serve included, is one box (`CARD_ART`) capped at 300px.
  */
-export const WALL_ART_PENDING = { aspectRatio: "334 / 216", maxHeight: 300 };
+export const WALL_ART_PENDING = { aspectRatio: "388 / 270", maxHeight: 300 };
 function WallCardPending() {
   return (
     <div className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
@@ -690,7 +690,7 @@ function WallCardPending() {
           <PendingBar className="h-2.5 w-14" />
         </div>
         <PendingBar className="mt-[10px] h-1.5 rounded-[3px]" />
-        <div className="mt-[6px] flex h-4 items-center gap-3.5">
+        <div className="mt-2 flex h-4 items-center justify-between gap-3">
           <PendingBar className="h-2.5 w-12" />
           <PendingBar className="h-2.5 w-10" />
           <PendingBar className="h-2.5 w-14" />

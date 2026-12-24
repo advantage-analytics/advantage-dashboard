@@ -9,6 +9,7 @@ import {
   loadVerificationPending,
   withVerificationPending,
 } from "@/lib/data/match-verification-server";
+import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
 import { loadOpenedReportIds } from "@/lib/data/report-views";
 import { WidgetBoundary } from "@/components/dashboard/loading/widget-boundary";
 import { Suspense } from "react";
@@ -188,6 +189,8 @@ export default async function MatchesPage({
           workspace.active.id,
           enrichMatches(supabase, rows, user),
           rows,
+          // The All players pill draws each of them.
+          getMemberAvatarUrls(supabase, workspace.active.id),
         )
       : withViewerSide(rows, user.id, enrichMatches(supabase, rows, user)),
     pending,

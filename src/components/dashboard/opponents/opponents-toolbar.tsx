@@ -9,6 +9,7 @@ import {
   SortTrigger,
 } from "@/components/dashboard/shared/list-toolbar-trigger";
 import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
+import { CutPickerHairline } from "@/components/dashboard/shared/cut-picker";
 import { ProgramPicker, ProgramPickerPill } from "./program-picker";
 import {
   DEFAULT_OPPONENT_SORT,
@@ -72,7 +73,7 @@ export function OpponentsToolbarStatic({
         ))}
         {programPicker && (
           <>
-            <ToolbarHairline />
+            <CutPickerHairline />
             <ProgramPickerPill chosen={null} />
           </>
         )}
@@ -214,7 +215,7 @@ export function OpponentsToolbar({
         </div>
         {programPicker && (
           <>
-            <ToolbarHairline />
+            <CutPickerHairline />
             <ProgramPicker {...programPicker} />
           </>
         )}
@@ -246,16 +247,6 @@ export function OpponentsToolbar({
         <OpponentsSortMenu value={sort} onChange={onSortChange} />
       </div>
     </div>
-  );
-}
-
-/** Between the view chips and the program pill: they are different cuts. */
-function ToolbarHairline() {
-  return (
-    <span
-      aria-hidden="true"
-      className="mx-1 hidden h-4 w-px bg-[var(--border-hairline)] sm:block"
-    />
   );
 }
 

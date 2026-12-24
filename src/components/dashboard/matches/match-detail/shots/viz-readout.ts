@@ -8,6 +8,7 @@ import {
   ZONE_NAME,
   type ZoneKey,
   type ZoneStats,
+  serveSideTotals,
 } from "@/lib/data/serve-zones";
 import {
   FT_PER_M,
@@ -468,25 +469,16 @@ export function buildZoneReadout(
   pressed: boolean,
   player: string,
 ): RowReadout & { hint: string } {
-  const wonIn = (key: ZoneKey) => zones[key].won + zones[key].ace;
-  const side = zone.startsWith("ad-") ? "ad" : "deuce";
-  const court = (Object.keys(zones) as ZoneKey[]).filter((key) =>
-    key.startsWith(`${side}-`),
-  );
   return statRowTooltip(
     {
       key: zone,
       label: ZONE_NAME[zone],
       count: zones[zone].count,
-      won: wonIn(zone),
+      won: zones[zone].won + zones[zone].ace,
       winPct: zones[zone].winPct,
     },
     "serve",
-    {
-      label: side === "ad" ? "Ad court" : "Deuce court",
-      won: court.reduce((n, key) => n + wonIn(key), 0),
-      count: court.reduce((n, key) => n + zones[key].count, 0),
-    },
+    serveSideTotals(zone, zones),
     pressed,
     player,
   );
