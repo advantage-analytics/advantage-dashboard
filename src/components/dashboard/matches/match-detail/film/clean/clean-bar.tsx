@@ -19,13 +19,10 @@ import { ChangedWord } from "./clean-shot-motion";
  * progress, or Finish cleaning once nothing is left to check, and saves
  * before it ends; a save that fails says why on the line and the cleaning
  * stays open, with nothing lost. Every save updates the stats, and the line
- * after one says so, with what is still left: a cleaning is rarely one
- * sitting, and the button must not read as its last step.
+ * after one says only that: with Undo and the button beside it there is no
+ * room for what is left, which Keep checking and the list already say.
  */
-export function savedWords(words: string | null): string {
-  if (words === null) return "Checked, stats updated";
-  return `Saved, stats updated. ${words.replace(/ to check$/, " left")}`;
-}
+export const SAVED_WORDS = "Report updated";
 
 /** What the button says it will do, on hover: a save is not the end. */
 const SAVE_HINT =
@@ -85,17 +82,20 @@ export function CleanBar({
           <span className="truncate">Undoing…</span>
         ) : !cleaning && saved && onUndo ? (
           <span className="inline-flex min-w-0 items-center gap-2">
-            <span
-              data-clean-saved=""
-              className="inline-flex min-w-0 items-center gap-[7px]"
-            >
-              <Check
-                className="size-3.5 shrink-0 text-[var(--success)]"
-                strokeWidth={2.2}
-                aria-hidden="true"
-              />
-              <span className="truncate">{savedWords(words)}</span>
-            </span>
+            {/* The question takes the line: both do not fit beside the button. */}
+            {!sure && (
+              <span
+                data-clean-saved=""
+                className="inline-flex min-w-0 items-center gap-[7px]"
+              >
+                <Check
+                  className="size-3.5 shrink-0 text-[var(--success)]"
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                />
+                <span className="truncate">{SAVED_WORDS}</span>
+              </span>
+            )}
             <button
               type="button"
               data-clean-undo={sure ? "sure" : ""}

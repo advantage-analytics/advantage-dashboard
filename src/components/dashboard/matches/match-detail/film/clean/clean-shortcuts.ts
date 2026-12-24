@@ -63,8 +63,18 @@ const GROUPS: readonly (Omit<LabelShortcutGroup, "items"> & {
     label: "The shot",
     more: true,
     items: [
-      { keys: ["F"], action: "Forehand", needs: "stroke" },
-      { keys: ["B"], action: "Backhand", needs: "stroke" },
+      {
+        keys: ["F"],
+        action: "Forehand",
+        note: "Forehand volley on “Volley?”",
+        needs: "stroke",
+      },
+      {
+        keys: ["B"],
+        action: "Backhand",
+        note: "Backhand volley on “Volley?”",
+        needs: "stroke",
+      },
       {
         keys: ["V"],
         action: "Volley",

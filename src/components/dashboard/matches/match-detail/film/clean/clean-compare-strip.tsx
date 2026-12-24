@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 
+import { RAIL_TONE_CLASS } from "@/components/admin/labels/label-rail-tone";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import type { Tally } from "@/lib/services/labels/compare";
 
@@ -55,7 +56,7 @@ export function CleanCompareStrip({
     return (
       <p
         role="status"
-        className="px-3.5 py-2 text-[11px] text-[var(--rail-amber)]"
+        className={`${RAIL_TONE_CLASS.dark} px-3.5 py-2 text-[11px] text-[var(--rail-amber)]`}
       >
         {words}
       </p>

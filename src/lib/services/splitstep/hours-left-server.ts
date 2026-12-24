@@ -28,5 +28,8 @@ export async function readHoursLeft(active: Workspace): Promise<HoursLeft> {
     resetsOn: peek.resetsOn,
     // For the upload wizard's re-read once a failed payment is fixed.
     pastDue: peek.pastDue === true,
+    ...(peek.freeMatchSeconds
+      ? { freeMatchSeconds: peek.freeMatchSeconds }
+      : {}),
   };
 }

@@ -1304,8 +1304,7 @@ export function BlackEndedSuggestion({
       className={cn(
         arrival.className,
         "flex h-[32px] min-w-0 cursor-default items-center gap-3 rounded-lg pr-[14px] text-[10px] leading-[13px] font-medium outline-1 -outline-offset-4 outline-dashed",
-        // A question gives its answers the room: they are never cut short.
-        asks ? "pl-[12px]" : "pl-[44px]",
+        "pl-[44px]",
         grey
           ? "bg-white/[0.04] text-white/70 outline-white/20"
           : "bg-[var(--rail-amber-wash-faint)] outline-[color:var(--rail-amber-line)]",
@@ -1373,10 +1372,10 @@ export function BlackEndedSuggestion({
           <span aria-hidden="true" className="min-w-0 flex-1" />
           <BlackTextAction
             ink="muted"
-            icon={asks ? X : EyeOff}
+            icon={EyeOff}
             small
             data-suggestion-dismiss=""
-            aria-label={`${asks ? "No" : "Dismiss"}: ${hint.label}`}
+            aria-label={`Dismiss: ${hint.label}`}
             onClick={(event) => {
               event.stopPropagation();
               operations.onDismissSuggestion(point.id, hint.dismissKey!);

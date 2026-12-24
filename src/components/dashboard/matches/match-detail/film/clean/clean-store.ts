@@ -8,16 +8,49 @@
  * off or full: cleaning works the same, it just does not survive a reload.
  */
 
+import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
+
 const DB = "advantage-clean-match";
 const STORE = "cleanings";
 /** Past this a kept cleaning is let go. */
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
-interface Kept<T> {
+/** Which points a cleaning began from, as published (`sourceKeysOf`). */
+export interface SourceKeys {
+  /** The points alone, as every cleaning kept before `exact` recorded them. */
+  points: string;
+  /** What a stroke was and where it went: what a change of scoring never moves. */
+  strokes: string;
+  /** Every fact a save can write, and the scoring they are counted with. */
+  exact: string;
+}
+
+export interface Kept<T> {
   at: number;
-  /** The points it was cleaned from (`sourceKeyOf`): other points, no resume. */
+  /** `SourceKeys.points`. */
   source: string;
+  /** `SourceKeys.exact`. Absent from a cleaning kept before it existed. */
+  exact?: string;
+  /** `SourceKeys.strokes`. Absent with `exact`. */
+  strokes?: string;
   value: T;
+}
+
+/**
+ * Whether a kept cleaning still stands on the match's points as they are now.
+ * One kept before `exact` existed is held to the older, looser key, so work
+ * already in a browser is not lost. `recounted` says the match's scoring was
+ * changed since, and that counting the work again gives the match as it is
+ * (`onlyRecounted`): then only the points and their strokes must be the same.
+ */
+export function stillStands(
+  kept: Pick<Kept<unknown>, "source" | "strokes" | "exact">,
+  now: SourceKeys,
+  recounted: boolean,
+): boolean {
+  if (kept.source !== now.points) return false;
+  if (kept.exact === undefined || kept.exact === now.exact) return true;
+  return recounted && kept.strokes === now.strokes;
 }
 
 function open(): Promise<IDBDatabase> {
@@ -52,12 +85,17 @@ async function run<T>(
 
 export async function readCleaning<T>(
   matchId: string,
-  source: string,
+  now: SourceKeys,
+  recounted: (value: T) => boolean,
 ): Promise<T | null> {
   const kept = await run<Kept<T> | undefined>("readonly", (s) =>
     s.get(matchId),
   );
-  if (!kept || kept.source !== source || Date.now() - kept.at > KEEP_MS) {
+  if (
+    !kept ||
+    Date.now() - kept.at > KEEP_MS ||
+    !stillStands(kept, now, recounted(kept.value))
+  ) {
     return null;
   }
   return kept.value;
@@ -65,10 +103,16 @@ export async function readCleaning<T>(
 
 export function keepCleaning<T>(
   matchId: string,
-  source: string,
+  began: SourceKeys,
   value: T,
 ): Promise<unknown> {
-  const kept: Kept<T> = { at: Date.now(), source, value };
+  const kept: Kept<T> = {
+    at: Date.now(),
+    source: began.points,
+    strokes: began.strokes,
+    exact: began.exact,
+    value,
+  };
   return run("readwrite", (s) => s.put(kept, matchId));
 }
 
@@ -76,21 +120,82 @@ export function dropCleaning(matchId: string): Promise<unknown> {
   return run("readwrite", (s) => s.delete(matchId));
 }
 
-/** Which points these are, as published: a republish changes it. */
-export function sourceKeyOf(
-  points: readonly {
-    id: string;
-    resultType: string | null;
-    wonByPlayer1: boolean | null;
-    shots?: readonly unknown[] | null;
-  }[],
-): string {
+/** What the keys read of a point: every field `toLabelPoints` reads. */
+type KeyedPoint = Pick<
+  MatchPoint,
+  | "id"
+  | "setNumber"
+  | "gameNumber"
+  | "pointScore"
+  | "pointScoreRaw"
+  | "serverIsPlayer1"
+  | "resultType"
+  | "letReplayed"
+  | "cleaned"
+  | "gameSettled"
+  | "shots"
+> & { wonByPlayer1: boolean | null };
+
+function hashOf(lines: Iterable<string>, count: number): string {
   let hash = 5381;
-  for (const p of points) {
-    const line = `${p.id}|${p.resultType}|${p.wonByPlayer1}|${p.shots?.length ?? 0};`;
+  for (const line of lines) {
     for (let i = 0; i < line.length; i += 1) {
       hash = ((hash * 33) ^ line.charCodeAt(i)) >>> 0;
     }
   }
-  return `${points.length}:${hash.toString(36)}`;
+  return `${count}:${hash.toString(36)}`;
+}
+
+const strokeOf = (s: MatchShot) => [
+  s.id,
+  s.shotNumber,
+  s.shotType,
+  s.spinType,
+  s.result,
+  s.contactX,
+  s.contactY,
+  s.landingX,
+  s.landingY,
+  s.videoTime,
+];
+
+/**
+ * Which points these are, as published. A save is worked out as the
+ * difference between the rows these points make (`toLabelPoints`) and the
+ * rows as checked, so `exact` covers every field those rows are made from,
+ * and the scoring they are counted with: a screen opened before any of it
+ * changed would otherwise write its old value back.
+ */
+export function sourceKeysOf(
+  points: readonly KeyedPoint[],
+  adScoring: boolean,
+): SourceKeys {
+  const same = points.map(
+    (p) => `${p.id}|${p.resultType}|${p.wonByPlayer1}|${p.shots?.length ?? 0};`,
+  );
+  const facts = points.map((p) =>
+    JSON.stringify([
+      p.id,
+      p.setNumber,
+      p.gameNumber,
+      p.pointScoreRaw ?? p.pointScore ?? null,
+      p.serverIsPlayer1,
+      p.wonByPlayer1,
+      p.resultType,
+      p.letReplayed === true,
+      p.cleaned === true,
+      (p.shots ?? []).map((s) => [s.isPlayer1, ...strokeOf(s)]),
+      // Only where it is so: work already kept in a browser has a key made
+      // before this was read, and must still stand.
+      ...(p.gameSettled ? [true] : []),
+    ]),
+  );
+  const strokes = points.map((p) =>
+    JSON.stringify((p.shots ?? []).map(strokeOf)),
+  );
+  return {
+    points: hashOf(same, points.length),
+    strokes: hashOf(strokes, points.length),
+    exact: `${adScoring ? "ad" : "no-ad"}:${hashOf(facts, points.length)}`,
+  };
 }

@@ -13,6 +13,7 @@ import {
   freeHoursReturnOn,
 } from "@/lib/services/splitstep/config";
 import { readCheckoutCode } from "@/lib/services/billing/checkout-code";
+import { readFreeMatchOpen } from "@/lib/data/free-match-server";
 import { readInviteCard } from "@/lib/data/invite-server";
 import {
   readOwnBillingRow,
@@ -61,23 +62,6 @@ function usableLots(
           /^ref:(.+):inviter$/.exec(row.referral_grant_key ?? "")?.[1] ?? "",
         ) ?? null,
     }));
-}
-
-/**
- * Whether the viewer's free first match is unused: no live `free_match` row
- * on their own ledger. Service role, keyed to the session's own id: the
- * table's policy shows a user only rows they created, and a match uploaded
- * for them from the admin console was not. A failed read says used, so
- * nothing is promised.
- */
-async function readFreeMatchOpen(userId: string): Promise<boolean> {
-  const { count, error } = await createAdminClient()
-    .from("processing_usage")
-    .select("id", { count: "exact", head: true })
-    .eq("account_id", userId)
-    .eq("paid_basis", "free_match")
-    .eq("released", false);
-  return !error && (count ?? 0) === 0;
 }
 
 /**
@@ -162,12 +146,7 @@ export default async function PlanPage({
       // A Free account's first match, once plans apply: open until a live
       // `free_match` row uses it. Offered only in the personal workspace,
       // the one it is spent in: the tile's Upload opens the active one.
-      context.active.kind === "personal" &&
-      plan === "free" &&
-      allowance.windowed &&
-      allowance.kind === "none"
-        ? readFreeMatchOpen(context.viewer.id)
-        : false,
+      context.active.kind === "personal" ? readFreeMatchOpen(own) : false,
     ]);
     // Inviter hours name the friend whose subscription earned them.
     const friendNames = new Map(

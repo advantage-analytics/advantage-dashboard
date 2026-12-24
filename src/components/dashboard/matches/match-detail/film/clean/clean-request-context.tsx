@@ -26,6 +26,9 @@ export type SaveCleanMatch = (
 /** `undoCleanMatch`, the server action, as the page hands it down. */
 export type UndoCleanMatch = (matchId: string) => Promise<UndoCleanMatchResult>;
 
+/** `recordCheckMinute`, the server action, as the page hands it down. */
+export type RecordCheckMinute = (matchId: string) => Promise<unknown>;
+
 /**
  * Clean match (prototype): whether this viewer may clean, and the one-off
  * "open the film room in clean mode" request the title row's flag and the ⋯
@@ -43,6 +46,8 @@ interface CleanRequest {
   save: SaveCleanMatch | null;
   /** Takes back the last saved cleaning (admins). */
   undoSave: UndoCleanMatch | null;
+  /** Counts a minute spent checking; null: not counted. */
+  recordMinute: RecordCheckMinute | null;
   requested: boolean;
   clear: () => void;
 }
@@ -53,6 +58,7 @@ const CleanRequestContext = createContext<CleanRequest>({
   loadCalls: null,
   save: null,
   undoSave: null,
+  recordMinute: null,
   requested: false,
   clear: () => {},
 });
@@ -63,6 +69,7 @@ export function CleanRequestProvider({
   loadCalls,
   save,
   undoSave,
+  recordMinute,
   requested,
   onClear,
   children,
@@ -72,6 +79,7 @@ export function CleanRequestProvider({
   loadCalls: LoadVendorCalls | null;
   save: SaveCleanMatch | null;
   undoSave: UndoCleanMatch | null;
+  recordMinute: RecordCheckMinute | null;
   requested: boolean;
   onClear: () => void;
   children: ReactNode;
@@ -84,6 +92,7 @@ export function CleanRequestProvider({
         loadCalls,
         save,
         undoSave,
+        recordMinute,
         requested,
         clear: onClear,
       }}

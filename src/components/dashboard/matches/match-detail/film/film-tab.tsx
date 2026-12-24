@@ -116,7 +116,6 @@ import { PhoneFilmPlayer } from "./phone-film-player";
 import { useCleanRequest } from "./clean/clean-request-context";
 import type { CleanKit } from "./clean/clean-kit";
 import { isNotAPoint } from "./clean/not-a-point";
-import { sourceKeyOf } from "./clean/clean-store";
 import { FilmFramePending } from "@/components/dashboard/loading/film-frame-pending";
 import { packRows } from "@/lib/services/labels/clean-save-wire";
 
@@ -577,14 +576,19 @@ export function FilmRoom({
     reportRoomOpen?.(roomIsOpen);
   }, [reportRoomOpen, roomIsOpen]);
   const cleaning = room?.clean === true;
+  const reportCleaning = cleanKit?.onCleaning;
+  useEffect(() => {
+    reportCleaning?.(cleaning);
+  }, [reportCleaning, cleaning]);
   // The room's film follows the edits, cleaning or watching again after it;
   // the report around it stays Advantage's until edits are saved.
   // With nothing edited they are the report's own array, so starting to clean
-  // hands the film nothing new to work out.
+  // hands the film nothing new to work out. Endings filled in for points
+  // checked earlier count: their titles are what the room says it filled.
   const showsEdits =
     room !== null &&
     clean !== null &&
-    (clean.changed > 0 || clean.compare !== null);
+    (clean.changed > 0 || clean.filledIn.length > 0 || clean.compare !== null);
   // Done, what was called "not a point" is out of the match.
   const filmPoints = useMemo(() => {
     const edited = clean?.points;
@@ -1585,7 +1589,7 @@ export function FilmRoom({
       const result = await saveClean({
         matchId: match.id,
         sourceIds: clean.source.map((point) => point.id),
-        sourceKey: sourceKeyOf(clean.source),
+        sourceKey: clean.beganFrom.exact,
         rows: packRows(clean.rows),
         adScoring: clean.adScoring,
         // Nothing left to check: the match is cleaned, and says so.
@@ -1626,7 +1630,9 @@ export function FilmRoom({
     !clean.unsaved &&
     clean.compare === null &&
     (match.scoringCorrected === true ||
-      clean.source.some((point) => point.cleaned || point.cleanEdited));
+      clean.source.some(
+        (point) => point.cleaned || point.cleanEdited || point.gameSettled,
+      ));
   const undoCleaning = useCallback(async () => {
     if (!undoSaveAction || !clean) return;
     setCleanSave({ busy: false, error: null, undoing: true });

@@ -51,6 +51,7 @@ import {
   planGameSplit,
 } from "@/lib/services/labels/game-shift";
 import type { LabelMarks } from "@/lib/services/labels/marks";
+import { firstServeAfterLet } from "@/lib/services/labels/marks-state";
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 import {
   nextLiveStroke,
@@ -74,6 +75,9 @@ import {
 } from "@/lib/services/labels/player-swap";
 import {
   applyPointCombine,
+  combineNeighbour,
+  crossesGame,
+  isCombinedTombstone,
   planPointCombine,
   type CombineDirection,
   type OpeningServeCall,
@@ -91,8 +95,12 @@ import {
   labelScores,
   type LabelScores,
 } from "@/lib/services/labels/score";
-import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
+  labelledServeSide,
+  withLiveScoreMarks,
+} from "@/lib/services/labels/score-marks";
+import {
+  isLetServe,
   isNonPointEnding,
   isServeStroke,
   labelProgress,
@@ -107,13 +115,20 @@ import {
 } from "@/lib/services/labels/session";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
 
-import type { VendorCalls } from "./clean-checks";
+import {
+  endingCheck,
+  playedOffVideo,
+  settledEnding,
+  winnerMovedByCheck,
+  type VendorCalls,
+} from "./clean-checks";
 import type { CourtPoint } from "./clean-edits";
 import {
   dropCleaning,
   keepCleaning,
   readCleaning,
-  sourceKeyOf,
+  sourceKeysOf,
+  type SourceKeys,
 } from "./clean-store";
 import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { landingForCall } from "./clean-direction";
@@ -123,13 +138,29 @@ import {
   settleEnds,
   withHitPlaced,
 } from "./clean-ends";
-import { GAME_RIGHT_KEY } from "./clean-games";
+import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
 import {
+  canSeeAgain,
+  cantSeeGameRows,
+  cantSeePointRows,
+  isUnseen,
+  isUnseenGame,
+  seeRows,
+  winGameRows,
+  winPointRows,
+  liveIn,
+  replace,
+  settlePointEnding,
+} from "./clean-unseen";
+import {
+  filledEndings,
   readsAsAdScoring,
   toLabelPoints,
   toMatchPoints,
   withAirLanding,
+  withCheckedEnding,
   withMovedScores,
+  serveSidesOf,
 } from "./clean-label-points";
 import { roomMarks } from "./clean-flags";
 import { pointsMoved, recountRows } from "./clean-scoring";
@@ -144,6 +175,12 @@ import { pointsMoved, recountRows } from "./clean-scoring";
  * walk a history this browser keeps (`clean-store.ts`), so a reload picks the
  * cleaning up where it stood.
  */
+/** The mark can't come off once a save has dropped the shots under it. */
+const SHOTS_GONE = {
+  error:
+    "This was saved without its shots. Undo the last save to bring them back.",
+};
+
 export interface CleanSession {
   /** The console's rows, as edited. */
   rows: LabelPoint[];
@@ -153,6 +190,11 @@ export interface CleanSession {
   calls: VendorCalls;
   /** The analysis's own points, untouched. */
   source: readonly MatchPoint[];
+  /**
+   * The points the rows began from (`sourceKeysOf`), sent with a save. Not
+   * always `source`'s: the page's points can be read again under open edits.
+   */
+  beganFrom: SourceKeys;
   adScoring: boolean;
   /**
    * Ad or no-ad, changed: the rows are counted again and the points that
@@ -205,7 +247,30 @@ export interface CleanSession {
    * It is called Net, lands on the net line, and the point ends there.
    */
   netShot(shotId: string, x: number): void;
-  setChecked(pointId: string, checked: boolean): void;
+  /**
+   * Tick a point, or untick it. False when the tick was refused: the point
+   * has no ending and its strokes cannot say one, so its question is asked
+   * and `answerLastShot` completes the tick.
+   */
+  setChecked(pointId: string, checked: boolean): boolean;
+  /**
+   * How the last ball landed, answered: its call, and the ending with it.
+   * True when that completed a tick `setChecked` had refused.
+   */
+  answerLastShot(
+    pointId: string,
+    shotId: string,
+    result: "in" | "out" | "net",
+  ): boolean;
+  /**
+   * The last step ticked this point and gave it to the other player, off its
+   * strokes. Null once anything else is done.
+   */
+  winnerMoved: LabelPoint | null;
+  /** The last step called a serve a let and combined its replay into it. */
+  letCombined: boolean;
+  /** Points checked earlier whose missing ending was filled in; saved by Done. */
+  filledIn: readonly string[];
   switchPlayers(pointId: string): void;
   resetShot(shotId: string): void;
   resetPoint(pointId: string): void;
@@ -275,6 +340,18 @@ export interface CleanSession {
   insertPoint(anchorPointId: string, position: "before" | "after"): void;
   /** Compare mode: how the rows agree with the analyst's final labels. */
   compare: { yours: Agreement; analysis: Agreement } | null;
+  /**
+   * "Can't see this point": its shots left out, its winner kept, and it is
+   * checked. Said of one already marked, the mark comes off again.
+   * True when it is now marked.
+   */
+  toggleUnseenPoint(pointId: string): boolean;
+  /** The same for the whole game of `pointId`. */
+  toggleUnseenGame(pointId: string): boolean;
+  /** Who won a point (`winPointRows`): the count follows. */
+  winPoint(pointId: string, side: LabelSide): void;
+  /** Who won the game of `pointId` (`winGameRows`): the count follows. */
+  winGame(pointId: string, side: LabelSide): void;
   /** Start again from the analysis an analyst labelled, scored against their labels. */
   startCompare(
     analysis: LabelPoint[],
@@ -321,6 +398,7 @@ export function readHistory(
   /** The match's scoring when this was kept; absent, nothing says it moved. */
   keptAd: boolean = adScoring,
   start: LabelStartScore | null = null,
+  matchScore: MatchScore | null = null,
 ): History {
   const at = (rows: LabelPoint[]): Step => ({ rows, adScoring: keptAd });
   const old = kept as RowsHistory;
@@ -329,7 +407,7 @@ export function readHistory(
     : (kept as History);
   if (keptAd === adScoring) return steps;
   const recount = ({ rows }: Step): Step => ({
-    rows: recountRows(rows, adScoring, null, start),
+    rows: recountRows(rows, adScoring, matchScore, start),
     adScoring,
   });
   // Every step said the old scoring or the cleaner's change to the new one:
@@ -341,6 +419,33 @@ export function readHistory(
   };
 }
 
+/**
+ * Whether counting `before` the new way is all that parts it from the points
+ * as they are `now`. The keys (`sourceKeysOf`) cannot say: a change of scoring
+ * may itself move a point's game, its server and who hit what, so another
+ * save's fix to one of those looks the same to them.
+ */
+export function onlyRecounted(
+  before: readonly LabelPoint[],
+  now: readonly LabelPoint[],
+  adScoring: boolean,
+  /** The entered score, as the change itself was counted with. */
+  matchScore: MatchScore | null,
+): boolean {
+  const facts = (rows: readonly LabelPoint[]) =>
+    JSON.stringify(
+      rows.map((p) => [
+        p.id,
+        p.setNumber,
+        p.gameNumber,
+        p.server,
+        p.checkedAt !== null,
+        p.shots.map((s) => [s.id, s.hitter]),
+      ]),
+    );
+  return facts(recountRows(before, adScoring, matchScore, null)) === facts(now);
+}
+
 /** A history with nothing to undo. */
 function freshHistory(rows: LabelPoint[], adScoring: boolean): History {
   return { past: [], now: { rows, adScoring }, future: [] };
@@ -348,14 +453,6 @@ function freshHistory(rows: LabelPoint[], adScoring: boolean): History {
 
 function pointOfShot(rows: readonly LabelPoint[], shotId: string) {
   return rows.find((p) => p.shots.some((s) => s.id === shotId)) ?? null;
-}
-
-function replace(
-  rows: readonly LabelPoint[],
-  id: string,
-  next: (point: LabelPoint) => LabelPoint,
-): LabelPoint[] {
-  return rows.map((p) => (p.id === id ? next(p) : p));
 }
 
 /** A shot change, with the point's ending following it as the console's does. */
@@ -424,42 +521,79 @@ function withVolleyLink(
 
 /** A point's ending, ended-by and winner as its strokes now read (`deriveEnding`). */
 function settleEnding(rows: readonly LabelPoint[], id: string): LabelPoint[] {
-  return replace(rows, id, (p) => {
-    const now = deriveEnding(p, false);
-    const patch = now ? endingPatchTo(p, now) : null;
-    return patch ? applyLabelPointPatch(p, patch) : p;
-  });
+  return replace(rows, id, settlePointEnding);
 }
 
 /**
  * A point ticked as checked, or unticked. A checked point says how it ended:
  * one the analysis left with no ending (`result_type_unknown`) takes it from
- * its strokes as they stand (`deriveEnding`), the way every call does, so a
+ * its strokes as they stand (`settledEnding`), the way every call does, so a
  * check never saves a point with nothing to show for it. Where the strokes
- * cannot say either, the check is refused and says what is missing.
+ * cannot say either, the check is refused: `asks` when the point has the
+ * question that answers it (`endingCheck`).
  */
 export function checkPointRows(
   rows: readonly LabelPoint[],
   pointId: string,
   checkedAt: string | null,
-): LabelPoint[] | { error: string } {
+): LabelPoint[] | { error: string; asks: boolean } {
   const point = rows.find((p) => p.id === pointId);
-  if (!point) return { error: "That point is not in this match." };
+  if (!point) {
+    return { error: "That point is not in this match.", asks: false };
+  }
   const tick = (list: readonly LabelPoint[]) =>
     replace(list, pointId, (p) => ({ ...p, checkedAt }));
   if (checkedAt === null || isNonPointEnding(point.ending)) return tick(rows);
   if (point.ending !== null && point.winner !== null) return tick(rows);
-  const settled = settleEnding(rows, pointId);
-  const now = settled.find((p) => p.id === pointId)!;
-  if (now.ending === null || now.winner === null) {
-    return {
-      // The point just ticked: "this point", never a number the list
-      // does not show.
-      error:
-        "This point has no ending yet. Call its last shot in, out or net, then check it.",
-    };
+  if (playedOffVideo(point)) return tick(rows);
+  if (settledEnding(point) === null) {
+    // The point just ticked: "this point", never a number the list does
+    // not show.
+    return endingCheck(point, NO_CALLS)?.kind === "last_shot"
+      ? {
+          error: "Say how the last shot landed to check this point.",
+          asks: true,
+        }
+      : {
+          error:
+            "This point has no ending yet. Call its last shot in, out or net, then check it.",
+          asks: false,
+        };
   }
-  return tick(settled);
+  return tick(settleEnding(rows, pointId));
+}
+
+/** The last ball called by the answer to its question, and the ending read off it. */
+export function answerLastShotRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+  shotId: string,
+  result: "in" | "out" | "net",
+): LabelPoint[] {
+  return settleEnding(
+    callShotRows(rows, shotId, { result, result_called: true }),
+    pointId,
+  );
+}
+
+/**
+ * Kept rows read again: ones kept before a checked point's missing ending was
+ * filled in take it now. Each row is read once, so one the history holds in
+ * several steps stays one object, and an untouched one still reads as such.
+ */
+function keptRowsReader(): (rows: LabelPoint[]) => LabelPoint[] {
+  const points = new Map<LabelPoint, LabelPoint>();
+  const lists = new Map<LabelPoint[], LabelPoint[]>();
+  const read = (row: LabelPoint) => {
+    let next = points.get(row);
+    if (!next) points.set(row, (next = withCheckedEnding(row)));
+    return next;
+  };
+  return (rows) => {
+    let next = lists.get(rows);
+    if (!next) lists.set(rows, (next = rows.map(read)));
+    return next;
+  };
 }
 
 /** A point split at a shot, as the console splits it, endings read again. */
@@ -628,6 +762,116 @@ export function callShotRows(
       ),
     })),
     point.id,
+  );
+}
+
+/**
+ * Where a serve just called a let was played again: the point after it, when
+ * that is the same game's, opens with the same player's serve, and is served
+ * from the same side. Null when the point holds its own replay, a serve after
+ * the let, or when either side is unknown.
+ */
+export function letReplayedIn(
+  rows: readonly LabelPoint[],
+  shotId: string,
+): string | null {
+  const point = pointOfShot(rows, shotId);
+  if (!point || isNonPointEnding(point.ending)) return null;
+  const live = liveShotsInOrder(point, true);
+  const at = live.findIndex((s) => s.id === shotId);
+  if (at === -1 || !isLetServe(live[at])) return null;
+  if (live.slice(at + 1).some((s) => isServeStroke(s.stroke))) return null;
+  const next = combineNeighbour(rows, point.id, "below");
+  if (!next || crossesGame(point, next) || isNonPointEnding(next.ending)) {
+    return null;
+  }
+  const again = liveShotsInOrder(next, true)[0];
+  if (!again || !isServeStroke(again.stroke)) return null;
+  if (again.hitter === null || again.hitter !== live[at].hitter) return null;
+  const sides = serveSidesOf([point, next]);
+  const side = labelledServeSide(point) ?? sides[point.id];
+  const nextSide = labelledServeSide(next) ?? sides[next.id];
+  return side && side === nextSide ? next.id : null;
+}
+
+/**
+ * The serve after a let is the same serve again: a first serve after a first
+ * serve's let, a second after a second's. The analysis counts the let as the
+ * first, so it files the replay as a second. Left alone where a miss came
+ * between, or where the second serve still follows.
+ */
+export function replayedServeRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+): LabelPoint[] {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point) return [...rows];
+  const serves = liveShotsInOrder(point, true).filter((s) =>
+    isServeStroke(s.stroke),
+  );
+  const first = firstServeAfterLet(point, true);
+  if (first) {
+    return patchShotRows(rows, first.params.shotId, { stroke: "first_serve" });
+  }
+  const at = serves.findIndex(
+    (s, i) =>
+      isLetServe(s) &&
+      s.stroke === "second_serve" &&
+      serves[i + 1]?.stroke === "first_serve" &&
+      serves[i + 1].hitter === s.hitter &&
+      !serves.slice(i + 2).some((later) => later.stroke === "second_serve"),
+  );
+  return at === -1
+    ? [...rows]
+    : patchShotRows(rows, serves[at + 1].id, { stroke: "second_serve" });
+}
+
+/**
+ * A shot's call from the list or the keys. A serve called a let takes in the
+ * point it was played again as (`letReplayedIn`), in the same step of Undo.
+ * The joined point stays checked only if both halves were.
+ */
+export function callAndCombineRows(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  patch: LabelShotPatch,
+): LabelPoint[] {
+  const called = callShotRows(rows, shotId, patch);
+  if (patch.result !== "let") return called;
+  const nextId = letReplayedIn(called, shotId);
+  const point = pointOfShot(called, shotId);
+  if (!point) return called;
+  const alone = () => replayedServeRows(called, point.id);
+  if (!nextId) return alone();
+  const plan = planPointCombine(called, point.id, "below");
+  if ("error" in plan) return alone();
+  const nextChecked = called.find((p) => p.id === nextId)?.checkedAt ?? null;
+  return replace(
+    replayedServeRows(applyPointCombine(called, plan.write), point.id),
+    point.id,
+    (p) => (nextChecked === null ? { ...p, checkedAt: null } : p),
+  );
+}
+
+/**
+ * Whether the last step called a serve a let and took in the point after it:
+ * the list says so, since a row went. Combining by hand says nothing.
+ */
+export function combinedByLet(
+  before: readonly LabelPoint[],
+  after: readonly LabelPoint[],
+): boolean {
+  const was = new Map(before.map((p) => [p.id, p]));
+  const took = after.some(
+    (p) => isCombinedTombstone(p) && was.get(p.id)?.status !== "deleted",
+  );
+  if (!took) return false;
+  const calledLet = (s: LabelShot) => isLetServe(s) && s.resultCalled;
+  const lets = new Set(
+    before.flatMap((p) => p.shots.filter(calledLet).map((s) => s.id)),
+  );
+  return after.some((p) =>
+    p.shots.some((s) => calledLet(s) && !lets.has(s.id)),
   );
 }
 
@@ -1192,9 +1436,33 @@ export function shiftRows(
   fromPointId: string,
   start: LabelStartScore | null = null,
 ): LabelPoint[] | { error: string } {
-  const plan = planGameShift(rows, adScoring, fromPointId, null, start);
+  return shiftPlanned(rows, rows, adScoring, fromPointId, start);
+}
+
+/** The shift planned on `planOn`, written to `rows`. */
+function shiftPlanned(
+  rows: readonly LabelPoint[],
+  planOn: readonly LabelPoint[],
+  adScoring: boolean,
+  fromPointId: string,
+  start: LabelStartScore | null,
+): LabelPoint[] | { error: string } {
+  const plan = planGameShift(planOn, adScoring, fromPointId, null, start);
   if ("error" in plan) return plan;
   return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+}
+
+/**
+ * "Starts 4 points earlier? Yes": the leftovers moved on, dragged starts and
+ * all. The question is asked past a lock, so its answer goes past one too.
+ */
+export function moveLeftoverRows(
+  rows: readonly LabelPoint[],
+  adScoring: boolean,
+  fromPointId: string,
+  start: LabelStartScore | null = null,
+): LabelPoint[] | { error: string } {
+  return shiftPlanned(rows, unlocked(rows), adScoring, fromPointId, start);
 }
 
 /**
@@ -1261,7 +1529,7 @@ interface KeptCleaning {
   calls?: VendorCalls;
   history: History | RowsHistory;
   startScore: LabelStartScore | null;
-  /** The match's scoring when this was kept (`readHistory`). */
+  /** The scoring `seeded` was counted with (`readHistory`). */
   matchAd?: boolean;
 }
 
@@ -1273,6 +1541,10 @@ export function useCleanSession(
   keepAs: string | null = null,
   /** The vendor's calls on the match's own shots (`loadVendorCalls`). */
   sourceCalls: VendorCalls = NO_CALLS,
+  /** Verified by Advantage: nothing here is the reader's to save. */
+  verified = false,
+  /** The match's entered score, which a recount reads. */
+  matchScore: MatchScore | null = null,
   /** Each ball's height over the net, read with those calls. */
   netHeights?: Readonly<Record<string, number>>,
 ): CleanSession {
@@ -1295,10 +1567,14 @@ export function useCleanSession(
 
   // Kept as it goes, and picked up on the next visit. Nothing is written until
   // the last visit's has been read, so an empty start never overwrites it.
-  const sourceKey = useMemo(
-    () => (keepAs === null ? "" : sourceKeyOf(source)),
-    [keepAs, source],
+  const sourceKeys = useMemo(
+    () => sourceKeysOf(source, matchAd),
+    [source, matchAd],
   );
+  // The points `seeded` came from and the scoring they were counted with. The
+  // three move together, or a later check compares the match with itself.
+  const [began, setBegan] = useState({ keys: sourceKeys, ad: matchAd });
+  const { keys: beganFrom, ad: beganAd } = began;
   const [looked, setLooked] = useState<string | null>(null);
   const untouchedRef = useRef(true);
   useEffect(() => {
@@ -1308,32 +1584,59 @@ export function useCleanSession(
   useEffect(() => {
     if (keepAs === null) return;
     let gone = false;
-    void readCleaning<KeptCleaning>(keepAs, sourceKey).then((kept) => {
+    const scoringMoved = (kept: KeptCleaning) =>
+      (kept.matchAd ?? matchAd) !== matchAd;
+    void readCleaning<KeptCleaning>(
+      keepAs,
+      sourceKeys,
+      (kept) =>
+        scoringMoved(kept) &&
+        (kept.truth !== null ||
+          onlyRecounted(
+            kept.seeded,
+            toLabelPoints(source),
+            matchAd,
+            matchScore,
+          )),
+    ).then((kept) => {
       if (gone) return;
       // Cleaning that began before the read came back wins.
       if (kept && untouchedRef.current) {
         // Counted another way since: the match's points as they are now are
         // what the edits are against.
-        const moved =
-          kept.truth === null && (kept.matchAd ?? matchAd) !== matchAd;
+        const moved = kept.truth === null && scoringMoved(kept);
+        const again = kept.truth
+          ? (list: LabelPoint[]) => list
+          : keptRowsReader();
+        const step = (s: Step): Step => ({ ...s, rows: again(s.rows) });
+        const steps = readHistory(
+          kept.history,
+          matchAd,
+          kept.matchAd,
+          kept.startScore,
+          matchScore,
+        );
         setStart(
           startOf(
-            moved ? toLabelPoints(source) : kept.seeded,
+            moved ? toLabelPoints(source) : again(kept.seeded),
             kept.truth,
             kept.calls,
           ),
         );
-        setHistory(
-          readHistory(kept.history, matchAd, kept.matchAd, kept.startScore),
-        );
+        setHistory({
+          past: steps.past.map(step),
+          now: step(steps.now),
+          future: steps.future.map(step),
+        });
         setStartScore(kept.startScore);
+        setBegan({ keys: sourceKeys, ad: matchAd });
       }
       setLooked(keepAs);
     });
     return () => {
       gone = true;
     };
-  }, [keepAs, source, sourceKey, matchAd]);
+  }, [keepAs, source, sourceKeys, matchAd, matchScore]);
   useEffect(() => {
     if (keepAs === null || looked !== keepAs) return;
     const write = window.setTimeout(() => {
@@ -1346,7 +1649,7 @@ export function useCleanSession(
         void dropCleaning(keepAs);
         return;
       }
-      void keepCleaning<KeptCleaning>(keepAs, sourceKey, {
+      void keepCleaning<KeptCleaning>(keepAs, beganFrom, {
         seeded,
         truth,
         calls: truth ? start.calls : undefined,
@@ -1356,28 +1659,31 @@ export function useCleanSession(
           future: history.future.slice(0, KEPT_STEPS),
         },
         startScore,
-        matchAd,
+        matchAd: beganAd,
       });
     }, 200);
     return () => window.clearTimeout(write);
   }, [
     keepAs,
     looked,
-    sourceKey,
+    beganFrom,
     seeded,
     truth,
     start.calls,
     history,
     startScore,
-    matchAd,
+    beganAd,
   ]);
 
+  // The point whose tick waits on its question; any other step lets it go.
+  const waitingRef = useRef<string | null>(null);
   const commit = useCallback(
     (
       next: (rows: LabelPoint[]) => LabelPoint[],
       /** Another scoring from this step on; left out, it stays as it is. */
       scoring?: boolean,
     ) => {
+      waitingRef.current = null;
       setNotice(null);
       setHistory((h) => {
         const edited = next(h.now.rows);
@@ -1444,16 +1750,29 @@ export function useCleanSession(
     const saved =
       source.some((point) => point.cleanEdited) &&
       countsFromFirstPoint(startScore, source[0]);
-    return rows === seeded && adScoring === matchAd && !saved
+    return rows === seeded && adScoring === beganAd && !saved
       ? read
       : withMovedScores(
           read,
-          labelScores(seeded, matchAd, startScore),
+          labelScores(seeded, beganAd, startScore),
           scores,
           saved,
         );
-  }, [rows, seeded, source, truth, adScoring, matchAd, startScore, scores]);
+  }, [rows, seeded, source, truth, adScoring, beganAd, startScore, scores]);
   const { checked, total } = useMemo(() => labelProgress(rows), [rows]);
+  const filledIn = useMemo(
+    () => (truth || verified ? [] : filledEndings(seeded, source)),
+    [truth, verified, seeded, source],
+  );
+  const lastStep = history.past.at(-1);
+  const winnerMoved = useMemo(
+    () => (lastStep ? winnerMovedByCheck(lastStep.rows, rows) : null),
+    [lastStep, rows],
+  );
+  const letCombined = useMemo(
+    () => (lastStep ? combinedByLet(lastStep.rows, rows) : false),
+    [lastStep, rows],
+  );
   const baseline = useMemo(
     () => (truth ? agreement(seeded, truth) : null),
     [seeded, truth],
@@ -1467,8 +1786,9 @@ export function useCleanSession(
       setStart(next);
       setNotice(null);
       setHistory(freshHistory(next.seeded, matchAd));
+      setBegan({ keys: sourceKeys, ad: matchAd });
     },
-    [matchAd],
+    [matchAd, sourceKeys],
   );
   // Saved: the next points to arrive are the saved ones, and the cleaning
   // starts over from them (set during render, so no frame shows the old
@@ -1479,22 +1799,43 @@ export function useCleanSession(
   if (savedFrom !== null && savedFrom !== source) {
     setSavedFrom(null);
     restart(startOf(toLabelPoints(source)));
+  } else if (
+    // The match was changed somewhere else and the page read it again. With
+    // nothing edited here, start from it; with edits, they keep the points
+    // they were made on, and the save says the match has moved.
+    savedFrom === null &&
+    truth === null &&
+    beganFrom.exact !== sourceKeys.exact &&
+    history.past.length === 0 &&
+    history.future.length === 0
+  ) {
+    restart(startOf(toLabelPoints(source)));
   }
   // The scoring changed under an open session (Edit match, from the report's
-  // own menu): the edits stay, counted the new way. A save's own change is the
-  // restart above.
-  const [seenAd, setSeenAd] = useState(matchAd);
-  if (seenAd !== matchAd) {
-    setSeenAd(matchAd);
-    if (savedFrom === null && truth === null) {
-      const fresh = startOf(toLabelPoints(source));
-      setStart(fresh);
-      setHistory(
-        history.past.length === 0 && history.future.length === 0
-          ? freshHistory(fresh.seeded, matchAd)
-          : readHistory(history, matchAd, seenAd, startScore),
-      );
+  // own menu), and nothing else did: the edits stay, counted the new way, and
+  // stand on the points as they are. Where anything else changed besides, all
+  // of it stays as it began, so the save is still refused, however often the
+  // scoring changes after. A save's own change is the restart above.
+  const recounted = useMemo(() => {
+    if (beganAd === matchAd) return null;
+    if (
+      beganFrom.points !== sourceKeys.points ||
+      beganFrom.strokes !== sourceKeys.strokes
+    ) {
+      return null;
     }
+    const now = toLabelPoints(source);
+    return onlyRecounted(seeded, now, matchAd, matchScore) ? now : null;
+  }, [beganAd, beganFrom, matchAd, matchScore, seeded, source, sourceKeys]);
+  if (
+    recounted !== null &&
+    savedFrom === null &&
+    truth === null &&
+    (history.past.length > 0 || history.future.length > 0)
+  ) {
+    setStart(startOf(recounted));
+    setBegan({ keys: sourceKeys, ad: matchAd });
+    setHistory(readHistory(history, matchAd, beganAd, startScore, matchScore));
   }
   const saved = useCallback(() => setSavedFrom(source), [source]);
   // Memoized: this hook renders on every playback tick.
@@ -1516,7 +1857,6 @@ export function useCleanSession(
     }).length;
   }, [rows, seeded]);
 
-  const lastStep = history.past.at(-1);
   const scoringChanged = useMemo(
     () =>
       lastStep && lastStep.adScoring !== adScoring
@@ -1530,14 +1870,20 @@ export function useCleanSession(
     points,
     calls,
     source,
+    beganFrom,
     adScoring,
     scores,
     marks,
     checked,
     total,
     // A change of scoring alone is a change too.
-    changed: adScoring === matchAd ? changed : Math.max(1, changed),
-    unsaved: truth === null && (rows !== seeded || adScoring !== matchAd),
+    changed: adScoring === beganAd ? changed : Math.max(1, changed),
+    unsaved:
+      truth === null &&
+      (rows !== seeded || adScoring !== beganAd || filledIn.length > 0),
+    winnerMoved,
+    letCombined,
+    filledIn,
     saved,
     compare: yours && baseline ? { yours, analysis: baseline } : null,
     startCompare: useCallback(
@@ -1601,7 +1947,12 @@ export function useCleanSession(
       (pointId, direction, openingServe) => {
         operate((r) => {
           const plan = planPointCombine(r, pointId, direction, openingServe);
-          return "error" in plan ? plan : applyPointCombine(r, plan.write);
+          return "error" in plan
+            ? plan
+            : replayedServeRows(
+                applyPointCombine(r, plan.write),
+                plan.write.keptId,
+              );
         });
       },
       [operate],
@@ -1613,7 +1964,7 @@ export function useCleanSession(
     ),
     shiftGameOverflow: useCallback(
       (fromPointId) => {
-        operate((r) => shiftRows(r, adScoring, fromPointId, startScore));
+        operate((r) => moveLeftoverRows(r, adScoring, fromPointId, startScore));
       },
       [operate, adScoring, startScore],
     ),
@@ -1675,6 +2026,60 @@ export function useCleanSession(
       },
       [operate],
     ),
+    toggleUnseenPoint: useCallback(
+      (pointId) => {
+        const point = rows.find((p) => p.id === pointId);
+        if (point && isUnseen(point)) {
+          if (!canSeeAgain([point])) return operate(() => SHOTS_GONE);
+          commit((r) => seeRows(r, [pointId], seeded));
+          return false;
+        }
+        return operate((r) =>
+          cantSeePointRows(r, pointId, new Date().toISOString()),
+        );
+      },
+      [commit, operate, rows, seeded],
+    ),
+    toggleUnseenGame: useCallback(
+      (pointId) => {
+        const point = rows.find((p) => p.id === pointId);
+        if (!point) return false;
+        const key = gameKey(point);
+        const live = liveIn(rows, key);
+        if (isUnseenGame(live)) {
+          if (!canSeeAgain(live)) return operate(() => SHOTS_GONE);
+          const ids = live.map((p) => p.id);
+          commit((r) => seeRows(r, ids, seeded));
+          return false;
+        }
+        return operate((r) =>
+          cantSeeGameRows(r, key, new Date().toISOString()),
+        );
+      },
+      [commit, operate, rows, seeded],
+    ),
+    winPoint: useCallback(
+      (pointId, side) => {
+        operate((r) => winPointRows(r, pointId, side));
+      },
+      [operate],
+    ),
+    winGame: useCallback(
+      (pointId, side) => {
+        operate((r) => {
+          const point = r.find((p) => p.id === pointId);
+          if (!point) return { error: "That point is not in this match." };
+          return winGameRows(
+            r,
+            gameKey(point),
+            side,
+            crypto.randomUUID(),
+            new Date().toISOString(),
+          );
+        });
+      },
+      [operate],
+    ),
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     undo: useCallback(
@@ -1716,7 +2121,7 @@ export function useCleanSession(
       [commit],
     ),
     callShot: useCallback(
-      (shotId, patch) => commit((r) => callShotRows(r, shotId, patch)),
+      (shotId, patch) => commit((r) => callAndCombineRows(r, shotId, patch)),
       [commit],
     ),
     settlePoint: useCallback(
@@ -1748,13 +2153,38 @@ export function useCleanSession(
     ),
     setChecked: useCallback(
       (pointId, isChecked) => {
-        operate((r) =>
-          checkPointRows(
+        let asks = false;
+        const done = operate((r) => {
+          const next = checkPointRows(
             r,
             pointId,
             isChecked ? new Date().toISOString() : null,
-          ),
-        );
+          );
+          if ("error" in next) asks = next.asks;
+          return next;
+        });
+        waitingRef.current = asks ? pointId : null;
+        return done;
+      },
+      [operate],
+    ),
+    answerLastShot: useCallback(
+      (pointId, shotId, result) => {
+        const waited = waitingRef.current === pointId;
+        let ticked = false;
+        operate((r) => {
+          const answered = answerLastShotRows(r, pointId, shotId, result);
+          if (!waited) return answered;
+          const next = checkPointRows(
+            answered,
+            pointId,
+            new Date().toISOString(),
+          );
+          if ("error" in next) return answered;
+          ticked = true;
+          return next;
+        });
+        return ticked;
       },
       [operate],
     ),
@@ -1792,9 +2222,9 @@ export function useCleanSession(
                 ? { ...was, checkedAt: now.checkedAt }
                 : was;
             }),
-          matchAd,
+          beganAd,
         ),
-      [commit, seeded, matchAd],
+      [commit, seeded, beganAd],
     ),
   };
 }

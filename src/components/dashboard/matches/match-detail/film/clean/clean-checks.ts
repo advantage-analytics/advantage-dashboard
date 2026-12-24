@@ -13,7 +13,13 @@
  * Pure, no I/O, safe on the client.
  */
 
+import { MARK_LABEL } from "@/lib/services/labels/marks-copy";
 import {
+  deriveEnding,
+  type DerivedEnding,
+} from "@/lib/services/labels/ending-derived";
+import {
+  isLetServe,
   isNonPointEnding,
   isServeStroke,
   liveShotsInOrder,
@@ -21,7 +27,8 @@ import {
   type LabelShot,
   type LabelSide,
 } from "@/lib/services/labels/session";
-import { hintDismissKey } from "@/lib/services/labels/suggestions";
+import { groundstrokeAtNet } from "@/lib/services/labels/marks-state";
+import { hintDismissKey, volleyKey } from "@/lib/services/labels/suggestions";
 import { SINGLES_HALF_WIDTH_M } from "@/lib/services/splitstep/derivation/court";
 import { COURT_LENGTH_M } from "../film-court";
 
@@ -46,13 +53,16 @@ export type EndingCheck =
       /** How far out it landed (m), when it landed well out. */
       by: number | null;
     }
-  | { kind: "missed_but_won"; shotId: string; missedBy: LabelSide };
+  | { kind: "missed_but_won"; shotId: string; missedBy: LabelSide }
+  /** No ending, and the last ball does not settle one (`settledEnding`). */
+  | { kind: "last_shot"; shotId: string; hitter: LabelSide };
 
 /** The mark code each check is asked and dismissed under. */
 export const CHECK_CODE = {
   double_fault: "second_serve_called_out",
   last_ball: "last_call_overruled",
   missed_but_won: "ending_contradicts_winner",
+  last_shot: "last_shot_unresolved",
 } as const;
 
 /** How far out a landing alone must be to be asked about. */
@@ -68,6 +78,44 @@ function beyond(shot: LabelShot): number | null {
     shot.landingY - COURT_LENGTH_M,
     -shot.landingY,
   );
+}
+
+type EndedPoint = Pick<LabelPoint, "shots" | "ending" | "winner">;
+
+/** The stroke a point's ending is read off: its last, lets aside. */
+export const lastPlayed = (
+  point: Pick<LabelPoint, "shots">,
+): LabelShot | null =>
+  liveShotsInOrder(point, false)
+    .filter((s) => !isLetServe(s))
+    .at(-1) ?? null;
+
+/**
+ * A point the score says was played, with no stroke on the video. There is
+ * nothing to read an ending off, so none is asked for: it is checked, and
+ * saved, with its winner alone, as a label publish writes it
+ * (`publishEnding`'s `off_video`).
+ */
+export function playedOffVideo(point: EndedPoint): boolean {
+  return (
+    point.ending === null && point.winner !== null && lastPlayed(point) === null
+  );
+}
+
+/**
+ * How a point with no ending ended, where its strokes are enough to say so;
+ * null where a person has to. Over 59 analyst sessions, where the last ball
+ * and the stored winner disagree, a ball read out or in the net was right
+ * 84% of the time (133 of 158) and one read in 47% (67 of 144). So a miss
+ * settles the point whoever had it, and a ball in only where the winner
+ * agrees, or where a person called it in.
+ */
+export function settledEnding(point: EndedPoint): DerivedEnding | null {
+  const last = lastPlayed(point);
+  const now = deriveEnding(point, false);
+  if (!last || last.result === null || !now || now.winner === null) return null;
+  const overturns = now.winner !== point.winner;
+  return overturns && !missed(last.result) && !last.resultCalled ? null : now;
 }
 
 /** What to ask about how `point` ended; null when nothing is in doubt. */
@@ -100,6 +148,20 @@ export function endingCheck(
     }
   }
 
+  // No ending, and the strokes cannot say: the one question a check waits on
+  // (`checkPointRows`), so it has no "no". A first serve missed with nothing
+  // after it is short of a shot, which its own hint says.
+  const end = lastPlayed(point);
+  if (
+    point.ending === null &&
+    end !== null &&
+    end.hitter !== null &&
+    !missed(end.result) &&
+    settledEnding(point) === null
+  ) {
+    return { kind: "last_shot", shotId: end.id, hitter: end.hitter };
+  }
+
   if (isServeStroke(last.stroke)) return null;
   if (last.result === "in" && !last.resultCalled && asked("last_ball")) {
     const call = calls[last.id];
@@ -129,6 +191,36 @@ export function endingCheck(
   return null;
 }
 
+/** What the room asks of a groundstroke that may have been a volley. */
+export const VOLLEY_QUESTION = MARK_LABEL.groundstroke_at_net;
+
+export interface VolleyCheck {
+  shotId: string;
+  stroke: "forehand" | "backhand";
+  /** The analysis saw no bounce before it, and it was hit from further back. */
+  noBounce: boolean;
+  dismissKey: string;
+}
+
+/**
+ * The point's first groundstroke that may have been a volley: the labelling
+ * console's own "Volley?" (`groundstrokeAtNet`), so both ask of the same
+ * shots. Over 24 labelled matches (2026-12-23) it asks about 10 times a match,
+ * is right 47% of the time, and finds 110 of the 151 volleys and overheads
+ * the analysis filed as groundstrokes. It never moves the score.
+ */
+export function volleyCheck(point: LabelPoint): VolleyCheck | null {
+  const mark = groundstrokeAtNet(point, false);
+  if (!mark) return null;
+  const { shotId, stroke, noBounce } = mark.params;
+  return {
+    shotId,
+    stroke,
+    noBounce: noBounce === true,
+    dismissKey: volleyKey(shotId),
+  };
+}
+
 /** The check in the list's words; `names` are the players' last names. */
 export function checkQuestion(
   check: EndingCheck,
@@ -143,5 +235,65 @@ export function checkQuestion(
         : "Was the last ball out?";
     case "missed_but_won":
       return `Did ${names[check.missedBy]} miss this?`;
+    case "last_shot":
+      return `Was ${names[check.hitter]}’s last shot in?`;
+  }
+}
+
+/**
+ * The point the last step ticked and gave to the other player, for the line
+ * that says so. Not one whose last ball was called in that same step: whoever
+ * answered the question knows what they said.
+ */
+export function winnerMovedByCheck(
+  before: readonly LabelPoint[],
+  after: readonly LabelPoint[],
+): LabelPoint | null {
+  const was = new Map(before.map((p) => [p.id, p]));
+  return (
+    after.find((now) => {
+      const old = was.get(now.id);
+      if (!old || old === now) return false;
+      if (old.checkedAt !== null || now.checkedAt === null) return false;
+      if (now.winner === null || old.winner === now.winner) return false;
+      const [a, b] = [lastPlayed(old), lastPlayed(now)];
+      return a?.result === b?.result && a?.resultCalled === b?.resultCalled;
+    }) ?? null
+  );
+}
+
+const STROKE_WORD: Partial<Record<string, string>> = {
+  forehand: "Forehand",
+  backhand: "Backhand",
+  forehand_volley: "Volley",
+  backhand_volley: "Volley",
+  overhead: "Overhead",
+};
+
+/** "Volley error by Hong. Now Johnson’s point." */
+export function winnerMovedWords(
+  point: Pick<LabelPoint, "shots" | "ending" | "endedBy" | "winner">,
+  names: Record<LabelSide, string>,
+): string | null {
+  const { ending, endedBy, winner } = point;
+  if (winner === null) return null;
+  const now = `Now ${names[winner]}’s point.`;
+  const stroke = STROKE_WORD[lastPlayed(point)?.stroke ?? ""];
+  const by = (what: string, who: LabelSide | null) =>
+    who === null ? now : `${what} by ${names[who]}. ${now}`;
+  switch (ending) {
+    case "ace":
+      return by("Ace", winner);
+    // The returner missed: the serve is the server's.
+    case "service_winner":
+      return by("Service winner", winner);
+    case "double_fault":
+      return by("Double fault", endedBy);
+    case "winner":
+      return by(stroke ? `${stroke} winner` : "Winner", endedBy);
+    case "error":
+      return by(stroke ? `${stroke} error` : "Error", endedBy);
+    default:
+      return now;
   }
 }

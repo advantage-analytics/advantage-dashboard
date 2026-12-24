@@ -6,7 +6,9 @@ import { listAssignedLabelSessions } from "@/lib/data/label-assignments-server";
 import { loadLabellerBoard } from "@/lib/data/label-queue-server";
 import { labelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
 import { requireLabeller } from "@/lib/services/labels/claim-session";
+import { prepareTranscriptsAfterResponse } from "@/lib/services/labels/transcript-cache";
 import { requireLabelViewerOrNotFound } from "@/lib/services/programs/admin-guard";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * `/label` — the labeller's board (`loadLabellerBoard`): To do, In progress,
@@ -33,6 +35,15 @@ export default async function LabelHomePage() {
       ? Promise.resolve(true)
       : requireLabeller().then((labeller) => labeller !== null),
   ]);
+  // The matches this viewer may claim next, built once the page is out, so
+  // the claim is quick. Usually ready since the match was added to To do;
+  // this catches one that was not, or whose score or derivation changed since.
+  if (canClaim) {
+    prepareTranscriptsAfterResponse(
+      createAdminClient(),
+      board.todo.filter((row) => row.claimable).map((row) => row.jobId),
+    );
+  }
   const practice = sessions.filter((session) => session.practice);
   // A non-practice session the board does not show: one assigned before the
   // queue, or on a match outside it (no job, or an admin never added it to

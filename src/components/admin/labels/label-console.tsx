@@ -2407,7 +2407,8 @@ export function LabelConsole({
   /**
    * "Publish" (after its confirm) and "Reopen": `label_sessions.status`
    * alone. The admin's Publish is `completeSession`, the labeller's
-   * `submitSession` (a practice copy's answers `submitted`). Not optimistic —
+   * `submitSession` (a practice copy's answers `submitted`). A practice copy
+   * is submitted whoever presses: a publish always refuses it. Not optimistic —
    * the console flips read-only or editable once the server has said so.
    */
   async function setSessionStatus(action: "publish" | "reopen") {
@@ -2418,7 +2419,7 @@ export function LabelConsole({
       | undefined =
       action === "reopen"
         ? operations?.reopenSession
-        : labeller
+        : labeller || practice
           ? operations?.submitSession
           : operations?.completeSession;
     if (!write || statusSaving) return;
@@ -2458,7 +2459,11 @@ export function LabelConsole({
       kind: "complete-session",
       unmarked: errorsToMark.length,
       warnings: sessionWarnings,
-      ...(labeller ? { audience: practice ? "practice" : "labeller" } : {}),
+      ...(practice
+        ? { audience: "practice" as const }
+        : labeller
+          ? { audience: "labeller" as const }
+          : {}),
     });
   }
 
@@ -5082,15 +5087,16 @@ export function LabelConsole({
                 Redo
               </button>
             ) : null}
-            {labeller ? (
-              status === "submitted" ? (
-                <span
-                  data-submitted-waiting=""
-                  className="text-[13px] text-[var(--ink-600)]"
-                >
-                  Submitted
-                </span>
-              ) : operable && operations?.submitSession ? (
+            {labeller && status === "submitted" ? (
+              <span
+                data-submitted-waiting=""
+                className="text-[13px] text-[var(--ink-600)]"
+              >
+                Submitted
+              </span>
+            ) : labeller || practice ? (
+              // An admin on a practice copy submits it, as its labeller would.
+              operable && operations?.submitSession ? (
                 <button
                   type="button"
                   data-submit-review=""
@@ -5109,10 +5115,8 @@ export function LabelConsole({
                       : "Publish"}
                 </button>
               ) : null
-            ) : null}
-            {!labeller &&
-            (operable || status === "submitted") &&
-            operations?.completeSession ? (
+            ) : (operable || status === "submitted") &&
+              operations?.completeSession ? (
               <button
                 type="button"
                 data-mark-complete=""
@@ -5453,7 +5457,8 @@ export interface LabelConsoleOperations {
   /**
    * The labeller's submit (submit-session.ts): the session is published and
    * answers `complete`; a practice copy answers `submitted`. The console
-   * takes its status from the answer. Shown only to `viewerKind="labeller"`.
+   * takes its status from the answer. Shown to `viewerKind="labeller"`, and
+   * to an admin on a practice copy, in place of "Publish".
    */
   submitSession?: (sessionId: string) => Promise<LabelSessionStatusResult>;
   /**

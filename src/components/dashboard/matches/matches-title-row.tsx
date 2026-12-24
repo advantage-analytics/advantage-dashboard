@@ -22,8 +22,8 @@ export function MatchesTitleRow({
   canUpload = true,
 }: {
   scope: "personal" | "team";
-  /** Just enough per match to compute "N analyzed · M new" honestly. */
   canUpload?: boolean;
+  /** Just enough per match to compute "N analyzed · M unread" honestly. */
   readyMatches?: {
     id: string;
     status?: AnalysisStatus;
@@ -64,7 +64,7 @@ export function MatchesTitleRow({
   const scouting = counted.filter((m) => m.scouting).length;
   const practice = counted.filter((m) => m.practice && !m.scouting).length;
   const played = count - practice - scouting;
-  const newTail = unseen.size > 0 ? ` · ${unseen.size} new` : "";
+  const newTail = unseen.size > 0 ? ` · ${unseen.size} unread` : "";
   const apart =
     (practice > 0 ? ` · ${practice} practice` : "") +
     (scouting > 0 ? ` · ${scouting} scouting` : "");

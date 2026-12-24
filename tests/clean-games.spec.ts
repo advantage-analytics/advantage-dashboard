@@ -66,7 +66,7 @@ test("a point too many called not a point, or a let, answers the game", () => {
   // Game 1 is won on its fourth point and carries a fifth row.
   const rows = set(["11111", "2222", "1111", "1111"]);
   expect(guideOf(rows).issues.map((g) => [g.gameInSet, g.text])).toEqual([
-    [1, "1 point too many"],
+    [1, "1 point past Game–0"],
   ]);
   for (const ending of ["not_a_point", "let_replayed"] as const) {
     const answered = rows.map((p, i) => (i === 4 ? { ...p, ending } : p));
@@ -75,7 +75,7 @@ test("a point too many called not a point, or a let, answers the game", () => {
   // A row with no winner yet (a point just added) is still one too many.
   const unsettled = rows.map((p, i) => (i === 4 ? { ...p, winner: null } : p));
   expect(guideOf(unsettled).issues.map((g) => g.text)).toEqual([
-    "1 point too many",
+    "1 point past Game–0",
   ]);
   // And that row, with no winner, called a let or not a point: answered.
   for (const ending of ["not_a_point", "let_replayed"] as const) {
@@ -86,14 +86,16 @@ test("a point too many called not a point, or a let, answers the game", () => {
   const two = set(["111111", "2222", "1111", "1111"]).map((p, i) =>
     i === 5 ? { ...p, ending: "not_a_point" as const } : p,
   );
-  expect(guideOf(two).issues.map((g) => g.text)).toEqual(["1 point too many"]);
+  expect(guideOf(two).issues.map((g) => g.text)).toEqual([
+    "1 point past Game–0",
+  ]);
 });
 
 test("a game short of points, or with too many, is asked on the game", () => {
   const guide = guideOf(set(["1111", "112", "111122", "2222"]));
   expect(guide.issues.map((g) => [g.gameInSet, g.text])).toEqual([
     [2, "Not finished at 15–30"],
-    [3, "2 points too many"],
+    [3, "2 points past Game–0"],
   ]);
   expect(guide.short).toBeNull();
   expect(guideWords(0, guide, NAMES)).toBe("2 games don’t add up");

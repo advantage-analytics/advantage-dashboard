@@ -454,8 +454,8 @@ export const COLLEGE_PLANS: readonly CollegePlan[] = [
   {
     id: "starter",
     name: "Starter",
-    spring: { price: 3000, hours: 80, matches: 45 },
-    fullYear: { price: 4800, hours: 130, matches: 70 },
+    spring: { price: 3000, hours: 90, matches: 50 },
+    fullYear: { price: 4800, hours: 145, matches: 80 },
     covers: "Your top courts, every dual",
     rosterCap: 25,
     rushIncluded: 0,

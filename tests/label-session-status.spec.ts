@@ -1391,6 +1391,23 @@ test.describe("the console header", () => {
     expect(head).not.toContain("data-mark-complete");
   });
 
+  test("an admin on a practice copy is offered Submit, never Publish", () => {
+    const practice = { ...labelSessionFixture(), kind: "practice" as const };
+    const { called, operations } = counting([...BOTH, "submitSession"]);
+    const head = headerOf(renderConsole(practice, operations).html);
+    expect(called).toEqual([]);
+    expect(head).toContain("data-submit-review");
+    expect(head).toContain(">Submit<");
+    expect(head).not.toContain("data-mark-complete");
+    expect(head).not.toContain(">Publish<");
+    // A publish always refuses it, so without the submit there is no button.
+    const without = headerOf(
+      renderConsole(practice, counting(BOTH).operations).html,
+    );
+    expect(without).not.toContain("data-mark-complete");
+    expect(without).not.toContain("data-submit-review");
+  });
+
   test("neither without its action", () => {
     const { operations } = counting(["updateSessionFields"]);
     for (const status of ["labelling", "complete"] as const) {

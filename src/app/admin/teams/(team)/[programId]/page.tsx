@@ -22,6 +22,7 @@ import {
   type TeamCardId,
 } from "@/components/admin/team-sections";
 import { getAdminTeam } from "@/lib/data/admin-team-server";
+import { squadLabel } from "@/lib/data/squad";
 import { plansHaveBegun } from "@/lib/billing/plans";
 import { conferenceOptionsFor } from "@/lib/services/programs/admin-program-actions";
 import { quotaTierFor } from "@/lib/services/splitstep/quota";
@@ -140,6 +141,7 @@ export default async function AdminTeamPage({
           <PilotUsageCard
             programId={programId}
             programName={data.program.schoolName}
+            squad={squadLabel(data.program.team) ?? ""}
             usage={data.usage}
             pilot={data.pilot}
             orgType={data.program.orgType}

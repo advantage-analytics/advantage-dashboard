@@ -12,7 +12,11 @@ import {
 } from "@/lib/data/teams-server";
 import { currentBillingMonth } from "@/lib/services/splitstep/config";
 import { TeamDetail } from "@/components/dashboard/settings/teams/team-detail";
-import { planHoursView, planStandingFor } from "@/lib/billing/plan-copy";
+import {
+  pilotHoursNotice,
+  planHoursView,
+  planStandingFor,
+} from "@/lib/billing/plan-copy";
 import { plansHaveBegun } from "@/lib/billing/plans";
 import { loginRedirectPath } from "@/lib/auth/request-path";
 
@@ -58,6 +62,12 @@ export default async function TeamPage({
       ? await getConferenceOptions(program.orgType, data.program.division)
       : [];
 
+  const hours = {
+    standing: planStandingFor(program),
+    usedSeconds: usage.usedSeconds,
+    capSeconds: usage.capSeconds,
+  };
+
   return (
     <TeamDetail
       programId={programId}
@@ -66,15 +76,8 @@ export default async function TeamPage({
       conferenceOptions={conferenceOptions}
       usage={usage}
       // From January 1 the first card is the team's plan and its hours.
-      planHours={
-        plansHaveBegun()
-          ? planHoursView({
-              standing: planStandingFor(program),
-              usedSeconds: usage.usedSeconds,
-              capSeconds: usage.capSeconds,
-            })
-          : null
-      }
+      planHours={plansHaveBegun() ? planHoursView(hours) : null}
+      hoursNotice={pilotHoursNotice(hours)}
       pendingSeconds={pendingSeconds}
       seats={seats}
       viewerId={workspace.viewer.id}

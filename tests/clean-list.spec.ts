@@ -13,8 +13,11 @@ import {
   landingForCall,
   serveSideByOrder,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
-import { savedWords } from "@/components/dashboard/matches/match-detail/film/clean/clean-bar";
-import { asQuestion } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
+import { SAVED_WORDS } from "@/components/dashboard/matches/match-detail/film/clean/clean-bar";
+import {
+  answersOf,
+  askedWords,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-question";
 import { switchRest } from "@/components/dashboard/matches/match-detail/film/use-point-switch";
 import {
   cleanFlagStops,
@@ -464,58 +467,44 @@ test.describe("Check match: in the room", () => {
 });
 
 test.describe("the checks' questions", () => {
-  const run = () => {};
-  const hint = (code: string, label: string, ...actions: string[]) =>
-    asQuestion({
-      code,
+  const names = { p1: "Lee", p2: "Kim" };
+  const answers = (label: string, ...actions: string[]) =>
+    answersOf({
+      code: "second_serve_as_first",
       label,
       detail: "",
-      actions: actions.map((a) => ({ label: a, run })),
-    } as Parameters<typeof asQuestion>[0]);
+      actions: actions.map((a) => ({ label: a, run: () => {} })),
+    } as Parameters<typeof answersOf>[0]).map((a) => [a.words, a.letter]);
 
-  test("a yes-or-no question is answered in kind", () => {
-    const ended = hint(
-      "second_serve_as_first",
-      "Second serve? The first was out",
-      "Make it a second serve",
-    );
-    expect(ended.label).toBe("Second serve?");
-    expect(ended.actions.map((a) => a.label)).toEqual(["Yes, second serve"]);
-    expect(ended.asks).toBe(true);
+  test("asked in one short line, the evidence left to the hover", () => {
+    for (const [was, now] of [
+      ["Second serve? The first was out", "Second serve?"],
+      ["Was the last ball out?", "Last ball out?"],
+      ["Serve after a serve in play", "New point at this serve?"],
+      ["Remove the 4 shots after this?", "Remove the next 4 shots?"],
+      ["Did Lee miss this?", "Kim’s point?"],
+      ["Service winner by Lee?", "Service winner by Lee?"],
+    ]) {
+      expect(askedWords(was, names)).toBe(now);
+    }
   });
 
-  test("Let or fault? takes a No, and its note is short enough for the list", () => {
-    const let_ = asQuestion({
-      code: "let_or_fault",
-      label: "Let or fault?",
-      detail: "",
-      note: "Served again 11 s later",
-      actions: [{ label: "Let", run }],
-    } as unknown as Parameters<typeof asQuestion>[0]);
-    expect(let_.asks).toBe(true);
-    expect(let_.note).toBe("Again in 11 s");
+  test("answered yes, and with what it does where the point ends", () => {
+    expect(answers("Second serve?", "Make it a second serve")).toEqual([
+      ["Yes", "Y"],
+    ]);
+    expect(answers("Was this shot out?", "End point here")).toEqual([
+      ["Yes, end point", "Y"],
+    ]);
   });
 
-  test("an ending the question names is not named again in its answer", () => {
-    const ending = hint(
-      "ending_stale",
-      "Service winner by Stephenson?",
-      "Make it a service winner",
-    );
-    expect(ending.label).toBe("Service winner by Stephenson?");
-    expect(ending.actions.map((a) => a.label)).toEqual(["Yes"]);
-    // Asked, so its answers keep their room and the other one is "No".
-    expect(ending.asks).toBe(true);
-  });
-
-  test("a statement keeps its own words", () => {
-    const two = hint(
-      "serve_after_serve_in",
-      "Serve after a serve in play",
-      "Split here",
-    );
-    expect(two.actions[0].label).toBe("Split here");
-    expect(two.asks).toBe(false);
+  test("only In has a key: O and N are Overhead and No", () => {
+    const three = answers("Was Lee’s last shot in?", "It was in", "Out", "Net");
+    expect(three).toEqual([
+      ["In", "Y"],
+      ["Out", undefined],
+      ["Net", undefined],
+    ]);
   });
 });
 
@@ -537,21 +526,8 @@ test("opening a point keeps its row in place unless its shots would not fit", ()
 });
 
 test.describe("the bar after a save (option B)", () => {
-  test("a part-way save says what it did and what is left", () => {
-    expect(savedWords("14 points, 1 game to check")).toBe(
-      "Saved, stats updated. 14 points, 1 game left",
-    );
-    expect(savedWords("1 point to check")).toBe(
-      "Saved, stats updated. 1 point left",
-    );
-    // A game's own sentence is left as it reads.
-    expect(savedWords("2 games don’t add up")).toBe(
-      "Saved, stats updated. 2 games don’t add up",
-    );
-  });
-
-  test("the save that leaves nothing to check says the match is cleaned", () => {
-    expect(savedWords(null)).toBe("Checked, stats updated");
+  test("a save says the report has it, in words that fit beside Undo", () => {
+    expect(SAVED_WORDS).toBe("Report updated");
   });
 
   test("the button never reads as the last step while something is left", () => {
@@ -615,7 +591,7 @@ test.describe("a game header while cleaning", () => {
     expect(question).toContain("touch:visible");
     expect(question).toContain("touch:opacity-100");
     // Bounded on the left, and its words cut before its answers are.
-    expect(question).toContain("left-[172px]");
+    expect(question).toContain("left-[184px]");
     expect(question).toContain("truncate");
   });
 });
@@ -627,7 +603,7 @@ test.describe("the point menu while cleaning", () => {
   );
   const menu = clean.slice(
     clean.indexOf("function PointMenuItems("),
-    clean.indexOf("export function structureMoves("),
+    clean.indexOf("function GameMenu("),
   );
 
   test("a row is its words: no second line under any of them", () => {
@@ -635,27 +611,26 @@ test.describe("the point menu while cleaning", () => {
     expect(menu).not.toContain("m.description)");
   });
 
-  test("two groups, Point then Game, each under its name", () => {
-    expect(menu.indexOf('name: "Point"')).toBeGreaterThan(-1);
-    expect(menu.indexOf('name: "Game"')).toBeGreaterThan(
-      menu.indexOf('name: "Point"'),
-    );
-    expect(menu).toContain(
-      "<FilmDarkMenuLabel>{group.name}</FilmDarkMenuLabel>",
-    );
+  const game = clean.slice(
+    clean.indexOf("function GameMenuItems("),
+    clean.indexOf("const UnseenGameEnd"),
+  );
+
+  test("what is done to a whole game is in the menu on the game's name", () => {
+    expect(game).toContain("Can’t see this game");
+    expect(game).toContain("won this game");
+    expect(menu).not.toContain("this game");
+    expect(menu).toContain("Can’t see this point");
+    expect(menu).toContain("won this point");
   });
 
   test("an action with a direction is one row with an arrow each way", () => {
-    for (const label of [
-      "Add a point",
-      "Combine with point",
-      "Combine with game",
-    ]) {
+    for (const label of ["Add a point", "Combine with point"]) {
       expect(menu).toMatch(new RegExp(`pair\\(\\s*"${label}"`));
     }
     // The two game rows the pair stands for are not drawn a second time.
     expect(menu).toContain(".filter((m) => m.combines === undefined)");
-    expect(menu).toContain(".filter((m) => m.adds === undefined)");
+    expect(game).toMatch(/<MenuPairRow[^>]*label="Combine with game"/);
     // Its two ways are found by direction, never by a label's words.
     expect(menu).not.toMatch(/added\("Add a point/);
     expect(menu).not.toContain("m.label === COMBINE_GAME");
@@ -668,6 +643,23 @@ test.describe("the point menu while cleaning", () => {
     // slot is 12px wide, and a tag drawn there ran out past the menu's edge.
     expect(menu).toMatch(/meta=\{\s*tag \?/);
     expect(menu).not.toMatch(/trailing=\{\s*tag \?/);
-    expect(menu).toContain("warns: move.tag !== undefined");
+    expect(game).toContain("warns: move.tag !== undefined");
   });
+});
+
+test("a let is greyed like the non-point it is, its shot in use is not", () => {
+  const list = readFileSync(`${FILM}/point-list.tsx`, "utf8");
+  const clean = readFileSync(`${FILM}/clean/clean-point-list.tsx`, "utf8");
+  // Only while checking: the watched list draws a let as its own quiet row.
+  // One saved before the save flagged its lets has only the word.
+  expect(list).toMatch(
+    /replayed=\{\s*cleaning &&\s*\(point\.letReplayed === true \|\|[^}]*point\.resultType === "Let"\)/,
+  );
+  // The tick and the menu that count it again keep their ink.
+  expect(list).toMatch(
+    /replayed &&\s*"[^"]*not\(\[data-cleaning-slot\]\)\]:opacity-50"/,
+  );
+  expect(clean).toMatch(
+    /isNonPointEnding\(point\.ending\) &&\s*!picked &&\s*!lit &&/,
+  );
 });

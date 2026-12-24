@@ -146,6 +146,8 @@ export function MarkChip({
 /** One answer a hint offers: a text action after its word. */
 export interface PointHintAction {
   label: string;
+  /** The answer's own key, where it has one besides the accept key. */
+  shortcut?: string;
   run: () => void;
   /** The answer Y gives, where it is not simply the first. */
   likely?: boolean;

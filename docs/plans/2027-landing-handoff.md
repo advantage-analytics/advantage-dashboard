@@ -49,7 +49,7 @@ and open a PR. Don't change the dashboard from here.
 
    | Plan    | Spring                | Full year             | Covers                                 | Ask, team pool a month |
    | ------- | --------------------- | --------------------- | -------------------------------------- | ---------------------- |
-   | Starter | $3,000 · 80 h · 45    | $4,800 · 130 h · 70   | Your top courts, every dual            | 500                    |
+   | Starter | $3,000 · 90 h · 50    | $4,800 · 145 h · 80   | Your top courts, every dual            | 500                    |
    | Program | $7,500 · 225 h · 125  | $10,500 · 325 h · 180 | Nearly every singles match, every dual | 1,000                  |
    | Elite   | $12,000 · 400 h · 220 | $16,500 · 550 h · 305 | Every match, plus fall and practice    | 2,000                  |
 

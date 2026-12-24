@@ -15,14 +15,18 @@ import {
   ArrowLeftRight,
   Ban,
   Check,
+  ChevronDown,
   CornerDownRight,
   Flag,
   GripVertical,
+  ListOrdered,
   Merge,
   MoreHorizontal,
   Plus,
   RotateCcw,
+  Trophy,
   Undo2,
+  VideoOff,
   type LucideIcon,
 } from "lucide-react";
 
@@ -34,7 +38,6 @@ import {
 } from "@/components/admin/labels/label-black-mark";
 import { RAIL_PRESS } from "@/components/admin/labels/label-black-parts";
 import {
-  BlackEndedSuggestion,
   settleWellOnArrival,
   settleWellOnReach,
   shotResultMenu,
@@ -86,6 +89,7 @@ import {
   gameOverflow,
   planGameCombine,
   planGameSplit,
+  rowsByGame,
 } from "@/lib/services/labels/game-shift";
 import {
   drawsGhosts,
@@ -102,6 +106,7 @@ import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions"
 import { countsFromFirstPoint, gameKey } from "@/lib/services/labels/score";
 import {
   isMissedResult,
+  isNonPointEnding,
   isServeStroke,
   liveShotsInOrder,
   orderLabelShots,
@@ -156,6 +161,8 @@ import {
   CHECK_CODE,
   checkQuestion,
   endingCheck,
+  VOLLEY_QUESTION,
+  volleyCheck,
   type EndingCheck,
   type VendorCalls,
 } from "./clean-checks";
@@ -166,8 +173,10 @@ import {
   type UnreadScore,
 } from "./clean-flags";
 import { withAirLanding } from "./clean-label-points";
-import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
+import { GAME_RIGHT_KEY, neededMoves, unlocked } from "./clean-games";
+import { isUnseen, isUnseenGame, liveIn } from "./clean-unseen";
 import { asksAboutAd, NO_AD_KEY } from "./clean-scoring";
+import { askedWords, CleanQuestion } from "./clean-question";
 import { CleanScoringStrip } from "./clean-scoring-strip";
 import type { CleanSession } from "./use-clean-session";
 
@@ -193,9 +202,16 @@ interface CleanContext {
   /** The shot picked in the list: its arrows, its tray. Null while the film leads. */
   pickedShotId: string | null;
   onSelectShot: (shotId: string) => void;
+  /** The last-shot question answered, and the tick it held up with it. */
+  onAnswerLastShot: CleanAnswer;
   /** Fold the open point shut, or open again: it was settled, or is back. */
   onFold: (pointId: string, folded: boolean) => void;
+  /** This point is done with, nothing to watch in it: open the one after. */
+  goPast: (pointId: string) => void;
 }
+type CleanAnswer = (
+  ...answer: Parameters<CleanSession["answerLastShot"]>
+) => void;
 export const CleanListContext = createContext<CleanContext | null>(null);
 function useCleanList(): CleanContext {
   const value = use(CleanListContext);
@@ -231,6 +247,7 @@ export function useCleanTools({
   guide,
   onSelectPoint,
   onSelectShot,
+  onAnswerLastShot,
   onFold,
   onShowShortcuts,
   onCompare,
@@ -252,6 +269,7 @@ export function useCleanTools({
   guide: CleanGuide | null;
   onSelectPoint: (pointId: string) => void;
   onSelectShot: (shotId: string) => void;
+  onAnswerLastShot: CleanAnswer;
   onFold: (pointId: string, folded: boolean) => void;
   onShowShortcuts: () => void;
   /** Admins: start scoring against an analyst's labels. */
@@ -289,6 +307,43 @@ export function useCleanTools({
     () => unreadScores(rows, session.source),
     [rows, session.source],
   );
+  // The question a point opens on, as its row asks it: "Second serve?" rather
+  // than the group it belongs to.
+  const shotQuestion = useCallback(
+    (pointId: string): string | null => {
+      const row = rowById.get(pointId);
+      if (!row) return null;
+      const hint = acceptedHint(
+        cleanHints(row, marks, names, {
+          onPatchPoint: session.patchPoint,
+          onPatchShot: session.patchShot,
+          onEndPointAt: session.endPointAt,
+          calls: session.calls,
+          onCallShot: session.callShot,
+          onSettlePoint: session.settlePoint,
+          onAnswerLastShot,
+          operations,
+        }),
+        row,
+        null,
+      );
+      return hint?.label ?? null;
+    },
+    // The session is a new object each render: its stable parts alone.
+    [
+      rowById,
+      marks,
+      names,
+      session.patchPoint,
+      session.patchShot,
+      session.endPointAt,
+      session.calls,
+      session.callShot,
+      session.settlePoint,
+      onAnswerLastShot,
+      operations,
+    ],
+  );
   // A point's flag: its first open question, or the score stop's words.
   const flags = useMemo(() => {
     const out = new Map<string, string>();
@@ -309,27 +364,38 @@ export function useCleanTools({
             ? reviewItemQuestion(first)
             : first?.question
           : stop.label;
-      if (words) out.set(stop.pointId, words);
+      if (words)
+        out.set(
+          stop.pointId,
+          askedWords(shotQuestion(stop.pointId) ?? words, names),
+        );
     }
     return out;
-  }, [guide, unread]);
+  }, [guide, unread, names, shotQuestion]);
 
   // A game won early: its leftovers' question, in the game's header.
   const { onShiftGameOverflow } = operations;
-  const questions = useMemo(
-    () =>
-      on && canDrag
-        ? overflowBandQuestions(
-            // A dragged start says nothing about a game adding up.
-            gameOverflow(unlocked(rows), adScoring, null, startScore),
-            scores.games,
-            rows,
-            marks.serveSides,
-            // The room's list shows no point numbers.
-            false,
-          )
-        : null,
-    [on, canDrag, rows, adScoring, startScore, scores.games, marks],
+  const questions = useMemo(() => {
+    if (!on || !canDrag) return null;
+    return neededMoves(
+      overflowBandQuestions(
+        // A dragged start says nothing about a game adding up.
+        gameOverflow(unlocked(rows), adScoring, null, startScore),
+        scores.games,
+        rows,
+        marks.serveSides,
+        // The room's list shows no point numbers.
+        false,
+      ),
+      scores.games,
+    );
+  }, [on, canDrag, rows, adScoring, startScore, scores.games, marks]);
+
+  // A point past its game's end says so in its own score: "40-Game".
+  const issues = guide?.games.issues;
+  const pastScores = useMemo(
+    () => new Map(issues?.flatMap((g) => [...(g.past ?? [])])),
+    [issues],
   );
 
   // Ad or no-ad: asked about where the points say the match was filed wrong,
@@ -354,6 +420,30 @@ export function useCleanTools({
     () => (dragged ? gameDropPoints(rows, dragged) : null),
     [rows, dragged],
   );
+
+  const goPast = useCallback(
+    (pointId: string) => {
+      const live = rows.filter((p) => p.status !== "deleted");
+      const next = live[live.findIndex((p) => p.id === pointId) + 1];
+      if (next) onSelectPoint(next.id);
+      else onFold(pointId, true);
+    },
+    [rows, onSelectPoint, onFold],
+  );
+  // The games nobody can see, each one row (`isUnseenGame`).
+  const unseenGames = useMemo(() => {
+    const byGame = rowsByGame(rows.filter((p) => p.status !== "deleted"));
+    const games = new Map<string, { detail: string }>();
+    for (const band of scores.games) {
+      const inGame = byGame.get(gameKey(band)) ?? [];
+      if (!band.winner || !isUnseenGame(inGame)) continue;
+      const left = inGame.filter(isUnseen).length;
+      games.set(gameKey(band), {
+        detail: `${names[band.winner]} won · ${left} ${left === 1 ? "point" : "points"} left out`,
+      });
+    }
+    return games;
+  }, [rows, scores.games, names]);
 
   // Where the video starts: the saved line, or the editor once asked for.
   const [startEditing, setStartEditing] = useState(false);
@@ -391,6 +481,7 @@ export function useCleanTools({
     return {
       on,
       flags,
+      pastScores,
       RowEnd,
       RowLead,
       Shots,
@@ -539,6 +630,19 @@ export function useCleanTools({
             </span>
           </ChromeTooltip>
         ) : null,
+      bandName: (pointId, name) =>
+        canDrag && !verified ? (
+          <GameMenu pointId={pointId} name={name} />
+        ) : (
+          <span className="mono text-[9px] tracking-[1.4px] text-[var(--on-dark-muted)] uppercase">
+            {name}
+          </span>
+        ),
+      unseenGame: (pointId) => {
+        const game = gameOf(pointId);
+        return (game && unseenGames.get(gameKey(game))) ?? null;
+      },
+      UnseenGameEnd,
       bandEnd: (pointId) => {
         const game = gameOf(pointId);
         if (!game) return null;
@@ -575,77 +679,80 @@ export function useCleanTools({
         // labelled link beside them.
         const ask = (
           text: string,
-          title: string,
+          /** Why it is asked, where the words alone don't say: short lines. */
+          [why, ...then]: string[],
           look: (() => void) | null,
           actions: { label: string; run: () => void }[],
-        ) => (
-          <>
+        ) => {
+          // Pressing the words goes to the point to look at, so "Check" need
+          // not be spelled beside them in a header this narrow.
+          const words = (
             <button
               type="button"
-              data-game-flag=""
-              aria-label={look ? `${text}. Check` : text}
+              data-game-check=""
               draggable={false}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={look ?? undefined}
-              className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:opacity-0 group-focus-within/band:delay-75 group-hover/band:opacity-0 group-hover/band:delay-75 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hidden"
+              className="min-w-0 cursor-pointer truncate rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
             >
-              <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
+              {text}
             </button>
-            <span
-              data-game-question=""
-              // From past the game's name to the row's end: longer words are cut,
-              // never drawn over the name. Raised: the score and server it
-              // replaces come after it, and faded out they still took its
-              // clicks ("It’s right" could not be pressed).
-              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] z-[1] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
-            >
-              <Flag
-                className="size-3 shrink-0"
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-              {/* Pressing the words goes to the point to look at, so
-                  "Check" need not be spelled beside them in a header this
-                  narrow. */}
-              {/* The question in full (the header may cut it), why it is
-                  asked, and what a press does: under the words it explains,
-                  flush with the row's end. */}
-              <ChromeTooltip
-                label={text}
-                detail={
-                  look ? [title, "Press to go to the point to look at."] : title
-                }
-                side="bottom"
-                align="end"
-                sideOffset={8}
-                wrap
+          );
+          return (
+            <>
+              <button
+                type="button"
+                data-game-flag=""
+                aria-label={look ? `${text}. Check` : text}
+                draggable={false}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={look ?? undefined}
+                className="mr-1.5 flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-cell)] text-[rgb(252,211,77)] transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:opacity-0 group-focus-within/band:delay-75 group-hover/band:opacity-0 group-hover/band:delay-75 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hidden"
               >
-                <button
-                  type="button"
-                  data-game-check=""
-                  draggable={false}
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onClick={look ?? undefined}
-                  className="min-w-0 cursor-pointer truncate rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
-                >
-                  {text}
-                </button>
-              </ChromeTooltip>
-              {actions.map((a) => (
-                <button
-                  key={a.label}
-                  type="button"
-                  draggable={false}
-                  onMouseDown={(event) => event.stopPropagation()}
-                  onClick={a.run}
-                  className="shrink-0 cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
-                >
-                  {a.label}
-                </button>
-              ))}
-            </span>
-          </>
-        );
+                <Flag className="size-3" strokeWidth={2} aria-hidden="true" />
+              </button>
+              <span
+                data-game-question=""
+                // From past the game's name to the row's end: longer words are cut,
+                // never drawn over the name. Raised: the score and server it
+                // replaces come after it, and faded out they still took its
+                // clicks ("It’s right" could not be pressed).
+                className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[184px] z-[1] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
+              >
+                <Flag
+                  className="size-3 shrink-0"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+                {why === undefined ? (
+                  words
+                ) : (
+                  <ChromeTooltip
+                    label={why}
+                    detail={then}
+                    side="bottom"
+                    align="end"
+                    sideOffset={8}
+                  >
+                    {words}
+                  </ChromeTooltip>
+                )}
+                {actions.map((a) => (
+                  <button
+                    key={a.label}
+                    type="button"
+                    draggable={false}
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onClick={a.run}
+                    className="shrink-0 cursor-pointer rounded-[var(--radius-cell)] underline underline-offset-[3px] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:outline-none"
+                  >
+                    {a.label}
+                  </button>
+                ))}
+              </span>
+            </>
+          );
+        };
         const right = (g: { firstPointId: string }) => ({
           label: "It’s right",
           run: () => dismissSuggestion(g.firstPointId, GAME_RIGHT_KEY),
@@ -653,20 +760,20 @@ export function useCleanTools({
         if (issue) {
           return ask(
             issue.text,
-            q?.title ??
-              "These points don’t finish the game. Usually one of their winners is wrong, or a point is in the next game.",
-            () => onSelectPoint(issue.pointId),
+            // The rows below say it: their scores read "40-Game".
+            [],
+            () => onSelectPoint(issue.lookId ?? issue.pointId),
             [right(issue)],
           );
         }
         if (short && theirs) {
           const name = names[short.side];
-          const other = names[short.side === "p1" ? "p2" : "p1"];
           return ask(
-            `Did ${name} win this?`,
-            short.by === 1
-              ? `The set is one game short for ${name}. Every game adds up, so one of ${other}’s games is really ${name}’s. Watch this one to see who won it.`
-              : `The set is ${short.by} games short for ${name}. Every game adds up, so ${short.by} of ${other}’s games are really ${name}’s. Watch this one to see who won it.`,
+            `Did ${name} win this game?`,
+            [
+              `${name} is ${short.by} ${short.by === 1 ? "game" : "games"} short in this set.`,
+              "Click to check who won this one.",
+            ],
             () => onSelectPoint(theirs.pointId),
             [],
           );
@@ -676,7 +783,7 @@ export function useCleanTools({
         const recheck = q.actions.find((a) => a.kind === "recheck");
         return ask(
           q.text,
-          q.title,
+          q.title.split("\n"),
           recheck ? () => onSelectPoint(recheck.pointId) : null,
           q.actions
             .filter((a) => a !== recheck)
@@ -738,6 +845,7 @@ export function useCleanTools({
     dropPoints,
     drag,
     flags,
+    pastScores,
     questions,
     names,
     session,
@@ -754,6 +862,7 @@ export function useCleanTools({
     moveGameBoundary,
     dismissSuggestion,
     guide,
+    unseenGames,
     adScoring,
     asksAd,
     firstPointId,
@@ -778,7 +887,9 @@ export function useCleanTools({
       playingShotId,
       pickedShotId,
       onSelectShot,
+      onAnswerLastShot,
       onFold,
+      goPast,
     }),
     [
       session,
@@ -795,7 +906,9 @@ export function useCleanTools({
       playingShotId,
       pickedShotId,
       onSelectShot,
+      onAnswerLastShot,
       onFold,
+      goPast,
     ],
   );
   return { tools, context };
@@ -1029,7 +1142,7 @@ function SessionMenu({
 
 /** Over the first game whose score was not read: once for all its points. */
 function UnreadScoreNotice({ set, whole, left }: UnreadScore) {
-  const where = whole ? `set ${set}` : `part of set ${set}`;
+  const where = whole ? `Set ${set}` : `part of Set ${set}`;
   return (
     <ChromeTooltip
       label={`We couldn’t read the score in ${where}`}
@@ -1048,9 +1161,7 @@ function UnreadScoreNotice({ set, whole, left }: UnreadScore) {
         </span>
         <span className="min-w-0 truncate">
           Score not read in {where}.{" "}
-          {left === 1
-            ? "1 winner is an estimate."
-            : `${whole ? "These " : ""}${left} winners are estimates.`}
+          {left === 1 ? "Check 1 winner." : `Check these ${left} winners.`}
         </span>
       </p>
     </ChromeTooltip>
@@ -1101,6 +1212,15 @@ const RowEnd = memo(function RowEnd({
   );
 });
 
+/** A row's end with nothing left to press: the tick alone. */
+function DoneTick({ label }: { label: string }) {
+  return (
+    <span className="flex size-[22px] shrink-0 items-center justify-center text-[var(--success)]">
+      <Check className="size-3.5" strokeWidth={2.2} aria-label={label} />
+    </span>
+  );
+}
+
 const RowEndParts = memo(function RowEndParts({
   point,
   open,
@@ -1115,13 +1235,7 @@ const RowEndParts = memo(function RowEndParts({
   const checked = point.checkedAt !== null;
   const justChecked = useJustChecked(checked);
   const number = point.pointIndex + 1;
-  if (verified) {
-    return (
-      <span className="flex size-[22px] shrink-0 items-center justify-center text-[var(--success)]">
-        <Check className="size-3.5" strokeWidth={2.2} aria-label="Verified" />
-      </span>
-    );
-  }
+  if (verified) return <DoneTick label="Verified" />;
   const tick = (
     <button
       type="button"
@@ -1233,7 +1347,7 @@ function PointMenuItems({
   point: LabelPoint;
   close: () => void;
 }) {
-  const { session, names, operations, permissions, ghosts, onFold } =
+  const { session, names, operations, permissions, ghosts, onFold, goPast } =
     useCleanList();
   const may = (action: RailAction) => allows({ permissions }, action);
   const plan = pointMenuActions(
@@ -1260,28 +1374,11 @@ function PointMenuItems({
     tag?: string,
   ) =>
     run ? (
-      <FilmDarkMenuItem
+      <MenuItem
         key={label}
         label={label}
-        // `meta`, not `trailing`: that slot is 12px wide for a glyph, and a
-        // tag drawn in it ran out past the menu's edge.
-        meta={
-          tag ? (
-            <span
-              data-menu-tag=""
-              className="text-[11px] whitespace-nowrap text-[rgb(252,211,77)]"
-            >
-              {tag}
-            </span>
-          ) : undefined
-        }
-        icon={
-          <Icon
-            className="-mt-px size-3 text-white/50"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        }
+        Icon={Icon}
+        tag={tag}
         onSelect={() => {
           close();
           run();
@@ -1311,20 +1408,53 @@ function PointMenuItems({
   const shape = may("gameBoundary")
     ? structureMoves(point, session, names)
     : [];
-  const way = (move: GameMove | undefined): PairWay | null =>
-    move
-      ? { run: move.run, says: move.description, warns: move.tag !== undefined }
-      : null;
   // A paired row's two ways are found by the direction each move carries,
   // never by its words: a reworded label must not dim an arrow.
   const added = (side: Way) => {
     const move = shape.find((m) => m.adds === side);
     return move ? { run: move.run } : null;
   };
-  const combining = (side: Way) => games.find((m) => m.combines === side);
+  const isUnseenPoint = isUnseen(point);
+  const mayMark = may("letOrNotAPoint") && !isNonPointEnding(point.ending);
   const groups: { name: string; rows: React.ReactNode[] }[] = [
     {
-      name: "Point",
+      name: "seen",
+      rows: [
+        mayMark && point.winner !== null ? (
+          <MenuItem
+            key="unseen"
+            label="Can’t see this point"
+            Icon={VideoOff}
+            chosen={isUnseenPoint}
+            onSelect={() => {
+              close();
+              if (session.toggleUnseenPoint(point.id) && !isUnseenPoint) {
+                goPast(point.id);
+              }
+            }}
+          />
+        ) : null,
+      ],
+    },
+    {
+      name: "winner",
+      rows: mayMark
+        ? SIDES.map((side) => (
+            <MenuItem
+              key={side}
+              label={`${shortName(names[side])} won this point`}
+              Icon={Trophy}
+              chosen={point.winner === side}
+              onSelect={() => {
+                close();
+                session.winPoint(point.id, side);
+              }}
+            />
+          ))
+        : [],
+    },
+    {
+      name: "point",
       rows: [
         pair("Add a point", Plus, added("above"), added("below")),
         may("combinePoints")
@@ -1372,35 +1502,240 @@ function PointMenuItems({
       ],
     },
     {
-      name: "Game",
-      rows: [
-        ...games
-          .filter((m) => m.combines === undefined)
-          .map((m) => item(m.label, CornerDownRight, m.run, m.tag)),
-        pair(
-          "Combine with game",
-          Merge,
-          way(combining("above")),
-          way(combining("below")),
-        ),
-        ...shape
-          .filter((m) => m.adds === undefined)
-          .map((m) => item(m.label, CornerDownRight, m.run)),
-      ],
+      // Which game this one point is in. What is done to a whole game is in
+      // the menu on the game's own name (`GameMenuItems`).
+      name: "game",
+      rows: games
+        .filter((m) => m.combines === undefined)
+        .map((m) => item(m.label, CornerDownRight, m.run, m.tag)),
     },
-  ]
-    .map((group) => ({
-      ...group,
-      rows: group.rows.filter((node) => node !== null),
-    }))
-    .filter((group) => group.rows.length > 0);
-  return groups.map((group) => (
-    <Fragment key={group.name}>
-      <FilmDarkMenuLabel>{group.name}</FilmDarkMenuLabel>
-      {group.rows}
-    </Fragment>
-  ));
+  ];
+  return <MenuGroups groups={groups} />;
 }
+
+/** Groups of rows, a rule between them; one with nothing to offer is left out. */
+function MenuGroups({
+  groups,
+}: {
+  groups: { name: string; rows: React.ReactNode[] }[];
+}) {
+  return groups
+    .map((g) => ({ ...g, rows: g.rows.filter((node) => node !== null) }))
+    .filter((g) => g.rows.length > 0)
+    .map((g, i) => (
+      <Fragment key={g.name}>
+        {i > 0 ? <FilmDarkMenuDivider /> : null}
+        {g.rows}
+      </Fragment>
+    ));
+}
+
+const SIDES = ["p1", "p2"] as const satisfies readonly LabelSide[];
+
+/** Cut at 14 letters: a menu's row is one line, 236px wide. */
+const shortName = (name: string) =>
+  name.length > 14 ? `${name.slice(0, 13)}…` : name;
+
+/** One row of these menus: its glyph, its words, and a check where it is so. */
+function MenuItem({
+  label,
+  Icon,
+  chosen,
+  tag,
+  onSelect,
+}: {
+  label: string;
+  Icon: LucideIcon;
+  /** Left out on a row that only does something. */
+  chosen?: boolean;
+  tag?: string;
+  onSelect: () => void;
+}) {
+  return (
+    <FilmDarkMenuItem
+      label={label}
+      chosen={chosen}
+      // `meta`, not `trailing`: that slot is 12px wide for a glyph, and a
+      // tag drawn in it ran out past the menu's edge.
+      meta={
+        tag ? (
+          <span
+            data-menu-tag=""
+            className="text-[11px] whitespace-nowrap text-[rgb(252,211,77)]"
+          >
+            {tag}
+          </span>
+        ) : undefined
+      }
+      icon={
+        <Icon
+          className="-mt-px size-3 text-white/50"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      }
+      onSelect={onSelect}
+    />
+  );
+}
+
+/* ── The game's name ───────────────────────────────────────────────────── */
+
+/**
+ * The game's name on its header, as the menu of what is done to the whole
+ * game. It reads as it always did: the chevron is there only while the header
+ * is reached for or the menu is open, over no other word, so nothing moves.
+ */
+function GameMenu({ pointId, name }: { pointId: string; name: string }) {
+  const [open, setOpen] = useState(false);
+  const [made, setMade] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const trigger = (
+    <button
+      type="button"
+      data-game-menu=""
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-label={`${name} actions`}
+      onClick={
+        made
+          ? undefined
+          : () => {
+              setMade(true);
+              setOpen(true);
+            }
+      }
+      className={cn(
+        "mono relative cursor-pointer rounded-[var(--radius-cell)] text-[9px] tracking-[1.4px] uppercase transition-colors duration-[var(--duration-hover)] after:absolute after:-inset-x-1.5 after:-inset-y-1.5 hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        open ? "text-white" : "text-[var(--on-dark-muted)]",
+      )}
+    >
+      {name}
+      <ChevronDown
+        className={cn(
+          "absolute top-1/2 left-full ml-0.5 size-3 -translate-y-1/2 transition-opacity duration-[var(--duration-hover)] group-focus-within/band:opacity-100 group-hover/band:opacity-100 touch:opacity-100",
+          open ? "opacity-100" : "opacity-0",
+        )}
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
+    </button>
+  );
+  if (!made) return trigger;
+  return (
+    <FilmDarkMenu
+      open={open}
+      onOpenChange={setOpen}
+      label={name}
+      width={236}
+      align="start"
+      trigger={trigger}
+    >
+      {/* Planned only while open: it scans every row. */}
+      {open ? <GameMenuItems pointId={pointId} close={close} /> : null}
+    </FilmDarkMenu>
+  );
+}
+
+function GameMenuItems({
+  pointId,
+  close,
+}: {
+  pointId: string;
+  close: () => void;
+}) {
+  const { session, names, rowById, goPast } = useCleanList();
+  const first = rowById.get(pointId);
+  if (!first) return null;
+  const key = gameKey(first);
+  const live = liveIn(session.rows, key);
+  const last = live[live.length - 1] ?? first;
+  const winner = session.scores.games.find((g) => gameKey(g) === key)?.winner;
+  const unseen = isUnseenGame(live);
+  // A game joins the one above from its first point, the one below from its
+  // last: `gameMoves` plans each from the point beside the other game.
+  const way = (row: LabelPoint, side: Way): PairWay | null => {
+    const move = gameMoves(row, session, names).find(
+      (m) => m.combines === side,
+    );
+    return move
+      ? { run: move.run, says: move.description, warns: move.tag !== undefined }
+      : null;
+  };
+  const above = way(first, "above");
+  const below = way(last, "below");
+  const does = (run: () => void) => () => {
+    close();
+    run();
+  };
+  const shape = structureMoves(first, session, names).filter(
+    (m) => m.adds === undefined,
+  );
+  const row = (m: StructureMove) => (
+    <MenuItem
+      key={m.label}
+      label={m.label}
+      Icon={m.server ? ArrowLeftRight : ListOrdered}
+      onSelect={does(m.run)}
+    />
+  );
+  return (
+    <MenuGroups
+      groups={[
+        {
+          name: "seen",
+          rows: [
+            <MenuItem
+              key="unseen"
+              label="Can’t see this game"
+              Icon={VideoOff}
+              chosen={unseen}
+              onSelect={does(() => {
+                if (session.toggleUnseenGame(first.id) && !unseen) {
+                  goPast(last.id);
+                }
+              })}
+            />,
+          ],
+        },
+        {
+          name: "winner",
+          rows: SIDES.map((side) => (
+            <MenuItem
+              key={side}
+              label={`${shortName(names[side])} won this game`}
+              Icon={Trophy}
+              chosen={winner === side}
+              onSelect={does(() => session.winGame(first.id, side))}
+            />
+          )),
+        },
+        {
+          name: "shape",
+          rows: [
+            ...shape.filter((m) => m.server).map(row),
+            above || below ? (
+              <MenuPairRow
+                key="combine"
+                label="Combine with game"
+                Icon={Merge}
+                above={above}
+                below={below}
+                close={close}
+              />
+            ) : null,
+            ...shape.filter((m) => !m.server).map(row),
+          ],
+        },
+      ]}
+    />
+  );
+}
+
+/** The one row of a game nobody can see: checked. Its menu is the game's. */
+const UnseenGameEnd = memo(function UnseenGameEnd() {
+  return <DoneTick label="Checked" />;
+});
 
 /**
  * What the analysis got wrong about the match's shape, beyond where a game
@@ -1438,14 +1773,14 @@ export function structureMoves(
       const other = first.server === "p1" ? "p2" : "p1";
       const who = names ? names[other] : "The other player";
       out.push({
-        // Cut at 14 letters: the row is one line in a 236px menu.
         label: names
-          ? `Switch server to ${who.length > 14 ? `${who.slice(0, 13)}…` : who}`
+          ? `Switch server to ${shortName(who)}`
           : "Switch the game’s server",
         description:
           row.gameType === "game"
             ? `${who} serves this game`
             : `${who} serves first`,
+        server: true,
         run: () => switchGameServer(row.id),
       });
     }
@@ -1522,6 +1857,8 @@ export interface StructureMove {
   label: string;
   description?: string;
   adds?: Way;
+  /** It changes who serves the game. */
+  server?: true;
   run: () => void;
 }
 
@@ -1703,8 +2040,9 @@ export function gameMoves(
 
 /**
  * The checks' questions a reviewer is asked on the open point, each under its
- * shot: the ones that can move the score and can be answered. The greys (a
- * placement, a volley) are the console's own business. Y reads the same list.
+ * shot: the ones that can move the score and can be answered, then whether a
+ * shot at the net was a volley. The other grey (a placement) is the console's
+ * own business. Y reads the same list.
  */
 export function cleanHints(
   point: LabelPoint,
@@ -1724,6 +2062,22 @@ export function cleanHints(
         : hint;
     });
   const check = endingCheck(point, edit.calls);
+  if (check?.kind === "last_shot") {
+    // The one question its check waits on: nothing else asked of that ball,
+    // or of the ending it settles, stands beside it.
+    return [
+      ...hints.filter(
+        (hint) =>
+          hint.code !== "ending_stale" && hint.afterShotId !== check.shotId,
+      ),
+      {
+        code: CHECK_CODE[check.kind],
+        label: checkQuestion(check, names),
+        afterShotId: check.shotId,
+        ...checkAnswer(check, point, names, edit),
+      },
+    ];
+  }
   if (check && !hints.some((hint) => hint.afterShotId === check.shotId)) {
     hints.push({
       code: CHECK_CODE[check.kind],
@@ -1733,7 +2087,54 @@ export function cleanHints(
       ...checkAnswer(check, point, names, edit),
     });
   }
+  // A shot already asked about waits: whether it counts comes first.
+  const volley = volleyCheck(point);
+  if (volley && !hints.some((hint) => hint.afterShotId === volley.shotId)) {
+    const { shotId, stroke, noBounce, dismissKey } = volley;
+    const answer = (side: "forehand" | "backhand") => ({
+      label: STROKE_LABEL[`${side}_volley`],
+      shortcut: side === "forehand" ? "F" : "B",
+      run: () => edit.onPatchShot(shotId, { stroke: `${side}_volley` }),
+    });
+    hints.push({
+      code: VOLLEY_CODE,
+      label: VOLLEY_QUESTION,
+      detail: noBounce
+        ? "The ball before it has no bounce."
+        : "It was hit from inside the service line.",
+      afterShotId: shotId,
+      dismissKey,
+      // The side the analysis read comes first: it is what Y takes.
+      actions:
+        stroke === "forehand"
+          ? [answer("forehand"), answer("backhand")]
+          : [answer("backhand"), answer("forehand")],
+    });
+  }
   return hints;
+}
+
+const VOLLEY_CODE = "groundstroke_at_net";
+
+/**
+ * Whether F and B answer the volley question: with its shot picked, or none.
+ * With another shot picked they are that shot's own Forehand and Backhand.
+ */
+function volleyKeysOn(hint: PointHint, pickedShotId: string | null): boolean {
+  return (
+    hint.code === VOLLEY_CODE &&
+    (pickedShotId === null || pickedShotId === hint.afterShotId)
+  );
+}
+
+/** What F or B answers on `hint`, the one the keys are on. */
+export function volleyKeyAction(
+  hint: PointHint | null,
+  key: string,
+  pickedShotId: string | null,
+): PointHint["actions"][number] | null {
+  if (!hint || !volleyKeysOn(hint, pickedShotId)) return null;
+  return hint.actions.find((a) => a.shortcut === key.toUpperCase()) ?? null;
 }
 
 /**
@@ -1842,6 +2243,20 @@ function checkAnswer(
         actions: [{ label: "Yes", run: () => edit.onSettlePoint(point.id) }],
       };
     }
+    case "last_shot": {
+      const answer = (label: string, result: "in" | "out" | "net") => ({
+        label,
+        run: () => edit.onAnswerLastShot(point.id, check.shotId, result),
+      });
+      return {
+        detail: "It decides who won the point and how it ended.",
+        actions: [
+          answer("Yes", "in"),
+          answer("Out", "out"),
+          answer("Net", "net"),
+        ],
+      };
+    }
   }
 }
 
@@ -1855,46 +2270,8 @@ type CleanHintEdit = Required<
   onEndPointAt: CleanSession["endPointAt"];
   onCallShot: CleanSession["callShot"];
   onSettlePoint: CleanSession["settlePoint"];
+  onAnswerLastShot: CleanAnswer;
 };
-
-/** The yes of a question whose console answer names its write instead. */
-const YES: Partial<Record<string, string>> = {
-  second_serve_as_first: "Yes, second serve",
-  first_serve_after_let: "Yes, first serve",
-  // "Service winner by Hong?" has named the ending already: saying it again
-  // in the answer cut both of them short.
-  ending_stale: "Yes",
-};
-
-/**
- * A hint as the room asks it: its question alone, which fits 420px; and a
- * yes-or-no question is answered in kind ("Yes, out", "No"), so Y reads as
- * the yes it is.
- */
-export function asQuestion(hint: PointHint): PointHint & { asks: boolean } {
-  const end = hint.label.indexOf("?");
-  if (end === -1) return { ...hint, asks: false };
-  const yes = YES[hint.code];
-  const actions = hint.actions.map((action) =>
-    yes && !action.label.startsWith("Yes")
-      ? { ...action, label: yes }
-      : {
-          ...action,
-          // "Yes, make it a net" is "Yes, net" at this width.
-          label: action.label.replace(/^Yes, make it (?:a )?/, "Yes, "),
-        },
-  );
-  return {
-    ...hint,
-    label: hint.label.slice(0, end + 1),
-    // "Served again 11 s later" is "Again in 11 s" at this width.
-    note: hint.note?.replace(/^Served again (\d+ s) later$/, "Again in $1"),
-    actions,
-    asks:
-      hintTakesNo(hint) ||
-      actions.some((action) => action.label.startsWith("Yes")),
-  };
-}
 
 /* ── The open point's shots ────────────────────────────────────────────── */
 
@@ -1935,6 +2312,7 @@ function OpenPoint({
     pickedShotId,
     playingShotId,
     onSelectShot,
+    onAnswerLastShot,
   } = useCleanList();
   // Opened by the reader, its shots are brought into view once unfolded
   // (250ms); or, where they are taller than the list, its row to the top.
@@ -1989,6 +2367,7 @@ function OpenPoint({
     calls: session.calls,
     onCallShot: session.callShot,
     onSettlePoint: session.settlePoint,
+    onAnswerLastShot,
     operations,
   };
   const hints = may("stroke")
@@ -2015,12 +2394,19 @@ function OpenPoint({
           }
         >
           <div>
-            <BlackEndedSuggestion
-              hint={asQuestion(hint)}
-              point={point}
-              edit={edit}
+            <CleanQuestion
+              hint={hint}
+              names={names}
               accepted={hint === accepted}
-              asks={asQuestion(hint).asks}
+              answerKeys={
+                hint === accepted &&
+                (hint.code !== VOLLEY_CODE || volleyKeysOn(hint, pickedShotId))
+              }
+              onRefuse={
+                hint.dismissKey
+                  ? () => session.dismissSuggestion(point.id, hint.dismissKey!)
+                  : undefined
+              }
             />
           </div>
         </div>
@@ -2057,6 +2443,8 @@ function OpenPoint({
           const picked = !leaving && shot.id === pickedShotId;
           const lit =
             !leaving && pickedShotId === null && shot.id === playingShotId;
+          const questioned =
+            !leaving && hints.some((h) => h.afterShotId === shot.id);
           // Reset shot is R and Undo: the tray keeps to the two that matter.
           const actions = shotTrayActions({
             shot,
@@ -2098,11 +2486,12 @@ function OpenPoint({
                   lit={lit}
                   onSelect={onSelectShot}
                 />
+                {questioned ? hintRows(shot.id) : null}
                 <Fold open={picked && actions.length > 0}>
                   <CleanShotTray number={number} actions={actions} />
                 </Fold>
               </div>
-              {hintRows(shot.id)}
+              {questioned ? null : hintRows(shot.id)}
             </Fold>
           );
         })}
@@ -2118,8 +2507,9 @@ function isCut(shot: LabelShot): boolean {
 }
 
 /**
- * A deleted shot, in its place until Done: what it read, struck through, and
- * Put back where its call was, as the row is reached for.
+ * A deleted shot, in its place until Done: what it read, all in one faint ink.
+ * Where its call was is Put back, always there and in the ink of the Delete
+ * it undoes: a "Deleted" that turned into it on hover showed both at once.
  */
 function CutShotRow({
   shot,
@@ -2137,34 +2527,29 @@ function CutShotRow({
       className={cn(
         SHOT_GRID,
         SHOT_TRACKS,
-        "film-cut-shot-in group/cut relative text-white/30",
+        "film-cut-shot-in group/cut relative text-white/40",
       )}
     >
       <span aria-hidden="true" className="mono text-[10px]">
         –
       </span>
-      <span className="truncate line-through">
-        {shot.hitter ? names[shot.hitter] : "—"}
-      </span>
-      <span className="truncate line-through">
-        <span className="sr-only">Deleted: </span>
-        {stroke}
-      </span>
-      <span className="truncate line-through">
-        {spinLabel(shot.stroke, shot.spin)}
-      </span>
+      <span className="truncate">{shot.hitter ? names[shot.hitter] : "—"}</span>
+      <span className="truncate">{stroke}</span>
+      <span className="truncate">{spinLabel(shot.stroke, shot.spin)}</span>
       {onRestore ? (
         <button
           type="button"
           data-restore-shot=""
-          aria-label={`Put back ${stroke.toLowerCase()}`}
+          aria-label={`Put back deleted ${stroke.toLowerCase()}`}
           onClick={onRestore}
-          className="absolute top-1/2 right-[9px] inline-flex h-6 -translate-y-1/2 cursor-pointer items-center gap-[5px] rounded-[var(--radius-button)] px-[5px] text-[11px] font-medium text-white/80 opacity-0 transition-opacity duration-[var(--duration-hover)] group-hover/cut:opacity-100 hover:bg-white/[0.12] hover:text-white focus-visible:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:opacity-100"
+          className="absolute top-1/2 right-[9px] inline-flex h-6 -translate-y-1/2 cursor-pointer items-center gap-[5px] rounded-[var(--radius-button)] px-[5px] text-[11px] font-medium text-white/55 transition-colors duration-[var(--duration-hover)] group-hover/cut:text-white/85 hover:bg-white/[0.12] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
         >
           <Undo2 className="size-[11px]" strokeWidth={1.6} aria-hidden="true" />
           Put back
         </button>
-      ) : null}
+      ) : (
+        <span className="absolute right-[14px]">Deleted</span>
+      )}
     </div>
   );
 }
@@ -2247,6 +2632,12 @@ function CleanShotRow({
         // The film's own shot changes in place, as in the list watched: only
         // a shot picked by hand has the wash that travels.
         lit ? WELL_TONE.dark.lit : !picked && WELL_TONE.dark.rest,
+        // A let or a non-point counts for nothing, so its shots step back
+        // with its row. The one in use reads in full: they can all be edited.
+        isNonPointEnding(point.ending) &&
+          !picked &&
+          !lit &&
+          "[&:focus-within>*]:opacity-100 [&:hover>*]:opacity-100 [&>*]:opacity-50 [&>*]:transition-opacity",
       )}
     >
       <button

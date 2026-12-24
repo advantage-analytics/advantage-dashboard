@@ -14,7 +14,9 @@ import {
 } from "@/lib/services/labels/apply-session";
 import {
   isEmptyPlan,
+  MATCH_CHANGED,
   planCleanSave,
+  readPointsVersion,
   undoCleanSave,
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
@@ -23,18 +25,15 @@ import {
   type WirePoint,
 } from "@/lib/services/labels/clean-save-wire";
 import type { LabelStartScore } from "@/lib/services/labels/session";
-import {
-  readFormatAdScoring,
-  withCorrectedScoring,
-} from "@/lib/services/labels/ad-scoring";
+import { withCorrectedScoring } from "@/lib/services/labels/ad-scoring";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
+import { sourceKeysOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
 import {
-  readsAsAdScoring,
+  countedAsAdScoring,
   toLabelPoints,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import { cleaningLeft } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
@@ -63,7 +62,7 @@ export interface SaveCleanMatchInput {
   matchId: string;
   /** The points the cleaning began from, in order (`CleanSession.source`). */
   sourceIds: string[];
-  /** `sourceKeyOf` those points: a match that changed since is refused. */
+  /** `sourceKeysOf` those points, `exact`: a match that changed since is refused. */
   sourceKey: string;
   rows: WirePoint[];
   adScoring: boolean;
@@ -79,8 +78,6 @@ export interface SaveCleanMatchInput {
 const VERIFIED = "Advantage verified this match, so it can't be changed here.";
 const REVIEWING =
   "Advantage is reviewing this match, so it can't be changed here until that's done.";
-const CHANGED =
-  "This match's points changed since you started checking. Reload the page and check it again.";
 
 /**
  * Check match: save the owner's (or an admin's) fixes and rebuild the
@@ -94,10 +91,8 @@ export async function saveCleanMatch(
 ): Promise<SaveCleanMatchResult> {
   const arrived = Date.now();
   const { matchId } = input;
-  const actor =
-    typeof matchId === "string" ? await requireMatchChecker(matchId) : null;
-  if (!actor) return { ok: false, error: "Not allowed." };
   if (
+    typeof matchId !== "string" ||
     !UUID_RE.test(matchId) ||
     !Array.isArray(input.rows) ||
     !Array.isArray(input.sourceIds)
@@ -105,9 +100,17 @@ export async function saveCleanMatch(
     return { ok: false, error: "Nothing to save." };
   }
   const db = createAdminClient();
-  const began = Date.now();
 
   try {
+    // The version comes before every other read, so a change that lands during
+    // them is caught by the write. Beside the guard, it costs no extra wait.
+    const [actor, version] = await Promise.all([
+      requireMatchChecker(matchId),
+      readPointsVersion(db, matchId),
+    ]);
+    if (!actor) return { ok: false, error: "Not allowed." };
+    const began = Date.now();
+
     // Everything the save reads, at once: each is its own round trip.
     const [
       { data: match, error },
@@ -169,27 +172,22 @@ export async function saveCleanMatch(
     if (!loaded) return { ok: false, error: "Could not read the match." };
     const byId = new Map(loaded.map((point) => [point.id, point]));
     const source = input.sourceIds.flatMap((id) => byId.get(id) ?? []);
-    if (
-      source.length !== input.sourceIds.length ||
-      sourceKeyOf(source) !== input.sourceKey
-    ) {
-      return { ok: false, error: CHANGED };
-    }
-
-    const before = toLabelPoints(source);
     // Ad or no-ad, as the points were counted and as they are now. The room
     // reads the first the same way (`useCleanSession`), so a difference is
     // the checker's own change.
-    const adBefore =
-      readFormatAdScoring(match.format) ?? readsAsAdScoring(source);
+    const adBefore = countedAsAdScoring(match.format, source);
+    if (
+      source.length !== input.sourceIds.length ||
+      sourceKeysOf(source, adBefore).exact !== input.sourceKey
+    ) {
+      return { ok: false, error: MATCH_CHANGED };
+    }
+    const before = toLabelPoints(source);
     const adScoring = input.adScoring === true;
     const format =
       adScoring === adBefore
         ? undefined
-        : {
-            before: match.format,
-            after: withCorrectedScoring(match.format, adScoring),
-          };
+        : withCorrectedScoring(match.format, adScoring);
     const cleaned = unpackRows(input.rows);
     // "Cleaned" is the server's to say: the browser's word that nothing is
     // left to check is only what makes it worth working out here.
@@ -246,6 +244,7 @@ export async function saveCleanMatch(
       plan,
       published,
       beside: { jobId, matchStats: stats },
+      read: { version, format: match.format },
       format,
     });
     // Cleaned once nothing is left to check; a save that leaves some (or

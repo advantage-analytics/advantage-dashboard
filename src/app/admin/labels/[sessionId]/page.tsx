@@ -11,6 +11,7 @@ import {
   addLabelShotAction,
   combineLabelPointsAction,
   completeLabelSessionAction,
+  submitLabelSessionAction,
   deleteLabelPointAction,
   deleteLabelShotAction,
   moveLabelPointAction,
@@ -164,6 +165,8 @@ export default async function AdminLabelSessionPage({
           saveUploadEdits: saveLabelUploadEditsAction,
           saveMatchFields: saveLabelMatchFieldsAction,
           completeSession: completeLabelSessionAction,
+          // A practice copy's button: it is submitted, never published.
+          submitSession: submitLabelSessionAction,
           reopenSession: reopenLabelSessionAction,
           undo: undoLabelOpAction,
           redo: redoLabelOpAction,

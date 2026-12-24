@@ -74,14 +74,15 @@ export const LIST_CARD_OVERFLOW = "@max-[852px]:overflow-x-auto";
 export const TEAM_LIST_CARD_OVERFLOW = "@max-[968px]:overflow-x-auto";
 
 /**
- * The list is one scroll with no pages, so the skeleton stops at more rows
- * than a tall window shows rather than drawing a whole season of bars.
+ * Rows on a page of the list, drafts included: as many as fit a laptop window
+ * with the page's title above and the page numbers below, so turning a page
+ * needs no scrolling. The skeleton draws at most this many.
  */
-const SKELETON_MAX_ROWS = 20;
+export const MATCHES_PAGE_SIZE = 10;
 
 /** What the loading skeleton needs to draw the list at its real size. */
 export interface MatchesListShape {
-  /** Draft rows plus match rows, at most `SKELETON_MAX_ROWS`. */
+  /** Draft rows plus match rows, at most `MATCHES_PAGE_SIZE`. */
   rows: number;
   /** The Date track widens for the whole card — see `DATE_COL_WITH_YEAR`. */
   needsYear: boolean;
@@ -115,7 +116,7 @@ export function matchesListShape(
   draftDays: (string | null)[],
 ): MatchesListShape {
   return {
-    rows: Math.min(draftDays.length + matchDates.length, SKELETON_MAX_ROWS),
+    rows: Math.min(draftDays.length + matchDates.length, MATCHES_PAGE_SIZE),
     needsYear: datesNeedYear(matchDates, draftDays),
   };
 }

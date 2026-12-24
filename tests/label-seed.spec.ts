@@ -739,6 +739,10 @@ function fakeClient({
             const id = sessionLookups === 1 ? openSessionId : raceSessionId;
             return { data: id ? { id } : null, error: null };
           }
+          // Nothing prepared: the seed builds the transcript and caches it.
+          if (table === "label_transcript_cache") {
+            return { data: null, error: null };
+          }
           return { data: null, error: { message: `unexpected read ${table}` } };
         }
         if (state.op !== "insert") return { data: null, error: null };
@@ -858,7 +862,14 @@ test.describe("seedLabelSessionForJob", () => {
     expect(result).toEqual({ sessionId: "new-session", existing: false });
 
     expect(fake.writes.every((w) => w.table.startsWith("label_"))).toBe(true);
-    expect(fake.writes.every((w) => w.op === "insert")).toBe(true);
+    // The transcript it built is cached, so the page the claim opens reads it.
+    const cached = fake.writes.filter((w) => w.op === "upsert");
+    expect(cached.map((w) => w.table)).toEqual(["label_transcript_cache"]);
+    expect(
+      fake.writes
+        .filter((w) => w.op !== "upsert")
+        .every((w) => w.op === "insert"),
+    ).toBe(true);
     // Rebuilt from the stored file with current code, never from shots rows.
     expect(fake.downloads()).toBe(1);
     expect(fake.reads).not.toContain("points");
@@ -951,7 +962,11 @@ test.describe("seedLabelSessionForJob", () => {
     const fake = fakeClient({ raceSessionId: "raced-session" });
     const result = await seedWith(fake);
     expect(result).toEqual({ sessionId: "raced-session", existing: true });
-    expect(fake.writes.map((w) => w.table)).toEqual(["label_sessions"]);
+    // The transcript it built is still cached: the winner's page reads it.
+    expect(fake.writes.map((w) => w.table)).toEqual([
+      "label_transcript_cache",
+      "label_sessions",
+    ]);
   });
 
   test("a failed shot insert deletes the half-seeded session", async () => {

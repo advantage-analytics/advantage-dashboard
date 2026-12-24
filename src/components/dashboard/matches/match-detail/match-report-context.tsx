@@ -18,6 +18,7 @@ import {
   CleanRequestProvider,
   type LoadCleanCompare,
   type LoadVendorCalls,
+  type RecordCheckMinute,
   type SaveCleanMatch,
   type UndoCleanMatch,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-request-context";
@@ -331,6 +332,8 @@ export interface MatchReportProviderProps extends Omit<
   saveCleanMatch?: SaveCleanMatch;
   /** Takes back the last saved cleaning (admins). */
   undoCleanMatch?: UndoCleanMatch;
+  /** Counts a minute spent checking the match. */
+  recordCheckMinute?: RecordCheckMinute;
   /** See `MatchReportMeta.views`. Defaults to every view. */
   views?: readonly ReportView[];
   /** See `MatchReportMeta.statsUnavailable`. Defaults to `false`. */
@@ -393,6 +396,7 @@ export function MatchReportProvider({
   loadVendorCalls,
   saveCleanMatch,
   undoCleanMatch,
+  recordCheckMinute,
   unit,
   readOnly = false,
   sample = false,
@@ -710,6 +714,7 @@ export function MatchReportProvider({
             loadCalls={loadVendorCalls ?? null}
             save={saveCleanMatch ?? null}
             undoSave={undoCleanMatch ?? null}
+            recordMinute={recordCheckMinute ?? null}
             requested={pendingClean}
             onClear={clearPendingClean}
           >

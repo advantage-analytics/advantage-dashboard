@@ -165,6 +165,7 @@ export function CheckTry() {
           loadCalls={loadCalls}
           save={null}
           undoSave={null}
+          recordMinute={null}
           requested={requested}
           onClear={() => setRequested(false)}
         >

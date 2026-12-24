@@ -46,9 +46,18 @@ export const SELF_CLEANED_FLAG = "self_cleaned";
 export const SELF_EDITED_FLAG = "self_edited";
 
 /**
- * Beside `hand_labelled`: a point the labeller knows was played — the score
+ * On a game's first point: whoever checked the match said the game is right as
+ * it stands, or who won it, so nothing asks again why its points do not add
+ * up. Not a derivation flag, and it says nothing about the point itself.
+ */
+export const GAME_SETTLED_FLAG = "game_settled";
+
+/**
+ * Beside `hand_labelled`, or `self_edited` where the match's own checker said
+ * they can't see it: a point the labeller knows was played — the score
  * says so — but that is not on the video, so it carries a winner and server
- * and nothing else (no strokes, no result type, no rally length or clip).
+ * and nothing else (no strokes, no result type, no rally length or clip). A
+ * checked one keeps its clip: that stretch of film exists, unreadable.
  */
 export const OFF_VIDEO_FLAG = "off_video";
 

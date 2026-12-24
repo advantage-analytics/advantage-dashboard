@@ -24,7 +24,14 @@ import {
   type MatchScore,
 } from "@/lib/services/labels/session";
 
-import { checkQuestion, endingCheck, type VendorCalls } from "./clean-checks";
+import {
+  checkQuestion,
+  endingCheck,
+  playedOffVideo,
+  VOLLEY_QUESTION,
+  volleyCheck,
+  type VendorCalls,
+} from "./clean-checks";
 import type { LabelMarks } from "@/lib/services/labels/marks";
 import { serveSidesOf } from "./clean-label-points";
 import { gameGuide, guideWords, type GameGuide } from "./clean-games";
@@ -39,6 +46,9 @@ export type CleanFlagInput = Pick<
 
 /** What the guide says of a point whose winner the analysis guessed. */
 export const GUESSED_STOP = "Winner was guessed";
+
+/** What the guide says of a point with nothing to show for how it ended. */
+export const NO_ENDING_STOP = "No ending yet";
 
 /** A set whose score the analysis lost, as the list says it once. */
 export interface UnreadScore {
@@ -133,10 +143,23 @@ export function cleanFlagStops(
         ]
       : [];
   });
+  // Last: it is about one shot's type, never who won the point.
+  const volleys = rows.flatMap((p) =>
+    p.status !== "deleted" && !answered(p.id) && volleyCheck(p)
+      ? [
+          {
+            pointId: p.id,
+            pointNumber: p.pointIndex + 1,
+            label: VOLLEY_QUESTION,
+          },
+        ]
+      : [],
+  );
   return [
     ...endings,
     ...openFlags(rows, marks).filter((f) => !f.data && !answered(f.pointId)),
     ...slots,
+    ...volleys,
   ];
 }
 
@@ -188,9 +211,24 @@ export function cleanGuide(
       ? [stopAt(point.id, GUESSED_STOP)]
       : [];
   });
+  // Nor does a point with no ending say how it was won. Its check fills that
+  // in, or asks; until then it is one to check like the rest. Not one with no
+  // stroke on the video: nothing there could say.
+  for (const stop of guessed) named.add(stop.pointId);
+  const unended = input.rows
+    .filter(
+      (row) =>
+        row.ending === null &&
+        row.checkedAt === null &&
+        row.status !== "deleted" &&
+        !playedOffVideo(row) &&
+        !named.has(row.id),
+    )
+    .map((row) => stopAt(row.id, NO_ENDING_STOP));
   const stops = [
     ...flagged,
     ...guessed,
+    ...unended,
     ...(games.mismatch && lastRow && lastRow.checkedAt === null
       ? [stopAt(lastRow.id, scoreStopLabel(games.mismatch))]
       : []),

@@ -138,6 +138,12 @@ export interface MatchAnalysis {
    * the uploading.
    */
   startedAt?: string;
+  /**
+   * When the match's FIRST job row was created, ISO: when its video was
+   * uploaded. `startedAt` is the newest attempt's, so a match sent for
+   * analysis again would read as a new upload.
+   */
+  uploadedAt?: string;
   /** Drives the popover's logo and heading. */
   providerId: ProviderId | null;
   fileName?: string;

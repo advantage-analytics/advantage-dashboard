@@ -3,9 +3,12 @@
 import { revalidatePath } from "next/cache";
 
 import { saveCleanMatch } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
-import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import {
+  countedAsAdScoring,
+  toLabelPoints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import { recountRows } from "@/components/dashboard/matches/match-detail/film/clean/clean-scoring";
-import { sourceKeyOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
+import { sourceKeysOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
 import { parseMatchScore } from "@/lib/data/labels-server";
 import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
 import { UUID_RE } from "@/lib/admin/validation";
@@ -41,9 +44,13 @@ export async function changeMatchScoring(input: {
     const [{ data: match, error }, source] = await Promise.all([
       db
         .from("matches")
-        .select("score, cleaned_at")
+        .select("score, format, cleaned_at")
         .eq("id", matchId)
-        .maybeSingle<{ score: unknown; cleaned_at: string | null }>(),
+        .maybeSingle<{
+          score: unknown;
+          format: unknown;
+          cleaned_at: string | null;
+        }>(),
       getMatchPointsFromSupabase(matchId, db, {
         includeBookmarks: false,
         includeLetReplayed: true,
@@ -61,7 +68,8 @@ export async function changeMatchScoring(input: {
     const saved = await saveCleanMatch({
       matchId,
       sourceIds: source.map((point) => point.id),
-      sourceKey: sourceKeyOf(source),
+      sourceKey: sourceKeysOf(source, countedAsAdScoring(match.format, source))
+        .exact,
       rows: packRows(rows),
       adScoring,
       startScore: null,

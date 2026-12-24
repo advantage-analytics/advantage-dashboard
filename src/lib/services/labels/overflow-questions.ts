@@ -17,7 +17,6 @@ import type { GameOverflow } from "./game-shift";
 import { gameKey, isCountedPoint, type LabelGameBand } from "./score";
 import { labelledServeSide } from "./score-marks";
 import type { LabelPoint, LabelServeSide } from "./session";
-import { capitalize } from "@/lib/utils";
 
 export type BandQuestionAction =
   | { kind: "recheck"; label: string; pointId: string }
@@ -26,7 +25,7 @@ export type BandQuestionAction =
 export interface BandQuestion {
   /** The amber question after the band's server: "One point too many". */
   text: string;
-  /** The longer why, for the tooltip. */
+  /** The longer why, for the tooltip: one short line each, by newline. */
   title: string;
   actions: BandQuestionAction[];
 }
@@ -90,6 +89,7 @@ export function overflowBandQuestions(
     // by where they sit, the end of the game they are filed under.
     const n = leftovers.length;
     const theirs = n === 1 ? "its last point" : `its last ${n} points`;
+    const wonEarly = `Game ${band.gameInSet} was won before ${theirs}.`;
     const say = numbered
       ? {
           adSide: `${subject} was served from the ad side, so it belongs to ${gameName}: one of ${gameName}’s winners is wrong.`,
@@ -98,13 +98,11 @@ export function overflowBandQuestions(
           move: `By these winners, ${gameName} ends at point ${lastWon}. Move ${subject.toLowerCase()} into ${nextName}.`,
         }
       : {
-          adSide: `${capitalize(theirs)} was served from the ad side, so it belongs to ${gameName}: one of ${gameName}’s winners is wrong.`,
-          tooMany: `By these winners, ${gameName} is won before ${theirs}. Usually one of them is wrong; if they are all right, ${theirs} ${n === 1 ? "starts" : "start"} ${nextName}.`,
+          adSide: wonEarly,
+          tooMany: wonEarly,
           startsHere:
-            n === 1
-              ? "This game may start a point earlier"
-              : `This game may start ${n} points earlier`,
-          move: `By these winners, ${gameName} is won before ${theirs}. Move ${n === 1 ? "that point" : "those points"} into ${nextName}.`,
+            n === 1 ? "Starts a point earlier?" : `Starts ${n} points earlier?`,
+          move: `${wonEarly}\nYes moves ${n === 1 ? "it" : "them"} here.`,
         };
     out.set(key, {
       text: plural(
@@ -131,7 +129,13 @@ export function overflowBandQuestions(
     out.set(gameKey(next), {
       text: say.startsHere,
       title: say.move,
-      actions: [{ kind: "move", label: "Move it here", fromPointId: first.id }],
+      actions: [
+        {
+          kind: "move",
+          label: numbered ? "Move it here" : "Yes",
+          fromPointId: first.id,
+        },
+      ],
     });
   }
   return out;

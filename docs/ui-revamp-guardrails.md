@@ -284,9 +284,12 @@ be. Doubles teams and existing users depend on it.
 > match, and any match whose points no longer carry a cleaning's flags); it
 > backs the match up first (`label-backups/{matchId}/none/…`, the key kept on
 > the job's `processing_jobs.label_backup_keys`, so a match with no job is
-> refused); it writes through `write_match_rows`
-> (20261218072419), service role only, which checks every row belongs to the
-> match and lands all of it or none; and "Undo last save" restores the backup.
+> refused); it writes through `save_match_check` (20261223120000), service
+> role only, which refuses a match that changed since the save read it, writes
+> `matches.format` when the scoring changed, and calls `write_match_rows`
+> (20261218072419), which checks every row belongs to the match: all of it
+> lands or none; and "Undo last save" restores the backup, with the notes and
+> tags of a point the save had removed.
 > It never writes `matches.score` and never marks a match verified. The only
 > `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
 > `cleaned_at` (20261218234747, client writes blocked by trigger) and, since
@@ -1265,6 +1268,21 @@ to put a testable seam.
 > invariants, the failed-state, duplicate, blob and metadata checks, and
 > `reserveQuota()` as the only authority. `tests/video-allowance.spec.ts` and
 > `tests/plan-fields.spec.ts` pin the windows and the reads.
+
+> **A reviewed exception, 2026-12-23: a school pilot's own hours.** Asked for
+> by the owner in session. From January 1, 2027 a running team pilot's monthly
+> cap is `program_pilot_hours` for that team (1 to 75; no row is 75), set in
+> Admin › Pilots (`20261224044207_school_pilot_hours.sql`). Frozen files:
+>
+> - `allowance.ts` — `allowanceFor()`'s pilot branch reads it, never above the
+>   standard figure, so the meter and the reservation agree.
+> - `resubmit-job.ts` — an automatic retry reads it with the pilot columns.
+> - `quota.ts`, `hours-left-server.ts` — the header's figure also says whether
+>   the free match is unused. Display only.
+>
+> Unchanged: what is sent to the vendor, how much is billed, the reservation
+> functions, plans, player pilots and every hour before January 1.
+> `tests/school-pilot-hours.spec.ts` pins it.
 
 **Never invent vendor behaviour.** If the API docs do not say it, ask. The
 payload carries a live credential to an athlete's video; a guess is not free.
