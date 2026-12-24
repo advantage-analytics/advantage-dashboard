@@ -237,6 +237,14 @@ export interface Workspace {
   /** `programs.pilot_ended_at` — set when an admin ended the pilot early. */
   pilotEndedAt?: string | null;
   /**
+   * `program_pilot_hours.monthly_hours` — this team's own pilot hours a
+   * month, 1 to 75, from January 1, 2027. Null or absent is the standard 75.
+   * Every builder of a team workspace reads it with the pilot columns above
+   * (`withPilotHours()` in `lib/billing/plan-fields.ts`);
+   * `tests/school-pilot-hours.spec.ts` fails for one that does not.
+   */
+  pilotMonthlyHours?: number | null;
+  /**
    * `users.plan` of the PERSONAL workspace's owner — the plan whose hours
    * this workspace draws from January 1, 2027. Carried here, not only on
    * `Viewer`, because the admin console builds a personal workspace for

@@ -122,7 +122,8 @@ test.describe("Home's usage card", () => {
       creditSeconds,
       analyzed: 6,
       today: TODAY,
-      firstMonthEligible: true,
+      // A failed payment is said first, whatever else is open.
+      freeMatchOpen: true,
     });
 
   test("the card's sentence is the failed payment, and it links to the plan", () => {

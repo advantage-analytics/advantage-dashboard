@@ -660,6 +660,8 @@ export interface HoursLeft {
    * nothing either way.
    */
   pastDue?: boolean;
+  /** `QuotaPeek.freeMatchSeconds`: absent once used, or on a plan. */
+  freeMatchSeconds?: number;
 }
 
 /**

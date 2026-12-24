@@ -9,7 +9,7 @@ import { FREE_MATCH_HOURS } from "@/lib/billing/plans";
 import { advButton } from "@/lib/ui/adv-button";
 
 /**
- * Settings › Plan for a Free account whose first match is still unused: the
+ * Settings › Plan for a Free account whose free match is still unused: the
  * free match as a gift (layout "Tile"), in place of the Video hours card. Its
  * Upload button is the page's only primary while it shows; the plan row's
  * Choose a plan steps down to outline (`buildPlanPage`'s `freeMatchOpen`).
@@ -17,12 +17,12 @@ import { advButton } from "@/lib/ui/adv-button";
 export function FirstMatchTile() {
   return (
     <GiftTile
-      label="Your first match, free"
+      label="Your next match, free"
       art={<FlatPresent className="w-[70px]" />}
     >
       <div className="flex flex-col gap-1">
         <h2 className="text-title text-[var(--ink-900)]">
-          Your first match is on us
+          Your next match is on us
         </h2>
         <p className="max-w-[52ch] text-[13px] leading-[1.55] text-[var(--ink-600)]">
           Up to {FREE_MATCH_HOURS} hours of video, read point by point by
@@ -34,7 +34,7 @@ export function FirstMatchTile() {
           href="/dashboard/matches/new"
           className={advButton("primary", "sm")}
         >
-          Upload your first match
+          Upload a match
           <ArrowRight className="size-3.5" strokeWidth={1.5} aria-hidden />
         </Link>
         <span className="text-[12px] text-[var(--ink-600)]">

@@ -56,6 +56,7 @@ export function TeamDetail({
   conferenceOptions,
   usage,
   planHours = null,
+  hoursNotice = null,
   pendingSeconds,
   seats,
   viewerId,
@@ -71,6 +72,8 @@ export function TeamDetail({
   usage: ProgramUsage;
   /** `planHoursView()` once plans have begun; null keeps the beta's card. */
   planHours?: PlanHoursView | null;
+  /** `pilotHoursNotice()`: a pilot past 80% of its month, or out of hours. */
+  hoursNotice?: { tone: "low" | "spent"; text: string } | null;
   pendingSeconds: number;
   seats: SeatUsage;
   viewerId: string;
@@ -136,6 +139,7 @@ export function TeamDetail({
       {planHours ? (
         <PlanHoursCard
           view={planHours}
+          notice={hoursNotice}
           usage={usage}
           pendingSeconds={pendingSeconds}
           roles={roles}
