@@ -553,6 +553,8 @@ export interface SeasonCard {
    *  bands of a court that has them. Only on a card that draws Zones. */
   zones?: VizResult["zoneStats"];
   bandZones?: VizBandZones | null;
+  /** The viewer's unit, for a hexagon's label. Only on a card drawn as Heat. */
+  unit?: DistanceUnit;
   /** The footer (`wallSummaryFor` over the summed rows). */
   summary: WallSummary;
   /** What opening the card asks the URL for (`viz-url.ts`). */
@@ -647,6 +649,7 @@ function seasonCard(
           bandZones: bandZonesFor(cut, bands.bands, bands.unit, stats),
         }
       : {}),
+    ...(drawn === "heat" ? { unit: bands.unit } : {}),
     summary: wallSummaryFor(
       cut,
       result,

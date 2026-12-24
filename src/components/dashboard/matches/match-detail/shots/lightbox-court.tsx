@@ -54,7 +54,7 @@ import {
 } from "./court-geometry";
 import type { PanZoom, Size } from "./pan-zoom";
 import {
-  BAND_BLEED,
+  bandSpan,
   COURT_LABEL_OPACITY,
   COURT_LABEL_SIZE,
   COURT_LABEL_TRACKING,
@@ -79,7 +79,7 @@ import {
   type PairPart,
 } from "./viz-readout";
 import type { DistanceUnit } from "@/lib/format/distance";
-import { HEX_SPOT_TITLE, spotReadout } from "./court-spot";
+import { hexSpot, rowTotals, spotReadout } from "./court-spot";
 import { HexLayer } from "./hex-layer";
 import { buildHexField, hexAt } from "./hexagons";
 import { nextMarkIndex } from "./viz-mark-roving";
@@ -740,14 +740,12 @@ export function LightboxCourt({
     if (onPickRow?.({ group: "serve", row: zone }, at)) return;
     setPinnedZone(zone);
   };
+  // On Heat the hexagons answer the pointer, so a zone under one says nothing
+  // of its own.
   const activeZone =
-    panning || editing || active !== null || zoneStats === null
+    panning || editing || heat || active !== null || zoneStats === null
       ? null
-      : // On Heat the hexagons answer the pointer, so a zone under one says
-        // nothing of its own.
-        heat
-        ? null
-        : (hoveredZone ?? pinnedZone);
+      : (hoveredZone ?? pinnedZone);
   const activeZoneStats = activeZone !== null ? zoneStats?.[activeZone] : null;
   const shownZone = activeZoneStats?.count ? activeZone : null;
   const zoneReadout =
@@ -865,11 +863,7 @@ export function LightboxCourt({
       ? statRowTooltip(
           bandStat,
           cut,
-          {
-            label: null,
-            won: bandLayer.statRows.reduce((n, row) => n + row.won, 0),
-            count: bandLayer.statRows.reduce((n, row) => n + row.count, 0),
-          },
+          { label: null, ...rowTotals(bandLayer.statRows) },
           pickedRow?.row === bandStat.key,
           playerLabel,
         )
@@ -883,26 +877,23 @@ export function LightboxCourt({
   // Found by position, not by the hexagon taking the pointer: a click must
   // still reach the zone or band underneath, which picks its row.
   const [hoveredHexKey, setHoveredHexKey] = useState<string | null>(null);
+  // A finger has no hover: the hexagon it tapped keeps its label until the
+  // next press anywhere. In the capture phase, so a press on another hexagon
+  // clears this one before it is found.
+  const hexShown = hoveredHexKey !== null;
+  useEffect(() => {
+    if (!hexShown) return;
+    const clear = () => setHoveredHexKey(null);
+    window.addEventListener("pointerdown", clear, true);
+    return () => window.removeEventListener("pointerdown", clear, true);
+  }, [hexShown]);
   const hoveredHex =
     hexField !== null && !panning && !editing
       ? (hexField.cells.find((cell) => cell.key === hoveredHexKey) ?? null)
       : null;
   const hexReadout =
     hexField !== null && hoveredHex !== null
-      ? spotReadout(
-          {
-            title: HEX_SPOT_TITLE,
-            count: hoveredHex.count,
-            won: hoveredHex.won,
-            average: {
-              name: "Average",
-              count: hexField.total,
-              won: hexField.totalWon,
-            },
-          },
-          cut,
-          playerLabel,
-        )
+      ? spotReadout(hexSpot(hexField, hoveredHex, unit), cut, playerLabel)
       : null;
   function trackHexagon(event: PointerEvent<SVGSVGElement>): void {
     if (hexField === null) return;
@@ -1045,7 +1036,14 @@ export function LightboxCourt({
           aria-label={`${subjectName} — full court, ${dots.length} mark${dots.length === 1 ? "" : "s"}`}
           className="absolute top-0 left-0 block"
           onPointerMove={heat ? trackHexagon : undefined}
-          onPointerLeave={heat ? () => setHoveredHexKey(null) : undefined}
+          onPointerDown={heat ? trackHexagon : undefined}
+          onPointerLeave={
+            heat
+              ? (event) => {
+                  if (event.pointerType !== "touch") setHoveredHexKey(null);
+                }
+              : undefined
+          }
         >
           <rect
             x={vb.minX}
@@ -1437,12 +1435,7 @@ function BandHitAreas({
 }) {
   const edges = viewerBandEdges(kind, dividersFt);
   if (rows.length !== edges.length - 1) return null;
-  const left = painted
-    ? VIEWER_COURT.singlesLeft
-    : VIEWER_COURT.viewBox.minX - BAND_BLEED;
-  const width = painted
-    ? VIEWER_COURT.singlesRight - VIEWER_COURT.singlesLeft
-    : VIEWER_COURT.viewBox.w + 2 * BAND_BLEED;
+  const { left, width } = bandSpan(painted);
   return (
     <g data-viz-band-hits={kind} aria-hidden="true">
       {rows.map((row, index) => {
@@ -1588,13 +1581,9 @@ function OutlineRect({
       lines.push({ x1: lane.x2, x2: lane.x2, y1, y2 });
   } else {
     const edges = viewerBandEdges(outline.band, outline.dividersFt);
-    const wide = outline.band === "contact" && !painted;
-    const x1 = wide
-      ? VIEWER_COURT.viewBox.minX - BAND_BLEED
-      : VIEWER_COURT.singlesLeft;
-    const x2 = wide
-      ? VIEWER_COURT.viewBox.minX + VIEWER_COURT.viewBox.w + BAND_BLEED
-      : VIEWER_COURT.singlesRight;
+    const { left, width } = bandSpan(outline.band === "depth" || painted);
+    const x1 = left;
+    const x2 = left + width;
     const last = edges.length - 2;
     if (outline.index > 0) {
       const y = edges[outline.index];

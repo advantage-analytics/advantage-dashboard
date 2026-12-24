@@ -40,7 +40,7 @@ import {
   type BandEditorState,
 } from "./band-editor-state";
 import { APRON_FILL } from "./court-art";
-import { HexLegend } from "./chart-legend";
+import { HexLegend, ZoneLegend } from "./chart-legend";
 import {
   viewerArtPoint,
   viewerFullCourtTransform,
@@ -1664,6 +1664,8 @@ export function VizLightboxShell({
                             {legend.map((item) =>
                               item.glyph === "ramp" ? (
                                 <HexLegend key={item.key} />
+                              ) : item.glyph === "shade" ? (
+                                <ZoneLegend key={item.key} />
                               ) : (
                                 <span key={item.key} className="px-1">
                                   <LegendMark item={item} />

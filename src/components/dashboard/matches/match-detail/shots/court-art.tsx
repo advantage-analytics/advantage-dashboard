@@ -1,3 +1,4 @@
+import type { DistanceUnit } from "@/lib/format/distance";
 import { cn } from "@/lib/utils";
 import { useId, useMemo } from "react";
 import {
@@ -12,6 +13,7 @@ import { courtSpotProps } from "./court-spot";
 import {
   ZONES,
   ZONE_NAME,
+  serveSideTotals,
   type ZoneKey,
   type ZoneStats,
 } from "@/lib/data/serve-zones";
@@ -782,6 +784,7 @@ export function CourtArt({
   markInteraction,
   zoneInteraction,
   card = false,
+  unit,
 }: {
   cut: Cut;
   dots: VizDot[];
@@ -831,6 +834,8 @@ export function CourtArt({
    * pointed at (`courtSpotProps`).
    */
   card?: boolean;
+  /** The viewer's distance unit, for a hexagon's label. */
+  unit?: DistanceUnit;
 }) {
   const clipId = useId();
   const showHeat = chart === "heat";
@@ -898,9 +903,8 @@ export function CourtArt({
         <clipPath id={clipId}>
           <path d={backgroundPath} />
         </clipPath>
-        {/* Clipped to the background path — the heat filter's own margin
-            (`heatFilterRegionFor`) would otherwise bleed past the rounded
-            corners `SERVE_BACKGROUND_PATH` cuts into the frame. */}
+        {/* Clipped to the background path: the court surface runs past the
+            card's window, and a pinned mark is cut by its edge. */}
         <g clipPath={`url(#${clipId})`}>
           <g transform={SERVE_COURT.groupTransform}>
             <rect
@@ -928,10 +932,7 @@ export function CourtArt({
                 const cellCx = (cell.x1 + cell.x2) / 2;
                 // A serve zone is read against its own court, as it is on
                 // the opened one and in Statistics.
-                const side = z.key.startsWith("ad-") ? "ad" : "deuce";
-                const court = ZONES.filter((other) =>
-                  other.key.startsWith(`${side}-`),
-                ).map((other) => zones[other.key]);
+                const side = serveSideTotals(z.key, zones);
                 return (
                   <g
                     key={z.key}
@@ -958,12 +959,9 @@ export function CourtArt({
                             count: zs.count,
                             won: zs.won + zs.ace,
                             average: {
-                              name:
-                                side === "ad"
-                                  ? "Ad court average"
-                                  : "Deuce court average",
-                              count: court.reduce((n, c) => n + c.count, 0),
-                              won: court.reduce((n, c) => n + c.won + c.ace, 0),
+                              name: `${side.label} average`,
+                              count: side.count,
+                              won: side.won,
                             },
                           })
                         : {})}
@@ -1002,7 +1000,7 @@ export function CourtArt({
                             y={SERVE_COURT.baselineY - 9}
                             fillOpacity={COURT_SIDE_LABEL_OPACITY}
                           >
-                            {side === "ad" ? "AD COURT" : "DEUCE COURT"}
+                            {side.label.toUpperCase()}
                           </text>
                         )}
                       </g>
@@ -1121,15 +1119,12 @@ export function CourtArt({
               />
             </g>
 
-            {hexField !== null && <HexLayer field={hexField} />}
+            {hexField !== null && <HexLayer field={hexField} unit={unit} />}
 
             {!showHeat &&
               !showZones &&
               dots.map((d, index) => {
-                const projected = projectServeMetricDot({
-                  lateralM: d.lateralM,
-                  depthPastNetM: d.depthM,
-                });
+                const projected = projectServe(d);
                 // Fix round 4A: a net serve is pinned to the net gutter
                 // (its lateral position, the net's own fixed depth), never
                 // its real (hitter's-own-side) landing spot — POSITION only
@@ -1223,14 +1218,15 @@ export function CourtArt({
               <CourtBandLabels zones={bandZones} />
             )}
 
-            {hexField !== null && <HexLayer field={hexField} />}
+            {hexField !== null && <HexLayer field={hexField} unit={unit} />}
 
             {chart === "scatter" &&
               dots.map((d, index) => {
-                const projected = projectReturnDot(kind, {
-                  lateralM: d.lateralM ?? 0,
-                  depthM: d.depthM ?? 0,
-                });
+                const projected = (
+                  kind === "placement"
+                    ? projectReturnPlacement
+                    : projectReturnContact
+                )(d);
                 // Fix round 4A: a netted return is pinned to the net gutter
                 // (its lateral position, a fixed depth just past the net on
                 // the hitter's side), never its real (hitter's-own-side)

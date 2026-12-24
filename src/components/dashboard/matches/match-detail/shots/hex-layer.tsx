@@ -1,7 +1,8 @@
+import type { DistanceUnit } from "@/lib/format/distance";
 import { cn } from "@/lib/utils";
 import { HEX_COLORS, LINE_COLOR } from "./court-art";
 import { hexMarkRadius, hexPoints, type HexField } from "./hexagons";
-import { courtSpotProps, HEX_SPOT_TITLE } from "./court-spot";
+import { courtSpotProps, hexSpot } from "./court-spot";
 
 /**
  * The Heat chart's hexagons (`hexagons.ts` works them out): bigger for more
@@ -15,18 +16,16 @@ import { courtSpotProps, HEX_SPOT_TITLE } from "./court-spot";
 export function HexLayer({
   field,
   activeKey,
+  unit = "ft",
 }: {
   field: HexField;
+  /** The unit a card's labels say the reach in. */
+  unit?: DistanceUnit;
   /** The opened court's hovered hexagon; omitted on a card. */
   activeKey?: string | null;
 }) {
   const onCard = activeKey === undefined;
   const { radius, turned } = field;
-  const average = {
-    name: "Average",
-    count: field.total,
-    won: field.totalWon,
-  };
   return (
     <g data-viz-hexagons="" pointerEvents={onCard ? undefined : "none"}>
       {field.cells.map((cell) => {
@@ -37,14 +36,7 @@ export function HexLayer({
             key={cell.key}
             data-viz-hexagon={cell.size}
             className={onCard ? "group/hex" : undefined}
-            {...(onCard
-              ? courtSpotProps({
-                  title: HEX_SPOT_TITLE,
-                  count: cell.count,
-                  won: cell.won,
-                  average,
-                })
-              : {})}
+            {...(onCard ? courtSpotProps(hexSpot(field, cell, unit)) : {})}
           >
             {onCard && (
               <polygon

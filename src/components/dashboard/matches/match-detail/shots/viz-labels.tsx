@@ -45,14 +45,14 @@ export const CHART_LABEL: Record<Chart, string> = {
  * outline rather than a won/lost/miss fill — otherwise a plain circle in
  * `--ink-500` would read as a fourth outcome next to Miss's `--ink-300`.
  *
- * `glyph: "ramp"` is the one heat-chart entry — it carries no
- * meaningful `color`/`label`/`outline` (the render site draws `HexLegend`,
- * not this item's fields), it only exists so `legendItemsFor` stays the single place that
- * decides "what does this (cut, chart) legend show".
+ * `glyph: "ramp"` is the Heat chart's one entry and `"shade"` the Zones
+ * chart's. Neither carries a meaningful `color`/`label`/`outline` (the render
+ * site draws `HexLegend` or `ZoneLegend`); they exist so `legendItemsFor`
+ * stays the single place that decides what a (cut, chart) legend shows.
  */
 export interface LegendItem {
   key: string;
-  glyph: "circle" | "triangle" | "star" | "ramp";
+  glyph: "circle" | "triangle" | "star" | "ramp" | "shade";
   color: string;
   label: string;
   outline?: boolean;
@@ -122,14 +122,18 @@ const RAMP_ITEM: LegendItem = {
   color: "",
   label: "",
 };
+/** The same for Zones. */
+const SHADE_ITEM: LegendItem = {
+  key: "zone-shade",
+  glyph: "shade",
+  color: "",
+  label: "",
+};
 
 /**
- * `chart === "heat"` always reads as the ramp — the cells' own shade IS the
- * chart there, same reasoning `chart === "zones"` already gets below, so it
- * takes priority over any per-cut dot legend. Otherwise `chart === "zones"`
- * reads as the outcome trio — the cells ARE the chart there
- * (`court-art.tsx`'s `showZones` branch skips dots entirely), so no
- * dot-shape legend applies regardless of `cut`. Otherwise (scatter) each cut
+ * Heat and Zones draw no dots, so each is keyed by its own marks whatever the
+ * cut: the hexagons' ramp, the zones' shade. Errors and approaches have no
+ * zones, so nothing to key there. Otherwise (scatter) each cut
  * adds the shape(s) its own dots vary on beyond outcome colour: serve adds
  * Ace (the only shape a serve dot takes), the two return cuts add
  * Forehand/Backhand (every return dot is one or the other). Fix round 4A: a
@@ -147,7 +151,8 @@ const RAMP_ITEM: LegendItem = {
  */
 export function legendItemsFor(cut: Cut, chart: Chart): LegendItem[] {
   if (chart === "heat") return [RAMP_ITEM];
-  if (chart === "zones") return cut === "serve" ? OUTCOME_ITEMS : [];
+  if (chart === "zones")
+    return cut === "errors" || cut === "approaches" ? [] : [SHADE_ITEM];
   if (cut === "rallyPosition" || cut === "approaches") {
     return [WON_ITEM, LOST_ITEM, FOREHAND_ITEM, BACKHAND_ITEM];
   }

@@ -245,6 +245,24 @@ test("Zones with only faults keeps the six empty cells instead of falling back t
     expect(await shade(cell)).toBeCloseTo(UNPLAYED, 6);
 });
 
+test("a tap on a hexagon shows its label in the viewer's unit until the next press", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ hasTouch: true });
+  const page = await context.newPage();
+  await page.goto(`${origin}/?view=shots&cut=serve&chart=heat&metres=1`);
+  const fullscreen = page.getByTestId("fullscreen");
+  const readout = fullscreen.locator("[data-viz-readout]");
+  const hexagon = fullscreen.locator('[data-viz-hexagon="3"]').first();
+  await hexagon.scrollIntoViewIfNeeded();
+  const box = (await hexagon.boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(readout).toContainText("Within 0.9 m");
+  await page.getByRole("heading", { name: "Serve placement" }).tap();
+  await expect(readout).toHaveCount(0);
+  await context.close();
+});
+
 /**
  * Plan §5: every word the lightbox court prints is a name — the six zone
  * names and the two side words — and none of them holds a figure.

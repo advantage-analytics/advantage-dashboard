@@ -4,7 +4,7 @@ import { memo } from "react";
 
 import type { BandRow } from "@/lib/data/viz-bands";
 import { LINE_COLOR, ZONE_WASH } from "./court-art";
-import { courtSpotProps } from "./court-spot";
+import { courtSpotProps, rowTotals } from "./court-spot";
 import {
   VIEWER_COURT,
   viewerBandEdges,
@@ -90,7 +90,21 @@ const BAND_LABEL_X = VIEWER_COURT.doubles.x - BAND_LABEL_GAP;
 /** How far the wash runs past the art on each side: the stage shows apron
  *  beyond the art's own box whenever it is wider than the court, and a wash
  *  that stopped there read as a box drawn on the green. */
-export const BAND_BLEED = 600;
+const BAND_BLEED = 600;
+
+/** Where a band runs across the opened court. A zone (`painted`) is a place on
+ *  the court and stops at the singles lines; a band runs out to the stage. */
+export function bandSpan(painted: boolean): { left: number; width: number } {
+  return painted
+    ? {
+        left: VIEWER_COURT.singlesLeft,
+        width: VIEWER_COURT.singlesRight - VIEWER_COURT.singlesLeft,
+      }
+    : {
+        left: VIEWER_COURT.viewBox.minX - BAND_BLEED,
+        width: VIEWER_COURT.viewBox.w + 2 * BAND_BLEED,
+      };
+}
 
 /** `--font-mono`'s ascent and descent as fractions of the size (rounded
  *  up), and the range line's baseline below the name's, in sizes. */
@@ -224,15 +238,8 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
   if (rows.length !== edges.length - 1) return null;
 
   const maxCount = Math.max(0, ...(statRows ?? []).map((row) => row.count));
-  // A zone is a place on the court, so it is painted inside the singles
-  // lines; a band is a line across it and runs out to the stage's edges.
   const painted = zones && !editing;
-  const left = painted
-    ? VIEWER_COURT.singlesLeft
-    : VIEWER_COURT.viewBox.minX - BAND_BLEED;
-  const width = painted
-    ? VIEWER_COURT.singlesRight - VIEWER_COURT.singlesLeft
-    : VIEWER_COURT.viewBox.w + 2 * BAND_BLEED;
+  const { left, width } = bandSpan(painted);
 
   return (
     <g
@@ -361,11 +368,7 @@ export function CourtBandZones({
 }) {
   const statRows = zones.statRows ?? [];
   const busiest = Math.max(0, ...statRows.map((row) => row.count));
-  const average = {
-    name: "Average",
-    count: statRows.reduce((n, row) => n + row.count, 0),
-    won: statRows.reduce((n, row) => n + row.won, 0),
-  };
+  const average = { name: "Average", ...rowTotals(statRows) };
   return (
     <g
       data-viz-bands={zones.kind}

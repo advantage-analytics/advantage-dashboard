@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
+import type { DistanceUnit } from "@/lib/format/distance";
 import {
   ChartReadout,
   readoutAlign,
@@ -83,6 +84,7 @@ export function WallCard({
   chart = "scatter",
   zones,
   bandZones,
+  unit,
 }: {
   name: string;
   /** A small glyph after the name — a saved view's "shared with team" mark. */
@@ -99,6 +101,8 @@ export function WallCard({
   /** The Zones court's own figures: Serve's, or a banded court's. */
   zones?: VizResult["zoneStats"];
   bandZones?: VizBandZones | null;
+  /** The viewer's distance unit, for a hexagon's label. */
+  unit?: DistanceUnit;
   summary: WallSummary;
   href: string;
   navigateState: VizState;
@@ -157,6 +161,7 @@ export function WallCard({
     chart,
     zones: zones ?? undefined,
     bandZones,
+    unit,
     labels: chart === "zones",
     fill: true,
     card: true,

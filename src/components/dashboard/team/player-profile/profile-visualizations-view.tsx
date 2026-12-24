@@ -693,6 +693,7 @@ function SavedWall({
                     chart: card.chart,
                     zones: card.zones,
                     bandZones: card.bandZones,
+                    unit: card.unit,
                     summary: card.summary,
                     href,
                     state: card.state,
@@ -734,6 +735,7 @@ function SavedWall({
                   chart={card.chart}
                   zones={card.zones}
                   bandZones={card.bandZones}
+                  unit={card.unit}
                   summary={card.summary}
                   href={href}
                   navigateState={card.state}

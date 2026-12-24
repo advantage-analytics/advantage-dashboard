@@ -992,6 +992,8 @@ export function MatchesPageContent({
   // match to count, the strip counts the drafts instead of "0 of 0".
   const listedDraftsNote =
     listedDrafts.length > 0 ? ` · ${draftCount(listedDrafts.length)}` : "";
+  // A player's cut reads "n of m", and the noun agrees with m.
+  const wholeCount = playerCut ? beforePlayer.length : sorted.length;
 
   return (
     <div ref={rootRef} className="flex flex-col gap-[18px]">
@@ -1129,11 +1131,7 @@ export function MatchesPageContent({
                 ? "matches and drafts"
                 : FOOTER_NOUN[lifecycle]
             }
-            whole={`${
-              playerCut
-                ? `${sorted.length} of ${beforePlayer.length}`
-                : sorted.length
-            } ${(playerCut ? beforePlayer : sorted).length === 1 ? "match" : "matches"}${listedDraftsNote}`}
+            whole={`${playerCut ? `${sorted.length} of ` : ""}${wholeCount} ${wholeCount === 1 ? "match" : "matches"}${listedDraftsNote}`}
             onPage={turnTo}
           />
         </div>

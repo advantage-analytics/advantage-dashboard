@@ -2108,6 +2108,8 @@ test.describe("how a card draws its court", () => {
       ["heat", "heat"],
       ["zones", "scatter"],
     ]);
+    // Only a hexagon's label needs the viewer's unit.
+    expect(cards.map((card) => card.unit)).toEqual([BANDS.unit, undefined]);
   });
 });
 

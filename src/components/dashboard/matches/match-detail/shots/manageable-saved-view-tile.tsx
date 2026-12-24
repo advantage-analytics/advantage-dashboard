@@ -14,6 +14,7 @@ import { ManageTileMenu } from "./manage-tile-menu";
 import { RenameViewDialog } from "./rename-view-dialog";
 import { SharedGlyph } from "./saved-views-band";
 import { WallCard } from "./wall-card";
+import type { DistanceUnit } from "@/lib/format/distance";
 import type { Chart, Cut, VizBandZones, VizDot, VizResult } from "./viz-model";
 import type { VizState } from "./viz-url";
 import type { WallSummary } from "./wall-summary";
@@ -29,6 +30,7 @@ export interface SavedViewCardData {
   chart?: Chart;
   zones?: VizResult["zoneStats"];
   bandZones?: VizBandZones | null;
+  unit?: DistanceUnit;
   summary: WallSummary;
   href: string;
   state: VizState;
@@ -147,6 +149,7 @@ export function ManageableSavedViewTile({
           chart={data.chart}
           zones={data.zones}
           bandZones={data.bandZones}
+          unit={data.unit}
           summary={data.summary}
           href={data.href}
           navigateState={data.state}
@@ -171,6 +174,7 @@ export function ManageableSavedViewTile({
         chart={data.chart}
         zones={data.zones}
         bandZones={data.bandZones}
+        unit={data.unit}
         summary={data.summary}
         href={data.href}
         navigateState={data.state}

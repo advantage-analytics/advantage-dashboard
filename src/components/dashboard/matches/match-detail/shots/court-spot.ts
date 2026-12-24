@@ -1,3 +1,5 @@
+import { formatDistance, type DistanceUnit } from "@/lib/format/distance";
+import type { HexCell, HexField } from "./hexagons";
 import { rowReadout, type RowReadout } from "./viz-readout";
 import type { Cut } from "./viz-model";
 
@@ -10,8 +12,30 @@ export interface CourtSpot {
   average: { name: string; count: number; won: number };
 }
 
-/** The title of a hexagon's label: every hexagon reads the same reach. */
-export const HEX_SPOT_TITLE = "Within 3 ft";
+/** A hexagon as a spot, its reach said in the viewer's unit. */
+export function hexSpot(
+  field: HexField,
+  cell: HexCell,
+  unit: DistanceUnit,
+): CourtSpot {
+  return {
+    title: `Within ${formatDistance(unit, 3)}`,
+    count: cell.count,
+    won: cell.won,
+    average: { name: "Average", count: field.total, won: field.totalWon },
+  };
+}
+
+/** A banded court's rows added up: what each of its zones is read against. */
+export function rowTotals(rows: readonly { count: number; won: number }[]): {
+  count: number;
+  won: number;
+} {
+  return {
+    count: rows.reduce((n, row) => n + row.count, 0),
+    won: rows.reduce((n, row) => n + row.won, 0),
+  };
+}
 
 /** A spot's label, in the words a Statistics row uses for the same figures.
  *  Errors have no rate to read, so a spot says its share of them. */
