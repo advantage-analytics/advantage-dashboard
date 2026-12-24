@@ -74,6 +74,8 @@ export function deferred<T>() {
 export function uploadWizardHarness(
   options: {
     team?: boolean;
+    /** The viewer is a parent whose personal matches are this junior's. */
+    juniorName?: string;
     adminFetch?: (
       url: string,
       init: { body: unknown },
@@ -190,7 +192,11 @@ export function uploadWizardHarness(
   };
   const workspace = {
     active,
-    viewer: { id: "user", name: "Riley Player" },
+    viewer: {
+      id: "user",
+      name: "Riley Player",
+      juniorName: options.juniorName ?? null,
+    },
   };
   const roster =
     options.roster ?? DEFAULT_ROSTER_IDS.map((id) => rosterRow(id));

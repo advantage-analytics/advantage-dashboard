@@ -546,6 +546,8 @@ export const getAdminPersonalUploadContext = cache(
               email,
               name,
               firstName: row.first_name?.trim() || null,
+              // The administrator's own junior is nobody here.
+              juniorName: null,
               initials,
               avatarUrl,
             },

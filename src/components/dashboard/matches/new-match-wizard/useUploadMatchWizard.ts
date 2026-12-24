@@ -908,6 +908,11 @@ export interface UseUploadMatchWizardReturn {
      * personal workspace, and for the picker's aria text. Not an option.
      */
     uploaderName: string | null;
+    /**
+     * False on a parent's personal account: `uploaderName` is then the junior
+     * they manage, and nothing beside it says "You".
+     */
+    uploaderIsPlayer: boolean;
     /** The current answer. Null until chosen, which gates Continue. */
     subject: MatchSubject | null;
     /**
@@ -1042,6 +1047,12 @@ export function useUploadMatchWizard({
   // server-side once per request by the dashboard layout, so reading it here
   // costs nothing and cannot disagree with the sidebar's switcher.
   const { active: activeWorkspace, viewer } = useWorkspace();
+  // A parent's personal matches are their junior's. In a team they are
+  // themselves, and a preset names its own athlete.
+  const juniorName =
+    !preset && activeWorkspace.kind === "personal"
+      ? (viewer.juniorName ?? null)
+      : null;
   // No-ad and play-on lets come pre-selected in a college team workspace. Not
   // in the admin console, which has its own scoring control and presets.
   const formatDefaults = isAdminMode
@@ -1322,7 +1333,7 @@ export function useUploadMatchWizard({
   const { id: identityAthleteId, name: identityAthleteName } =
     identityAthleteFor({
       workspace: activeWorkspace,
-      viewer,
+      viewer: juniorName ? { id: viewer.id, name: juniorName } : viewer,
       preset,
       subject: matchSubject,
     });
@@ -2529,10 +2540,9 @@ export function useUploadMatchWizard({
             .eq("id", user.id)
             .single();
           profile = own;
-          fullName = [own?.first_name, own?.last_name]
-            .filter(Boolean)
-            .join(" ")
-            .trim();
+          fullName =
+            juniorName ??
+            [own?.first_name, own?.last_name].filter(Boolean).join(" ").trim();
         }
         if (cancelled) return;
         // Kept regardless of whether the prefill below applies — the
@@ -2589,6 +2599,7 @@ export function useUploadMatchWizard({
     preset,
     draft,
     askWhoPlayed,
+    juniorName,
     seededPlayerName,
     resetFileGeneration,
     initialProvider,
@@ -5434,7 +5445,8 @@ export function useUploadMatchWizard({
       roster: teamRoster,
       loadFailed: rosterLoadFailed,
       reload: reloadRoster,
-      uploaderName,
+      uploaderName: juniorName ?? uploaderName,
+      uploaderIsPlayer: juniorName === null,
       subject: matchSubject,
       scoutingOffered,
       choose: chooseListedSubject,

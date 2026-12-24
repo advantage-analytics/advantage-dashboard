@@ -28,6 +28,8 @@ import {
   EXTRA_HOUR_VALIDITY_MONTHS,
   FREE_MATCH_HOURS,
   VERIFIED_HOUR_PRICE,
+  VERIFY_HOUR_PRICE,
+  VERIFY_MIN_HOURS,
   personalPlan,
   plansHaveBegun,
   usd,
@@ -158,42 +160,42 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       {
         keys: ["space"],
         action: "Play or pause the film",
-        note: "On the Film tab.",
+        note: "On the Video tab.",
       },
       {
         keys: ["←", "→"],
         action: "Previous or next point",
-        note: "On the Film tab.",
+        note: "On the Video tab.",
       },
       {
         keys: ["⇧", "←", "→"],
         action: "Back or forward 5 seconds",
-        note: "On the Film tab.",
+        note: "On the Video tab.",
       },
       {
         keys: ["D"],
         action: "Skip dead time on or off",
-        note: "On the Film tab.",
+        note: "On the Video tab.",
       },
       {
         keys: ["L"],
         action: "Loop this point",
-        note: "On the Film tab.",
+        note: "On the Video tab.",
       },
       {
         keys: ["M"],
         action: "Sound on or off",
-        note: "On the Film tab.",
+        note: "On the Video tab.",
       },
       {
         keys: ["<", ">"],
         action: "Slower or faster",
-        note: "On the Film tab.",
+        note: "On the Video tab.",
       },
       {
         keys: ["S"],
         action: "Show saved points only",
-        note: "On the Film tab.",
+        note: "On the Video tab.",
       },
     ],
   },
@@ -666,8 +668,10 @@ export default function HelpCenterPage() {
                     {personalPlan("free").name}, your first match is free, up to{" "}
                     {FREE_MATCH_HOURS} hours. Extra hours are{" "}
                     {usd(AI_EXTRA_HOUR_PRICE)} each on{" "}
-                    {personalPlan("player").name} and {usd(VERIFIED_HOUR_PRICE)}{" "}
-                    on {personalPlan("player-pro").name}, on{" "}
+                    {personalPlan("free").name} and{" "}
+                    {personalPlan("player").name}, and{" "}
+                    {usd(VERIFIED_HOUR_PRICE)} on{" "}
+                    {personalPlan("player-pro").name}, on{" "}
                     <Link href={PLAN_HREF} className={linkClass}>
                       Settings › Plan
                     </Link>
@@ -808,6 +812,85 @@ export default function HelpCenterPage() {
                 </a>
                 , then try the export again.
               </p>
+            </section>
+
+            {/* ══════════ Checking a match ══════════ */}
+            <section
+              id="checking"
+              className={`flex flex-col gap-[26px] ${sectionScrollMt}`}
+            >
+              <h2 className={topicHeadingClass}>Checking a match</h2>
+              <p className={`${proseClass} max-w-[560px]`}>
+                Advantage Intelligence charts every point, and it can get some
+                wrong. On a match you uploaded to your personal workspace, you
+                can fix them yourself: open the match and press the flag, or
+                choose Check match from its ⋯ menu.
+              </p>
+
+              <div className="flex flex-col gap-2.5">
+                <span className={blockLabelClass}>How it works</span>
+                <p className={proseClass}>
+                  The list shows the points worth a look, each with the video
+                  beside it. Answer the question on a point, or correct who won,
+                  how it ended or where the ball landed. Save progress keeps
+                  your fixes and updates the statistics, and you can carry on
+                  later. Undo takes back the last save. The number to check is
+                  where to start, not a promise that every other point is right.
+                </p>
+              </div>
+
+              <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
+                <span className={blockLabelClass}>
+                  Having a person check it
+                </span>
+                <p className={proseClass}>
+                  {plansHaveBegun() && (
+                    <>
+                      Turn on Verify when you upload, or choose Get this match
+                      verified from its ⋯ menu later. It costs{" "}
+                      {usd(VERIFY_HOUR_PRICE)} an hour of video when your plan,
+                      extra hours or free match covered the analysis, and{" "}
+                      {usd(VERIFIED_HOUR_PRICE)} when nothing has, with a{" "}
+                      {VERIFY_MIN_HOURS}-hour minimum. It&apos;s included on{" "}
+                      {personalPlan("player-pro").name}.{" "}
+                    </>
+                  )}
+                  A match marked Verified by Advantage has had every point
+                  checked by a person, so there is nothing left for you to
+                  check. Team matches can&apos;t be edited this way; flag a
+                  point for us instead.
+                </p>
+              </div>
+            </section>
+
+            {/* ══════════ Playlists ══════════ */}
+            <section
+              id="playlists"
+              className={`flex flex-col gap-[26px] ${sectionScrollMt}`}
+            >
+              <h2 className={topicHeadingClass}>Playlists</h2>
+              <p className={`${proseClass} max-w-[560px]`}>
+                A playlist is a set of points from one match that you can watch
+                back to back, like every break point or the serves you want to
+                work on.
+              </p>
+
+              <div className="flex flex-col gap-2.5">
+                <span className={blockLabelClass}>Making one</span>
+                <p className={proseClass}>
+                  On a match&apos;s Video tab, press Add to playlist on a point,
+                  or filter the points and add them all at once. Your playlists
+                  are listed under Video, where you can rename or delete them.
+                </p>
+              </div>
+
+              <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
+                <span className={blockLabelClass}>On a team</span>
+                <p className={proseClass}>
+                  The owner, coaches and staff make the playlists. Each one
+                  stays hidden from players until you turn on the eye beside it.
+                </p>
+              </div>
             </section>
 
             {/* ══════════ Teams ══════════ */}

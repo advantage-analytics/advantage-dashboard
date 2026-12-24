@@ -201,7 +201,10 @@ export interface DetailsStepContentProps {
   /** Whose match this is — settled on step 1, read back here. */
   subject: {
     name: string;
+    /** The account's own player: their style is saved on the account. */
     isSelf: boolean;
+    /** False when that player is a parent's junior, never named "You". */
+    isViewer?: boolean;
     playerId: string | null;
     userId: string | null;
     /**
@@ -1299,6 +1302,8 @@ function DetailsStepContentImpl({
     };
   }, [inDual, lineProgramKey, lineSlot, lookupScope]);
 
+  // A parent's junior is the account's player but not the person reading this.
+  const isYou = subject.isSelf && subject.isViewer !== false;
   // A roster player's saved style is the record — coach-set on the roster, or
   // the player's own once they have claimed the profile. It wins over their
   // last match, including a last-match guess already on screen because the
@@ -1712,7 +1717,7 @@ function DetailsStepContentImpl({
   );
   const playerFirstName = firstNameOf(subject.name);
   const playerProvenance = provenanceFor(formData.playerStyleSource, {
-    isSelf: subject.isSelf,
+    isSelf: isYou,
     school: null,
     saved: false,
   });
@@ -1941,7 +1946,7 @@ function DetailsStepContentImpl({
             <span className="flex min-w-0 flex-col gap-0.5 sm:pt-1.5">
               <span className="inline-flex items-center gap-2 text-[13px] text-[var(--ink-900)]">
                 <span className="truncate">{subject.name}</span>
-                {!admin && subject.isSelf && <YouPill />}
+                {!admin && isYou && <YouPill />}
               </span>
               {(pickedOnStepOne || playerProvenance) && (
                 <span className="text-micro whitespace-nowrap">
@@ -2019,8 +2024,12 @@ function DetailsStepContentImpl({
                   {savingProfile === "saving"
                     ? "Saving…"
                     : savingProfile === "saved"
-                      ? "Saved to your profile"
-                      : "Save to your profile"}
+                      ? isYou
+                        ? "Saved to your profile"
+                        : "Saved to their profile"
+                      : isYou
+                        ? "Save to your profile"
+                        : "Save to their profile"}
                 </button>
               )}
             {/* The roster twin of the link above, as a checkbox because it
@@ -2442,10 +2451,10 @@ function DetailsStepContentImpl({
           profiles={
             isTeammate
               ? [
-                  { name: subject.name, isSelf: subject.isSelf },
+                  { name: subject.name, isSelf: isYou },
                   { name: formData.opponentName },
                 ]
-              : [{ name: subject.name, isSelf: subject.isSelf }]
+              : [{ name: subject.name, isSelf: isYou }]
           }
         />
       </div>

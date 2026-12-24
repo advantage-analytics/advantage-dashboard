@@ -455,6 +455,7 @@ function IdentityQuestion() {
       <ImportIdentityNotice
         comparison={importIdentity.comparison}
         workspaceKind={workspaceKind}
+        uploaderIsPlayer={whoPlayed.uploaderIsPlayer}
         confirmed={importIdentity.confirmed}
         rejected={importIdentity.rejected}
         onConfirm={importIdentity.confirm}
@@ -615,6 +616,7 @@ export function MatchStep() {
         whoPlayed.subject?.kind !== "roster" &&
         !scouting &&
         !adminOwner,
+      isViewer: whoPlayed.uploaderIsPlayer,
       playerId,
       userId: workspaces.viewer.id,
       rosterStyle: rosterRow ?? null,
@@ -629,6 +631,7 @@ export function MatchStep() {
   }, [
     formData.playerName,
     whoPlayed.uploaderName,
+    whoPlayed.uploaderIsPlayer,
     whoPlayed.subject,
     whoPlayed.roster,
     preset,
