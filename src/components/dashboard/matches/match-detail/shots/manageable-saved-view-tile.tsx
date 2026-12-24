@@ -21,7 +21,8 @@ import type { WallSummary } from "./wall-summary";
 /** What a saved view's wall card is drawn from (`saved-views-band.tsx`). */
 export interface SavedViewCardData {
   subjectName: string;
-  possessive: string;
+  /** The player switch's word for the subject. */
+  playerLabel: string;
   cut: Cut;
   dots: VizDot[];
   summary: WallSummary;
@@ -136,7 +137,7 @@ export function ManageableSavedViewTile({
           name={view.name}
           nameAdornment={adornment}
           playerName={data.subjectName}
-          possessive={data.possessive}
+          playerLabel={data.playerLabel}
           cut={data.cut}
           dots={data.dots}
           summary={data.summary}
@@ -157,7 +158,7 @@ export function ManageableSavedViewTile({
         name={view.name}
         nameAdornment={adornment}
         playerName={data.subjectName}
-        possessive={data.possessive}
+        playerLabel={data.playerLabel}
         cut={data.cut}
         dots={data.dots}
         summary={data.summary}

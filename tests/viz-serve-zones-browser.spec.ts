@@ -150,8 +150,9 @@ test("Serve placement → Zones renders six cells and agrees with scatter, playe
     "Selected player — Deuce wide: 17% of 6 points won",
   );
   await fullscreen.locator('[data-serve-zone-cell="deuce-wide"]').hover();
-  await expect(zoneReadout).toContainText("Selected player — Deuce wide");
-  await expect(zoneReadout).toContainText("17% of 6 points won");
+  await expect(zoneReadout).toContainText("Deuce widePoints won");
+  await expect(zoneReadout).toContainText("Selected player1 of 617%");
+  await expect(zoneReadout).not.toContainText("Click to");
   await fullscreen.locator('[data-serve-zone-cell="deuce-wide"]').click();
   await page.mouse.move(0, 0);
   await expect(zoneReadout).toBeVisible();

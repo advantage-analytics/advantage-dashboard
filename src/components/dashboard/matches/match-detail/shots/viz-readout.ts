@@ -1,4 +1,5 @@
 import type { Cut, StatRow, VizDotMeta } from "./viz-model";
+import type { ReadoutRow } from "../chart-readout";
 import { marksAreShots } from "./cut-kinds";
 import { pointScoreLabel } from "@/lib/ui/score-format";
 import {
@@ -341,19 +342,6 @@ export function buildMarkReadout(
   };
 }
 
-/** A serve zone's readout: the same sentence the zone's `aria-label` reads. */
-export function buildZoneReadout(
-  zone: ZoneKey,
-  stats: ZoneStats,
-  names: ReadoutNames,
-): Readout {
-  return {
-    title: `${names.subject} — ${ZONE_NAME[zone]}`,
-    lines: [`${stats.winPct}% of ${stats.count} points won`],
-    monoLine: -1,
-  };
-}
-
 /** What one of a cut's rows counts, singular and plural. */
 function rowNoun(cut: Cut, count: number): string {
   if (cut === "approaches") return count === 1 ? "approach" : "approaches";
@@ -378,34 +366,134 @@ export function wonFigureLabel(cut: Cut): string {
   return marksAreShots(cut) ? "Shots won" : "Points won";
 }
 
+/** A row, zone or wall segment's readout, drawn by `ChartReadoutBody`. */
+export interface RowReadout {
+  title: string;
+  /** What the details count: "Points won", "Share of errors". */
+  aside: string;
+  rows: ReadoutRow[];
+}
+
+/** One share of a whole, against the average it belongs to. */
+export function rowReadout({
+  title,
+  cut,
+  player,
+  part,
+  whole,
+  pct,
+  share = false,
+  average = null,
+}: {
+  title: string;
+  cut: Cut;
+  /** The player switch's word for whoever the chart is about. */
+  player: string;
+  part: number;
+  whole: number;
+  pct: number | null;
+  /** A share of the group's marks, rather than a rate won. */
+  share?: boolean;
+  average?: { name: string; won: number; count: number } | null;
+}): RowReadout {
+  const rows: ReadoutRow[] = [
+    {
+      // "you" is the swatch, not the side: these charts paint whichever
+      // player they show in the same blue.
+      side: "you",
+      name: player,
+      detail: `${part} of ${whole}`,
+      value: pct === null ? "—" : `${pct}%`,
+    },
+  ];
+  if (average !== null && average.count > 0)
+    rows.push({
+      name: average.name,
+      detail: `${average.won} of ${average.count}`,
+      value: `${Math.round((average.won / average.count) * 100)}%`,
+      muted: true,
+    });
+  return {
+    title,
+    aside: share ? `Share of ${rowNoun(cut, 2)}` : wonFigureLabel(cut),
+    rows,
+  };
+}
+
 /**
- * The hovered or focused row's readout, in the order it reads: what the row
- * counts ("12 of 20 serves won", or on the errors cut's share rows "4 of 12
- * errors"), the group's average when it has one, then what a click does —
- * keep the row's marks, or, on the kept row, let them go. Pure, so
- * `tests/viz-readout.spec.ts` pins the words; `lightbox-stats.tsx` draws them.
+ * The hovered or focused Statistics row's readout: the row's own share, the
+ * average of its group (none on the errors cut's share rows), then what a
+ * click does — keep the row's marks, or, on the kept row, let them go. Pure,
+ * so `tests/viz-readout.spec.ts` pins the words; `lightbox-stats.tsx` draws
+ * them, and `buildZoneReadout` says the same of a zone on the court.
+ *
+ * `group.label` names the average only on Serves, whose two groups are the two
+ * courts ("Ad court average"); elsewhere the label is the split ("Depth").
  */
 export function statRowTooltip(
   row: StatRow,
   cut: Cut,
-  group: { average: number | null; total: number },
+  group: { label: string | null; won: number; count: number },
   pressed: boolean,
-): { title: string; value: string | null; lines: string[]; hint: string } {
-  const lines = row.share
-    ? [`${row.count} of ${group.total} ${rowNoun(cut, group.total)}`]
-    : [`${row.won} of ${row.count} ${rowNoun(cut, row.count)} won`];
-  if (group.average !== null)
-    lines.push(`Average ${group.average}% across the court`);
+  player: string,
+): RowReadout & { hint: string } {
   // A rally cut's marks are shots, several to a point; every other cut's
   // row counts one mark per point.
   const noun = marksAreShots(cut) ? "shot" : "point";
   const kept = row.count === 1 ? `this ${noun}` : `these ${row.count} ${noun}s`;
   return {
-    title: row.label,
-    value: row.winPct === null ? null : `${row.winPct}%`,
-    lines,
+    ...rowReadout({
+      title: row.label,
+      cut,
+      player,
+      part: row.share ? row.count : row.won,
+      whole: row.share ? group.count : row.count,
+      pct: row.winPct,
+      share: row.share,
+      average: row.share
+        ? null
+        : {
+            name:
+              cut === "serve" && group.label
+                ? `${group.label} average`
+                : "Average",
+            won: group.won,
+            count: group.count,
+          },
+    }),
     hint: pressed ? "Click to show all again" : `Click to keep ${kept}`,
   };
+}
+
+/** A serve zone's readout on the court: its Statistics row's, word for word. */
+export function buildZoneReadout(
+  zone: ZoneKey,
+  zones: Record<ZoneKey, ZoneStats>,
+  pressed: boolean,
+  player: string,
+): RowReadout & { hint: string } {
+  const wonIn = (key: ZoneKey) => zones[key].won + zones[key].ace;
+  const side = zone.startsWith("ad-") ? "ad" : "deuce";
+  const court = (Object.keys(zones) as ZoneKey[]).filter((key) =>
+    key.startsWith(`${side}-`),
+  );
+  return statRowTooltip(
+    {
+      key: zone,
+      label: ZONE_NAME[zone],
+      count: zones[zone].count,
+      won: wonIn(zone),
+      winPct: zones[zone].winPct,
+    },
+    "serve",
+    {
+      label: side === "ad" ? "Ad court" : "Deuce court",
+      won: court.reduce((n, key) => n + wonIn(key), 0),
+      count: court.reduce((n, key) => n + zones[key].count, 0),
+    },
+    pressed,
+    player,
+  );
 }
 
 const READOUT_WIDTH = 220;
@@ -420,6 +508,10 @@ const READOUT_MARGIN = 8;
  * flip a little early for a short card and never clips one.
  */
 const READOUT_MAX_HEIGHT = 160;
+/** A serve zone's box: wide enough for "Deuce court average  104 of 210", and
+ *  its fixed four lines (106px) with a little over. */
+export const ZONE_READOUT_W = 260;
+export const ZONE_READOUT_H = 112;
 
 export interface ReadoutPlacement {
   /** The card's horizontal centre, in stage px. */
@@ -443,6 +535,8 @@ export function placeReadout(
   gap: number = READOUT_GAP,
   /** The card's widest — the selected mark's card is 236px. */
   maxWidth: number = READOUT_WIDTH,
+  /** The tallest it can be, which decides when it flips below. */
+  maxHeight: number = READOUT_MAX_HEIGHT,
 ): ReadoutPlacement {
   const width = Math.min(maxWidth, Math.max(0, stage.w - READOUT_MARGIN * 2));
   const left = Math.max(
@@ -453,7 +547,7 @@ export function placeReadout(
     READOUT_MARGIN,
     Math.min(anchor.y, stage.h - READOUT_MARGIN),
   );
-  const below = y - gap - READOUT_MAX_HEIGHT < READOUT_MARGIN;
+  const below = y - gap - maxHeight < READOUT_MARGIN;
   return {
     left,
     top: y + (below ? gap : -gap),

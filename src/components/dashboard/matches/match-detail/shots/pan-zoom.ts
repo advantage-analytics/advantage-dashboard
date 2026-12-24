@@ -32,7 +32,7 @@ export interface Size {
  * the whole-court fit, so the floor sits low enough for "Full court"
  * (`viewerFullCourtTransform`) on a small stage and the ceiling high enough
  * that the half-court 100% still has the old headroom above it — the glide's
- * 150% included on a large screen. The per-stage floor is `minZoomFor`.
+ * 150% included on a large screen. The per-stage floor is `PanLimits.minZ`.
  */
 export const ZOOM_MIN = 0.3;
 export const ZOOM_MAX = 6;
@@ -77,7 +77,9 @@ function clampAxis(
 
 /**
  * Clamp `t.px`/`t.py` (not `t.z`) so the art stays on-stage per `clampAxis`
- * above, independently on each axis.
+ * above, independently on each axis. For the views the court is PUT in — its
+ * framings and a glide, which must be able to centre a mark near the edge. A
+ * hand's own pan and zoom are held tighter, to `PanLimits`.
  */
 export function clampPan(t: PanZoom, art: Size, stage: Size): PanZoom {
   return {
@@ -88,58 +90,122 @@ export function clampPan(t: PanZoom, art: Size, stage: Size): PanZoom {
 }
 
 /**
+ * How far a hand can take the court on one stage: the furthest-out zoom, and
+ * the piece of art (art px) that may be brought into view. Built per frame and
+ * stage by `viewerPanLimits` (`court-geometry.ts`).
+ */
+export interface PanLimits {
+  minZ: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * One axis of a hand's pan or zoom, held inside `[a0, a1]` art px: the stage
+ * never shows past either end, and an axis with less art than stage sits
+ * centred.
+ *
+ * A glide may leave the view past an end (a mark by the sideline is still
+ * centred, `centreOn`). From there the view is never snapped back: what was
+ * already past the end stays allowed, `keep` of it, so the court can only come
+ * back in.
+ */
+function limitAxis(
+  offset: number,
+  z: number,
+  prevOffset: number,
+  prevZ: number,
+  a0: number,
+  a1: number,
+  stageSize: number,
+  keep: number,
+): number {
+  const seen0 = -prevOffset / prevZ;
+  const seen1 = (stageSize - prevOffset) / prevZ;
+  const lo = a0 - Math.max(0, a0 - seen0) * keep;
+  const hi = a1 + Math.max(0, seen1 - a1) * keep;
+  if ((hi - lo) * z <= stageSize) return (stageSize - (hi + lo) * z) / 2;
+  return clamp(offset, stageSize - hi * z, -lo * z);
+}
+
+function limitPan(
+  next: PanZoom,
+  prev: PanZoom,
+  limits: PanLimits,
+  stage: Size,
+): PanZoom {
+  // Zooming out gives back whatever a glide left past the limits, all of it by
+  // the time the court is at its furthest out, so it arrives without a jump.
+  const keep =
+    next.z >= prev.z
+      ? 1
+      : clamp((next.z - limits.minZ) / (prev.z - limits.minZ), 0, 1);
+  return {
+    z: next.z,
+    px: limitAxis(
+      next.px,
+      next.z,
+      prev.px,
+      prev.z,
+      limits.x0,
+      limits.x1,
+      stage.w,
+      keep,
+    ),
+    py: limitAxis(
+      next.py,
+      next.z,
+      prev.py,
+      prev.z,
+      limits.y0,
+      limits.y1,
+      stage.h,
+      keep,
+    ),
+  };
+}
+
+/**
  * Zoom by `factor` (e.g. `WHEEL_STEP` or `1/WHEEL_STEP`) about `anchor`, a
  * point in STAGE coordinates (the cursor, or the stage's centre for
- * keyboard/button zoom). `z` is clamped to `[ZOOM_MIN, ZOOM_MAX]` first;
+ * keyboard/button zoom). `z` is held to `[limits.minZ, ZOOM_MAX]` first;
  * `px`/`py` are then solved so the art point that was under `anchor` before
- * the zoom is still under it after — i.e. `anchor = t.px + artPoint·t.z`
- * both before and after, holding `artPoint` fixed. Finally clamped with
- * `clampPan` so the result never wanders off-stage.
+ * the zoom is still under it after, and finally held inside `limits`.
  */
 export function zoomAbout(
   t: PanZoom,
   factor: number,
   anchor: { x: number; y: number },
-  art: Size,
+  limits: PanLimits,
   stage: Size,
-  /** The floor for THIS stage — `minZoomFor(stage)`. Defaults to the absolute
-   *  `ZOOM_MIN` so callers without a stage-aware floor behave as before. */
-  minZ: number = ZOOM_MIN,
 ): PanZoom {
-  const z = clamp(t.z * factor, Math.max(ZOOM_MIN, minZ), ZOOM_MAX);
+  // A glide can sit further out than the floor (a pair kept whole on a small
+  // stage); zooming out from there must not zoom in.
+  const z = clamp(t.z * factor, Math.min(limits.minZ, t.z), ZOOM_MAX);
   const artX = (anchor.x - t.px) / t.z;
   const artY = (anchor.y - t.py) / t.z;
-  const px = anchor.x - artX * z;
-  const py = anchor.y - artY * z;
-  return clampPan({ z, px, py }, art, stage);
+  return limitPan(
+    { z, px: anchor.x - artX * z, py: anchor.y - artY * z },
+    t,
+    limits,
+    stage,
+  );
 }
 
 /**
  * Pan by `(dx, dy)` stage pixels at the current zoom — a drag delta or
- * `KEY_PAN_PX` arrow-key step — then clamp.
+ * `KEY_PAN_PX` arrow-key step — held inside `limits`.
  */
 export function panBy(
   t: PanZoom,
   dx: number,
   dy: number,
-  art: Size,
+  limits: PanLimits,
   stage: Size,
 ): PanZoom {
-  return clampPan({ z: t.z, px: t.px + dx, py: t.py + dy }, art, stage);
-}
-
-/**
- * How far out the court may be zoomed on THIS stage: a little past the point
- * where the whole court fits (`ZOOM_OUT_SLACK`), never below the absolute
- * `ZOOM_MIN`. The old fixed 55% floor left the court a small island in a
- * large field on a big screen; zooming out exists to see the whole court, and
- * nothing is gained past that.
- */
-export const ZOOM_OUT_SLACK = 0.85;
-export function minZoomFor(art: Size, stage: Size): number {
-  if (stage.w <= 0 || stage.h <= 0) return ZOOM_MIN;
-  const fitZ = Math.min(stage.w / art.w, stage.h / art.h);
-  return clamp(fitZ * ZOOM_OUT_SLACK, ZOOM_MIN, ZOOM_MAX);
+  return limitPan({ z: t.z, px: t.px + dx, py: t.py + dy }, t, limits, stage);
 }
 
 /**

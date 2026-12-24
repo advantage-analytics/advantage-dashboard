@@ -25,6 +25,7 @@
  */
 
 import type { BandRow } from "@/lib/data/viz-bands";
+import { rowReadout, type RowReadout } from "./viz-readout";
 import {
   CONTACT_GROUP_KEY,
   HAND_ASSUMED_NOTE,
@@ -91,8 +92,6 @@ export interface WallSummary {
   /** The key's lead word: Landed / Went / Missed — or the approaches card's
    *  "Won x of n". */
   keyLead: string;
-  /** The readout's noun for one segment: "12 in play", "22 returns". */
-  unit: string;
   /** `true` on the errors card: `pct` is a share, not a win rate. */
   share: boolean;
   /** Empty on an approaches card whose approaches all lack a landing
@@ -181,7 +180,6 @@ export function wallSummaryFor(
   const total = result.count;
   let segments: WallSegment[];
   let keyLead: string;
-  let unit: string;
   let share = false;
   // Rally shots counted where they were struck: a count of shots, never
   // "in" — a shot is struck whether or not it lands in.
@@ -219,7 +217,6 @@ export function wallSummaryFor(
       count: drawnCount,
       total,
       keyLead: `Won ${wonAll} of ${total}`,
-      unit: "approaches",
       share: false,
       segments: noWings ? [] : segments,
       averagePct: pct(drawnWon, drawnCount),
@@ -236,23 +233,19 @@ export function wallSummaryFor(
       return { key, label, count, won, pct: pct(won, count) };
     });
     keyLead = "Landed";
-    unit = "in play";
   } else if (cut === "returnPlacement") {
     segments = inOrder(groupRows(stats, "direction"), DIRECTION_ORDER).map(
       segmentOf,
     );
     keyLead = "Went";
-    unit = "returns";
   } else if (cut === "returnContact") {
     // Where the returner struck it: the contact bands, inside the baseline
     // to furthest behind it, in that order (`contactBandRows`' fixed keys).
     segments = inOrder(groupRows(stats, "depth"), CONTACT_ORDER).map(segmentOf);
     keyLead = "Struck";
-    unit = "returns";
   } else if (cut === "errors") {
     segments = inOrder(groupRows(stats, "miss"), MISS_ORDER).map(segmentOf);
     keyLead = "Missed";
-    unit = "errors";
     share = true;
   } else {
     // rallyPlacement (and any other cut handed in): the Depth group — or,
@@ -269,7 +262,6 @@ export function wallSummaryFor(
           depthRows.map((r) => r.key),
         ).map(segmentOf);
     keyLead = struck ? "Struck" : "Landed";
-    unit = "shots";
   }
 
   const count = segments.reduce((n, s) => n + s.count, 0);
@@ -282,7 +274,6 @@ export function wallSummaryFor(
     count,
     total,
     keyLead,
-    unit,
     share,
     segments,
     averagePct: share ? null : pct(won, count),
@@ -292,35 +283,30 @@ export function wallSummaryFor(
   };
 }
 
-/** The dark readout over one split-bar segment, three lines. */
+/** The dark readout over one split-bar segment: its rate against the card's,
+ *  or its share of every error. No click line: the whole card is one link. */
 export function wallSegmentReadout(
+  cut: Cut,
   summary: WallSummary,
   segment: WallSegment,
-  possessive: string,
-  errorNoun: string,
-): { title: string; line1: string; line2: string | null } {
-  const title = `${segment.label} · ${segment.count} ${summary.unit}`;
-  if (summary.share) {
-    return {
-      title,
-      line1:
-        segment.pct === null
-          ? `None of ${possessive} ${errorNoun}`
-          : `${segment.pct}% of ${possessive} ${errorNoun}`,
-      line2: null,
-    };
-  }
-  return {
-    title,
-    line1:
-      segment.pct === null
-        ? "No points"
-        : `${segment.won} won · ${segment.pct}%`,
-    line2:
-      summary.averagePct === null
-        ? null
-        : `Average ${summary.averagePct}% across all ${summary.count}`,
-  };
+  player: string,
+): RowReadout {
+  return rowReadout({
+    title: segment.label,
+    cut,
+    player,
+    part: summary.share ? segment.count : segment.won,
+    whole: summary.share ? summary.count : segment.count,
+    pct: segment.pct,
+    share: summary.share,
+    average: summary.share
+      ? null
+      : {
+          name: "Average",
+          won: summary.segments.reduce((n, s) => n + s.won, 0),
+          count: summary.count,
+        },
+  });
 }
 
 /**

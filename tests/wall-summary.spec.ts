@@ -262,12 +262,26 @@ test("the segment readout: won and the card's average, or the share of errors", 
   const tiles = buildDefaultTiles(POINTS, SIDES, href, undefined, BANDS);
   const serve = tiles.find((t) => t.key === "you:serve")!.summary!;
   const seg = serve.segments.find((s) => s.count > 0)!;
-  const readout = wallSegmentReadout(serve, seg, "your", "first serves");
-  expect(readout.title).toBe(`${seg.label} · ${seg.count} in play`);
-  expect(readout.line1).toBe(`${seg.won} won · ${seg.pct}%`);
-  expect(readout.line2).toBe(
-    `Average ${serve.averagePct}% across all ${serve.count}`,
-  );
+  const readout = wallSegmentReadout("serve", serve, seg, "You");
+  const wonAll = serve.segments.reduce((n, s) => n + s.won, 0);
+  expect(readout).toEqual({
+    title: seg.label,
+    aside: "Points won",
+    rows: [
+      {
+        side: "you",
+        name: "You",
+        detail: `${seg.won} of ${seg.count}`,
+        value: `${seg.pct}%`,
+      },
+      {
+        name: "Average",
+        detail: `${wonAll} of ${serve.count}`,
+        value: `${serve.averagePct}%`,
+        muted: true,
+      },
+    ],
+  });
   const errors = wallSummaryFor(
     "errors",
     { count: 4 },
@@ -306,11 +320,11 @@ test("the segment readout: won and the card's average, or the share of errors", 
   expect(errors.segments.map((s) => s.key)).toEqual(["net", "wide"]);
   expect(errors.averagePct).toBeNull();
   expect(
-    wallSegmentReadout(errors, errors.segments[0], "their", "unforced errors"),
+    wallSegmentReadout("errors", errors, errors.segments[0], "Rivera"),
   ).toEqual({
-    title: "Net · 3 errors",
-    line1: "75% of their unforced errors",
-    line2: null,
+    title: "Net",
+    aside: "Share of errors",
+    rows: [{ side: "you", name: "Rivera", detail: "3 of 4", value: "75%" }],
   });
 });
 

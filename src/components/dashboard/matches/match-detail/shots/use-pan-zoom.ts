@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -12,15 +13,16 @@ import {
   VIEWER_COURT,
   viewerFullCourtTransform,
   viewerInitialTransform,
+  viewerPanLimits,
   type FrameCut,
 } from "./court-geometry";
 import {
   BUTTON_STEP,
   GLIDE_MS,
+  ZOOM_MAX,
   centreOn,
   glideEase,
   glideFrame,
-  minZoomFor,
   panBy,
   stageCentreArtPoint,
   wheelDeltaPx,
@@ -66,6 +68,9 @@ export interface PanZoomApi {
   /** True from the moment a press passes `DRAG_DEAD_ZONE_PX` until it ends —
    *  NOT from pointer-down, so a click is not a drag. */
   panning: boolean;
+  /** At the end of the zoom range, where another step does nothing. */
+  atMinZoom: boolean;
+  atMaxZoom: boolean;
   zoomIn: () => void;
   zoomOut: () => void;
   /** Back to `viewerInitialTransform(cut, stage)` — the cut's 100% — the `0`
@@ -130,10 +135,17 @@ export function usePanZoom(
    * positioned from the current zoom on every render, so they follow.)
    */
   locked = false,
+  /** Where the court's marks are drawn (viewBox points), so panning reaches
+   *  the furthest. Must be referentially stable. */
+  marks?: readonly { x: number; y: number }[],
 ): PanZoomApi {
   const [stage, setStage] = useState<Size>({ w: 0, h: 0 });
   const [t, setT] = useState<PanZoom>({ z: 1, px: 0, py: 0 });
   const [panning, setPanning] = useState(false);
+  const limits = useMemo(
+    () => viewerPanLimits(cut, stage, marks),
+    [cut, stage, marks],
+  );
 
   /* ── Glide ─────────────────────────────────────────────────────────────── */
 
@@ -230,7 +242,9 @@ export function usePanZoom(
     } else if (at(viewerFullCourtTransform(seeded.stage))) {
       setT(viewerFullCourtTransform(stage));
     } else {
-      setT(centreOn(stageCentreArtPoint(t, seeded.stage), t.z, ART, stage));
+      // A stage that grew has a higher floor: never left further out than it.
+      const z = Math.max(t.z, viewerPanLimits(cut, stage).minZ);
+      setT(centreOn(stageCentreArtPoint(t, seeded.stage), z, ART, stage));
     }
   }, [cut, chartCut, stage, cancelGlide]);
 
@@ -281,11 +295,9 @@ export function usePanZoom(
       if (locked || stage.w === 0 || stage.h === 0) return;
       cancelGlide();
       const centre = { x: stage.w / 2, y: stage.h / 2 };
-      setT((prev) =>
-        zoomAbout(prev, factor, centre, ART, stage, minZoomFor(ART, stage)),
-      );
+      setT((prev) => zoomAbout(prev, factor, centre, limits, stage));
     },
-    [stage, locked, cancelGlide],
+    [limits, stage, locked, cancelGlide],
   );
 
   const zoomIn = useCallback(() => zoomByFactor(BUTTON_STEP), [zoomByFactor]);
@@ -298,7 +310,6 @@ export function usePanZoom(
     const el = stageRef.current;
     if (!el) return;
     if (stage.w === 0 || stage.h === 0) return;
-    const minZ = minZoomFor(ART, stage);
     const anchorOf = (clientX: number, clientY: number) => {
       const rect = el.getBoundingClientRect();
       return { x: clientX - rect.left, y: clientY - rect.top };
@@ -321,14 +332,14 @@ export function usePanZoom(
       if (e.ctrlKey || e.metaKey) {
         const factor = wheelZoomFactor(wheelDeltaPx(e.deltaY, e.deltaMode));
         const anchor = anchorOf(e.clientX, e.clientY);
-        setT((prev) => zoomAbout(prev, factor, anchor, ART, stage, minZ));
+        setT((prev) => zoomAbout(prev, factor, anchor, limits, stage));
         return;
       }
       const dx = wheelDeltaPx(e.deltaX, e.deltaMode);
       const dy = wheelDeltaPx(e.deltaY, e.deltaMode);
       // Shift + a vertical-only wheel is the mouse's horizontal scroll.
       const [panX, panY] = e.shiftKey && dx === 0 ? [dy, 0] : [dx, dy];
-      setT((prev) => panBy(prev, -panX, -panY, ART, stage));
+      setT((prev) => panBy(prev, -panX, -panY, limits, stage));
     };
 
     // Safari never sets `ctrlKey` for a trackpad pinch — it fires its own
@@ -355,7 +366,7 @@ export function usePanZoom(
       const factor = g.scale / lastScale;
       lastScale = g.scale;
       const anchor = anchorOf(g.clientX, g.clientY);
-      setT((prev) => zoomAbout(prev, factor, anchor, ART, stage, minZ));
+      setT((prev) => zoomAbout(prev, factor, anchor, limits, stage));
     };
     el.addEventListener("gesturestart", onGestureStart, { passive: false });
     el.addEventListener("gesturechange", onGestureChange, { passive: false });
@@ -368,7 +379,7 @@ export function usePanZoom(
     // Re-attached whenever the stage resizes, so the handler always clamps
     // against the CURRENT stage — cheaper than a ref read during render,
     // which the React Compiler rules (rightly) reject.
-  }, [stage, stageRef, locked, cancelGlide]);
+  }, [limits, stage, stageRef, locked, cancelGlide]);
 
   /* ── Pan ───────────────────────────────────────────────────────────────── */
 
@@ -376,9 +387,9 @@ export function usePanZoom(
     (dx: number, dy: number) => {
       if (locked || stage.w === 0 || stage.h === 0) return;
       cancelGlide();
-      setT((prev) => panBy(prev, dx, dy, ART, stage));
+      setT((prev) => panBy(prev, dx, dy, limits, stage));
     },
-    [stage, locked, cancelGlide],
+    [limits, stage, locked, cancelGlide],
   );
 
   /**
@@ -453,13 +464,12 @@ export function usePanZoom(
         const dx = next.midX - pinch.midX;
         const dy = next.midY - pinch.midY;
         pinchRef.current = next;
-        const minZ = minZoomFor(ART, stage);
         setT((prev) =>
           panBy(
-            zoomAbout(prev, factor, anchor, ART, stage, minZ),
+            zoomAbout(prev, factor, anchor, limits, stage),
             dx,
             dy,
-            ART,
+            limits,
             stage,
           ),
         );
@@ -481,9 +491,9 @@ export function usePanZoom(
       }
       drag.x = e.clientX;
       drag.y = e.clientY;
-      setT((prev) => panBy(prev, dx, dy, ART, stage));
+      setT((prev) => panBy(prev, dx, dy, limits, stage));
     },
-    [stage, onDragStart, locked, cancelGlide],
+    [limits, stage, onDragStart, locked, cancelGlide],
   );
 
   const onPointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
@@ -517,6 +527,8 @@ export function usePanZoom(
     t,
     stage,
     panning,
+    atMinZoom: t.z <= limits.minZ * 1.001,
+    atMaxZoom: t.z >= ZOOM_MAX * 0.999,
     zoomIn,
     zoomOut,
     fit,
