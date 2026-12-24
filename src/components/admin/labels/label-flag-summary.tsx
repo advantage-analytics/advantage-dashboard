@@ -39,6 +39,7 @@ const ROW_INK: Record<
     count: string;
     pt: string;
     next: string;
+    look: string;
     warn: string;
     note: string;
   }
@@ -49,6 +50,7 @@ const ROW_INK: Record<
     count: "text-white/35",
     pt: "bg-white/[0.06] text-white/70 hover:bg-white/[0.14] hover:text-white",
     next: "bg-[rgba(253,230,138,0.14)] text-[rgb(252,211,77)]",
+    look: "bg-white/[0.14] text-white",
     warn: "text-[rgb(252,211,77)]",
     note: "bg-white/[0.06] text-white/70",
   },
@@ -58,6 +60,7 @@ const ROW_INK: Record<
     count: "text-[var(--ink-400)]",
     pt: "bg-[var(--surface-subtle)] text-[var(--ink-500)] hover:text-[var(--ink-900)]",
     next: "bg-[var(--warning-bg)] text-[var(--warning-text)]",
+    look: "bg-[var(--surface-subtle)] text-[var(--ink-900)]",
     warn: "text-[var(--warning-text)]",
     note: "bg-[var(--surface-subtle)] text-[var(--ink-500)]",
   },
@@ -401,6 +404,7 @@ export function LabelFlagSummary({
               <FlagKindRow
                 key={row.code}
                 row={row}
+                data={data}
                 next={
                   stepFlag(
                     openMarks.filter((f) =>
@@ -442,17 +446,20 @@ function MenuKey({ tone, children }: { tone: RailTone; children: string }) {
 
 /**
  * One review item: its question goes to the item's next point, each number
- * to its own. The next one is drawn in amber; past `POINTS_SHOWN` the rest is
+ * to its own. The next one is drawn in amber, or brighter in the grey list; past `POINTS_SHOWN` the rest is
  * "+N", reached through the words.
  */
 function FlagKindRow({
   row,
   next,
+  data,
   tone,
   onGo,
 }: {
   row: FlagRow;
   next: string | null;
+  /** The grey list: amber is for what to fix. */
+  data: boolean;
   tone: RailTone;
   onGo?: (pointId: string) => void;
 }) {
@@ -491,7 +498,7 @@ function FlagKindRow({
             onClick={() => onGo?.(p.pointId)}
             className={cn(
               "mono tabular grid h-[18px] min-w-[22px] cursor-pointer place-items-center rounded-[5px] px-1 text-[10px] transition-colors duration-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default",
-              p.pointId === next ? ink.next : ink.pt,
+              p.pointId !== next ? ink.pt : data ? ink.look : ink.next,
             )}
           >
             {p.pointNumber}
