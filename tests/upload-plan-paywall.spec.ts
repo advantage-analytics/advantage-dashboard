@@ -275,6 +275,10 @@ test.describe("a failed payment fixed in another tab", () => {
     expect(
       readFileSync("src/lib/services/splitstep/hours-left-server.ts", "utf8"),
     ).toContain("pastDue: peek.pastDue === true,");
+    // The header pill's "1 free match" rides on the same peek.
+    expect(
+      readFileSync("src/lib/services/splitstep/hours-left-server.ts", "utf8"),
+    ).toContain("freeMatchSeconds: peek.freeMatchSeconds");
   });
 });
 

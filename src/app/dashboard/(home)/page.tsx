@@ -22,10 +22,8 @@ import {
   planStandingFor,
   plansApplyTo,
 } from "@/lib/billing/plan-copy";
-import { firstMonthEligible, readPlanBilling } from "@/lib/billing/plan-fields";
+import { readFreeMatchOpen } from "@/lib/data/free-match-server";
 import { utcToday } from "@/lib/data/match-day";
-import { createClient } from "@/lib/supabase/server";
-import { isPaidPlan } from "@/lib/user/plan";
 import type { Workspace } from "@/lib/workspace/types";
 import {
   StartCards,
@@ -185,17 +183,10 @@ async function PlanBanner({
   active: Workspace;
   name: string;
 }) {
-  // The first-month line is only for a beta account that has never
-  // subscribed, so a Free player's card asks; a subscriber's has no such line.
-  const firstMonth = isPaidPlan(active.plan)
-    ? Promise.resolve(false)
-    : createClient()
-        .then((supabase) => readPlanBilling(supabase, active.id))
-        .then((billing) => firstMonthEligible(billing));
-  const [{ analyzed }, used, offerFirstMonth] = await Promise.all([
+  const [{ analyzed }, used, freeMatchOpen] = await Promise.all([
     feed,
     usage,
-    firstMonth,
+    readFreeMatchOpen(active),
   ]);
   return (
     <PlanHomeCard
@@ -207,7 +198,7 @@ async function PlanBanner({
         creditSeconds: used.creditSeconds,
         analyzed,
         today: utcToday(),
-        firstMonthEligible: offerFirstMonth,
+        freeMatchOpen,
       })}
     />
   );

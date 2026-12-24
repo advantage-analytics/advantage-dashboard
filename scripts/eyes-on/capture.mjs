@@ -471,6 +471,7 @@ async function main() {
       try {
         localStorage.setItem("sidebar:pinned", "1");
         localStorage.setItem("adv:beta-welcome-seen", "1");
+        localStorage.setItem("adv:free-match-welcome-seen", "1");
       } catch {
         /* private mode */
       }

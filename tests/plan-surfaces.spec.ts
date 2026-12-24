@@ -309,6 +309,24 @@ test.describe("Home's plan card", () => {
     expect(html).toMatch(/class="@max-\[380px\]:hidden">121 days left/);
   });
 
+  test("Free, free match unused: the card is the match, and opens the wizard", () => {
+    const html = renderHomeCard(
+      homeCardView({
+        standing: standing(FREE),
+        owner: "Jordan Reyes",
+        usedSeconds: 0,
+        capSeconds: 0,
+        analyzed: 4,
+        today: "2027-01-30",
+        freeMatchOpen: true,
+      }),
+    );
+    expect(html).toContain('href="/dashboard/matches/new"');
+    expect(text(html)).toBe(
+      "Upload a match Jordan Reyes · Free 1 free match, up to 2 hours of video No card or plan needed. 20 Ask questions a month 4 matches analyzed",
+    );
+  });
+
   test("Free: the sentence sits under the figure", () => {
     const html = renderHomeCard(
       homeCardView({
@@ -318,11 +336,10 @@ test.describe("Home's plan card", () => {
         capSeconds: 0,
         analyzed: 4,
         today: "2027-01-30",
-        firstMonthEligible: true,
       }),
     );
     expect(text(html)).toBe(
-      "See plans Jordan Reyes · Free 0 hours of match video on the Free plan Choose a plan, buy hours, or have one match verified, to analyze your next match. 20 Ask questions a month 4 matches analyzed",
+      "See plans Jordan Reyes · Free 0 hours of match video on the Free plan For your next match, choose a plan or buy hours as you go. 20 Ask questions a month 4 matches analyzed",
     );
   });
 });
