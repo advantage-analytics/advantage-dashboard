@@ -6,17 +6,25 @@ import {
   FilterTrigger,
   SortTrigger,
 } from "@/components/dashboard/shared/list-toolbar-trigger";
+import { useWorkspace } from "@/components/dashboard/workspace-provider";
+import { isProgramStaff } from "@/lib/workspace/types";
 
 const noop = () => {};
 
 export function MatchesToolbarPending() {
+  // The same pills the loaded list draws: Scouting is program staff's alone.
+  const { active } = useWorkspace();
   return (
     <div
       inert
       aria-hidden="true"
       className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
     >
-      <LifecycleChips active="all" onSelect={noop} />
+      <LifecycleChips
+        active="all"
+        onSelect={noop}
+        showScouting={isProgramStaff(active)}
+      />
       <div className="flex items-center gap-2">
         <FilterTrigger />
         <SortTrigger>Newest first</SortTrigger>

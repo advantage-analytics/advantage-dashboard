@@ -2,20 +2,21 @@
  * Start (or reopen) a hand-labelling session for one Advantage Intelligence
  * job.
  *
- * The transcript is rebuilt from the job's stored results file with CURRENT
- * derivation code — never read from `points`/`shots`, which may have been
- * written by an older version — and the session pins both the file
- * (`results_object_key`) and the code (`DERIVATION_VERSION`) it was seeded
- * from, so a later comparison can be reproduced exactly.
+ * The transcript is the one CURRENT derivation code builds from the job's
+ * stored results file, taken from `label_transcript_cache` when it was built
+ * from these same inputs (transcript-cache.ts). It is never read from
+ * `points`/`shots`, which may have been written by an older version. The
+ * session pins both the file (`results_object_key`) and the code
+ * (`DERIVATION_VERSION`) it was seeded from, so a later comparison can be
+ * reproduced exactly.
  *
- * Writes go to `label_sessions`, `label_points` and `label_shots` and nowhere
- * else. `processing_jobs`, `matches` and the results bucket are only read.
+ * Writes go to `label_sessions`, `label_points`, `label_shots` and that cache,
+ * and nowhere else. `processing_jobs`, `matches` and the results bucket are only read.
  */
 
 import type { AdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isUuid } from "@/lib/admin/validation";
 import { parseMatchScore, readBestOf } from "@/lib/data/labels-server";
-import { buildTranscriptForJob } from "@/lib/services/splitstep/persist-transcript";
 import {
   DERIVATION_VERSION,
   type RawSplitStepStroke,
@@ -30,6 +31,7 @@ import { NO_SESSION } from "./label-actor";
 import { buildLabelSeed } from "./seed";
 import { applyProposedCut } from "./seed-proposal";
 import { matchTiebreakSet } from "./set-scores";
+import { readSeedSource } from "./transcript-cache";
 
 const LOG = "[labels:seed]";
 
@@ -59,41 +61,34 @@ export async function seedLabelSessionForJob(params: {
   try {
     // Checked before the download: reopening is the common case, and it
     // should not cost a results-file fetch and a full re-derive.
-    const open = await findOpenSession(supabase, jobId);
-    if ("error" in open) return open;
-    if (open.sessionId) return { sessionId: open.sessionId, existing: true };
-
+    //
     // A job already published is opened, never seeded again. A fresh seed
     // beside it would hold the match's one open session, so Send back on the
     // published one is refused, and publishing the seed would replace the
     // labeller's work with the vendor's. Relabelling a published match is
     // the console's Reopen.
-    const published = await findPublishedSession(supabase, jobId);
+    const [open, published] = await Promise.all([
+      findOpenSession(supabase, jobId),
+      findPublishedSession(supabase, jobId),
+    ]);
+    if ("error" in open) return open;
+    if (open.sessionId) return { sessionId: open.sessionId, existing: true };
     if ("error" in published) return published;
     if (published.sessionId) {
       return { sessionId: published.sessionId, existing: true };
     }
 
-    const { transcript, reason, job, raw, match, correctedAdScoring } =
-      await buildTranscriptForJob({
-        supabase,
-        jobId,
-      });
-    if (!job) return { error: reason ?? "Job not found." };
-    if (!transcript || !transcript.ok) {
-      return {
-        error: `Transcript could not be built: ${reason ?? "unknown reason"}`,
-      };
+    const source = await readSeedSource(supabase, jobId);
+    if (!source.ok) {
+      return { error: `Transcript could not be built: ${source.reason}` };
     }
-    if (!job.results_object_key || !Array.isArray(raw)) {
-      return { error: "Job has no readable results file." };
-    }
+    const { transcript, raw, job, match, correctedAdScoring } = source;
 
     // The entered score and format travel with the transcript's own match
     // read: a deciding set entered as 1–0 seeds as a match tiebreak.
-    const bestOf = readBestOf(match?.format);
+    const bestOf = readBestOf(match.format);
     const vendorCut = buildLabelSeed(transcript, raw as RawSplitStepStroke[], {
-      score: match?.score ?? null,
+      score: match.score ?? null,
       bestOf,
     });
     // The games as the score-constrained segmenter cuts them, where it found
@@ -101,7 +96,7 @@ export async function seedLabelSessionForJob(params: {
     const seed = applyProposedCut(
       vendorCut.points,
       transcript,
-      matchTiebreakSet(parseMatchScore(match?.score ?? null), bestOf),
+      matchTiebreakSet(parseMatchScore(match.score ?? null), bestOf),
     );
 
     const { data: session, error: sessionError } = await supabase
@@ -138,7 +133,10 @@ export async function seedLabelSessionForJob(params: {
       };
     }
 
-    const written = await writeSeedRows(supabase, session.id, seed);
+    const [written] = await Promise.all([
+      writeSeedRows(supabase, session.id, seed),
+      source.cached,
+    ]);
     if (written.error) {
       await supabase.from("label_sessions").delete().eq("id", session.id);
       return { error: written.error };
@@ -264,14 +262,17 @@ export async function writeSeedRows(
     }
   }
 
-  for (const batch of chunks(shotRows)) {
-    const { error } = await supabase.from("label_shots").insert(batch);
-    if (error) {
-      return {
-        error: `Could not write label shots: ${error.message}`,
-        shots: 0,
-      };
-    }
+  // Side by side: every batch is waited for, so none lands after a failure
+  // has made the caller delete the session.
+  const results = await Promise.all(
+    chunks(shotRows).map((batch) => supabase.from("label_shots").insert(batch)),
+  );
+  const failed = results.find((result) => result.error);
+  if (failed?.error) {
+    return {
+      error: `Could not write label shots: ${failed.error.message}`,
+      shots: 0,
+    };
   }
 
   return { error: null, shots: shotRows.length };

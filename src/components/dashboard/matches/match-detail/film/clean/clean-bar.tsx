@@ -82,17 +82,20 @@ export function CleanBar({
           <span className="truncate">Undoing…</span>
         ) : !cleaning && saved && onUndo ? (
           <span className="inline-flex min-w-0 items-center gap-2">
-            <span
-              data-clean-saved=""
-              className="inline-flex min-w-0 items-center gap-[7px]"
-            >
-              <Check
-                className="size-3.5 shrink-0 text-[var(--success)]"
-                strokeWidth={2.2}
-                aria-hidden="true"
-              />
-              <span className="truncate">{SAVED_WORDS}</span>
-            </span>
+            {/* The question takes the line: both do not fit beside the button. */}
+            {!sure && (
+              <span
+                data-clean-saved=""
+                className="inline-flex min-w-0 items-center gap-[7px]"
+              >
+                <Check
+                  className="size-3.5 shrink-0 text-[var(--success)]"
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                />
+                <span className="truncate">{SAVED_WORDS}</span>
+              </span>
+            )}
             <button
               type="button"
               data-clean-undo={sure ? "sure" : ""}

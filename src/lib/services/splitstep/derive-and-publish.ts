@@ -350,11 +350,19 @@ export async function deriveAndPublish(params: {
     // the count's own imports can never stop a publish; it never throws.
     let budget: ReturnType<typeof setTimeout> | undefined;
     try {
-      const { recountToCheck } = await import("@/lib/services/labels/to-check");
+      const [{ recountToCheck }, { prepareTranscripts }] = await Promise.all([
+        import("@/lib/services/labels/to-check"),
+        import("@/lib/services/labels/transcript-cache"),
+      ]);
       // It reads every point and the results file: capped, so a slow read
       // costs the number and never the rest of this publish.
       await Promise.race([
-        recountToCheck(supabase, matchId),
+        // Beside it, what a labeller's claim of this match will read, so the
+        // claim does not have to build it.
+        Promise.all([
+          recountToCheck(supabase, matchId),
+          addedToTodo ? prepareTranscripts(supabase, [jobId]) : null,
+        ]),
         new Promise((resolve) => {
           budget = setTimeout(resolve, TO_CHECK_BUDGET_MS);
         }),

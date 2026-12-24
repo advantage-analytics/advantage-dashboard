@@ -203,7 +203,7 @@ master-detail split is retired; its detail is the peek drawer below.
    pills stay independent of the panel — a filter cut is not a lifecycle
    bucket. The count reads against the full list ("4 of 59").
 7. **Status pills are a view switcher, not a filter.** A fixed 3–4 set (All ·
-   New · In progress · Estimates), 26px, hairline border, **no counts, no
+   New · Team · Scouting on Matches), 26px, hairline border, **no counts, no
    dots**; active = `--border-medium` + surface-subtle + ink-900. Counts live
    in the title slot's summary line ("6 players · 2 invites pending"), never
    on a pill. The chip ban covers chips that accumulate from user choices;
@@ -211,6 +211,12 @@ master-detail split is retired; its detail is the peek drawer below.
    **segmented set switcher**: 22px segments labeled by the set score itself,
    selected = surface-muted, unselected at 42% opacity; scope readout left,
    "Whole match" reset right, both only while filtered.
+   On Matches, **New is what was uploaded in the last 7 days, latest first**,
+   not what is unread (the row's blue dot says that, and the subline counts it
+   as "7 unread"). While upload order is on, the Date column is headed
+   Uploaded and says how long ago ("24m ago", "5h ago", "3d ago"). Team and Scouting are program
+   staff's; players and personal accounts have All · New · In progress
+   (2026-12-23).
 8. **Table page states.** Day zero on a **personal** list page is the same
    composition as personal Home's (Personal Home Recipes → Day zero): the
    offer, centred, over the page's own shape at 0.32 and `inert` — the
@@ -264,7 +270,7 @@ master-detail split is retired; its detail is the peek drawer below.
    resting one — the resting frame keeps showing its in-flight and estimate
    rows regardless of what's filtered. A draft row follows the same rule on
    Matches (2026-10-30): it stays under a search that its opponent, player or
-   event answers, and leaves under a facet or a New / In progress view, which it
+   event answers, and leaves under a facet or any view but All, which it
    cannot answer. The strip and the footer count matches and state the listed
    drafts beside the count ("3 of 18 · 1 draft"), so the figures add up to the
    rows on screen. A workspace with drafts and no matches draws this same list
@@ -288,14 +294,21 @@ master-detail split is retired; its detail is the peek drawer below.
    sanctioned combination. _(Erratum: an earlier v3 DataTable spec called for
    hairlines between every row — 8a's site-wide lock above supersedes that for
    every dense result list.)_
-   **One scroll, no pages** (Matches, 2026-12-22, design owner's pick). The
-   rows are already in the browser, so "Older matches" / "Newer matches"
-   links only swapped ten rows under a scroll that had not moved. The column
-   names stay under the dashboard header while the rows pass, with a hairline
-   across the card only while held; the footer is the count alone
-   ("59 matches"). A sticky header needs a card that is not a scroll box, so
-   the sideways scroll applies only below the table's minimum width
-   (`LIST_CARD_OVERFLOW`).
+   **Pages of ten** (Matches, 2026-12-23, design owner's pick; reverses the
+   one-scroll list of 2026-12-22). `ListPager`
+   (`shared/list-pager.tsx`): the range left in micro type ("1–10 of 59
+   matches"), numbered 28px pages right, the current one on
+   `--surface-subtle`. Ten rows so title, table and page numbers fit a laptop
+   window together: turning a page needs no scroll, which is what the older
+   "Older matches" links got wrong. Drafts count toward the ten; a short last
+   page holds its height so the numbers stay under the pointer; any change of
+   view, filter or sort starts at page 1; the page is in the URL (`?page=`).
+   One page draws the count alone. The column names still stay under the
+   dashboard header on a window too short for ten rows, with a hairline across
+   the card only while held; at rest that white band takes the card's top
+   radius, or it paints over the corners. A sticky header needs a card that is
+   not a scroll box, so the sideways scroll applies only below the table's
+   minimum width (`LIST_CARD_OVERFLOW`).
 10. **A table-level action lives INSIDE a column, never beside the
     headings.** As a flex sibling in the header row it takes a column's worth
     of the row and pushes every heading off the cells beneath it — the

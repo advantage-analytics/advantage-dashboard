@@ -2,8 +2,8 @@
  * Going back from a report returns to the row it was opened from.
  *
  * The dashboard scrolls a pane inside the page, which the browser does not
- * restore by itself, and the Matches list has no pages to come back to. The
- * position is kept on the list's own history entry, so only Back (or Forward)
+ * restore by itself. Which page of the list it was is in the URL (`?page=`);
+ * the position is kept on the list's own history entry, so only Back (or Forward)
  * finds it: a fresh visit from the menu still starts at the top.
  */
 const KEY = "matchesListScroll";
@@ -41,4 +41,9 @@ export function restoreListScroll(from: HTMLElement): void {
   window.history.replaceState(rest, "");
   // Instant: the pane scrolls smoothly by default, and this is not a journey.
   scrollPane(from)?.scrollTo({ top, behavior: "instant" });
+}
+
+/** A new page of rows is read from its top. */
+export function scrollListToTop(from: HTMLElement): void {
+  scrollPane(from)?.scrollTo({ top: 0, behavior: "instant" });
 }

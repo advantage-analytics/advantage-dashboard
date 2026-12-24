@@ -234,6 +234,7 @@ test.describe("Add to To do", () => {
   });
 
   test("inserts only what is still on offer, as the admin", async () => {
+    const prepared: string[][] = [];
     const { db, calls } = fakeDb();
     const readSource = async () =>
       source({
@@ -242,9 +243,13 @@ test.describe("Add to To do", () => {
       });
     const result = await addToLabelTodo(
       [id(1), id(2), id(1)],
-      deps(ADMIN, db, { readSource }),
+      deps(ADMIN, db, {
+        readSource,
+        prepare: (_db, jobIds) => void prepared.push(jobIds),
+      }),
     );
     expect(result).toEqual({ ok: true, added: 1 });
+    expect(prepared).toEqual([[id(1)]]);
     expect(calls).toEqual([
       {
         op: "upsert",

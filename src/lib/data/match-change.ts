@@ -1,5 +1,5 @@
 import { isAnalysisReady } from "@/lib/data/match-analysis";
-import { matchDayTime } from "@/lib/data/match-day";
+import { compareMatchDays, matchDayTime } from "@/lib/data/match-day";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { isScoutingMatch } from "@/lib/matches/match-type";
 
@@ -104,6 +104,49 @@ export function compareByLastChange(
 }
 
 const HOUR = 3_600_000;
+
+/** How long an upload counts as new, for the Matches list's New view. */
+export const NEW_UPLOAD_DAYS = 7;
+
+type UploadFacts = Pick<DisplayMatch, "analysis" | "addedAt">;
+
+/**
+ * When the match's video was uploaded, else when the match was added (a
+ * SwingVision import has no job). Null when neither was recorded.
+ */
+export function uploadedAt(match: UploadFacts): number | null {
+  return time(match.analysis?.uploadedAt) ?? time(match.addedAt);
+}
+
+export function isNewUpload(match: UploadFacts, now: number): boolean {
+  const at = uploadedAt(match);
+  return at !== null && now - at < NEW_UPLOAD_DAYS * 24 * HOUR;
+}
+
+/** Latest upload first; matches with no upload date last, newest played first. */
+export function compareByUpload(
+  a: UploadFacts & Pick<DisplayMatch, "date">,
+  b: UploadFacts & Pick<DisplayMatch, "date">,
+): number {
+  const [x, y] = [uploadedAt(a), uploadedAt(b)];
+  if (x === null && y === null) return compareMatchDays(b.date, a.date);
+  if (x === null) return 1;
+  if (y === null) return -1;
+  return y - x;
+}
+
+/**
+ * The Uploaded column's words: "Just now", "24m ago", "5h ago", "3d ago", then
+ * the day. It stands alone in its cell, so it reads as a phrase; `sinceLabel`
+ * follows a word that already says what happened.
+ */
+export function uploadedLabel(at: number, now: number = Date.now()): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const since = sinceLabel(at, now);
+  return /^\d+[hd]$/.test(since) ? `${since} ago` : since;
+}
 
 /** "now", "2h", "3d", then the day ("Dec 12", "Dec 12, 2025"). */
 export function sinceLabel(at: number, now: number = Date.now()): string {

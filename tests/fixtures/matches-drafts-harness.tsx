@@ -23,6 +23,9 @@ import type { DraftRowData } from "@/components/dashboard/matches/draft-row";
  * `?empty=1` drops them and the drafts, for the title row's subtitle.
  * `?draftsOnly=1` drops the matches and keeps two standalone drafts (`d-new`,
  * `d-other`): a workspace whose first match is still in flight.
+ * `?uploaded=1` gives both an upload date, `m-plain` (played first) the later
+ * one, both inside New's window; `?many=N` adds N older matches, every third
+ * one scouting film, to turn pages over.
  * Everything else on the URL (`?q=`, `?lifecycle=`) reaches the page through
  * the navigation mock's `useSearchParams()`, as it would from Next.
  */
@@ -119,9 +122,32 @@ if (params.get("queued") === "1") {
   }
 }
 
+if (params.get("uploaded") === "1") {
+  for (const [uploaded, hoursAgo] of [
+    [scored, 30],
+    [plain, 2],
+  ] as const) {
+    uploaded.analysis = {
+      status: "completed",
+      jobId: `job-${uploaded.id}`,
+      providerId: "splitstep",
+      uploadedAt: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+    };
+  }
+}
+
+const older = Array.from(
+  { length: Number(params.get("many")) || 0 },
+  (_, i) => ({
+    ...match(`m-old-${i}`, `Older ${i}`, "2026-08-01", "player1"),
+    ...(i % 3 === 0 ? { scouting: true as const } : {}),
+  }),
+);
+
 const isEmpty = params.get("empty") === "1";
 const isDraftsOnly = params.get("draftsOnly") === "1";
-const MATCHES: DisplayMatch[] = isEmpty || isDraftsOnly ? [] : [scored, plain];
+const MATCHES: DisplayMatch[] =
+  isEmpty || isDraftsOnly ? [] : [scored, plain, ...older];
 
 function draft(
   id: string,
