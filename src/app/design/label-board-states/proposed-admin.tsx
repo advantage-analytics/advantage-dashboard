@@ -181,7 +181,7 @@ function PersonPill({
           aria-haspopup="menu"
           aria-expanded={open}
           className={cn(
-            "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-medium)] text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)]",
+            "relative inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-medium)] text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)]",
             person
               ? "bg-[var(--surface-subtle)] pr-2.5 pl-[3px]"
               : "bg-[var(--surface-card)] px-2.5",
@@ -258,11 +258,34 @@ const personOf = (row: StateRow) =>
     : null;
 
 /** The same shape as Assign, in the same corner of the card. */
+/**
+ * A card that opens something: all of it is the button, and all of it lifts.
+ * A card that lifts always opens; one that does nothing stays flat.
+ */
+export const RAISE =
+  "group relative transition-[transform,box-shadow] duration-200 ease-out hover:z-10 hover:shadow-[var(--shadow-card-emphasis)] motion-safe:hover:-translate-y-0.5 motion-safe:active:translate-y-0 motion-safe:active:duration-75";
+/** Its match is open beside the board, so it stays lifted. */
+export const RAISED =
+  "z-10 shadow-[var(--shadow-card-emphasis)] motion-safe:-translate-y-0.5";
+
+/** The button that covers a card. What else can be pressed sits above it. */
+export function OpenCard({ label, busy }: { label: string; busy?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-busy={busy}
+      disabled={busy}
+      className="absolute inset-0 cursor-pointer rounded-[var(--radius-element)] disabled:cursor-default"
+    />
+  );
+}
+
 const PILL_ACTION =
-  "inline-flex h-7 shrink-0 items-center rounded-full border border-[var(--border-medium)] bg-[var(--surface-card)] px-3 text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)] hover:bg-[var(--surface-subtle)]";
+  "relative inline-flex h-7 shrink-0 cursor-pointer items-center rounded-full border border-[var(--border-medium)] bg-[var(--surface-card)] px-3 text-[12px] font-medium whitespace-nowrap text-[var(--ink-900)] hover:bg-[var(--surface-subtle)]";
 
 const QUIET_ACTION =
-  "shrink-0 whitespace-nowrap text-[12px] font-medium text-[var(--ink-700)] hover:text-[var(--ink-900)]";
+  "relative shrink-0 cursor-pointer whitespace-nowrap text-[12px] font-medium text-[var(--ink-700)] hover:text-[var(--ink-900)]";
 
 export function AdminCard({
   row,
@@ -270,6 +293,7 @@ export function AdminCard({
   opening = false,
   justChecked = false,
   assigning = false,
+  selected = false,
 }: {
   row: StateRow;
   /** Draw the hover state: the ⋯ that holds Remove from To do. */
@@ -280,6 +304,8 @@ export function AdminCard({
   justChecked?: boolean;
   /** Draw the Assign menu open. */
   assigning?: boolean;
+  /** Its match is open beside the board. */
+  selected?: boolean;
 }) {
   const lane = laneOf(row);
   const { state, detail } = stateOf(row);
@@ -304,7 +330,18 @@ export function AdminCard({
     );
   }
   return (
-    <div className="group flex flex-col rounded-[var(--radius-element)] bg-[var(--surface-card)] pb-2.5">
+    <div
+      data-raise=""
+      className={cn(
+        "flex flex-col rounded-[var(--radius-element)] bg-[var(--surface-card)] pb-2.5",
+        RAISE,
+        (selected || hovered) && RAISED,
+      )}
+    >
+      <OpenCard
+        label={`Open ${row.player1Name} vs ${row.player2Name}`}
+        busy={opening}
+      />
       <div className="flex flex-col px-3">
         <span className={cn(ROW_GRID, "h-[40px] w-full")}>
           <Hours seconds={row.videoSeconds} />
@@ -339,7 +376,7 @@ export function AdminCard({
             </span>
           ) : (
             <ChevronRight
-              className="size-[13px] shrink-0 text-[var(--ink-300)]"
+              className="size-[13px] shrink-0 text-[var(--ink-300)] transition-colors duration-200 group-hover:text-[var(--ink-700)]"
               strokeWidth={1.5}
               aria-hidden="true"
             />
@@ -375,7 +412,7 @@ export function AdminCard({
             <button
               type="button"
               aria-label="More"
-              className="flex size-7 items-center justify-center rounded-[var(--radius-button)] bg-[var(--surface-subtle)] text-[var(--ink-700)]"
+              className="relative flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-button)] bg-[var(--surface-subtle)] text-[var(--ink-700)]"
             >
               <MoreHorizontal
                 className="size-3.5"
@@ -449,7 +486,7 @@ export function ProposedAdminLanes({
                   key={row.jobId}
                   row={swap[row.jobId] ?? row}
                   assigning={row.jobId === assigning}
-                  hovered={row.jobId === open}
+                  selected={row.jobId === open}
                 />
               ))}
             </div>

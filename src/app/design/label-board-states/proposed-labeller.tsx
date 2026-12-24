@@ -18,7 +18,7 @@ import { agoText } from "@/lib/services/labels/queue";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { MINE, NOW, TODO, labellerBoard, type MineRow } from "./fixture";
-import { Bar, leftText } from "./proposed-admin";
+import { Bar, leftText, OpenCard, RAISE, RAISED } from "./proposed-admin";
 
 /** The proposed labeller board. No row names a player, program or match. */
 
@@ -67,7 +67,8 @@ export function MineCard({
 }) {
   const { state, detail, button } = mineWords(row);
   return (
-    <article className={CARD}>
+    <article data-raise="" className={cn(CARD, RAISE, panel && RAISED)}>
+      <OpenCard label="Open your match" />
       <div className={cn(ROW_GRID, "h-[44px]")}>
         <Hours seconds={row.videoSeconds} />
         <UrgencyMark level={row.urgency} />
@@ -95,7 +96,7 @@ export function MineCard({
       {panel ? null : (
         <Link
           href="#"
-          className={cn(advButton("primary", "md"), "w-full gap-1")}
+          className={cn(advButton("primary", "md"), "relative w-full gap-1")}
         >
           {button}
           <ChevronRight
@@ -135,9 +136,19 @@ function OtherRow({ row }: { row: MineRow }) {
 }
 
 /** The viewer's own published match: what became of it, and a way to see it. */
-export function MinePublished({ row }: { row: MineRow }) {
+export function MinePublished({
+  row,
+  selected = false,
+}: {
+  row: MineRow;
+  selected?: boolean;
+}) {
   return (
-    <Link href="#" className={cn(ROW_GRID, ROW, "h-[44px]")}>
+    <Link
+      href="#"
+      data-raise=""
+      className={cn(ROW_GRID, ROW, "h-[44px]", RAISE, selected && RAISED)}
+    >
       <Hours seconds={row.videoSeconds} />
       <UrgencyMark level={row.urgency} />
       <span className="truncate text-right text-[12px] text-[var(--ink-600)] tabular-nums">
@@ -147,7 +158,7 @@ export function MinePublished({ row }: { row: MineRow }) {
       </span>
       <span className="flex w-[34px] justify-end">
         <ChevronRight
-          className="size-[13px] text-[var(--ink-300)]"
+          className="size-[13px] text-[var(--ink-300)] transition-colors duration-200 group-hover:text-[var(--ink-700)]"
           strokeWidth={1.5}
           aria-hidden="true"
         />
@@ -298,8 +309,12 @@ export function ProposedLabeller({
             count={laneCount([...published, ...theirs])}
           >
             <div className="flex flex-col gap-1">
-              {published.map((row) => (
-                <MinePublished key={row.sessionId} row={row} />
+              {published.map((row, i) => (
+                <MinePublished
+                  key={row.sessionId}
+                  row={row}
+                  selected={panel && !held && i === 0}
+                />
               ))}
               {theirs.map((row, i) => (
                 <OtherRow key={i} row={row} />
