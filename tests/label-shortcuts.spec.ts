@@ -158,8 +158,8 @@ test.describe("the shortcut sheet", () => {
     // Shorter than the sheet (a 900px laptop), the list scrolls inside the
     // panel: a clipping column, the list the one part that grows and scrolls.
     expect(DIALOG).toContain('maxHeight: "calc(100dvh - 64px)"');
-    expect(DIALOG).toMatch(/className="flex flex-col gap-0 overflow-hidden/);
-    expect(DIALOG).toMatch(/grid min-h-0 flex-1 [^"]*overflow-y-auto/);
+    expect(DIALOG).toMatch(/"flex flex-col gap-0 overflow-hidden/);
+    expect(DIALOG).toMatch(/"min-h-0 flex-1 overflow-y-auto"/);
     expect(DIALOG).toContain("Keyboard shortcuts");
     // An icon button: a label, a dark tooltip naming the key.
     expect(RAIL).toContain('aria-label="Keyboard shortcuts"');

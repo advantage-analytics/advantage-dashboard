@@ -465,7 +465,10 @@ export function useCleanTools({
             aria-label="Keyboard shortcuts"
             className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[var(--radius-cell)] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
           >
-            <HintKey>?</HintKey>
+            <span className="inline-flex gap-0.5">
+              <HintKey>⌘</HintKey>
+              <HintKey>/</HintKey>
+            </span>
             Keys
           </button>
         </span>
