@@ -33,13 +33,8 @@ import {
   type PointHint,
   pointHints,
 } from "@/components/admin/labels/label-black-mark";
+import { RAIL_PRESS } from "@/components/admin/labels/label-black-parts";
 import {
-  AcceptKeyChip,
-  RAIL_PRESS,
-  REFUSE_KEY,
-} from "@/components/admin/labels/label-black-parts";
-import {
-  BlackEndedSuggestion,
   settleWellOnArrival,
   settleWellOnReach,
   shotResultMenu,
@@ -170,6 +165,7 @@ import {
 import { withAirLanding } from "./clean-label-points";
 import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
 import { asksAboutAd, NO_AD_KEY } from "./clean-scoring";
+import { askedWords, CleanQuestion } from "./clean-question";
 import { CleanScoringStrip } from "./clean-scoring-strip";
 import type { CleanSession } from "./use-clean-session";
 
@@ -312,6 +308,30 @@ export function useCleanTools({
     () => unreadScores(rows, session.source),
     [rows, session.source],
   );
+  // The question a point opens on, as its row asks it: "Second serve?" rather
+  // than the group it belongs to.
+  const shotQuestion = useCallback(
+    (pointId: string): string | null => {
+      const row = rowById.get(pointId);
+      if (!row) return null;
+      const hint = acceptedHint(
+        cleanHints(row, marks, names, {
+          onPatchPoint: session.patchPoint,
+          onPatchShot: session.patchShot,
+          onEndPointAt: session.endPointAt,
+          calls: session.calls,
+          onCallShot: session.callShot,
+          onSettlePoint: session.settlePoint,
+          onAnswerLastShot,
+          operations,
+        }),
+        row,
+        null,
+      );
+      return hint?.label ?? null;
+    },
+    [rowById, marks, names, session, onAnswerLastShot, operations],
+  );
   // A point's flag: its first open question, or the score stop's words.
   const flags = useMemo(() => {
     const out = new Map<string, string>();
@@ -325,10 +345,14 @@ export function useCleanTools({
       )
         continue;
       const words = "items" in stop ? stop.items[0]?.question : stop.label;
-      if (words) out.set(stop.pointId, words);
+      if (words)
+        out.set(
+          stop.pointId,
+          askedWords(shotQuestion(stop.pointId) ?? words, names),
+        );
     }
     return out;
-  }, [guide, unread]);
+  }, [guide, unread, names, shotQuestion]);
 
   // A game won early: its leftovers' question, in the game's header.
   const { onShiftGameOverflow } = operations;
@@ -679,7 +703,7 @@ export function useCleanTools({
           const name = names[short.side];
           const other = names[short.side === "p1" ? "p2" : "p1"];
           return ask(
-            `Did ${name} win this?`,
+            `Did ${name} win this game?`,
             short.by === 1
               ? `The set is one game short for ${name}. Every game adds up, so one of ${other}’s games is really ${name}’s. Watch this one to see who won it.`
               : `The set is ${short.by} games short for ${name}. Every game adds up, so ${short.by} of ${other}’s games are really ${name}’s. Watch this one to see who won it.`,
@@ -1047,7 +1071,7 @@ function SessionMenu({
 
 /** Over the first game whose score was not read: once for all its points. */
 function UnreadScoreNotice({ set, whole, left }: UnreadScore) {
-  const where = whole ? `set ${set}` : `part of set ${set}`;
+  const where = whole ? `Set ${set}` : `part of Set ${set}`;
   return (
     <ChromeTooltip
       label={`We couldn’t read the score in ${where}`}
@@ -1066,9 +1090,7 @@ function UnreadScoreNotice({ set, whole, left }: UnreadScore) {
         </span>
         <span className="min-w-0 truncate">
           Score not read in {where}.{" "}
-          {left === 1
-            ? "1 winner is an estimate."
-            : `${whole ? "These " : ""}${left} winners are estimates.`}
+          {left === 1 ? "Check 1 winner." : `Check these ${left} winners.`}
         </span>
       </p>
     </ChromeTooltip>
@@ -2042,43 +2064,6 @@ type CleanHintEdit = Required<
   onAnswerLastShot: CleanAnswer;
 };
 
-/** The yes of a question whose console answer names its write instead. */
-const YES: Partial<Record<string, string>> = {
-  second_serve_as_first: "Yes, second serve",
-  first_serve_after_let: "Yes, first serve",
-  // "Service winner by Hong?" has named the ending already: saying it again
-  // in the answer cut both of them short.
-  ending_stale: "Yes",
-};
-
-/**
- * A hint as the room asks it: its question alone, which fits 420px; and a
- * yes-or-no question is answered in kind ("Yes, out", "No"), so Y reads as
- * the yes it is.
- */
-export function asQuestion(hint: PointHint): PointHint & { asks: boolean } {
-  const end = hint.label.indexOf("?");
-  if (end === -1) return { ...hint, asks: false };
-  const yes = YES[hint.code];
-  const actions = hint.actions.map((action) =>
-    yes && !action.label.startsWith("Yes")
-      ? { ...action, label: yes }
-      : {
-          ...action,
-          // "Yes, make it a net" is "Yes, net" at this width.
-          label: action.label.replace(/^Yes, make it (?:a )?/, "Yes, "),
-        },
-  );
-  return {
-    ...hint,
-    label: hint.label.slice(0, end + 1),
-    actions,
-    asks:
-      hint.code === VOLLEY_CODE ||
-      actions.some((action) => action.label.startsWith("Yes")),
-  };
-}
-
 /* ── The open point's shots ────────────────────────────────────────────── */
 
 const SHOT_GRID =
@@ -2184,12 +2169,10 @@ function OpenPoint({
   const shotIds = new Set(shots.map((s) => s.id));
   const hintRows = (shotId: string | null) =>
     hints
-      .filter(
-        (h) =>
-          h !== volley &&
-          (shotId === null
-            ? !h.afterShotId || !shotIds.has(h.afterShotId)
-            : h.afterShotId === shotId),
+      .filter((h) =>
+        shotId === null
+          ? !h.afterShotId || !shotIds.has(h.afterShotId)
+          : h.afterShotId === shotId,
       )
       .map((hint) => (
         <div
@@ -2203,12 +2186,19 @@ function OpenPoint({
           }
         >
           <div>
-            <BlackEndedSuggestion
-              hint={asQuestion(hint)}
-              point={point}
-              edit={edit}
+            <CleanQuestion
+              hint={hint}
+              names={names}
               accepted={hint === accepted}
-              asks={asQuestion(hint).asks}
+              answerKeys={
+                hint === accepted &&
+                (hint !== volley || volleyKeysOn(hint, pickedShotId))
+              }
+              onRefuse={
+                hint.dismissKey
+                  ? () => session.dismissSuggestion(point.id, hint.dismissKey!)
+                  : undefined
+              }
             />
           </div>
         </div>
@@ -2245,7 +2235,8 @@ function OpenPoint({
           const picked = !leaving && shot.id === pickedShotId;
           const lit =
             !leaving && pickedShotId === null && shot.id === playingShotId;
-          const asked = !leaving && volley?.afterShotId === shot.id;
+          const questioned =
+            !leaving && hints.some((h) => h.afterShotId === shot.id);
           // Reset shot is R and Undo: the tray keeps to the two that matter.
           const actions = shotTrayActions({
             shot,
@@ -2289,13 +2280,7 @@ function OpenPoint({
             <Fold key={shot.id} open={!leaving} arrives={arrived} passes>
               {/* The row and its tray on one wash, which travels between
                   shots; the tray's own paint gives way to it. */}
-              <div
-                className={cn(
-                  "relative isolate [&_[data-shot-tray]]:bg-transparent",
-                  // The shot and its question are one block.
-                  asked && !picked && "bg-white/[0.06]",
-                )}
-              >
+              <div className="relative isolate [&_[data-shot-tray]]:bg-transparent">
                 {picked ? <ShotWash lastRef={washRef} /> : null}
                 <CleanShotRow
                   shot={shot}
@@ -2306,97 +2291,19 @@ function OpenPoint({
                   order={item.order}
                   picked={picked}
                   lit={lit}
-                  asked={asked}
                   onSelect={onSelectShot}
                 />
-                {asked && volley ? (
-                  <VolleyAnswers
-                    hint={volley}
-                    accepted={volley === accepted}
-                    keysOn={volleyKeysOn(volley, pickedShotId)}
-                    onRefuse={() =>
-                      session.dismissSuggestion(point.id, volley.dismissKey!)
-                    }
-                  />
-                ) : null}
+                {questioned ? hintRows(shot.id) : null}
                 <Fold open={picked && actions.length > 0}>
                   <CleanShotTray number={number} actions={actions} />
                 </Fold>
               </div>
-              {hintRows(shot.id)}
+              {questioned ? null : hintRows(shot.id)}
             </Fold>
           );
         })}
         {hintRows(null)}
       </div>
-    </div>
-  );
-}
-
-/**
- * "Volley?" under its shot: what the stroke becomes, in the stroke's own size
- * and weight, and "Not a volley" on the right, under the call. The word in
- * question is the shot's stroke, in amber (`asked`).
- */
-function VolleyAnswers({
-  hint,
-  accepted,
-  keysOn,
-  onRefuse,
-}: {
-  hint: PointHint;
-  /** The question the keys are on: N is its "Not a volley". */
-  accepted: boolean;
-  keysOn: boolean;
-  onRefuse: () => void;
-}) {
-  const answer = (
-    label: string,
-    letter: string,
-    keyed: boolean,
-    run: () => void,
-    className: string,
-  ) => (
-    <button
-      key={letter}
-      type="button"
-      data-volley-answer={letter}
-      onClick={(event) => {
-        event.stopPropagation();
-        run();
-      }}
-      className={cn(
-        "inline-flex h-7 shrink-0 cursor-pointer items-center rounded-[var(--radius-button)] px-2 text-[11px] leading-none font-medium whitespace-nowrap hover:bg-white/[0.12] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-        className,
-        RAIL_PRESS,
-      )}
-    >
-      {label}
-      {/* Holds its place where the key is another shot's, so nothing moves. */}
-      <span aria-hidden="true" className={cn(!keyed && "invisible")}>
-        <AcceptKeyChip letter={letter} />
-      </span>
-    </button>
-  );
-  return (
-    <div
-      role="group"
-      aria-label={`${hint.label} ${hint.detail}`}
-      data-point-hint={hint.code}
-      className="flex h-[34px] items-center gap-1 pr-1.5 pb-1 pl-[26px]"
-    >
-      {hint.actions
-        .toSorted((a, b) => b.label.localeCompare(a.label))
-        .map((a) =>
-          answer(a.label, a.shortcut!, accepted && keysOn, a.run, "text-white"),
-        )}
-      {answer(
-        "Not a volley",
-        REFUSE_KEY,
-        accepted,
-        onRefuse,
-        "ml-auto text-white/70",
-      )}
     </div>
   );
 }
@@ -2467,7 +2374,6 @@ function CleanShotRow({
   order,
   picked,
   lit,
-  asked,
   onSelect,
 }: {
   shot: LabelShot;
@@ -2481,8 +2387,6 @@ function CleanShotRow({
   picked: boolean;
   /** The film is on this shot, and none is picked. */
   lit: boolean;
-  /** Its stroke is what the open question is about. */
-  asked: boolean;
   onSelect: (shotId: string) => void;
 }) {
   const { session, names, hands, ballEnds, permissions } = useCleanList();
@@ -2570,7 +2474,6 @@ function CleanShotRow({
         {...cell}
         name="stroke"
         strong
-        asked={asked}
         text={shot.stroke ? STROKE_LABEL[shot.stroke] : null}
         value={shot.stroke}
         options={may("stroke") ? STROKE_OPTIONS : null}
@@ -2651,7 +2554,6 @@ function ValueMenu({
   picked,
   lit,
   strong = false,
-  asked = false,
   missed = false,
   end = false,
   onReach,
@@ -2665,8 +2567,6 @@ function ValueMenu({
   picked: boolean;
   lit: boolean;
   strong?: boolean;
-  /** An open question is about this value: it is in the flag's amber. */
-  asked?: boolean;
   missed?: boolean;
   /** The call: on the row's right edge, under the tick. */
   end?: boolean;
@@ -2676,13 +2576,11 @@ function ValueMenu({
   const [open, setOpen] = useState(false);
   const ink = missed
     ? "text-[color-mix(in_oklab,var(--danger)_70%,white)]"
-    : asked
-      ? "text-[var(--rail-amber)]"
-      : picked || (lit && strong)
-        ? "text-white"
-        : strong
-          ? "text-white/[0.72]"
-          : "text-white/50";
+    : picked || (lit && strong)
+      ? "text-white"
+      : strong
+        ? "text-white/[0.72]"
+        : "text-white/50";
   const words = (
     <span className="min-w-0 truncate">
       {text !== null ? (

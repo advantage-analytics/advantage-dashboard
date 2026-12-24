@@ -35,11 +35,12 @@ import {
   tiebreakRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import { GAME_RIGHT_KEY } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
-import {
-  asQuestion,
-  cleanHints,
-} from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
+import { cleanHints } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { roomMarks } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
+import {
+  answersOf,
+  askedWords,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-question";
 import { structureMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { gameMoves } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { pointResultLabel } from "@/components/dashboard/matches/match-detail/match-filters/model";
@@ -951,7 +952,7 @@ test.describe("Check match: game won, asked on the bands (variant D)", () => {
     );
     const g1 = q.get(gameKey({ setNumber: 1, gameNumber: 1 }));
     const g2 = q.get(gameKey({ setNumber: 1, gameNumber: 2 }));
-    expect(g2?.text).toBe("This game may start a point earlier");
+    expect(g2?.text).toBe("Starts a point earlier?");
     for (const text of [g1?.text, g1?.title, g2?.text, g2?.title]) {
       expect(text).not.toMatch(/[Pp]oints? \d/);
     }
@@ -1663,13 +1664,11 @@ test.describe("Check match: a shot that may have ended the point", () => {
       } as unknown as Parameters<typeof cleanHints>[3],
     ).find((h) => h.code === "shot_after_point_end");
     if (!hint) return null;
-    const q = asQuestion(hint);
-    q.actions[0].run();
+    hint.actions[0].run();
     return {
-      label: q.label,
-      yes: q.actions.map((a) => a.label),
-      detail: q.detail,
-      asks: q.asks,
+      label: askedWords(hint.label, { p1: "Lee", p2: "Kim" }),
+      yes: answersOf(hint).map((a) => a.words),
+      detail: hint.detail,
       ended,
     };
   };
@@ -1678,10 +1677,9 @@ test.describe("Check match: a shot that may have ended the point", () => {
     const rows = rally(["First Serve", "Backhand", "Forehand", "Backhand"], 2);
     expect(ask(rows)).toEqual({
       label: "Was this shot out?",
-      yes: ["Yes, out"],
+      yes: ["Yes, end point"],
       detail:
         "It looks out, but another shot follows. Yes ends the point here and removes it.",
-      asks: true,
       ended: [["e", "e2"]],
     });
   });
@@ -1693,11 +1691,10 @@ test.describe("Check match: a shot that may have ended the point", () => {
       { result: "out", result_called: true },
     );
     expect(ask(rows)).toMatchObject({
-      label: "Remove the 4 shots after this?",
-      yes: ["Yes, remove 4"],
+      label: "Remove the next 4 shots?",
+      yes: ["Yes"],
       detail:
         "You called this out, so the point is over, but 4 more shots follow.",
-      asks: true,
     });
   });
 
@@ -1713,8 +1710,7 @@ test.describe("Check match: a shot that may have ended the point", () => {
     const asked = ask(rows);
     expect(asked).toMatchObject({
       label: "New point at the next serve?",
-      yes: ["Yes, new point"],
-      asks: true,
+      yes: ["Yes"],
     });
     expect(asked!.detail).toContain("You called this in the net");
   });

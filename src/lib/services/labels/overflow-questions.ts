@@ -101,9 +101,7 @@ export function overflowBandQuestions(
           adSide: `${capitalize(theirs)} was served from the ad side, so it belongs to ${gameName}: one of ${gameName}’s winners is wrong.`,
           tooMany: `By these winners, ${gameName} is won before ${theirs}. Usually one of them is wrong; if they are all right, ${theirs} ${n === 1 ? "starts" : "start"} ${nextName}.`,
           startsHere:
-            n === 1
-              ? "This game may start a point earlier"
-              : `This game may start ${n} points earlier`,
+            n === 1 ? "Starts a point earlier?" : `Starts ${n} points earlier?`,
           move: `By these winners, ${gameName} is won before ${theirs}. Move ${n === 1 ? "that point" : "those points"} into ${nextName}.`,
         };
     out.set(key, {
@@ -131,7 +129,17 @@ export function overflowBandQuestions(
     out.set(gameKey(next), {
       text: say.startsHere,
       title: say.move,
-      actions: [{ kind: "move", label: "Move it here", fromPointId: first.id }],
+      actions: [
+        {
+          kind: "move",
+          label: numbered
+            ? "Move it here"
+            : n === 1
+              ? "Yes, move it"
+              : "Yes, move them",
+          fromPointId: first.id,
+        },
+      ],
     });
   }
   return out;

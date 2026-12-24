@@ -14,7 +14,10 @@ import {
   serveSideByOrder,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
 import { SAVED_WORDS } from "@/components/dashboard/matches/match-detail/film/clean/clean-bar";
-import { asQuestion } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
+import {
+  answersOf,
+  askedWords,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-question";
 import { switchRest } from "@/components/dashboard/matches/match-detail/film/use-point-switch";
 import {
   cleanFlagStops,
@@ -464,46 +467,44 @@ test.describe("Check match: in the room", () => {
 });
 
 test.describe("the checks' questions", () => {
-  const run = () => {};
-  const hint = (code: string, label: string, ...actions: string[]) =>
-    asQuestion({
-      code,
+  const names = { p1: "Lee", p2: "Kim" };
+  const answers = (label: string, ...actions: string[]) =>
+    answersOf({
+      code: "second_serve_as_first",
       label,
       detail: "",
-      actions: actions.map((a) => ({ label: a, run })),
-    } as Parameters<typeof asQuestion>[0]);
+      actions: actions.map((a) => ({ label: a, run: () => {} })),
+    } as Parameters<typeof answersOf>[0]).map((a) => [a.words, a.letter]);
 
-  test("a yes-or-no question is answered in kind", () => {
-    const ended = hint(
-      "second_serve_as_first",
-      "Second serve? The first was out",
-      "Make it a second serve",
-    );
-    expect(ended.label).toBe("Second serve?");
-    expect(ended.actions.map((a) => a.label)).toEqual(["Yes, second serve"]);
-    expect(ended.asks).toBe(true);
+  test("asked in one short line, the evidence left to the hover", () => {
+    for (const [was, now] of [
+      ["Second serve? The first was out", "Second serve?"],
+      ["Was the last ball out?", "Last ball out?"],
+      ["Serve after a serve in play", "New point at this serve?"],
+      ["Remove the 4 shots after this?", "Remove the next 4 shots?"],
+      ["Did Lee miss this?", "Kim’s point?"],
+      ["Service winner by Lee?", "Service winner by Lee?"],
+    ]) {
+      expect(askedWords(was, names)).toBe(now);
+    }
   });
 
-  test("an ending the question names is not named again in its answer", () => {
-    const ending = hint(
-      "ending_stale",
-      "Service winner by Stephenson?",
-      "Make it a service winner",
-    );
-    expect(ending.label).toBe("Service winner by Stephenson?");
-    expect(ending.actions.map((a) => a.label)).toEqual(["Yes"]);
-    // Asked, so its answers keep their room and the other one is "No".
-    expect(ending.asks).toBe(true);
+  test("answered yes, and with what it does where the point ends", () => {
+    expect(answers("Second serve?", "Make it a second serve")).toEqual([
+      ["Yes", "Y"],
+    ]);
+    expect(answers("Was this shot out?", "End point here")).toEqual([
+      ["Yes, end point", "Y"],
+    ]);
   });
 
-  test("a statement keeps its own words", () => {
-    const two = hint(
-      "serve_after_serve_in",
-      "Serve after a serve in play",
-      "Split here",
-    );
-    expect(two.actions[0].label).toBe("Split here");
-    expect(two.asks).toBe(false);
+  test("only In has a key: O and N are Overhead and No", () => {
+    const three = answers("Was Lee’s last shot in?", "It was in", "Out", "Net");
+    expect(three).toEqual([
+      ["In", "Y"],
+      ["Out", undefined],
+      ["Net", undefined],
+    ]);
   });
 });
 

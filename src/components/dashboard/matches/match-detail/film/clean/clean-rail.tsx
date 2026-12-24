@@ -64,7 +64,6 @@ import { CleanCheckStrip } from "./clean-check-strip";
 import { CleanCompareStrip, useStartCompare } from "./clean-compare-strip";
 import type { PointListTools } from "../point-list";
 import {
-  asQuestion,
   cleanHints,
   CleanListContext,
   useCleanTools,
@@ -498,7 +497,7 @@ export function CleanRail({
           picked,
         );
         if (refuses) {
-          if (!hint?.dismissKey || !asQuestion(hint).asks) return;
+          if (!hint?.dismissKey) return;
           take();
           s.dismissSuggestion(point.id, hint.dismissKey);
           return;

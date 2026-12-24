@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { answersOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-question";
 import {
   checkQuestion,
   endingCheck,
@@ -17,7 +18,6 @@ import {
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import {
-  asQuestion,
   cleanHints,
   volleyKeyAction,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
@@ -331,7 +331,10 @@ test("the open point asks it, and its answers are the two volleys", () => {
     (h) => h.label === VOLLEY_QUESTION,
   )!;
   expect(hint).toMatchObject({ afterShotId: "v3", dismissKey: "volley:v3" });
-  expect(asQuestion(hint).asks).toBe(true);
+  expect(answersOf(hint).map((a) => [a.words, a.letter])).toEqual([
+    ["Forehand", "F"],
+    ["Backhand", "B"],
+  ]);
   expect(hint.actions.map((a) => a.label)).toEqual([
     "Forehand volley",
     "Backhand volley",
