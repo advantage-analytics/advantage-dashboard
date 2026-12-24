@@ -469,7 +469,7 @@ test.describe("the counts add up to the rows on screen", () => {
 
   for (const [label, query] of [
     ["a facet", "?result=Won"],
-    ["the New view", "?lifecycle=new"],
+    ["the New view", "?lifecycle=new&uploaded=1"],
     ["the In progress view", "?lifecycle=in-progress&queued=1"],
   ]) {
     test(`${label} leaves the drafts out`, async ({ page }) => {
@@ -479,6 +479,67 @@ test.describe("the counts add up to the rows on screen", () => {
       await expect(footer(page)).not.toContainText("draft");
     });
   }
+
+  test("New lists recent uploads, latest first, by when they arrived", async ({
+    page,
+  }) => {
+    await openCut(page, "?lifecycle=new&uploaded=1&many=4");
+    await expect(listedRows(page)).toHaveCount(2);
+    await expect(listedRows(page).first()).toHaveId("match-row-m-plain");
+    await expect(tableCard(page).getByRole("columnheader").first()).toHaveText(
+      "Uploaded",
+    );
+    await expect(row(page, "m-plain")).toContainText("2h");
+    await expect(
+      page.getByRole("button", { name: "Latest upload" }),
+    ).toHaveCount(1);
+
+    // Leaving New goes back to the day played.
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(tableCard(page).getByRole("columnheader").first()).toHaveText(
+      "Date",
+    );
+    await expect(
+      page.getByRole("button", { name: "Newest first" }),
+    ).toHaveCount(1);
+  });
+
+  test("Team and Scouting split the program's list", async ({ page }) => {
+    await openCut(page, "?scope=team&many=6");
+    await page.getByRole("button", { name: "Team", exact: true }).click();
+    await expect(footer(page)).toHaveText("6 matches");
+    await page.getByRole("button", { name: "Scouting", exact: true }).click();
+    await expect(footer(page)).toHaveText("2 matches");
+  });
+
+  test("ten rows a page, drafts counted, and a new cut starts at page 1", async ({
+    page,
+  }) => {
+    // 2 + 20 matches and one draft: 23 rows.
+    await openCut(page, "?many=20&page=3");
+    await expect(listedRows(page)).toHaveCount(3);
+    await expect(footer(page)).toContainText("21–23 of 23 matches and drafts");
+    await expect(
+      page.getByRole("button", { name: "Next page" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    await page.getByRole("button", { name: "Page 2", exact: true }).click();
+    await expect(listedRows(page)).toHaveCount(10);
+    await expect(row(page, "d-new")).toHaveCount(0);
+    await page.getByRole("button", { name: "Previous page" }).click();
+    await expect(listedRows(page)).toHaveCount(10);
+    await expect(row(page, "d-new")).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Page 3", exact: true }).click();
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(footer(page)).toContainText("1–10 of 23");
+  });
+
+  test("a page past the end shows the last one", async ({ page }) => {
+    await openCut(page, "?many=20&page=99");
+    await expect(footer(page)).toContainText("21–23 of 23");
+  });
 
   test("clearing the cut brings the draft back", async ({ page }) => {
     await openCut(page, "?q=Riley");
@@ -551,7 +612,9 @@ test.describe("a workspace with drafts and no matches keeps the list", () => {
   }) => {
     await openCut(page, "?draftsOnly=1&lifecycle=new");
     await expect(listedRows(page)).toHaveCount(0);
-    await expect(tableCard(page).getByText("No new matches")).toHaveCount(1);
+    await expect(
+      tableCard(page).getByText("No uploads in the last 7 days"),
+    ).toHaveCount(1);
     await tableCard(page)
       .getByRole("button", { name: "Show all matches" })
       .click();

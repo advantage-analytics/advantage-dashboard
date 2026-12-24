@@ -1,8 +1,11 @@
+import { transformDbMatch } from "@/lib/data/matches-list-types";
 import { expect, test } from "@playwright/test";
 import {
   compareByLastChange,
   lastChange as lastChangeIn,
   sinceLabel,
+  uploadedAt,
+  uploadedLabel,
 } from "@/lib/data/match-change";
 
 /** The Matches list's "Recently updated": what counts, and in what order. */
@@ -115,4 +118,52 @@ test("the row's age: now, hours, days, then the day itself", () => {
     "Dec 12",
     "Nov 17, 2025",
   ]);
+});
+
+test("the Uploaded column: minutes, hours, days, then the day itself", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  const ago = (minutes: number) => uploadedLabel(now - minutes * 60_000, now);
+  const DAY = 24 * 60;
+  expect([0.5, 24, 5 * 60, 3 * DAY, 10 * DAY, 400 * DAY].map(ago)).toEqual([
+    "Just now",
+    "24m ago",
+    "5h ago",
+    "3d ago",
+    "Dec 12",
+    "Nov 17, 2025",
+  ]);
+});
+
+test("an import with no job takes the day it was added; a job's upload wins", () => {
+  const addedAt = "2026-12-20T12:00:00Z";
+  const imported = { status: "imported", providerId: null } as const;
+  expect(uploadedAt({ analysis: imported, addedAt })).toBe(Date.parse(addedAt));
+  expect(uploadedAt({ analysis: imported })).toBeNull();
+  const uploaded = "2026-12-01T12:00:00Z";
+  expect(
+    uploadedAt({ analysis: { ...imported, uploadedAt: uploaded }, addedAt }),
+  ).toBe(Date.parse(uploaded));
+});
+
+test("an import carries its added date to the list; a hand score does not", () => {
+  const row = {
+    id: "m",
+    player1_id: null,
+    player1_name: "A",
+    player2_name: "B",
+    tournament_name: null,
+    date: "2026-12-19T00:00:00Z",
+    score: { player1: [6], player2: [3] },
+    result: null,
+    match_type: null,
+    scouting: false,
+    court_type: null,
+    verified: null,
+    duration: null,
+    added_at: "2026-12-20T12:00:00Z",
+  } as Parameters<typeof transformDbMatch>[0];
+  const added = (source_provider: string | null) =>
+    transformDbMatch({ ...row, source_provider }, "me")?.addedAt;
+  expect(added("swing-vision")).toBe("2026-12-20T12:00:00Z");
+  expect(added(null)).toBeUndefined();
 });

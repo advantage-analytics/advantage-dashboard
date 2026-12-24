@@ -38,6 +38,8 @@ export interface DbMatch {
   cleaned_at?: string | null;
   duration: number | null;
   source_provider?: string | null;
+  /** When the row was created; null for a match older than the column. */
+  added_at?: string | null;
   /** Seat two's id — an auth uid or a `program_players.id`, like `player1_id`. */
   player2_id?: string | null;
 }
@@ -99,6 +101,11 @@ export interface DisplayMatch {
   matchContext?: string;
   duration?: string;
   sourceProvider?: string;
+  /**
+   * When an analysed or imported match was added, for one with no video job (a
+   * SwingVision import). Left out for a hand score: nothing was uploaded.
+   */
+  addedAt?: string;
   /**
    * `id` is `matches.player1_id` — an auth uid or a `program_players.id`
    * (both spaces live in that column), so compare it against both.
@@ -185,6 +192,7 @@ export function transformDbMatch(
     matchContext: matchContextCaption(row.result),
     duration: formatMatchDuration(row.duration),
     sourceProvider: row.source_provider ?? undefined,
+    addedAt: (row.source_provider && row.added_at) || undefined,
     player1: { name: row.player1_name, id: row.player1_id },
     player2: { name: row.player2_name, id: row.player2_id ?? null },
     score: {

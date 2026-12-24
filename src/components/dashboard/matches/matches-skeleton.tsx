@@ -118,8 +118,8 @@ export function MatchesSkeleton({
         ))}
       </div>
 
-      {/* Footer skeleton — the count, at the micro line's 15px. */}
-      <div aria-hidden="true" className="flex h-[15px] items-center">
+      {/* Footer skeleton — the count, at the pager's 28px (`ListPager`). */}
+      <div aria-hidden="true" className="flex h-7 items-center">
         <PendingBar className="h-2.5 w-14" />
       </div>
     </PendingRegion>

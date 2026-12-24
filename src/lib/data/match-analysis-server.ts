@@ -316,6 +316,8 @@ export async function loadMatchAnalysis(
       // would be invented — better a bare status word than a fake bar.
       uploadPercent,
       startedAt: row.created_at,
+      // Newest first, so the last row is the match's first upload.
+      uploadedAt: allRows[allRows.length - 1]?.created_at,
       // Both only exist so a stalled submission can be retried — see
       // `isSubmitStalled`. `updatedAt` and not `createdAt`, because a job sits
       // at `uploaded` from the moment the transfer finishes, and created_at is
