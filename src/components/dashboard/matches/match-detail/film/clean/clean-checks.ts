@@ -75,7 +75,9 @@ function beyond(shot: LabelShot): number | null {
 type EndedPoint = Pick<LabelPoint, "shots" | "ending" | "winner">;
 
 /** The stroke a point's ending is read off: its last, lets aside. */
-const lastPlayed = (point: Pick<LabelPoint, "shots">): LabelShot | null =>
+export const lastPlayed = (
+  point: Pick<LabelPoint, "shots">,
+): LabelShot | null =>
   liveShotsInOrder(point, false)
     .filter((s) => !isLetServe(s))
     .at(-1) ?? null;

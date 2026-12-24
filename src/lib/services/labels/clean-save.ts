@@ -20,7 +20,9 @@ import { pointPlace } from "./point-place";
 import type { AdminClient } from "@/lib/supabase/admin";
 import { capitalize } from "@/lib/utils";
 import {
+  GAME_SETTLED_FLAG,
   HAND_LABELLED_FLAG,
+  OFF_VIDEO_FLAG,
   SELF_CLEANED_FLAG,
   SELF_EDITED_FLAG,
 } from "@/lib/services/splitstep/derivation/flags";
@@ -46,6 +48,7 @@ import {
 } from "./apply-session";
 import { countsFromFirstPoint } from "./score";
 import type { LabelPoint, LabelStartScore } from "./session";
+import { GAME_RIGHT_KEY } from "./suggestions";
 
 type Row = Record<string, unknown>;
 
@@ -282,6 +285,12 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     // Built both times: only what the cleaning moved. Not built before (it
     // had no winner, say) and built now: the whole reading is new.
     const moved = diff(POINT_COLUMNS, was.points.get(id) ?? stored, point);
+    // Its strokes are gone because they can't be seen, not because it was
+    // played somewhere else: the row still opens the film where it was.
+    if (point.flags.includes(OFF_VIDEO_FLAG)) {
+      delete moved.video_time;
+      delete moved.duration;
+    }
     if (Object.keys(moved).length > 0) {
       Object.assign(patch(id), moved);
       if (OWN_COLUMNS.some((column) => column in moved)) touched.add(id);
@@ -502,6 +511,29 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     reflag(stored, add, scored, ending != null);
   }
 
+  // "This game is right": on whichever point opens it now.
+  const settles = new Set(
+    input.after
+      .filter((p) => p.status !== "deleted")
+      .filter((p) => p.dismissed.includes(GAME_RIGHT_KEY))
+      .map((p) => p.id),
+  );
+  const flagged = (id: string, flag: string, on: boolean) => {
+    const flags = (patches.get(id)?.flags as string[]) ?? [
+      ...flagsOf(storedPoint.get(id)!),
+    ];
+    if (flags.includes(flag) === on) return;
+    patch(id).flags = on ? [...flags, flag] : flags.filter((f) => f !== flag);
+  };
+  for (const id of storedPoint.keys()) {
+    if (deleting.has(id) || !afterRow.has(id)) continue;
+    flagged(id, GAME_SETTLED_FLAG, settles.has(id));
+    const built = now.points.get(id);
+    if (built && touched.has(id)) {
+      flagged(id, OFF_VIDEO_FLAG, built.flags.includes(OFF_VIDEO_FLAG));
+    }
+  }
+
   const insertRows = [...insertPoints].map(([id, point]) => ({
     id,
     ...pointInsertRow(matchId, point),
@@ -511,6 +543,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       ...point.flags.filter((flag) => flag !== HAND_LABELLED_FLAG),
       SELF_EDITED_FLAG,
       ...(checked.has(point.labelPointId) ? [SELF_CLEANED_FLAG] : []),
+      ...(settles.has(point.labelPointId) ? [GAME_SETTLED_FLAG] : []),
     ],
   }));
   cleaned += insertRows.filter((row) =>

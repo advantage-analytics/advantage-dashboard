@@ -29,7 +29,7 @@ import {
   scoreMismatch,
   type LabelScoreMismatch,
 } from "@/lib/services/labels/set-scores";
-import { hintDismissKey } from "@/lib/services/labels/suggestions";
+import { GAME_RIGHT_KEY } from "@/lib/services/labels/suggestions";
 
 import type { CleanSession } from "./use-clean-session";
 
@@ -39,7 +39,7 @@ export type CleanGamesInput = Pick<
 >;
 
 /** "It's right", on the game's first point. */
-export const GAME_RIGHT_KEY = hintDismissKey("game_right");
+export { GAME_RIGHT_KEY };
 
 interface GameRef {
   /** `gameKey`. */

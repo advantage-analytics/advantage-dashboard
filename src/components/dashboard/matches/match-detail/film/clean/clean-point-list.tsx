@@ -17,14 +17,18 @@ import {
   ArrowUp,
   Ban,
   Check,
+  ChevronDown,
   CornerDownRight,
   Flag,
   GripVertical,
+  ListOrdered,
   Merge,
   MoreHorizontal,
   Plus,
   RotateCcw,
+  Trophy,
   Undo2,
+  VideoOff,
   type LucideIcon,
 } from "lucide-react";
 
@@ -97,6 +101,7 @@ import { overflowBandQuestions } from "@/lib/services/labels/overflow-questions"
 import { countsFromFirstPoint, gameKey } from "@/lib/services/labels/score";
 import {
   isMissedResult,
+  isNonPointEnding,
   isServeStroke,
   liveShotsInOrder,
   orderLabelShots,
@@ -164,6 +169,7 @@ import {
 } from "./clean-flags";
 import { withAirLanding } from "./clean-label-points";
 import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
+import { isUnseen, isUnseenGame } from "./clean-unseen";
 import { asksAboutAd, NO_AD_KEY } from "./clean-scoring";
 import { askedWords, CleanQuestion } from "./clean-question";
 import { CleanScoringStrip } from "./clean-scoring-strip";
@@ -195,6 +201,8 @@ interface CleanContext {
   onAnswerLastShot: CleanAnswer;
   /** Fold the open point shut, or open again: it was settled, or is back. */
   onFold: (pointId: string, folded: boolean) => void;
+  /** This point is done with, nothing to watch in it: open the one after. */
+  goPast: (pointId: string) => void;
 }
 type CleanAnswer = (
   ...answer: Parameters<CleanSession["answerLastShot"]>
@@ -395,6 +403,37 @@ export function useCleanTools({
     [rows, dragged],
   );
 
+  const goPast = useCallback(
+    (pointId: string) => {
+      const live = rows.filter((p) => p.status !== "deleted");
+      const next = live[live.findIndex((p) => p.id === pointId) + 1];
+      if (next) onSelectPoint(next.id);
+      else onFold(pointId, true);
+    },
+    [rows, onSelectPoint, onFold],
+  );
+  // The games nobody can see, each one row (`isUnseenGame`).
+  const unseenGames = useMemo(() => {
+    const byGame = new Map<string, LabelPoint[]>();
+    for (const row of rows) {
+      if (row.status === "deleted") continue;
+      const key = gameKey(row);
+      const inGame = byGame.get(key);
+      if (inGame) inGame.push(row);
+      else byGame.set(key, [row]);
+    }
+    const games = new Map<string, { detail: string }>();
+    for (const band of scores.games) {
+      const inGame = byGame.get(gameKey(band)) ?? [];
+      if (!band.winner || !isUnseenGame(inGame)) continue;
+      const left = inGame.filter(isUnseen).length;
+      games.set(gameKey(band), {
+        detail: `${names[band.winner]} won · ${left} ${left === 1 ? "point" : "points"} left out`,
+      });
+    }
+    return games;
+  }, [rows, scores.games, names]);
+
   // Where the video starts: the saved line, or the editor once asked for.
   const [startEditing, setStartEditing] = useState(false);
 
@@ -579,6 +618,19 @@ export function useCleanTools({
             </span>
           </ChromeTooltip>
         ) : null,
+      bandName: (pointId, name) =>
+        canDrag && !verified ? (
+          <GameMenu pointId={pointId} name={name} />
+        ) : (
+          <span className="mono text-[9px] tracking-[1.4px] text-[var(--on-dark-muted)] uppercase">
+            {name}
+          </span>
+        ),
+      unseenGame: (pointId) => {
+        const game = gameOf(pointId);
+        return (game && unseenGames.get(gameKey(game))) ?? null;
+      },
+      UnseenGameEnd,
       bandEnd: (pointId) => {
         const game = gameOf(pointId);
         if (!game) return null;
@@ -637,7 +689,7 @@ export function useCleanTools({
               // never drawn over the name. Raised: the score and server it
               // replaces come after it, and faded out they still took its
               // clicks ("It’s right" could not be pressed).
-              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[172px] z-[1] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
+              className="mono tabular invisible absolute right-[14px] bottom-[5px] left-[184px] z-[1] flex h-[22px] translate-x-1 items-center justify-end gap-2 text-[10px] whitespace-nowrap text-[rgb(252,211,77)] opacity-0 transition-[opacity,translate,visibility] duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-focus-within/band:visible group-focus-within/band:translate-x-0 group-focus-within/band:opacity-100 group-focus-within/band:delay-75 group-focus-within/band:duration-[var(--duration-enter)] group-hover/band:visible group-hover/band:translate-x-0 group-hover/band:opacity-100 group-hover/band:delay-75 group-hover/band:duration-[var(--duration-enter)] motion-reduce:translate-x-0 motion-reduce:transition-[opacity,visibility] touch:visible touch:translate-x-0 touch:opacity-100"
             >
               <Flag
                 className="size-3 shrink-0"
@@ -794,6 +846,7 @@ export function useCleanTools({
     moveGameBoundary,
     dismissSuggestion,
     guide,
+    unseenGames,
     adScoring,
     asksAd,
     firstPointId,
@@ -820,6 +873,7 @@ export function useCleanTools({
       onSelectShot,
       onAnswerLastShot,
       onFold,
+      goPast,
     }),
     [
       session,
@@ -838,6 +892,7 @@ export function useCleanTools({
       onSelectShot,
       onAnswerLastShot,
       onFold,
+      goPast,
     ],
   );
   return { tools, context };
@@ -1273,7 +1328,7 @@ function PointMenuItems({
   point: LabelPoint;
   close: () => void;
 }) {
-  const { session, names, operations, permissions, ghosts, onFold } =
+  const { session, names, operations, permissions, ghosts, onFold, goPast } =
     useCleanList();
   const may = (action: RailAction) => allows({ permissions }, action);
   const plan = pointMenuActions(
@@ -1300,28 +1355,11 @@ function PointMenuItems({
     tag?: string,
   ) =>
     run ? (
-      <FilmDarkMenuItem
+      <MenuItem
         key={label}
         label={label}
-        // `meta`, not `trailing`: that slot is 12px wide for a glyph, and a
-        // tag drawn in it ran out past the menu's edge.
-        meta={
-          tag ? (
-            <span
-              data-menu-tag=""
-              className="text-[11px] whitespace-nowrap text-[rgb(252,211,77)]"
-            >
-              {tag}
-            </span>
-          ) : undefined
-        }
-        icon={
-          <Icon
-            className="-mt-px size-3 text-white/50"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        }
+        Icon={Icon}
+        tag={tag}
         onSelect={() => {
           close();
           run();
@@ -1351,20 +1389,53 @@ function PointMenuItems({
   const shape = may("gameBoundary")
     ? structureMoves(point, session, names)
     : [];
-  const way = (move: GameMove | undefined): PairWay | null =>
-    move
-      ? { run: move.run, says: move.description, warns: move.tag !== undefined }
-      : null;
   // A paired row's two ways are found by the direction each move carries,
   // never by its words: a reworded label must not dim an arrow.
   const added = (side: Way) => {
     const move = shape.find((m) => m.adds === side);
     return move ? { run: move.run } : null;
   };
-  const combining = (side: Way) => games.find((m) => m.combines === side);
+  const isUnseenPoint = isUnseen(point);
+  const mayMark = may("letOrNotAPoint") && !isNonPointEnding(point.ending);
   const groups: { name: string; rows: React.ReactNode[] }[] = [
     {
-      name: "Point",
+      name: "seen",
+      rows: [
+        mayMark && point.winner !== null ? (
+          <MenuItem
+            key="unseen"
+            label="Can’t see this point"
+            Icon={VideoOff}
+            chosen={isUnseenPoint}
+            onSelect={() => {
+              close();
+              if (session.toggleUnseenPoint(point.id) && !isUnseenPoint) {
+                goPast(point.id);
+              }
+            }}
+          />
+        ) : null,
+      ],
+    },
+    {
+      name: "winner",
+      rows: mayMark
+        ? SIDES.map((side) => (
+            <MenuItem
+              key={side}
+              label={`${shortName(names[side])} won this point`}
+              Icon={Trophy}
+              chosen={point.winner === side}
+              onSelect={() => {
+                close();
+                session.winPoint(point.id, side);
+              }}
+            />
+          ))
+        : [],
+    },
+    {
+      name: "point",
       rows: [
         pair("Add a point", Plus, added("above"), added("below")),
         may("combinePoints")
@@ -1412,35 +1483,246 @@ function PointMenuItems({
       ],
     },
     {
-      name: "Game",
-      rows: [
-        ...games
-          .filter((m) => m.combines === undefined)
-          .map((m) => item(m.label, CornerDownRight, m.run, m.tag)),
-        pair(
-          "Combine with game",
-          Merge,
-          way(combining("above")),
-          way(combining("below")),
-        ),
-        ...shape
-          .filter((m) => m.adds === undefined)
-          .map((m) => item(m.label, CornerDownRight, m.run)),
-      ],
+      // Which game this one point is in. What is done to a whole game is in
+      // the menu on the game's own name (`GameMenuItems`).
+      name: "game",
+      rows: games
+        .filter((m) => m.combines === undefined)
+        .map((m) => item(m.label, CornerDownRight, m.run, m.tag)),
     },
-  ]
-    .map((group) => ({
-      ...group,
-      rows: group.rows.filter((node) => node !== null),
-    }))
-    .filter((group) => group.rows.length > 0);
-  return groups.map((group) => (
-    <Fragment key={group.name}>
-      <FilmDarkMenuLabel>{group.name}</FilmDarkMenuLabel>
-      {group.rows}
-    </Fragment>
-  ));
+  ];
+  return <MenuGroups groups={groups} />;
 }
+
+/** Groups of rows, a rule between them; one with nothing to offer is left out. */
+function MenuGroups({
+  groups,
+}: {
+  groups: { name: string; rows: React.ReactNode[] }[];
+}) {
+  return groups
+    .map((g) => ({ ...g, rows: g.rows.filter((node) => node !== null) }))
+    .filter((g) => g.rows.length > 0)
+    .map((g, i) => (
+      <Fragment key={g.name}>
+        {i > 0 ? <FilmDarkMenuDivider /> : null}
+        {g.rows}
+      </Fragment>
+    ));
+}
+
+const SIDES = ["p1", "p2"] as const satisfies readonly LabelSide[];
+
+/** Cut at 14 letters: a menu's row is one line, 236px wide. */
+const shortName = (name: string) =>
+  name.length > 14 ? `${name.slice(0, 13)}…` : name;
+
+/** One row of these menus: its glyph, its words, and a check where it is so. */
+function MenuItem({
+  label,
+  Icon,
+  chosen,
+  tag,
+  onSelect,
+}: {
+  label: string;
+  Icon: LucideIcon;
+  /** Left out on a row that only does something. */
+  chosen?: boolean;
+  tag?: string;
+  onSelect: () => void;
+}) {
+  return (
+    <FilmDarkMenuItem
+      label={label}
+      chosen={chosen}
+      // `meta`, not `trailing`: that slot is 12px wide for a glyph, and a
+      // tag drawn in it ran out past the menu's edge.
+      meta={
+        tag ? (
+          <span
+            data-menu-tag=""
+            className="text-[11px] whitespace-nowrap text-[rgb(252,211,77)]"
+          >
+            {tag}
+          </span>
+        ) : undefined
+      }
+      icon={
+        <Icon
+          className="-mt-px size-3 text-white/50"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      }
+      onSelect={onSelect}
+    />
+  );
+}
+
+/* ── The game's name ───────────────────────────────────────────────────── */
+
+/**
+ * The game's name on its header, as the menu of what is done to the whole
+ * game. It reads as it always did: the chevron is there only while the header
+ * is reached for or the menu is open, over no other word, so nothing moves.
+ */
+function GameMenu({ pointId, name }: { pointId: string; name: string }) {
+  const [open, setOpen] = useState(false);
+  const [made, setMade] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const trigger = (
+    <button
+      type="button"
+      data-game-menu=""
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-label={`${name} actions`}
+      onClick={
+        made
+          ? undefined
+          : () => {
+              setMade(true);
+              setOpen(true);
+            }
+      }
+      className={cn(
+        "mono relative cursor-pointer rounded-[var(--radius-cell)] text-[9px] tracking-[1.4px] uppercase transition-colors duration-[var(--duration-hover)] after:absolute after:-inset-x-1.5 after:-inset-y-1.5 hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        open ? "text-white" : "text-[var(--on-dark-muted)]",
+      )}
+    >
+      {name}
+      <ChevronDown
+        className={cn(
+          "absolute top-1/2 left-full ml-0.5 size-3 -translate-y-1/2 transition-opacity duration-[var(--duration-hover)] group-focus-within/band:opacity-100 group-hover/band:opacity-100 touch:opacity-100",
+          open ? "opacity-100" : "opacity-0",
+        )}
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
+    </button>
+  );
+  if (!made) return trigger;
+  return (
+    <FilmDarkMenu
+      open={open}
+      onOpenChange={setOpen}
+      label={name}
+      width={236}
+      align="start"
+      trigger={trigger}
+    >
+      {/* Planned only while open: it scans every row. */}
+      {open ? <GameMenuItems pointId={pointId} close={close} /> : null}
+    </FilmDarkMenu>
+  );
+}
+
+function GameMenuItems({
+  pointId,
+  close,
+}: {
+  pointId: string;
+  close: () => void;
+}) {
+  const { session, names, rowById, goPast } = useCleanList();
+  const first = rowById.get(pointId);
+  if (!first) return null;
+  const key = gameKey(first);
+  const live = session.rows.filter(
+    (p) => p.status !== "deleted" && gameKey(p) === key,
+  );
+  const last = live[live.length - 1] ?? first;
+  const winner = session.scores.games.find((g) => gameKey(g) === key)?.winner;
+  const unseen = isUnseenGame(live);
+  // A game joins the one above from its first point, the one below from its
+  // last: `gameMoves` plans each from the point beside the other game.
+  const way = (row: LabelPoint, side: Way): PairWay | null => {
+    const move = gameMoves(row, session, names).find(
+      (m) => m.combines === side,
+    );
+    return move
+      ? { run: move.run, says: move.description, warns: move.tag !== undefined }
+      : null;
+  };
+  const above = way(first, "above");
+  const below = way(last, "below");
+  const does = (run: () => void) => () => {
+    close();
+    run();
+  };
+  const shape = structureMoves(first, session, names).filter(
+    (m) => m.adds === undefined,
+  );
+  const row = (m: StructureMove) => (
+    <MenuItem
+      key={m.label}
+      label={m.label}
+      Icon={m.server ? ArrowLeftRight : ListOrdered}
+      onSelect={does(m.run)}
+    />
+  );
+  return (
+    <MenuGroups
+      groups={[
+        {
+          name: "seen",
+          rows: [
+            <MenuItem
+              key="unseen"
+              label="Can’t see this game"
+              Icon={VideoOff}
+              chosen={unseen}
+              onSelect={does(() => {
+                if (session.toggleUnseenGame(first.id) && !unseen) {
+                  goPast(last.id);
+                }
+              })}
+            />,
+          ],
+        },
+        {
+          name: "winner",
+          rows: SIDES.map((side) => (
+            <MenuItem
+              key={side}
+              label={`${shortName(names[side])} won this game`}
+              Icon={Trophy}
+              chosen={winner === side}
+              onSelect={does(() => session.winGame(first.id, side))}
+            />
+          )),
+        },
+        {
+          name: "shape",
+          rows: [
+            ...shape.filter((m) => m.server).map(row),
+            above || below ? (
+              <PairRow
+                key="combine"
+                label="Combine with game"
+                Icon={Merge}
+                above={above}
+                below={below}
+                close={close}
+              />
+            ) : null,
+            ...shape.filter((m) => !m.server).map(row),
+          ],
+        },
+      ]}
+    />
+  );
+}
+
+/** The one row of a game nobody can see: checked. Its menu is the game's. */
+const UnseenGameEnd = memo(function UnseenGameEnd() {
+  return (
+    <span className="flex size-[22px] shrink-0 items-center justify-center text-[var(--success)]">
+      <Check className="size-3.5" strokeWidth={2.2} aria-label="Checked" />
+    </span>
+  );
+});
 
 /** One way of a paired row: what it does, and what its arrow says on hover. */
 interface PairWay {
@@ -1566,14 +1848,14 @@ export function structureMoves(
       const other = first.server === "p1" ? "p2" : "p1";
       const who = names ? names[other] : "The other player";
       out.push({
-        // Cut at 14 letters: the row is one line in a 236px menu.
         label: names
-          ? `Switch server to ${who.length > 14 ? `${who.slice(0, 13)}…` : who}`
+          ? `Switch server to ${shortName(who)}`
           : "Switch the game’s server",
         description:
           row.gameType === "game"
             ? `${who} serves this game`
             : `${who} serves first`,
+        server: true,
         run: () => switchGameServer(row.id),
       });
     }
@@ -1650,6 +1932,8 @@ export interface StructureMove {
   label: string;
   description?: string;
   adds?: Way;
+  /** It changes who serves the game. */
+  server?: true;
   run: () => void;
 }
 

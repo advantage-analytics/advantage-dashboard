@@ -131,6 +131,16 @@ import {
 } from "./clean-ends";
 import { GAME_RIGHT_KEY } from "./clean-games";
 import {
+  canSeeAgain,
+  cantSeeGameRows,
+  cantSeePointRows,
+  isUnseen,
+  isUnseenGame,
+  seeRows,
+  winGameRows,
+  winPointRows,
+} from "./clean-unseen";
+import {
   filledEndings,
   readsAsAdScoring,
   toLabelPoints,
@@ -152,6 +162,12 @@ import { pointsMoved, recountRows } from "./clean-scoring";
  * walk a history this browser keeps (`clean-store.ts`), so a reload picks the
  * cleaning up where it stood.
  */
+/** The mark can't come off once a save has dropped the shots under it. */
+const SHOTS_GONE = {
+  error:
+    "This was saved without its shots. Undo the last save to bring them back.",
+};
+
 export interface CleanSession {
   /** The console's rows, as edited. */
   rows: LabelPoint[];
@@ -305,6 +321,18 @@ export interface CleanSession {
   insertPoint(anchorPointId: string, position: "before" | "after"): void;
   /** Compare mode: how the rows agree with the analyst's final labels. */
   compare: { yours: Agreement; analysis: Agreement } | null;
+  /**
+   * "Can't see this point": its shots left out, its winner kept, and it is
+   * checked. Said of one already marked, the mark comes off again.
+   * True when it is now marked.
+   */
+  toggleUnseenPoint(pointId: string): boolean;
+  /** The same for the whole game of `pointId`. */
+  toggleUnseenGame(pointId: string): boolean;
+  /** Who won a point (`winPointRows`): the count follows. */
+  winPoint(pointId: string, side: LabelSide): void;
+  /** Who won the game of `pointId` (`winGameRows`): the count follows. */
+  winGame(pointId: string, side: LabelSide): void;
   /** Start again from the analysis an analyst labelled, scored against their labels. */
   startCompare(
     analysis: LabelPoint[],
@@ -1837,6 +1865,62 @@ export function useCleanSession(
     movePointToGame: useCallback(
       (pointId, to) => {
         operate((r) => movePointRows(r, pointId, to));
+      },
+      [operate],
+    ),
+    toggleUnseenPoint: useCallback(
+      (pointId) => {
+        const point = rows.find((p) => p.id === pointId);
+        if (point && isUnseen(point)) {
+          if (!canSeeAgain([point])) return operate(() => SHOTS_GONE);
+          commit((r) => seeRows(r, [pointId], seeded));
+          return false;
+        }
+        return operate((r) =>
+          cantSeePointRows(r, pointId, new Date().toISOString()),
+        );
+      },
+      [commit, operate, rows, seeded],
+    ),
+    toggleUnseenGame: useCallback(
+      (pointId) => {
+        const point = rows.find((p) => p.id === pointId);
+        if (!point) return false;
+        const key = gameKey(point);
+        const live = rows.filter(
+          (p) => p.status !== "deleted" && gameKey(p) === key,
+        );
+        if (isUnseenGame(live)) {
+          if (!canSeeAgain(live)) return operate(() => SHOTS_GONE);
+          const ids = live.map((p) => p.id);
+          commit((r) => seeRows(r, ids, seeded));
+          return false;
+        }
+        return operate((r) =>
+          cantSeeGameRows(r, key, new Date().toISOString()),
+        );
+      },
+      [commit, operate, rows, seeded],
+    ),
+    winPoint: useCallback(
+      (pointId, side) => {
+        operate((r) => winPointRows(r, pointId, side));
+      },
+      [operate],
+    ),
+    winGame: useCallback(
+      (pointId, side) => {
+        operate((r) => {
+          const point = r.find((p) => p.id === pointId);
+          if (!point) return { error: "That point is not in this match." };
+          return winGameRows(
+            r,
+            gameKey(point),
+            side,
+            crypto.randomUUID(),
+            new Date().toISOString(),
+          );
+        });
       },
       [operate],
     ),

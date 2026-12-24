@@ -591,7 +591,7 @@ test.describe("a game header while cleaning", () => {
     expect(question).toContain("touch:visible");
     expect(question).toContain("touch:opacity-100");
     // Bounded on the left, and its words cut before its answers are.
-    expect(question).toContain("left-[172px]");
+    expect(question).toContain("left-[184px]");
     expect(question).toContain("truncate");
   });
 });
@@ -603,7 +603,7 @@ test.describe("the point menu while cleaning", () => {
   );
   const menu = clean.slice(
     clean.indexOf("function PointMenuItems("),
-    clean.indexOf("interface PairWay"),
+    clean.indexOf("function GameMenu("),
   );
 
   test("a row is its words: no second line under any of them", () => {
@@ -611,27 +611,26 @@ test.describe("the point menu while cleaning", () => {
     expect(menu).not.toContain("m.description)");
   });
 
-  test("two groups, Point then Game, each under its name", () => {
-    expect(menu.indexOf('name: "Point"')).toBeGreaterThan(-1);
-    expect(menu.indexOf('name: "Game"')).toBeGreaterThan(
-      menu.indexOf('name: "Point"'),
-    );
-    expect(menu).toContain(
-      "<FilmDarkMenuLabel>{group.name}</FilmDarkMenuLabel>",
-    );
+  const game = clean.slice(
+    clean.indexOf("function GameMenuItems("),
+    clean.indexOf("const UnseenGameEnd"),
+  );
+
+  test("what is done to a whole game is in the menu on the game's name", () => {
+    expect(game).toContain("Can’t see this game");
+    expect(game).toContain("won this game");
+    expect(menu).not.toContain("this game");
+    expect(menu).toContain("Can’t see this point");
+    expect(menu).toContain("won this point");
   });
 
   test("an action with a direction is one row with an arrow each way", () => {
-    for (const label of [
-      "Add a point",
-      "Combine with point",
-      "Combine with game",
-    ]) {
+    for (const label of ["Add a point", "Combine with point"]) {
       expect(menu).toMatch(new RegExp(`pair\\(\\s*"${label}"`));
     }
     // The two game rows the pair stands for are not drawn a second time.
     expect(menu).toContain(".filter((m) => m.combines === undefined)");
-    expect(menu).toContain(".filter((m) => m.adds === undefined)");
+    expect(game).toMatch(/<PairRow[^>]*label="Combine with game"/);
     // Its two ways are found by direction, never by a label's words.
     expect(menu).not.toMatch(/added\("Add a point/);
     expect(menu).not.toContain("m.label === COMBINE_GAME");
@@ -644,6 +643,6 @@ test.describe("the point menu while cleaning", () => {
     // slot is 12px wide, and a tag drawn there ran out past the menu's edge.
     expect(menu).toMatch(/meta=\{\s*tag \?/);
     expect(menu).not.toMatch(/trailing=\{\s*tag \?/);
-    expect(menu).toContain("warns: move.tag !== undefined");
+    expect(game).toContain("warns: move.tag !== undefined");
   });
 });
