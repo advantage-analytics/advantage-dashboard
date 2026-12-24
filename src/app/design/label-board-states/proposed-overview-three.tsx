@@ -40,9 +40,9 @@ export type Case =
   | "labeller-ready"
   | "labeller-sent";
 
-const isLabeller = (kind: Case) => kind.startsWith("labeller");
+export const isLabeller = (kind: Case) => kind.startsWith("labeller");
 
-function aboutOf(kind: Case) {
+export function aboutOf(kind: Case) {
   if (isLabeller(kind))
     return `1.05 h · Express · Due in ${kind === "labeller-sent" ? 9 : 2} h`;
   return kind === "published"
@@ -51,7 +51,7 @@ function aboutOf(kind: Case) {
 }
 
 /** A long three-setter: 7–6, 6–7, and a third set one game short of 7–6. */
-function longMatch(r: Reading): Reading {
+export function longMatch(r: Reading): Reading {
   const played: [number, number][] = [
     [7, 6],
     [6, 7],
@@ -66,8 +66,8 @@ function longMatch(r: Reading): Reading {
       return {
         ...r.cells[0],
         band: { ...r.cells[0].band, setNumber: set + 1, gameNumber: game },
-        fix: fix.has(game) ? 1 : 0,
-        look: look.has(game) ? 1 : 0,
+        fix: fix.has(game) ? (game < 20 ? 2 : 1) : 0,
+        look: look.has(game) ? (game === 3 ? 3 : 2) : 0,
       };
     }),
   );
@@ -90,7 +90,7 @@ function longMatch(r: Reading): Reading {
 const SCORING = { label: "Scoring", options: ["Ad", "No-ad"] };
 
 /** Opens the match's details. Beside the facts it lets you change. */
-function DetailsLink() {
+export function DetailsLink() {
   return (
     <button type="button" className={cn(LINK, "text-[12px]")}>
       Match details
@@ -99,7 +99,15 @@ function DetailsLink() {
 }
 
 /** What there is to know, said once. */
-function Says({ r, kind, large }: { r: Reading; kind: Case; large?: boolean }) {
+export function Says({
+  r,
+  kind,
+  large,
+}: {
+  r: Reading;
+  kind: Case;
+  large?: boolean;
+}) {
   const title = large ? "text-title-lg" : "text-title";
   if (kind === "published") {
     return (
@@ -149,7 +157,7 @@ function Says({ r, kind, large }: { r: Reading; kind: Case; large?: boolean }) {
   );
 }
 
-function Buttons({ kind, size }: { kind: Case; size: "sm" | "md" }) {
+export function Buttons({ kind, size }: { kind: Case; size: "sm" | "md" }) {
   const [quiet, main] = {
     long: ["Publish", "Open labelling"],
     edit: ["Publish", "Open labelling"],
@@ -174,7 +182,7 @@ function Buttons({ kind, size }: { kind: Case; size: "sm" | "md" }) {
 }
 
 /** The rare ways on, as words. A labeller has none here. */
-function Links({ kind }: { kind: Case }) {
+export function Links({ kind }: { kind: Case }) {
   if (isLabeller(kind)) return null;
   const words =
     kind === "published"
@@ -191,7 +199,7 @@ function Links({ kind }: { kind: Case }) {
   );
 }
 
-function CloseButton() {
+export function CloseButton() {
   return (
     <button
       type="button"
@@ -223,7 +231,7 @@ function Title({ name, about }: { name: string; about: string }) {
   );
 }
 
-function Board({ r, kind }: { r: Reading; kind: Case }) {
+export function Board({ r, kind }: { r: Reading; kind: Case }) {
   if (isLabeller(kind)) {
     const held =
       kind === "labeller-ready"

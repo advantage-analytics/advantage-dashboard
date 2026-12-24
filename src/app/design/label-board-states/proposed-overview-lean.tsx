@@ -388,8 +388,11 @@ export function MatchFields({
   r,
   openMenu,
   wide,
+  bare,
 }: {
   r: Reading;
+  /** Without the still and the ends, where they are already drawn. */
+  bare?: boolean;
   /** The value whose menu is drawn open, with its choices. */
   openMenu?: OpenMenu;
   /** Two columns, where there is room for them. */
@@ -523,7 +526,7 @@ export function MatchFields({
   if (!wide) {
     return (
       <div className="flex flex-col">
-        {ends}
+        {bare ? null : ends}
         {groupOf(hands)}
         {groupOf(rules)}
         {lower}

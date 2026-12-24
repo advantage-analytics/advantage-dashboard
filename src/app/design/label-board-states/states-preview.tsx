@@ -49,6 +49,7 @@ import {
   OverviewUploadPanel,
 } from "./proposed-overview-lean";
 import { OverviewPlace } from "./proposed-overview-three";
+import { DialogDirection } from "./proposed-dialogs";
 import {
   MineCard,
   MinePublished,
@@ -398,6 +399,26 @@ const SCENES: Record<string, () => ReactNode> = {
             kind={kind}
             frame={(children) =>
               kind.startsWith("labeller") ? (
+                <LabelFrame>{children}</LabelFrame>
+              ) : (
+                <AdminPage className="gap-8">{children}</AdminPage>
+              )
+            }
+          />
+        ),
+      ]),
+    ),
+  ),
+  ...Object.fromEntries(
+    (["score", "video", "list", "beside", "steps"] as const).flatMap((look) =>
+      (["working", "long", "published", "labeller"] as const).map((kind) => [
+        `dialog-${look}-${kind}`,
+        () => (
+          <DialogDirection
+            look={look}
+            kind={kind}
+            frame={(children) =>
+              kind === "labeller" ? (
                 <LabelFrame>{children}</LabelFrame>
               ) : (
                 <AdminPage className="gap-8">{children}</AdminPage>
