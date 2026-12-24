@@ -51,6 +51,7 @@ import {
   planGameSplit,
 } from "@/lib/services/labels/game-shift";
 import type { LabelMarks } from "@/lib/services/labels/marks";
+import { firstServeAfterLet } from "@/lib/services/labels/marks-state";
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 import {
   nextLiveStroke,
@@ -136,7 +137,7 @@ import {
   settleEnds,
   withHitPlaced,
 } from "./clean-ends";
-import { GAME_RIGHT_KEY } from "./clean-games";
+import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
 import {
   filledEndings,
   readsAsAdScoring,
@@ -770,6 +771,38 @@ export function letReplayedIn(
 }
 
 /**
+ * The serve after a let is the same serve again: a first serve after a first
+ * serve's let, a second after a second's. The analysis counts the let as the
+ * first, so it files the replay as a second. Left alone where a miss came
+ * between, or where the second serve still follows.
+ */
+export function replayedServeRows(
+  rows: readonly LabelPoint[],
+  pointId: string,
+): LabelPoint[] {
+  const point = rows.find((p) => p.id === pointId);
+  if (!point) return [...rows];
+  const serves = liveShotsInOrder(point, true).filter((s) =>
+    isServeStroke(s.stroke),
+  );
+  const first = firstServeAfterLet(point, true);
+  if (first) {
+    return patchShotRows(rows, first.params.shotId, { stroke: "first_serve" });
+  }
+  const at = serves.findIndex(
+    (s, i) =>
+      isLetServe(s) &&
+      s.stroke === "second_serve" &&
+      serves[i + 1]?.stroke === "first_serve" &&
+      serves[i + 1].hitter === s.hitter &&
+      !serves.slice(i + 2).some((later) => later.stroke === "second_serve"),
+  );
+  return at === -1
+    ? [...rows]
+    : patchShotRows(rows, serves[at + 1].id, { stroke: "second_serve" });
+}
+
+/**
  * A shot's call from the list or the keys. A serve called a let takes in the
  * point it was played again as (`letReplayedIn`), in the same step of Undo.
  * The joined point stays checked only if both halves were.
@@ -783,12 +816,16 @@ export function callAndCombineRows(
   if (patch.result !== "let") return called;
   const nextId = letReplayedIn(called, shotId);
   const point = pointOfShot(called, shotId);
-  if (!nextId || !point) return called;
+  if (!point) return called;
+  const alone = () => replayedServeRows(called, point.id);
+  if (!nextId) return alone();
   const plan = planPointCombine(called, point.id, "below");
-  if ("error" in plan) return called;
+  if ("error" in plan) return alone();
   const nextChecked = called.find((p) => p.id === nextId)?.checkedAt ?? null;
-  return replace(applyPointCombine(called, plan.write), point.id, (p) =>
-    nextChecked === null ? { ...p, checkedAt: null } : p,
+  return replace(
+    replayedServeRows(applyPointCombine(called, plan.write), point.id),
+    point.id,
+    (p) => (nextChecked === null ? { ...p, checkedAt: null } : p),
   );
 }
 
@@ -1379,6 +1416,27 @@ export function shiftRows(
 }
 
 /**
+ * "Starts 4 points earlier? Yes": the leftovers moved on, dragged starts and
+ * all. The question is asked past a lock, so its answer goes past one too.
+ */
+export function moveLeftoverRows(
+  rows: readonly LabelPoint[],
+  adScoring: boolean,
+  fromPointId: string,
+  start: LabelStartScore | null = null,
+): LabelPoint[] | { error: string } {
+  const plan = planGameShift(
+    unlocked(rows),
+    adScoring,
+    fromPointId,
+    null,
+    start,
+  );
+  if ("error" in plan) return plan;
+  return applyShotSwaps(applyGameShift(rows, plan.writes), plan.shots);
+}
+
+/**
  * A game's band dragged (`planGameBoundary`): each point of the run joins
  * `to`, taking its server (and, where its strokes say the old server served
  * it, the players switch), and the dragged game's new first point holds the
@@ -1855,7 +1913,12 @@ export function useCleanSession(
       (pointId, direction) => {
         operate((r) => {
           const plan = planPointCombine(r, pointId, direction);
-          return "error" in plan ? plan : applyPointCombine(r, plan.write);
+          return "error" in plan
+            ? plan
+            : replayedServeRows(
+                applyPointCombine(r, plan.write),
+                plan.write.keptId,
+              );
         });
       },
       [operate],
@@ -1867,7 +1930,7 @@ export function useCleanSession(
     ),
     shiftGameOverflow: useCallback(
       (fromPointId) => {
-        operate((r) => shiftRows(r, adScoring, fromPointId, startScore));
+        operate((r) => moveLeftoverRows(r, adScoring, fromPointId, startScore));
       },
       [operate, adScoring, startScore],
     ),

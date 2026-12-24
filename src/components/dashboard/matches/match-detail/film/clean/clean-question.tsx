@@ -76,7 +76,7 @@ export function answersOf(hint: PointHint) {
       .toSorted((a, b) => b.label.localeCompare(a.label))
       .map((action) => ({
         ...action,
-        words: action.label.replace(" volley", ""),
+        words: action.label,
         letter: action.shortcut,
       }));
   }

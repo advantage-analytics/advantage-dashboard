@@ -164,7 +164,7 @@ import {
   type UnreadScore,
 } from "./clean-flags";
 import { withAirLanding } from "./clean-label-points";
-import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
+import { GAME_RIGHT_KEY, oneWinnerExplains, unlocked } from "./clean-games";
 import { asksAboutAd, NO_AD_KEY } from "./clean-scoring";
 import { askedWords, CleanQuestion } from "./clean-question";
 import { CleanScoringStrip } from "./clean-scoring-strip";
@@ -357,21 +357,31 @@ export function useCleanTools({
 
   // A game won early: its leftovers' question, in the game's header.
   const { onShiftGameOverflow } = operations;
-  const questions = useMemo(
-    () =>
-      on && canDrag
-        ? overflowBandQuestions(
-            // A dragged start says nothing about a game adding up.
-            gameOverflow(unlocked(rows), adScoring, null, startScore),
-            scores.games,
-            rows,
-            marks.serveSides,
-            // The room's list shows no point numbers.
-            false,
-          )
-        : null,
-    [on, canDrag, rows, adScoring, startScore, scores.games, marks],
-  );
+  const questions = useMemo(() => {
+    if (!on || !canDrag) return null;
+    // A dragged start says nothing about a game adding up.
+    const over = gameOverflow(unlocked(rows), adScoring, null, startScore);
+    const asked = overflowBandQuestions(
+      over,
+      scores.games,
+      rows,
+      marks.serveSides,
+      // The room's list shows no point numbers.
+      false,
+    );
+    // One wrong winner explains a long game: its last points are its own, so
+    // the next game does not offer to take them.
+    const own = new Set(
+      over
+        .filter((g) => oneWinnerExplains(rows, g, adScoring, startScore))
+        .flatMap((g) => g.leftovers.map((p) => p.id)),
+    );
+    for (const [key, { actions }] of asked) {
+      if (actions.every((a) => a.kind === "move" && own.has(a.fromPointId)))
+        asked.delete(key);
+    }
+    return asked;
+  }, [on, canDrag, rows, adScoring, startScore, scores.games, marks]);
 
   // Ad or no-ad: asked about where the points say the match was filed wrong,
   // and changed at any time from the ⋯.
@@ -616,7 +626,8 @@ export function useCleanTools({
         // labelled link beside them.
         const ask = (
           text: string,
-          title: string,
+          /** Why, and what a press does: short lines, never wrapped. */
+          [why, ...then]: string[],
           look: (() => void) | null,
           actions: { label: string; run: () => void }[],
         ) => (
@@ -648,18 +659,14 @@ export function useCleanTools({
               {/* Pressing the words goes to the point to look at, so
                   "Check" need not be spelled beside them in a header this
                   narrow. */}
-              {/* The question in full (the header may cut it), why it is
-                  asked, and what a press does: under the words it explains,
-                  flush with the row's end. */}
+              {/* Why it is asked, and what a press does: under the words it
+                  explains, flush with the row's end. */}
               <ChromeTooltip
-                label={text}
-                detail={
-                  look ? [title, "Press to go to the point to look at."] : title
-                }
+                label={why}
+                detail={then}
                 side="bottom"
                 align="end"
                 sideOffset={8}
-                wrap
               >
                 <button
                   type="button"
@@ -694,20 +701,24 @@ export function useCleanTools({
         if (issue) {
           return ask(
             issue.text,
-            q?.title ??
-              "These points don’t finish the game. Usually one of their winners is wrong, or a point is in the next game.",
-            () => onSelectPoint(issue.pointId),
+            issue.kind === "over"
+              ? [
+                  ...(q?.title.split("\n") ?? ["The game was won earlier."]),
+                  "Click to check the point that won it.",
+                ]
+              : ["These points don’t finish the game.", "Click to check them."],
+            () => onSelectPoint(issue.lookId ?? issue.pointId),
             [right(issue)],
           );
         }
         if (short && theirs) {
           const name = names[short.side];
-          const other = names[short.side === "p1" ? "p2" : "p1"];
           return ask(
             `Did ${name} win this game?`,
-            short.by === 1
-              ? `The set is one game short for ${name}. Every game adds up, so one of ${other}’s games is really ${name}’s. Watch this one to see who won it.`
-              : `The set is ${short.by} games short for ${name}. Every game adds up, so ${short.by} of ${other}’s games are really ${name}’s. Watch this one to see who won it.`,
+            [
+              `${name} is ${short.by} ${short.by === 1 ? "game" : "games"} short in this set.`,
+              "Click to check who won this one.",
+            ],
             () => onSelectPoint(theirs.pointId),
             [],
           );
@@ -717,7 +728,7 @@ export function useCleanTools({
         const recheck = q.actions.find((a) => a.kind === "recheck");
         return ask(
           q.text,
-          q.title,
+          q.title.split("\n"),
           recheck ? () => onSelectPoint(recheck.pointId) : null,
           q.actions
             .filter((a) => a !== recheck)

@@ -11,6 +11,7 @@ import {
   addShotRows,
   boundaryRows,
   callAndCombineRows,
+  moveLeftoverRows,
   callShotRows,
   combinedByLet,
   answerLastShotRows,
@@ -36,7 +37,10 @@ import {
   switchGameServerRows,
   tiebreakRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
-import { GAME_RIGHT_KEY } from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
+import {
+  GAME_RIGHT_KEY,
+  oneWinnerExplains,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-games";
 import { cleanHints } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { roomMarks } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import {
@@ -958,8 +962,10 @@ test.describe("Check match: game won, asked on the bands (variant D)", () => {
     for (const text of [g1?.text, g1?.title, g2?.text, g2?.title]) {
       expect(text).not.toMatch(/[Pp]oints? \d/);
     }
-    expect(g1?.title).toContain("game 1 is won before its last point");
-    expect(g2?.title).toContain("Move that point into game 2");
+    expect(g1?.title).toBe("Game 1 was won before its last point.");
+    expect(g2?.title).toBe(
+      "Game 1 was won before its last point.\nYes moves it here.",
+    );
   });
 
   test("an ad-side leftover cannot open game 2: only Recheck", () => {
@@ -1808,5 +1814,104 @@ test.describe("a serve called a let takes in the point it was replayed as", () =
     expect(combinedByLet(before, applyPointCombine(before, plan.write))).toBe(
       false,
     );
+  });
+});
+
+test.describe("the serve after a let is the same serve again", () => {
+  const point = (...serves: [string, string][]) =>
+    toLabelPoints([
+      pt({
+        id: "m",
+        resultType: "Forehand Error",
+        wonByPlayer1: true,
+        shots: [
+          ...serves.map(([type, result], i) =>
+            shot(`s${i + 1}`, i + 1, true, type, result, 10 + i * 10),
+          ),
+          shot("r", 9, false, "Forehand", "Out", 90),
+        ],
+      }),
+    ]);
+  const strokes = (rows: LabelPoint[]) => rows[0].shots.map((s) => s.stroke);
+  const LET = { result: "let", result_called: true } as const;
+
+  test("a second serve after a first serve's let becomes a first", () => {
+    const rows = point(["First Serve", "Net"], ["Second Serve", "In"]);
+    expect(strokes(callAndCombineRows(rows, "s1", LET))).toEqual([
+      "first_serve",
+      "first_serve",
+      "forehand",
+    ]);
+  });
+
+  test("a first serve after a second serve's let becomes a second", () => {
+    const rows = point(
+      ["First Serve", "Net"],
+      ["Second Serve", "In"],
+      ["First Serve", "In"],
+    );
+    expect(strokes(callAndCombineRows(rows, "s2", LET))).toEqual([
+      "first_serve",
+      "second_serve",
+      "second_serve",
+      "forehand",
+    ]);
+  });
+
+  test("a second serve after a miss stays one", () => {
+    const rows = point(
+      ["First Serve", "In"],
+      ["First Serve", "Out"],
+      ["Second Serve", "In"],
+    );
+    expect(strokes(callAndCombineRows(rows, "s1", LET))).toEqual(strokes(rows));
+  });
+});
+
+test.describe("a game won before its end", () => {
+  const game = (n: number, wins: string, from = 0) =>
+    [...wins].map((w, i) =>
+      pt({
+        id: `g${n}p${i + 1}`,
+        gameNumber: n,
+        pointNumber: from + i + 1,
+        videoTime: (from + i) * 20,
+        serverIsPlayer1: n % 2 === 1,
+        wonByPlayer1: w === "1",
+        shots: [
+          shot(
+            `g${n}s${i + 1}`,
+            1,
+            n % 2 === 1,
+            "First Serve",
+            "In",
+            (from + i) * 20,
+          ),
+        ],
+      }),
+    );
+  const explains = (wins: string) => {
+    const rows = toLabelPoints(game(1, wins));
+    const [over] = gameOverflow(rows, true);
+    return oneWinnerExplains(rows, over, true, null);
+  };
+
+  test("one wrong winner in a long deuce game explains its last points", () => {
+    // Won at the 8th point, played on to the 12th.
+    expect(explains("212121111222")).toBe(true);
+  });
+
+  test("one point left, or a whole next game's worth, it does not", () => {
+    expect(explains("11112")).toBe(false);
+    expect(explains("1111222")).toBe(false);
+  });
+
+  test("yes moves the points on past a dragged start", () => {
+    const rows = toLabelPoints([...game(1, "11112"), ...game(2, "222", 5)]).map(
+      (p) => (p.id.endsWith("p1") ? { ...p, gameStartLocked: true } : p),
+    );
+    const moved = moveLeftoverRows(rows, true, "g1p5");
+    if ("error" in moved) throw new Error(moved.error);
+    expect(moved.map((p) => p.gameNumber)).toEqual([1, 1, 1, 1, 2, 2, 2, 2]);
   });
 });
