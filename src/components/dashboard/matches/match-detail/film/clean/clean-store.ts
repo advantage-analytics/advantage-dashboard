@@ -132,6 +132,7 @@ type KeyedPoint = Pick<
   | "resultType"
   | "letReplayed"
   | "cleaned"
+  | "gameSettled"
   | "shots"
 > & { wonByPlayer1: boolean | null };
 
@@ -184,6 +185,9 @@ export function sourceKeysOf(
       p.letReplayed === true,
       p.cleaned === true,
       (p.shots ?? []).map((s) => [s.isPlayer1, ...strokeOf(s)]),
+      // Only where it is so: work already kept in a browser has a key made
+      // before this was read, and must still stand.
+      ...(p.gameSettled ? [true] : []),
     ]),
   );
   const strokes = points.map((p) =>

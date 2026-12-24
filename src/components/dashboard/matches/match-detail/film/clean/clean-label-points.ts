@@ -16,6 +16,7 @@
 
 import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { playedOffVideo, settledEnding } from "./clean-checks";
+import { isUnseen } from "./clean-unseen";
 import { NOT_A_POINT } from "./not-a-point";
 import {
   countedServeIndex,
@@ -25,6 +26,7 @@ import type { LabelScores } from "@/lib/services/labels/score";
 import { labelShotValues } from "@/lib/services/labels/edit";
 import { POINT_TAIL_SECONDS } from "@/lib/services/labels/playback";
 import { shotPlacement } from "@/lib/services/labels/shot-derived";
+import { GAME_RIGHT_KEY } from "@/lib/services/labels/suggestions";
 import { filledLanding } from "@/lib/services/labels/volley-link";
 import {
   isNonPointEnding,
@@ -134,7 +136,8 @@ function endingOf(
   point: MatchPoint,
   shots: readonly LabelShot[],
 ): LabelEnding | null {
-  if (point.letReplayed) return "let_replayed";
+  // "Let" with no flag: saved here before the save wrote one (2026-12-23).
+  if (point.letReplayed || point.resultType === "Let") return "let_replayed";
   const ending = labelEnding(point.resultType || null);
   // A serve touched and missed is the server's service winner. A match
   // analysed before 0.8.5 of the derivation (2026-10-18) still stores it as
@@ -198,19 +201,26 @@ export function withCheckedEnding(row: LabelPoint): LabelPoint {
   };
 }
 
-/** The points `withCheckedEnding` filled in, in order: their store has none. */
+/**
+ * The checked points whose store does not say how they ended as the rows do,
+ * in order: ones `withCheckedEnding` filled in, and aces an earlier save left
+ * stored as the analysis's service winner. The next save writes them
+ * (`planCleanSave`).
+ */
 export function filledEndings(
   seeded: readonly LabelPoint[],
   source: readonly Pick<MatchPoint, "id" | "resultType">[],
 ): string[] {
-  const bare = new Set(source.filter((p) => !p.resultType).map((p) => p.id));
+  const stored = new Map(source.map((p) => [p.id, p.resultType]));
   return seeded
     .filter(
       (row) =>
         row.checkedAt !== null &&
         row.ending !== null &&
         !isNonPointEnding(row.ending) &&
-        bare.has(row.id),
+        stored.has(row.id) &&
+        (!stored.get(row.id) ||
+          (row.ending === "ace" && stored.get(row.id) === "Service Winner")),
     )
     .map((row) => row.id);
 }
@@ -250,7 +260,7 @@ export function toLabelPoints(points: readonly MatchPoint[]): LabelPoint[] {
       statusBeforeDelete: null,
       checkedAt: point.cleaned ? SAVED_CHECK : null,
       note: null,
-      dismissed: [],
+      dismissed: point.gameSettled ? [GAME_RIGHT_KEY] : [],
       gameStartLocked: false,
       seed: {
         set_number: point.setNumber,
@@ -305,7 +315,8 @@ function resultTypeOf(point: LabelPoint, fallback: string): string {
     case "not_a_point":
       return NOT_A_POINT;
     default:
-      return fallback;
+      // Nothing of it was seen, so not what the analysis called it either.
+      return playedOffVideo(point) ? "" : fallback;
   }
 }
 
@@ -521,7 +532,8 @@ export function toMatchPoints(
       ? starts.length > 0
         ? Math.min(...starts)
         : template.videoTime
-      : (first ?? template.videoTime);
+      : // One with no shot at all is nowhere on the film.
+        (first ?? (shots.length === 0 ? null : template.videoTime));
     const ends = covered.map((span) => span.end);
     // A stroke the cleaner deletes off the end takes its stretch of film
     // with it, as in the labelling console: the point then runs to its last
@@ -565,6 +577,7 @@ export function toMatchPoints(
       gameNumber: row.gameNumber ?? template.gameNumber,
       serverIsPlayer1,
       shots,
+      offVideo: isUnseen(row),
       rallyLength: sameRally
         ? original.rallyLength
         : playedLength(row, sideOf(serverIsPlayer1)),

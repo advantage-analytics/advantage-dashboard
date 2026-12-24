@@ -39,4 +39,6 @@ export interface CleanKit {
    * checks read, are fetched the first time it opens.
    */
   onRoomOpen: (open: boolean) => void;
+  /** Checking began or stopped: the time it takes is counted while it runs. */
+  onCleaning: (cleaning: boolean) => void;
 }

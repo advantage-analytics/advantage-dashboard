@@ -231,6 +231,53 @@ test("a point checked before its ending was saved gets it with the next save", (
   ]);
 });
 
+/** `p2` as one serve nothing came back from, stored as the analysis files it. */
+function planAce(edit: (rows: LabelPoint[]) => LabelPoint[], cleaned = false) {
+  const source = match().map((p) =>
+    p.id === "p2"
+      ? {
+          ...p,
+          resultType: "Service Winner",
+          cleaned,
+          shots: p.shots!.slice(0, 1),
+        }
+      : p,
+  );
+  const before = toLabelPoints(source);
+  const published = stored(before, true, []);
+  const row = published.points.find((p) => p.id === "p2")!;
+  row.result_type = "Service Winner";
+  if (cleaned) row.flags = ["self_cleaned"];
+  return planCleanSave({
+    matchId: MATCH,
+    published,
+    before,
+    after: edit(before),
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "new",
+  });
+}
+
+test("a checked ace is saved as one, not as the analysis's service winner", () => {
+  const p = planAce((r) => rows(checkPointRows(r, "p2", "now")));
+  expect(p.updatePoints).toEqual([
+    { id: "p2", patch: { result_type: "Ace", flags: ["self_cleaned"] } },
+  ]);
+  expect(p.moved).toBe(true);
+});
+
+test("an ace checked before that was saved gets it with the next save", () => {
+  expect(planAce((r) => r, true).updatePoints).toEqual([
+    { id: "p2", patch: { result_type: "Ace" } },
+  ]);
+});
+
+test("a serve nobody checked stays a service winner: a return may be missing", () => {
+  expect(isEmptyPlan(planAce((r) => r))).toBe(true);
+});
+
 test("a point unticked after an earlier save is no longer checked", () => {
   const before = toLabelPoints(match()).map((x) =>
     x.id === "p2" || x.id === "p3" ? { ...x, checkedAt: "earlier" } : x,
@@ -458,6 +505,48 @@ test("an added point is saved once it has a winner, and refuses the save before"
     point_id: done.insertPoints[0].id,
     shot_type: "First Serve",
   });
+});
+
+test("a stored point called a let is flagged as one, so nothing counts it", () => {
+  const before = toLabelPoints(match());
+  const published = stored(before);
+  const plan = (points = published.points) =>
+    planCleanSave({
+      matchId: MATCH,
+      published: { ...published, points },
+      before,
+      after: before.map((x) =>
+        x.id === "p1" ? applyLabelPointPatch(x, { ending: "let_replayed" }) : x,
+      ),
+      adScoring: true,
+      bestOf: 3,
+      start: null,
+      newId: () => "n",
+    });
+  const first = plan().updatePoints.find((u) => u.id === "p1")!.patch;
+  expect(first).toMatchObject({ result_type: "Let" });
+  expect(first.flags).toContain("let_replayed");
+  expect(plan().moved).toBe(true);
+
+  // Saved before the flag was written: opened as a let, healed by a save.
+  const opened = toLabelPoints(
+    match().map((p) => (p.id === "p1" ? { ...p, resultType: "Let" } : p)),
+  );
+  expect(opened.find((p) => p.id === "p1")!.ending).toBe("let_replayed");
+  const healed = planCleanSave({
+    matchId: MATCH,
+    published: stored(opened),
+    before: opened,
+    after: opened,
+    adScoring: true,
+    bestOf: 3,
+    start: null,
+    newId: () => "n",
+  });
+  expect(healed.updatePoints).toEqual([
+    { id: "p1", patch: { flags: ["winner_guessed", "let_replayed"] } },
+  ]);
+  expect(healed.moved).toBe(true);
 });
 
 test("a stored point the cleaning never held keeps its place", () => {
@@ -894,6 +983,34 @@ test("a save backs up the notes and tags on its points; undo returns a removed p
   // A note somebody took off a point that was there all along stays off.
   expect(put("point_notes")).toEqual([note("n4", "p4")]);
   expect(put("point_tag_links")).toEqual([tag("kept", "p4")]);
+});
+
+test("a save that only said a game is right can be undone", async () => {
+  const before = toLabelPoints(match());
+  const original = stored(before);
+  const key = `label-backups/${MATCH}/none/2026-12-23T00-00-00-000Z.json`;
+  const { db } = fakeDb(
+    {
+      processing_jobs: [{ id: "job", label_backup_keys: [key] }],
+      points: original.points.map((p, i) =>
+        i === 0 ? { ...p, flags: ["game_settled"] } : p,
+      ),
+      match_points_versions: [{ version: 9 }],
+    },
+    {
+      kind: "label-apply-backup",
+      version: 1,
+      matchId: MATCH,
+      sessionId: null,
+      points: original.points,
+      shots: original.shots,
+      bookmarks: [],
+      matchStats: [],
+    },
+    null,
+    "saved",
+  );
+  expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(true);
 });
 
 test("an undo of a match that moved meanwhile keeps its backup", async () => {

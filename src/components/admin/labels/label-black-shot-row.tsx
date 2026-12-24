@@ -65,7 +65,6 @@ import {
 import { courtPair } from "./label-black-format";
 import {
   AcceptKeyChip,
-  REFUSE_KEY,
   AMBER_SUGGESTION_INK,
   RAIL_PRESS,
   BlackTextAction,
@@ -1332,7 +1331,6 @@ export function BlackEndedSuggestion({
   edit,
   arrive,
   accepted = false,
-  asks = false,
 }: {
   hint: PointHint;
   point: LabelPoint;
@@ -1340,8 +1338,6 @@ export function BlackEndedSuggestion({
   arrive?: number;
   /** The row the accept key answers: its first answer wears the key. */
   accepted?: boolean;
-  /** A yes-or-no question: waving it away is its "No". */
-  asks?: boolean;
 }) {
   const arrival = rowArrival(arrive);
   const operations = edit.editable ? edit.operations : undefined;
@@ -1356,8 +1352,7 @@ export function BlackEndedSuggestion({
       className={cn(
         arrival.className,
         "flex h-[32px] min-w-0 cursor-default items-center gap-3 rounded-lg pr-[14px] text-[10px] leading-[13px] font-medium outline-1 -outline-offset-4 outline-dashed",
-        // A question gives its answers the room: they are never cut short.
-        asks ? "pl-[12px]" : "pl-[44px]",
+        "pl-[44px]",
         grey
           ? "bg-white/[0.04] text-white/70 outline-white/20"
           : "bg-[var(--rail-amber-wash-faint)] outline-[color:var(--rail-amber-line)]",
@@ -1386,7 +1381,7 @@ export function BlackEndedSuggestion({
           icon={
             isSplit(action.label) ? Split : isRemoval(action.label) ? X : Check
           }
-          shrinks={!asks}
+          shrinks
           small
           data-point-hint-action={hint.code}
           aria-label={`${action.label}: ${hint.detail}`}
@@ -1404,17 +1399,16 @@ export function BlackEndedSuggestion({
           <span aria-hidden="true" className="min-w-0 flex-1" />
           <BlackTextAction
             ink="muted"
-            icon={asks ? X : EyeOff}
+            icon={EyeOff}
             small
             data-suggestion-dismiss=""
-            aria-label={`${asks ? "No" : "Dismiss"}: ${hint.label}`}
+            aria-label={`Dismiss: ${hint.label}`}
             onClick={(event) => {
               event.stopPropagation();
               operations.onDismissSuggestion(point.id, hint.dismissKey!);
             }}
           >
-            {asks ? "No" : "Dismiss"}
-            {asks && accepted ? <AcceptKeyChip letter={REFUSE_KEY} /> : null}
+            Dismiss
           </BlackTextAction>
         </>
       ) : null}

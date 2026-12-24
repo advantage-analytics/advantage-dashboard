@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { useWorkBeat } from "@/components/admin/labels/use-work-beat";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 
 import { FilmRoom, type FilmRoomProps } from "../film-tab";
@@ -44,7 +45,7 @@ const CLEAN_UI: CleanUi = {
  */
 export function FilmRoomWithClean(props: FilmRoomProps) {
   const { match, points } = useMatchData();
-  const { loadCalls } = useCleanRequest();
+  const { loadCalls, recordMinute } = useCleanRequest();
   // The vendor's own ball calls, read once the room opens: cleaning's checks
   // on how a point ended ask for them.
   const [roomIsOpen, setRoomIsOpen] = useState(false);
@@ -75,6 +76,18 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
     Boolean(match.verification),
     matchScore,
   );
-  const kit: CleanKit = { session, ui: CLEAN_UI, onRoomOpen: setRoomIsOpen };
+  // One beat a minute while someone is at it, as the labelling console counts
+  // its own. Not in compare mode, which checks nothing.
+  const [cleaning, setCleaning] = useState(false);
+  useWorkBeat(
+    match.id,
+    cleaning && session.compare === null ? recordMinute : null,
+  );
+  const kit: CleanKit = {
+    session,
+    ui: CLEAN_UI,
+    onRoomOpen: setRoomIsOpen,
+    onCleaning: setCleaning,
+  };
   return <FilmRoom {...props} cleanKit={kit} />;
 }
