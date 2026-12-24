@@ -1104,3 +1104,22 @@ test("a save replaces the games an earlier check counted wrong", () => {
   };
   expect(scoreOf(save("s7", from), "s6")).toBe("3-3");
 });
+
+test("a guess its last ball's call settles is no longer saved as one", () => {
+  const p = plan((r) =>
+    r.map((x) => {
+      const last = x.shots.at(-1)!;
+      return x.id === "p1"
+        ? {
+            ...x,
+            shots: x.shots.map((s) =>
+              s === last ? { ...s, resultCalled: true } : s,
+            ),
+          }
+        : x;
+    }),
+  );
+  expect(p.updatePoints).toEqual([
+    { id: "p1", patch: { flags: ["self_edited"] } },
+  ]);
+});

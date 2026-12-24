@@ -17,6 +17,7 @@
 import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { playedOffVideo, settledEnding } from "./clean-checks";
 import { NOT_A_POINT } from "./not-a-point";
+import { winnerSettledByHand } from "@/lib/services/labels/ending-derived";
 import {
   countedServeIndex,
   splitPointStrokes,
@@ -584,6 +585,11 @@ export function toMatchPoints(
         row.winner === null ? template.wonByPlayer1 : row.winner === "p1",
       resultType: resultTypeOf(row, original ? template.resultType : ""),
       letReplayed: row.ending === "let_replayed" || undefined,
+      // Ticked, or settled by its last ball: a person's word, not an estimate.
+      winnerGuessed:
+        template.winnerGuessed &&
+        row.checkedAt === null &&
+        !winnerSettledByHand(row),
     };
     out.push(point);
     previous = point;
