@@ -4873,15 +4873,16 @@ export function LabelConsole({
                 Redo
               </button>
             ) : null}
-            {labeller ? (
-              status === "submitted" ? (
-                <span
-                  data-submitted-waiting=""
-                  className="text-[13px] text-[var(--ink-600)]"
-                >
-                  Submitted
-                </span>
-              ) : operable && operations?.submitSession ? (
+            {labeller && status === "submitted" ? (
+              <span
+                data-submitted-waiting=""
+                className="text-[13px] text-[var(--ink-600)]"
+              >
+                Submitted
+              </span>
+            ) : labeller || practice ? (
+              // An admin on a practice copy submits it, as its labeller would.
+              operable && operations?.submitSession ? (
                 <button
                   type="button"
                   data-submit-review=""
@@ -4900,22 +4901,7 @@ export function LabelConsole({
                       : "Publish"}
                 </button>
               ) : null
-            ) : null}
-            {!labeller && practice ? (
-              // An admin on a practice copy submits it, as its labeller would.
-              operable && operations?.submitSession ? (
-                <button
-                  type="button"
-                  data-submit-review=""
-                  className={advButton("outline", "sm")}
-                  disabled={saveStatus.pending > 0 || statusSaving !== null}
-                  onClick={askComplete}
-                >
-                  {statusSaving === "publish" ? "Submitting…" : "Submit"}
-                </button>
-              ) : null
-            ) : !labeller &&
-              (operable || status === "submitted") &&
+            ) : (operable || status === "submitted") &&
               operations?.completeSession ? (
               <button
                 type="button"
