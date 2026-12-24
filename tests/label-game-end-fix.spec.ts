@@ -275,7 +275,10 @@ function clash() {
 }
 
 test("the same-server question takes the game before as right", () => {
-  const rows = clash();
+  // Asked once the labeller is through game 2.
+  const rows = clash().map((p) =>
+    p.id.startsWith("2-2-") ? { ...p, checkedAt: "2026-12-24T00:00:00Z" } : p,
+  );
   expect(gameServeRepeats(rows).map((r) => [r.gameInSet, r.expected])).toEqual([
     [3, rows.find((p) => p.id === "2-1-1")!.server],
   ]);

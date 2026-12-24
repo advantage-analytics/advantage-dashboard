@@ -85,7 +85,7 @@ import {
   volleyLinkWrites,
   withFilledLanding,
 } from "@/lib/services/labels/volley-link";
-import { labelScores } from "@/lib/services/labels/score";
+import { gameKey, labelScores } from "@/lib/services/labels/score";
 import {
   acceptAsIs,
   drawsGhosts,
@@ -266,6 +266,12 @@ import {
   type PlacementTarget,
 } from "./court-placement";
 import { keepAutoFixKey, readTriedKeys } from "./auto-fix-keys";
+import {
+  foldedPointIds,
+  gameServeRepeats,
+  serveRepeatKey,
+  serveRepeatToSettle,
+} from "@/lib/services/labels/game-serve-order";
 import { type RailKeys, LabelBlackRail } from "./label-black-rail";
 import { strokeChangePatch } from "./label-black-shot-row";
 import { LabelBlackView } from "./label-black-view";
@@ -1850,7 +1856,16 @@ export function LabelConsole({
       (rows, result) =>
         replacePoint(rows, pointId, (p) =>
           applyEndingSync(
-            { ...p, shots: applyShotsRestored(p.shots, result.restored) },
+            {
+              ...p,
+              // One a later call has taken again since stays gone.
+              shots: applyShotsRestored(
+                p.shots,
+                result.restored.filter((r) =>
+                  p.shots.some((s) => s.id === r.id && s.status !== "deleted"),
+                ),
+              ),
+            },
             result.point,
           ),
         ),
@@ -2029,6 +2044,33 @@ export function LabelConsole({
     runGameShift(plan, () => fold_(session.id, setNumber));
   }
 
+  // The games whose server the labeller picked in the band, by `gameKey`: kept
+  // in the browser, so a reload does not overrule them either.
+  const pickedServersName = `label-picked-servers:${session.id}`;
+  const [pickedServers, setPickedServers] = useState<ReadonlySet<string>>(
+    () => {
+      try {
+        return new Set(readTriedKeys(window.localStorage, pickedServersName));
+      } catch {
+        return new Set<string>();
+      }
+    },
+  );
+  function pickGameServer(
+    game: LabelGame,
+    server: LabelSide,
+    rows?: readonly LabelPoint[],
+  ) {
+    const key = gameKey(game);
+    setPickedServers((current) => new Set(current).add(key));
+    try {
+      keepAutoFixKey(window.localStorage, pickedServersName, key, true);
+    } catch {
+      // No storage: kept for the visit only.
+    }
+    return setGameServer(game, server, rows);
+  }
+
   // The console's writes of its own, each on settled rows and each tried once
   // (`useOncePerKey`). Never on a practice copy, which is graded on what its
   // labeller did (but for `endFixes` below, `settlesEnds`), nor on a session labelled without marks; and not after
@@ -2175,7 +2217,7 @@ export function LabelConsole({
     endFixPending,
     points,
   ]);
-  useOncePerKey(
+  const serveFixPending = useOncePerKey(
     `${session.id}:serve-fix`,
     serveFix ? gameServeFixKey(serveFix) : null,
     rowsSettled,
@@ -2202,6 +2244,49 @@ export function LabelConsole({
         return true;
       })();
     },
+  );
+
+  // Servers take turns: a game the labeller has worked on says who serves the
+  // one after it, and the console gives the games after it their server
+  // (game-serve-order.ts `serveRepeatToSettle`). A server the labeller picked
+  // in the band stands, and the games after it follow. After the fixes above,
+  // which say where games start and who served each point.
+  const orderFix = useMemo(() => {
+    if (!autoFixes || !operations || gameFixPending || cutPending) return null;
+    if (endFixPending || serveFixPending) return null;
+    if (points.some((p) => p.id.startsWith(PENDING_POINT_PREFIX))) return null;
+    const folds = tiebreakFolds(
+      points,
+      adScoring,
+      matchTiebreakSetNumber,
+      startScore,
+      enteredScore(sessionFields.finalScore, session.matchScore),
+    );
+    return serveRepeatToSettle(
+      gameServeRepeats(points, foldedPointIds(folds)),
+      points,
+      pickedServers,
+    );
+  }, [
+    autoFixes,
+    operations,
+    gameFixPending,
+    cutPending,
+    endFixPending,
+    serveFixPending,
+    points,
+    adScoring,
+    matchTiebreakSetNumber,
+    startScore,
+    sessionFields.finalScore,
+    session.matchScore,
+    pickedServers,
+  ]);
+  useOncePerKey(
+    `${session.id}:serve-order`,
+    orderFix ? serveRepeatKey(orderFix, points) : null,
+    rowsSettled,
+    () => (orderFix ? (answerServeRepeat(orderFix.run) ?? true) : true),
   );
 
   // The serve after a let is the let's own serve again, so a first one after a
@@ -3192,12 +3277,12 @@ export function LabelConsole({
     if (follow.run === "switch-point") return switchPlayers(follow.pointId);
     if (!follow.game) return;
     const { game, first } = follow.game;
-    if (follow.run === "game-server") return setGameServer(game, first);
+    if (follow.run === "game-server") return pickGameServer(game, first);
     // Only the serve was wrong on this point: its own edit first, then the
     // game's server planned over the rows with that edit on them.
     const saved = await writeShot(points, shotId, { hitter: follow.hitter });
     if (!saved) return;
-    const served = await setGameServer(
+    const served = await pickGameServer(
       game,
       first,
       points.map((p) => (p.id === saved.id ? saved : p)),
@@ -3395,7 +3480,7 @@ export function LabelConsole({
     addShot,
     removeShotsAfter,
     restoreShots,
-    setGameServer,
+    setGameServer: pickGameServer,
     answerServeRepeat,
     moveGameBoundary: requestMoveBoundary,
     fixTiebreakServe: async (game: LabelGame) =>
@@ -3458,6 +3543,8 @@ export function LabelConsole({
   const errorKindKey = useRef<() => boolean>(() => false);
   const letKey = useRef<() => boolean>(() => false);
   const refuseKey = useRef<() => boolean>(() => false);
+  /** The newest call C or L made (`callThenRestore`). */
+  const lastCall = useRef<{ shotId: string } | null>(null);
   // ⇧Y: the open question's other answer ("Fault" where Y is "Let").
   const otherKey = useRef<() => boolean>(() => false);
   // Y: the open point's suggestion, answered (label-black-mark.tsx
@@ -3955,6 +4042,25 @@ export function LabelConsole({
       selectShot(first.id, undefined, { seek: false });
       return first;
     };
+    // One key's call on a stroke, then the strokes an earlier call took, back
+    // after it. Not once the key has called the stroke again: called out
+    // while the "in" was still saving, it would get back the very strokes the
+    // new call ends the point before.
+    const callThenRestore = (
+      shotId: string,
+      patch: LabelShotPatch,
+      owner: LabelPoint | null | undefined,
+      run: string[],
+    ) => {
+      const call = { shotId };
+      lastCall.current = call;
+      if (!owner || run.length === 0) return requestPatchShot(shotId, patch);
+      void patchShot(shotId, patch).then((saved) => {
+        const last = lastCall.current;
+        if (last !== call && last?.shotId === shotId) return;
+        if (saved) restoreShots(owner.id, run);
+      });
+    };
     // C: the selected stroke's call, the next of in, out and net
     // (`nextCall`). With no stroke selected it is the point's last one: that
     // call ends the point. Always the labeller's own call.
@@ -3972,14 +4078,7 @@ export function LabelConsole({
         owner && result === "in" && (isMissedResult(was) || isLetServe(shot))
           ? deadBallRun(owner.shots, shot.id, drawsGhosts(marks))
           : [];
-      const patch: LabelShotPatch = { result, result_called: true };
-      if (!owner || run.length === 0) {
-        requestPatchShot(shot.id, patch);
-        return true;
-      }
-      void patchShot(shot.id, patch).then((saved) => {
-        if (saved) restoreShots(owner.id, run);
-      });
+      callThenRestore(shot.id, { result, result_called: true }, owner, run);
       return true;
     };
     // D: the selected stroke's direction, the next one across the court. The
@@ -4128,13 +4227,7 @@ export function LabelConsole({
         !isReplayedServe({ stroke: shot.stroke, result: patch.result ?? null })
           ? deadBallRun(owner.shots, shot.id, drawsGhosts(marks))
           : [];
-      if (!owner || run.length === 0) {
-        requestPatchShot(shot.id, patch);
-        return true;
-      }
-      void patchShot(shot.id, patch).then((saved) => {
-        if (saved) restoreShots(owner.id, run);
-      });
+      callThenRestore(shot.id, patch, owner, run);
       return true;
     };
     /** The question Y, ⇧Y and N answer on the open point: the one drawn. */
@@ -4179,7 +4272,7 @@ export function LabelConsole({
               s.afterShotId === slot.afterShotId,
           )?.key
         : (askedHint()?.dismissKey ??
-          // Else the "Missing?" row A would fill, whose No wears the key.
+          // Else the missing-shot row A would fill, whose No wears the key.
           (liveMarks
             ? missingShotAt(expanded, liveMarks, placement.shotId)?.key
             : undefined));
@@ -4868,10 +4961,9 @@ export function LabelConsole({
   // The left court is the one placement surface, in review too: the rail
   // only notes what to fix (`ReviewNote`).
   const panelPlacement = placement;
-  // While the rail asks forced or unforced the court only shows the stroke: a
-  // stray click there must not move what the question is about.
-  const courtEditable = editable && askedErrorShotId === null;
-  const placing = isPlacing(expanded, panelPlacement, courtEditable);
+  // Forced or unforced leaves the court open: the missed stroke is the point's
+  // last, so placing its ends never moves the question off it.
+  const placing = isPlacing(expanded, panelPlacement, editable);
   const courtNotice =
     placementNoticeState &&
     placement.shotId === placementNoticeState.shotId &&

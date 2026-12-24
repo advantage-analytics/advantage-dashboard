@@ -104,6 +104,7 @@ import {
 } from "@/lib/services/labels/tiebreak-serve";
 import {
   foldedPointIds,
+  askedServeRepeats,
   gameServeRepeatBeforePoints,
   gameServeRepeats,
   type GameServeRepeat,
@@ -764,7 +765,7 @@ export function LabelBlackRail({
     [editable, points, folds],
   );
   const serveRepeatBefore = useMemo(
-    () => gameServeRepeatBeforePoints(serveRepeats),
+    () => gameServeRepeatBeforePoints(askedServeRepeats(serveRepeats)),
     [serveRepeats],
   );
   // The games whose points have the players at each other's end, by the

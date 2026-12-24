@@ -267,7 +267,9 @@ export function liveShotsAfter(
  * carries no `result` (a court click with one end still missing), when the
  * ball was a miss already, or with three or more strokes after — unless the
  * patch is the labeller's own call (`result_called`) on a rally ball, which
- * takes every stroke after it however many there are.
+ * takes every stroke after it however many there are, on a ball the analysis
+ * had as a miss too. Changing their own call from out to net takes nothing:
+ * strokes still there are ones they kept.
  *
  * A second serve keeps the cap even when called: a rally played on after it
  * says the serve was in, or that the rest is another point, so "Did the point
@@ -283,7 +285,8 @@ export function liveShotsAfter(
 export function deadBallsAfterMiss(
   shots: readonly LabelShot[],
   shotId: string,
-  before: Pick<LabelShot, "result">,
+  before: Pick<LabelShot, "result"> &
+    Partial<Pick<LabelShot, "resultCalled" | "status" | "seed">>,
   patch: LabelShotPatch,
   ghosts: boolean,
 ): LabelShot[] {
@@ -298,9 +301,13 @@ export function deadBallsAfterMiss(
       shot.hitter,
     );
   }
-  if (!isMissedResult(patch.result) || isMissedResult(before.result)) {
-    return [];
-  }
+  if (!isMissedResult(patch.result)) return [];
+  // The labeller's first call on a ball the analysis had as a miss already.
+  const callsIt =
+    patch.result_called === true &&
+    !isServeStroke(shot.stroke) &&
+    !labellerCall(before);
+  if (isMissedResult(before.result) && !callsIt) return [];
   if (!endsPointWhenMissed(shot.stroke)) return [];
   const after = liveShotsAfter(shots, shotId, ghosts);
   // A call the labeller made outright (N, the Result menu's override, a

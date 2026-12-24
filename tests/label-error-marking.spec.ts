@@ -143,12 +143,9 @@ test.describe("while it asks", () => {
     "utf8",
   );
 
-  test("the court only shows the stroke: a stray click places nothing", () => {
+  test("the court still places the missed stroke's hit and landing", () => {
     expect(consoleSource).toContain(
-      "const courtEditable = editable && askedErrorShotId === null;",
-    );
-    expect(consoleSource).toContain(
-      "const placing = isPlacing(expanded, panelPlacement, courtEditable);",
+      "const placing = isPlacing(expanded, panelPlacement, editable);",
     );
     expect(consoleSource).toContain("placing && expanded ? (");
   });

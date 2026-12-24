@@ -393,10 +393,13 @@ test.describe("A adds a shot, C changes the call", () => {
     expect(source).toContain(
       'owner && result === "in" && (isMissedResult(was) || isLetServe(shot))',
     );
-    expect(source).toContain(
-      "void patchShot(shot.id, patch).then((saved) => {",
-    );
+    expect(source).toContain("void patchShot(shotId, patch).then((saved) => {");
     expect(source).toContain("if (saved) restoreShots(owner.id, run);");
+    // Called again while that write was out: the strokes stay gone, or they
+    // would come back behind a ball that is out.
+    expect(source).toContain(
+      "if (last !== call && last?.shotId === shotId) return;",
+    );
     expect(source).toContain(
       "if (kept && expanded.shots.some((shot) => shot.id === kept.id))",
     );
@@ -719,7 +722,7 @@ test.describe("L: a serve's let", () => {
     const fn = body.slice(0, body.indexOf("\n    };\n"));
     expect(fn).toContain("if (!operable || confirm) return false;");
     expect(fn).toContain("keyShot((s) => patchFor(s) !== null)");
-    expect(fn).toContain("requestPatchShot(shot.id, patch);");
+    expect(fn).toContain("callThenRestore(shot.id, patch, owner, run);");
     // `keyShot` turns a stroke down before it selects it.
     expect(source).toContain("if (!first || !accept(first)) return null;");
   });

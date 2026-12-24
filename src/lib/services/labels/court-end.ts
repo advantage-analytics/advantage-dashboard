@@ -28,7 +28,13 @@
  * live strokes are hit from the other player's end than from their own. A
  * point the labeller has already given a hitter of their own (any stroke's
  * hitter off its seed, or an added stroke) is theirs and never offered, as a
- * labeller's own server stands in game-serve-order.ts.
+ * labeller's own server stands in game-serve-order.ts. So does a point served
+ * by the player the rows have serving its game: servers go in turn from the
+ * game before, which says more than a count of ends does. Replayed over 64
+ * finished sessions (2026-12-24), of the swaps offered on such a point once
+ * the labeller had reached it 16 were right and 68 wrong; on any other, 11
+ * right and 2 wrong. A whole game under the wrong server is put right by its
+ * serve order instead (game-serve-order.ts).
  *
  * The fix is "Switch players" (player-swap.ts `planPlayerSwitch`) on each
  * point — winner and ended-by flip with the strokes, `server` stays — run as
@@ -39,7 +45,7 @@
 
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 import { swapsInSet } from "@/lib/services/splitstep/derivation/position";
-import type { SwapShot } from "./player-swap";
+import { servingShot, type SwapShot } from "./player-swap";
 import type { LabelGame } from "./operations";
 import { gameKey, type LabelGameBand, type ScorablePoint } from "./score";
 import {
@@ -77,12 +83,11 @@ export type CourtEndPoint = Pick<
   | "gameStartLocked"
 > &
   // A replayed let is no point of a tiebreak's six (`playedBefore`).
-  Partial<Pick<LabelPoint, "ending">> & { shots: readonly CourtEndShot[] };
+  Partial<Pick<LabelPoint, "ending" | "server">> & {
+    shots: readonly CourtEndShot[];
+  };
 
-export type CourtEndShot = Pick<
-  SwapShot,
-  "id" | "eventId" | "status" | "hitter" | "contactY" | "seed"
-> &
+export type CourtEndShot = SwapShot &
   Pick<LabelShot, "siteRemoval" | "siteRemovalRestoredAt">;
 
 export interface CourtEndSwap {
@@ -339,12 +344,22 @@ function endKey(shot: CourtEndShot, turned: number): boolean | null {
   return fromNet > 0 !== (turned % 2 === 1);
 }
 
+/** Whether the point's serve is hit by the player the rows have serving it. */
+function servedByItsServer(point: CourtEndPoint): boolean {
+  if (!point.server) return false;
+  return (
+    servingShot(point.shots.filter((shot) => isLiveShot(shot)))?.hitter ===
+    point.server
+  );
+}
+
 /** More of the point's strokes from the other player's end than its own, untouched by the labeller. */
 function pointIsTurned(
   point: CourtEndPoint,
   turned: number,
   p1OwnsKey: boolean,
 ): boolean {
+  if (servedByItsServer(point)) return false;
   let against = 0;
   let with_ = 0;
   for (const shot of point.shots) {

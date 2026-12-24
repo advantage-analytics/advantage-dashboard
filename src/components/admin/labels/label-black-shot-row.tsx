@@ -1186,9 +1186,9 @@ function openShotSuggestions(
 
 /**
  * A suggested stroke: two strokes in a row by one player, so the other's is
- * probably missing between them. Drawn as the shot it would add: faint, on the
- * stroke row's tracks (`ROW_GRID`) and a little shorter, with only the "+" and
- * the question in amber. Its time and player are what "Add" will write
+ * probably missing between them. Asked as the table's other questions are
+ * (`BlackEndedSuggestion`): the arrow, the words, then its answers, on the
+ * same faint yellow ground and a little shorter. Its time and player are what "Add" will write
  * (`planAddedShot`); when that rule refuses there is no row.
  */
 function BlackSuggestedShot({
@@ -1229,36 +1229,30 @@ function BlackSuggestedShot({
       data-slot-armed={armed ? "" : undefined}
       style={arrival.style}
       className={cn(
-        ROW_GRID,
-        "h-[28px] cursor-default text-white/50",
+        "flex h-[28px] min-w-0 cursor-default items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
+        QUESTION_GROUND,
         arrival.className,
       )}
     >
-      <Plus
-        className="size-2.5"
+      <CornerDownRight
+        className="mr-5 size-[10px] shrink-0"
         style={{ color: AMBER_SUGGESTION_INK }}
-        strokeWidth={2}
+        strokeWidth={1.6}
         aria-hidden="true"
       />
-      <span className="mono tabular min-w-0 truncate text-[10px]">
-        {time ?? <Dash label="No time" />}
-      </span>
-      <span className="min-w-0 truncate">
-        {name ?? <Dash label="No player" />}
-      </span>
       <ChromeTooltip label={words} side="top" wrap>
         <span
           data-suggestion-text=""
-          className="min-w-0 truncate font-medium"
+          className="mr-auto min-w-0 truncate pr-3"
           style={{ color: AMBER_SUGGESTION_INK }}
         >
-          Missing?
+          {name ? `Missing shot by ${name}?` : "Missing shot?"}
         </span>
       </ChromeTooltip>
       {operations ? (
         <span
           data-suggestion-actions=""
-          className="col-[5/-1] -mr-[6px] flex min-w-0 items-center justify-end gap-1"
+          className="flex shrink-0 items-center gap-1"
         >
           <BlackTextAction
             answer

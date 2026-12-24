@@ -37,10 +37,10 @@
  * least half its points, are the other player's, none is the stored server's,
  * and the game beside it has a serve by its own server and none against. The
  * fix then only puts `server` right and switches nobody. The seed applies
- * those when a session is set up (seed.ts `fixSettledServeRepeats`); the
- * console never writes one by itself, so a labeller's own server — set in the
- * band, or put back with ⌘Z — always stands. One that would switch players
- * stays a slot.
+ * those when a session is set up (seed.ts `fixSettledServeRepeats`). After
+ * that the console settles a repeat itself once the labeller has worked on the
+ * game before it (`serveRepeatToSettle`); a server they picked in the band, or
+ * put back with ⌘Z, stands and is asked about.
  *
  * Pure: the rail draws the slot, the console runs the fix.
  */
@@ -77,6 +77,11 @@ export interface GameServeRepeat {
   run: { game: LabelGame; server: LabelSide }[];
   /** How many points switch players when the whole `run` is written. */
   switched: number;
+  /**
+   * The labeller has worked on the game before (`workedOn`), so its server is
+   * known and the flagged game follows from it.
+   */
+  reached: boolean;
   /** The strokes settle it and nobody switches: the console fixes it itself. */
   autofix: boolean;
 }
@@ -89,7 +94,8 @@ interface SetGame {
   ordinary: boolean;
 }
 
-type RepeatPoint = GameServerPoint & Partial<Pick<LabelPoint, "checkedAt">>;
+type RepeatPoint = GameServerPoint &
+  Partial<Pick<LabelPoint, "checkedAt" | "gameStartLocked">>;
 
 /** Every repeat on the rows, in point order. */
 export function gameServeRepeats(
@@ -186,11 +192,90 @@ export function gameServeRepeats(
         pointNumber: wrong.live[0].pointIndex + 1,
         run,
         switched: switches.reduce((sum, n) => sum + n, 0),
+        reached: workedOn(before),
         autofix: switches[0] === 0 && settles(wrong, right),
       });
     }
   }
   return repeats.sort((a, b) => a.pointNumber - b.pointNumber);
+}
+
+/**
+ * Whether the labeller has settled where the game starts and ends: every
+ * point of it checked, its start locked, or points moved into it.
+ */
+function workedOn({ game, live }: SetGame): boolean {
+  if (live[0].gameStartLocked) return true;
+  if (live.every((point) => point.checkedAt)) return true;
+  return live.some(
+    ({ seed }) =>
+      typeof seed?.game_number === "number" &&
+      (seed.game_number !== game.gameNumber ||
+        (seed.set_number ?? game.setNumber) !== game.setNumber),
+  );
+}
+
+/**
+ * The repeats to ask about: those the labeller has worked their way to. The
+ * analysis often cuts one game in two, and then the game after it looks served
+ * by the wrong player until the two are joined.
+ */
+export function askedServeRepeats(
+  repeats: readonly GameServeRepeat[],
+): GameServeRepeat[] {
+  return repeats.filter((repeat) => repeat.reached);
+}
+
+/**
+ * The repeat the console puts right itself, from the game before: servers
+ * take turns, so once that game stands the one after is the other player's.
+ * Never a game with a checked point, nor one whose server the labeller picked
+ * (`picked`, by `gameKey`); those are asked about. The games after a picked
+ * one follow from it.
+ *
+ * Replayed over 64 finished sessions (2026-12-24), a repeat was the later
+ * game's mistake 50 times in 59 once the labeller had finished the game
+ * before, against 15 in 97 on the analysis's own rows.
+ */
+export function serveRepeatToSettle(
+  repeats: readonly GameServeRepeat[],
+  points: readonly RepeatPoint[],
+  picked: ReadonlySet<string> = NO_POINT_IDS,
+): GameServeRepeat | null {
+  const repeat =
+    repeats.find(
+      (repeat) =>
+        (repeat.reached || picked.has(gameKey(repeat.other.game))) &&
+        !picked.has(gameKey(repeat.game)) &&
+        !points.some(
+          (point) =>
+            point.status !== "deleted" &&
+            point.checkedAt &&
+            gameKey(point) === gameKey(repeat.game),
+        ),
+    ) ?? null;
+  if (!repeat) return null;
+  const stop = repeat.run.findIndex((one) => picked.has(gameKey(one.game)));
+  return stop === -1 ? repeat : { ...repeat, run: repeat.run.slice(0, stop) };
+}
+
+/**
+ * What identifies a repeat the console settled, so it never runs one twice:
+ * the games it switches, and the points of the game they follow from, since
+ * moving that game's boundary makes it a new question.
+ */
+export function serveRepeatKey(
+  repeat: GameServeRepeat,
+  points: readonly RepeatPoint[],
+): string {
+  const other = points
+    .filter(
+      (p) =>
+        p.status !== "deleted" && gameKey(p) === gameKey(repeat.other.game),
+    )
+    .map((p) => p.id);
+  const run = repeat.run.map((one) => `${gameKey(one.game)}:${one.server}`);
+  return `${run.join(",")}|${gameKey(repeat.other.game)}:${repeat.server}:${other.join(",")}`;
 }
 
 const NO_POINT_IDS: ReadonlySet<string> = new Set();

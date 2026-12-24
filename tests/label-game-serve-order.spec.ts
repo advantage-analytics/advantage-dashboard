@@ -9,9 +9,12 @@ import {
   type GameServerPoint,
 } from "@/lib/services/labels/game-operations";
 import {
+  askedServeRepeats,
   gameServeRepeatBeforePoints,
   gameServeRepeatReason,
   gameServeRepeats,
+  serveRepeatKey,
+  serveRepeatToSettle,
 } from "@/lib/services/labels/game-serve-order";
 import type { SwapShot } from "@/lib/services/labels/player-swap";
 import type {
@@ -271,25 +274,106 @@ test.describe("the same server two games in a row", () => {
   });
 
   test("it is a stop for ] and [, on the game's first point", () => {
-    const rows = [
-      ...game(0, 1, "p1", "p1", { count: 4 }),
-      ...game(4, 2, "p1", "p1", { count: 4 }),
-    ].map((p) => ({
-      ...p,
-      vendorRallyIds: [],
-      checkedAt: null,
-      dismissed: [],
-    }));
-    expect(
-      slotStops(rows as unknown as LabelPoint[], true).map((s) => [
+    const stops = (checked: number) => {
+      const rows = [
+        ...game(0, 1, "p1", "p1", { count: 4 }),
+        ...game(4, 2, "p1", "p1", { count: 4 }),
+      ].map((p, i) => ({
+        ...p,
+        vendorRallyIds: [],
+        checkedAt: i < checked ? "2026-12-24T00:00:00Z" : null,
+        dismissed: [],
+      }));
+      return slotStops(rows as unknown as LabelPoint[], true).map((s) => [
         s.pointId,
         s.label,
-      ]),
-    ).toContainEqual(["p5", "Same server two games in a row"]);
+      ]);
+    };
+    const stop = ["p5", "Same server two games in a row"];
+    expect(stops(4)).toContainEqual(stop);
+    // Not before the labeller has worked on the game it follows from.
+    expect(stops(3)).not.toContainEqual(stop);
   });
 });
 
-test.describe("a settled repeat is fixed at setup, never by the console", () => {
+test.describe("the console settles a repeat from the game before", () => {
+  const CHECKED = "2026-12-24T00:00:00Z";
+  // Kim serves games 2 and 3, and the ripple runs to game 5.
+  const rows = (checked: string[] = ["p3", "p4"]) =>
+    [
+      ...game(0, 1, "p1", "p1"),
+      ...game(2, 2, "p2", "p2"),
+      ...game(4, 3, "p2", "p2"),
+      ...game(6, 4, "p1", "p1"),
+      ...game(8, 5, "p2", "p2"),
+    ].map((p) => ({
+      ...p,
+      checkedAt: checked.includes(p.id) ? CHECKED : null,
+    }));
+  const settle = (points = rows(), picked: string[] = []) =>
+    serveRepeatToSettle(gameServeRepeats(points), points, new Set(picked));
+  const run = (repeat: ReturnType<typeof settle>) =>
+    repeat?.run.map((one) => [one.game.gameNumber, one.server]);
+
+  test("once that game is checked, every game after it follows", () => {
+    expect(run(settle())).toEqual([
+      [3, "p1"],
+      [4, "p2"],
+      [5, "p1"],
+    ]);
+  });
+
+  test("not before: the analysis's own cut may be the mistake", () => {
+    expect(settle(rows([]))).toBeNull();
+    expect(settle(rows(["p3"]))).toBeNull();
+    expect(askedServeRepeats(gameServeRepeats(rows([])))).toEqual([]);
+  });
+
+  test("a start the labeller moved, or a point moved in, counts as worked on", () => {
+    const locked = rows([]).map((p) =>
+      p.id === "p3" ? { ...p, gameStartLocked: true } : p,
+    );
+    expect(run(settle(locked))).toHaveLength(3);
+    const moved = rows([]).map((p) =>
+      p.id === "p4"
+        ? ({ ...p, seed: { set_number: 1, game_number: 3 } } as typeof p)
+        : p,
+    );
+    expect(run(settle(moved))).toHaveLength(3);
+  });
+
+  test("a checked game is asked about, never switched", () => {
+    const points = rows(["p3", "p4", "p5"]);
+    expect(settle(points)).toBeNull();
+    expect(askedServeRepeats(gameServeRepeats(points))).toHaveLength(1);
+  });
+
+  test("a server the labeller picked stands, and the games after it follow", () => {
+    expect(settle(rows(), ["1·3"])).toBeNull();
+    expect(run(settle(rows(), ["1·5"]))).toEqual([
+      [3, "p1"],
+      [4, "p2"],
+    ]);
+    expect(run(settle(rows([]), ["1·2"]))).toHaveLength(3);
+  });
+
+  test("moving the game before's boundary makes it a new question", () => {
+    const key = (points: ReturnType<typeof rows>) =>
+      serveRepeatKey(settle(points)!, points);
+    const longer = rows().map((p) =>
+      p.id === "p2" ? { ...p, gameNumber: 2, server: "p2" as const } : p,
+    );
+    expect(key(rows())).toBe(key(rows()));
+    expect(
+      settle(longer.map((p) => ({ ...p, gameStartLocked: p.id === "p2" }))),
+    ).not.toBeNull();
+    expect(
+      key(longer.map((p) => ({ ...p, gameStartLocked: p.id === "p2" }))),
+    ).not.toBe(key(rows()));
+  });
+});
+
+test.describe("a settled repeat is fixed at setup", () => {
   test("serves with no hitter settle nothing: it stays a slot", () => {
     const rows = [...game(0, 1, "p2", "p1"), ...game(2, 2, "p2", "p2")].map(
       (p, i) => (i < 2 ? { ...p, shots: [] } : p),
@@ -322,13 +406,15 @@ test.describe("a settled repeat is fixed at setup, never by the console", () => 
     ).toBe(false);
   });
 
-  test("the console never writes it: a server set by hand or undone stands", () => {
+  test("the console writes one once, and never over a server set by hand or undone", () => {
     const source = readFileSync(
       "src/components/admin/labels/label-console.tsx",
       "utf8",
     );
-    expect(source).not.toContain("gameServeRepeats");
-    expect(source).not.toContain("serverSetGames");
+    expect(source).toMatch(
+      /`\$\{session\.id\}:serve-order`,\s+orderFix \? serveRepeatKey\(orderFix, points\) : null,\s+rowsSettled,/,
+    );
+    expect(source).toContain("setGameServer: pickGameServer,");
   });
 });
 

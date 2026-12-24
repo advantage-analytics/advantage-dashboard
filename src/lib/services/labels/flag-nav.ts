@@ -21,7 +21,11 @@ import { gameOverflow, gameUnderflow } from "./game-shift";
 import { setBreakLabel, setBreakSuspects } from "./set-break";
 import { tiebreakFolds, tiebreakFoldTitle } from "./tiebreak-fold";
 import { tiebreakServeOrders, type TiebreakServeOrder } from "./tiebreak-serve";
-import { foldedPointIds, gameServeRepeats } from "./game-serve-order";
+import {
+  askedServeRepeats,
+  foldedPointIds,
+  gameServeRepeats,
+} from "./game-serve-order";
 import { sessionCourtEndSwaps } from "./court-end";
 
 /** The header's two lists: amber for what to fix first, grey for the rest. */
@@ -274,7 +278,7 @@ export function slotStops(
     ),
     ...folds.flatMap((fold) => stop(fold.pointIds[0], tiebreakFoldTitle(fold))),
     ...tiebreakServeStops(tiebreakServeOrders(points)),
-    ...repeats.flatMap((repeat) =>
+    ...askedServeRepeats(repeats).flatMap((repeat) =>
       stop(repeat.pointId, "Same server two games in a row"),
     ),
     // No slot of its own in the rail: the clock says a set ended where the

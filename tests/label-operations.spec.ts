@@ -392,12 +392,26 @@ test.describe("dead balls after a ball marked out", () => {
     expect(
       deadBallsAfterMiss(more(5), "s-return", back, called, true),
     ).toHaveLength(6);
-    // Still nothing after a first serve, or on a ball already a miss.
+    // Still nothing after a first serve.
     expect(
       deadBallsAfterMiss(more(5), "s-serve", { result: "in" }, called, true),
     ).toEqual([]);
     expect(
+      deadBallsAfterMiss(more(5), "s-serve", { result: "out" }, called, true),
+    ).toEqual([]);
+    // The analysis had it out and the labeller calls it: the same answer.
+    expect(
       deadBallsAfterMiss(more(5), "s-return", { result: "out" }, called, true),
+    ).toHaveLength(6);
+    // Their own call changed from out to net: what is still there they kept.
+    expect(
+      deadBallsAfterMiss(
+        more(5),
+        "s-return",
+        { result: "out", resultCalled: true },
+        called,
+        true,
+      ),
     ).toEqual([]);
   });
 

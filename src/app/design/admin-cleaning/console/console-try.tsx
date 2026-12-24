@@ -27,6 +27,8 @@ import {
   applyShotRestore,
   applyShotsRemoved,
   applyShotsRestored,
+  deadBallReason,
+  deadBallsAfterMiss,
   destinationServerIn,
   planPointMove,
   shotsRemovedAfter,
@@ -64,6 +66,16 @@ function memory(start: LabelPoint[]) {
     past = [...past, rows];
     future = [];
     rows = next;
+  };
+  /** One write after another, each taking as long as a real one does. */
+  let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = <T,>(run: () => T): Promise<T> => {
+    const answer = queue.then(async () => {
+      await new Promise((done) => setTimeout(done, 200));
+      return run();
+    });
+    queue = answer;
+    return answer;
   };
   /** What the console needs to redraw after `rows` went back or forward. */
   const goTo = (next: LabelPoint[]) => {
@@ -181,20 +193,21 @@ function memory(start: LabelPoint[]) {
       }));
       return { ok: true, removed };
     },
-    restoreShots: async (ids) => {
-      const restored = ids.map((id) => ({
-        id,
-        status: shotOf(id)?.statusBeforeDelete ?? ("kept" as const),
-      }));
-      write(
-        rows.map((p) =>
-          p.shots.some((s) => ids.includes(s.id))
-            ? { ...p, shots: applyShotsRestored(p.shots, restored) }
-            : p,
-        ),
-      );
-      return { ok: true, restored };
-    },
+    restoreShots: (ids) =>
+      inTurn(() => {
+        const restored = ids.map((id) => ({
+          id,
+          status: shotOf(id)?.statusBeforeDelete ?? ("kept" as const),
+        }));
+        write(
+          rows.map((p) =>
+            p.shots.some((s) => ids.includes(s.id))
+              ? { ...p, shots: applyShotsRestored(p.shots, restored) }
+              : p,
+          ),
+        );
+        return { ok: true as const, restored };
+      }),
     deletePoint: async (id) => ({
       ok: true,
       status: setPoint(id, applyPointDelete).status,
@@ -333,13 +346,36 @@ function memory(start: LabelPoint[]) {
   };
   return {
     operations,
-    onSaveShot: async (
+    onSaveShot: (
       id: string,
       patch: Parameters<typeof applyLabelShotPatch>[1],
-    ) => ({
-      ok: true as const,
-      status: setShot(id, (s) => applyLabelShotPatch(s, patch)).status,
-    }),
+    ) =>
+      inTurn(() => {
+        const before = shotOf(id)!;
+        const { status, stroke } = setShot(id, (s) =>
+          applyLabelShotPatch(s, patch),
+        );
+        // A ball called out takes the strokes after it, as on the server.
+        const point = rows.find((p) => p.shots.some((s) => s.id === id))!;
+        const removedAfter = deadBallsAfterMiss(
+          point.shots,
+          id,
+          before,
+          patch,
+          true,
+        ).map((s) => ({
+          id: s.id,
+          statusBeforeDelete: s.status as "kept" | "edited" | "added",
+        }));
+        if (removedAfter.length === 0) return { ok: true as const, status };
+        const reason = deadBallReason(stroke);
+        rows = rows.map((p) =>
+          p === point
+            ? { ...p, shots: applyShotsRemoved(p.shots, removedAfter, reason) }
+            : p,
+        );
+        return { ok: true as const, status, removedAfter };
+      }),
     onSavePoint: async (
       id: string,
       patch: Parameters<typeof applyLabelPointPatch>[1],
