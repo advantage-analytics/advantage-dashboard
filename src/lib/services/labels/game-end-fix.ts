@@ -18,9 +18,10 @@
  * its server and each point served by the wrong name switches players
  * (game-operations.ts `planGameServer`).
  *
- * Left alone: a tiebreak, a game that is not decided yet and every game after
- * it, and a game where a point to switch was checked or had single strokes
- * given to a player by hand. Positions are never moved. Pure.
+ * Left alone: a set with more or fewer games than its entered score, a
+ * tiebreak, a game that is not decided yet and every game after it, and a game
+ * where a point to switch was checked, had its winner picked, or had single
+ * strokes given to a player by hand. Positions are never moved. Pure.
  */
 
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
@@ -79,6 +80,11 @@ export function settledGameServers(
   for (const [setNumber, { p1OwnsKey, firstServer }] of ends) {
     if (firstServer === null) continue;
     const bands = games.filter((band) => band.setNumber === setNumber);
+    // A game missing from the rows, or one cut in two, puts every game after
+    // it a turn out, and two games out the serves come from the expected end
+    // again: only a set with all its games says whose turn it is.
+    const [a = 0, b = 0] = entered[setNumber - 1] ?? [];
+    if (bands.length !== a + b) continue;
     for (const [i, band] of bands.entries()) {
       if (!trusted.has(gameKey(band)) || band.outcome.kind !== "decided") break;
       const live = points.filter(
@@ -121,7 +127,8 @@ export function gameEndFixes(input: {
     const wrong = live.filter(
       (point) => servingShot(point.shots)?.hitter === opponent(server),
     );
-    return wrong.length === 0 || wrong.some(labellersOwn)
+    return wrong.length === 0 ||
+      wrong.some((point) => labellersOwn(point, server))
       ? []
       : [{ game, server }];
   });
@@ -141,17 +148,24 @@ function servesFrom(live: readonly LabelPoint[], far: boolean): boolean {
 }
 
 /**
- * Whether the point's hitters are the labeller's word: they checked it, or
+ * Whether the point's players are the labeller's word: they checked it, or
  * some of its strokes are off the analysis's hitter and some are not. All of
- * them off it is a whole point switched, which this gives back.
+ * them off it is a whole point switched, which this gives back. A switch takes
+ * the winner with the strokes, so a winner that did not go with them was
+ * picked by hand; on a point that has its server already the winner is kept
+ * (`planGameServer`'s `restore`), so there it does not matter.
  */
-function labellersOwn(point: LabelPoint): boolean {
+function labellersOwn(point: LabelPoint, server: LabelSide): boolean {
   if (point.checkedAt !== null) return true;
   const seeded = liveSwapShots(point.shots).filter(
     (shot) => shot.hitter !== null && shot.seed !== null,
   );
   const off = seeded.filter((shot) => shot.hitter !== shot.seed?.hitter).length;
-  return off > 0 && off < seeded.length;
+  if (off > 0 && off < seeded.length) return true;
+  if (point.server === server || point.winner === null) return false;
+  const seedWinner = point.seed?.winner ?? null;
+  if (seedWinner === null) return true;
+  return point.winner !== (off > 0 ? opponent(seedWinner) : seedWinner);
 }
 
 /** What identifies the fixes, so the console never runs the same ones twice. */

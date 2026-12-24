@@ -30,6 +30,7 @@ import {
 import { readShotsOfPoints } from "./ending-session";
 import { LABEL_SIDES, parseLabelPointSeed } from "./edit";
 import {
+  MAX_SERVER_GAMES,
   planGameServer,
   planGameType,
   type GamePoint,
@@ -323,9 +324,6 @@ export async function writeLabelGameServer(params: {
     restore ? "always" : true,
   );
 }
-
-/** Most games one write may give a server: a long set, with room. */
-export const MAX_SERVER_GAMES = 20;
 
 /**
  * {@link writeLabelGameServer} on each game in turn, answered as one result.

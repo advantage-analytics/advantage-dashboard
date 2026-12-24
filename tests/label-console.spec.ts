@@ -1675,9 +1675,7 @@ test.describe("Undo applies a diff (undo-diff.ts), never a whole re-read", () =>
       consoleSource.indexOf("  async function undoLast() {"),
     );
     const fn = body.slice(0, body.indexOf("\n  }\n"));
-    expect(fn).toContain(
-      "applyUndoDiff(rows, result.changed, result.removedPointIds)",
-    );
+    expect(fn).toContain("applyUndoDiff(rows, changed, removedPointIds)");
     expect(fn).not.toContain("setPoints(result.points)");
   });
 

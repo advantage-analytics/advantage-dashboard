@@ -269,7 +269,15 @@ test.describe("A adds a shot, C changes the call", () => {
     expect(frameTimePatch(untimed, Number.NaN, 940)).toBeNull();
   });
 
-  test("R / ⇧R only ask the existing reset confirms, guarded like the other stroke keys", () => {
+  test("the flag and frame keys work with a row still focused; Enter and Space stay the button's", () => {
+    expect(source).toContain(
+      `key === "Enter" || key === " "
+          ? target?.closest?.(KEY_OWNER_SELECTOR)
+          : keysAreSpoken(target)`,
+    );
+  });
+
+  test("R / ⇧R run the tray's and the menu's own resets, guarded like the other stroke keys", () => {
     expect(source).toContain('lower === "r"');
     expect(source).toContain("? () => resetPointKey.current()");
     expect(source).toContain(": () => resetShotKey.current()");

@@ -323,9 +323,6 @@ test.describe("where the note is drawn", () => {
     expect(end.indexOf("data-stub-inline")).toBeGreaterThan(
       end.lastIndexOf("data-shot-id="),
     );
-    expect(end.indexOf("data-stub-inline")).toBeLessThan(
-      end.indexOf("data-add-shot"),
-    );
     expect(
       renderToStaticMarkup(
         React.createElement(BlackShotsWell, {

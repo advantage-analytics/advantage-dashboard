@@ -18,15 +18,19 @@ import {
   applyShotSwaps,
   type ShotSwapWrite,
 } from "@/lib/services/labels/player-swap";
-import type { LabelMarks } from "@/lib/services/labels/marks";
+import { LABEL_MARK_META, type LabelMarks } from "@/lib/services/labels/marks";
 import {
   applyPointDelete,
+  applyPointMove,
   applyPointRestore,
   applyShotDelete,
   applyShotRestore,
   applyShotsRemoved,
   applyShotsRestored,
+  destinationServerIn,
+  planPointMove,
   shotsRemovedAfter,
+  type LabelGame,
 } from "@/lib/services/labels/operations";
 import {
   applyPointCombine,
@@ -42,10 +46,11 @@ import type {
   LabelPoint,
   LabelSession,
   LabelShot,
+  LabelSide,
 } from "@/lib/services/labels/session";
 import { applyDismiss } from "@/lib/services/labels/suggestions";
 import { FILM_URL } from "./film";
-import { FULL_NAMES, NET_HEIGHT, fixtureGame } from "../fixture";
+import { FULL_NAMES, NET_HEIGHT, missingShotGame } from "../fixture";
 
 const NOT_HERE = "Not on this test page.";
 const no = async () => ({ error: NOT_HERE });
@@ -86,6 +91,73 @@ function memory(start: LabelPoint[]) {
   const setPoint = (id: string, next: (point: LabelPoint) => LabelPoint) => {
     write(rows.map((p) => (p.id === id ? next(p) : p)));
     return rows.find((p) => p.id === id)!;
+  };
+
+  /** The points moved into `to`, one after the other, as one write. */
+  const movePoints = (ids: string[], to: LabelGame, switchServer: boolean) => {
+    let next = rows;
+    const moves = [];
+    for (const id of ids) {
+      const plan = planPointMove(
+        next.find((p) => p.id === id)!,
+        to,
+        destinationServerIn(next, id, to),
+        switchServer,
+      );
+      if ("error" in plan) return plan;
+      next = applyShotSwaps(
+        next.map((p) => (p.id === id ? applyPointMove(p, plan.write) : p)),
+        plan.shots,
+      );
+      moves.push({ id, shots: plan.shots });
+    }
+    write(next);
+    return moves.map(({ id, shots }) => {
+      const p = next.find((row) => row.id === id)!;
+      return {
+        ok: true as const,
+        id,
+        status: p.status,
+        server: p.server!,
+        setNumber: p.setNumber!,
+        gameNumber: p.gameNumber!,
+        winner: p.winner,
+        endedBy: p.endedBy,
+        gameStartLocked: p.gameStartLocked,
+        shots,
+      };
+    });
+  };
+
+  /** Whole games given their servers, as one write. */
+  const setServers = (
+    games: { game: LabelGame; server: LabelSide }[],
+    restore: boolean,
+  ) => {
+    const was = rows;
+    const shots: ShotSwapWrite[] = [];
+    let next = rows;
+    for (const { game, server } of games) {
+      const plan = planGameServer(next, game, server, { restore });
+      if ("error" in plan) return plan;
+      next = applyShotSwaps(applyGameWrites(next, plan.writes), plan.shots);
+      shots.push(...plan.shots);
+    }
+    write(next);
+    return {
+      ok: true as const,
+      points: rows
+        .filter((p) => !was.includes(p))
+        .map((p) => ({
+          id: p.id,
+          server: p.server!,
+          gameType: p.gameType,
+          status: p.status,
+          winner: p.winner,
+          endedBy: p.endedBy,
+        })),
+      shots,
+    };
   };
 
   const operations: LabelConsoleOperations = {
@@ -235,35 +307,21 @@ function memory(start: LabelPoint[]) {
         ...goTo(next),
       };
     },
-    movePoint: no,
+    movePoint: async (id, to, switchServer) => {
+      const moved = movePoints([id], to, switchServer);
+      if ("error" in moved) return moved;
+      return moved[0];
+    },
+    movePoints: async (ids, to, switchServer) => {
+      const moved = movePoints(ids, to, switchServer);
+      return "error" in moved ? moved : { ok: true, moves: moved };
+    },
     resetPoint: no,
-    setGameServer: no,
+    setGameServer: async (_session, game, server) =>
+      setServers([{ game, server }], false),
     setGameServers: async (_session, games) => {
-      const was = rows;
-      const shots: ShotSwapWrite[] = [];
-      let next = rows;
-      for (const { game, server } of games) {
-        const plan = planGameServer(next, game, server, { restore: true });
-        if ("error" in plan) return plan;
-        next = applyShotSwaps(applyGameWrites(next, plan.writes), plan.shots);
-        shots.push(...plan.shots);
-      }
-      write(next);
-      return {
-        ok: true,
-        points: rows
-          .filter((p) => !was.includes(p))
-          .map((p) => ({
-            id: p.id,
-            server: p.server!,
-            gameType: p.gameType,
-            status: p.status,
-            winner: p.winner,
-            endedBy: p.endedBy,
-          })),
-        shots,
-        stopped: null,
-      };
+      const written = setServers(games, true);
+      return "error" in written ? written : { ...written, stopped: null };
     },
     setGameType: no,
     restoreSiteRemoval: no,
@@ -304,7 +362,8 @@ export function ConsoleTry({
   marks?: LabelMarks;
 } = {}) {
   const [{ session, marks, saves }] = useState(() => {
-    const points = rows ?? fixtureGame();
+    const game = missingShotGame();
+    const points = rows ?? game.points;
     const session: LabelSession = {
       id: "admin-cleaning-try",
       jobId: null,
@@ -325,9 +384,21 @@ export function ConsoleTry({
       points,
     };
     const marks: LabelMarks = given ?? {
-      points: {},
+      points: Object.fromEntries(
+        game.suggestions.map((s) => [
+          s.pointId,
+          [
+            {
+              code: "same_player_consecutive",
+              tier: LABEL_MARK_META.same_player_consecutive.tier,
+              scope: LABEL_MARK_META.same_player_consecutive.scope,
+              params: { hitter: "p1" },
+            },
+          ],
+        ]),
+      ),
       shots: {},
-      suggestions: [],
+      suggestions: game.suggestions,
       serveSides: Object.fromEntries(
         points.flatMap((p) => (p.serveSide ? [[p.id, p.serveSide]] : [])),
       ),

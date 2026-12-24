@@ -114,16 +114,7 @@ export function courtEndSwaps(
     trustedLocks?: ReadonlySet<string>;
   },
 ): CourtEndSwap[] {
-  const sets = new Map<number, Map<number, CourtEndPoint[]>>();
-  for (const point of [...points].sort((a, b) => a.pointIndex - b.pointIndex)) {
-    if (point.status === "deleted") continue;
-    if (point.setNumber === null || point.gameNumber === null) continue;
-    const games = sets.get(point.setNumber) ?? new Map();
-    sets.set(point.setNumber, games);
-    const rows = games.get(point.gameNumber);
-    if (rows) rows.push(point);
-    else games.set(point.gameNumber, [point]);
-  }
+  const sets = gamesInOrder(points);
   const firstSet = sets.keys().next().value;
   const carried = carriedEnds(points, options);
 
@@ -267,7 +258,8 @@ export function carriedEnds(
   const carried = new Map<number, CarriedEnds>();
   const sets = gamesInOrder(points);
   const firstSet = sets.keys().next().value;
-  for (const [setNumber, games] of sets) {
+  for (const [setNumber, byNumber] of sets) {
+    const games = [...byNumber.values()];
     if (!options.settledSets.has(setNumber)) continue;
     if (!sets.has(setNumber + 1)) continue;
     if (games.some((live) => live[0].gameType !== "game")) continue;
@@ -298,13 +290,13 @@ export function carriedEnds(
   return carried;
 }
 
-/** Each set's games, in row order, as lists of their live points. */
+/** Each set's games by number, in row order, as lists of their live points. */
 function gamesInOrder<
   T extends Pick<
     LabelPoint,
     "pointIndex" | "status" | "setNumber" | "gameNumber"
   >,
->(points: readonly T[]): Map<number, T[][]> {
+>(points: readonly T[]): Map<number, Map<number, T[]>> {
   const sets = new Map<number, Map<number, T[]>>();
   for (const point of [...points].sort((a, b) => a.pointIndex - b.pointIndex)) {
     if (point.status === "deleted") continue;
@@ -315,7 +307,7 @@ function gamesInOrder<
     if (rows) rows.push(point);
     else games.set(point.gameNumber, [point]);
   }
-  return new Map([...sets].map(([n, games]) => [n, [...games.values()]]));
+  return sets;
 }
 
 /** A point that counts toward a tiebreak's six: not a replayed let or a non-point. */

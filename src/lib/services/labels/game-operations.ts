@@ -39,6 +39,12 @@ import {
   type SwapShot,
 } from "./player-swap";
 
+/**
+ * Most games one write may give a server: a long set, with room. It also caps
+ * the run one answer switches (game-serve-order.ts).
+ */
+export const MAX_SERVER_GAMES = 20;
+
 /** What a game operation reads of a point. A `LabelPoint` satisfies it. */
 export type GamePoint = Pick<
   LabelPoint,

@@ -2490,7 +2490,7 @@ test.describe("a locked game on the rail", () => {
       consoleSource.indexOf("  async function addAllMissingShots()"),
     );
     expect(undoSource).toContain(
-      "applyUndoDiff(rows, result.changed, result.removedPointIds)",
+      "applyUndoDiff(rows, changed, removedPointIds)",
     );
     const changed = before.filter((p) => plan.write.pointIds.includes(p.id));
     const undone = black(sessionWith(applyUndoDiff(moved, changed, [])));

@@ -189,6 +189,28 @@ test("serves from the other end mean the games are miscounted: it stops there", 
   expect(run(rows).map((fix) => fix.game.gameNumber)).toEqual([]);
 });
 
+test("a set with a game missing is left alone, whichever game it is", () => {
+  // Two games out, the serves come from the expected end again: a match that
+  // is right would have its later games switched.
+  for (const gone of [1, 2, 3, 4, 5, 6, 7]) {
+    const rows = right().filter((p) => !p.id.startsWith(`2-${gone}-`));
+    expect(run(rows), `game ${gone} missing`).toEqual([]);
+  }
+});
+
+test("a winner picked by hand keeps its game", () => {
+  // A fifth point in that game, so it is still won with the one given away.
+  const played = match([SET_ONE, SET_TWO], 5).filter(
+    (p) => !p.id.endsWith("-5") || p.id === "2-3-5",
+  );
+  const rows = [2, 3, 4, 5, 6, 7]
+    .reduce((now, g) => flipGame(now, 2, g), played)
+    .map((p) => (p.id === "2-3-2" ? { ...p, winner: opponent(p.winner!) } : p));
+  expect(run(rows).map((fix) => fix.game.gameNumber)).toEqual([
+    9, 11, 12, 13, 14,
+  ]);
+});
+
 test("an unfinished game stops it, and the games before are still put right", () => {
   const rows = rippled().filter((p) => p.id !== "2-4-4");
   expect(run(rows).map((fix) => fix.game.gameNumber)).toEqual([9, 10]);

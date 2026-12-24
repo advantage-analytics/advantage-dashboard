@@ -3,6 +3,7 @@
  * end. Points 14 and 15 are one point the analysis cut in two after a let;
  * 17 and 18 the same after a fault. Deterministic.
  */
+import type { LabelSuggestion } from "@/lib/services/labels/marks";
 import type {
   LabelEnding,
   LabelPoint,
@@ -149,3 +150,31 @@ export const NET_HEIGHT: Record<string, number> = {
   [`ac-${FIRST_NUMBER}`]: 0.94,
   [`ac-${FIRST_NUMBER + 3}`]: 1.31,
 };
+
+/** The game with point 16's return not found, and the question it opens. */
+export function missingShotGame(): {
+  points: LabelPoint[];
+  suggestions: LabelSuggestion[];
+} {
+  const id = `ac-${FIRST_NUMBER + 2}`;
+  const points = fixtureGame().map((p) =>
+    p.id === id
+      ? { ...p, shots: p.shots.filter((s) => s.id !== `${id}-2`) }
+      : p,
+  );
+  const [serve, next] = points.find((p) => p.id === id)!.shots;
+  return {
+    points,
+    suggestions: [
+      {
+        kind: "missing_shot",
+        key: `missing_shot:${serve.eventId!}`,
+        pointId: id,
+        afterShotId: serve.id,
+        nextShotId: next.id,
+        hitter: "p2",
+        videoTime: (serve.videoTime! + next.videoTime!) / 2,
+      },
+    ],
+  };
+}

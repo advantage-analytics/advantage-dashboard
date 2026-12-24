@@ -174,6 +174,9 @@ const ROW_BOX =
 /** A well row's grid. */
 const ROW_GRID = `${SHOT_TRACKS} ${ROW_BOX}`;
 
+/** Adds a stroke. */
+const ADD_KEY = "A";
+
 const WELL_STYLE = {
   "--shot-tail": `${SHOT_TAIL_PX}px`,
 } as React.CSSProperties;
@@ -319,6 +322,19 @@ export function BlackShotsWell({
   const shown = armed
     ? null
     : shownHint(hints, point, edit.selectedShotId, suggested.length > 0);
+  // Where A adds, so the button it presses wears it (label-console.tsx
+  // `addShotKey`): after the selected stroke; with none, in the first "Missing
+  // shot?" gap; else at the end.
+  const picked =
+    edit.selectedShotId !== null && live.has(edit.selectedShotId)
+      ? edit.selectedShotId
+      : null;
+  const gap = suggested[0];
+  const addsAfter =
+    picked ??
+    (gap && !("error" in planAddedShot(point, gap.afterShotId))
+      ? gap.afterShotId
+      : null);
   const hintLineAfter = (shotId: string) => {
     if (!shown || shown.afterShotId !== shotId) return;
     rows.push(
@@ -431,6 +447,7 @@ export function BlackShotsWell({
           point={point}
           edit={edit}
           arrive={arrive()}
+          addKey={suggestion.afterShotId === addsAfter}
         />,
       );
     }
@@ -473,12 +490,16 @@ export function BlackShotsWell({
           className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-px origin-top bg-white/[0.12] opacity-0"
         />
         {rows}
-        {edit.editable && operations && allows(edit, "addShot") ? (
+        {/* Only a point with no shots needs a button here: any other shot is
+            added from a row's tray, or with A (the user, 2026-12-24). */}
+        {live.size === 0 &&
+        edit.editable &&
+        operations &&
+        allows(edit, "addShot") ? (
           <button
             type="button"
             data-add-shot=""
-            // No `aria-keyshortcuts`: this adds at the end of the rally,
-            // while A with nothing selected fills the open "Missing shot?" slot.
+            aria-keyshortcuts={ADD_KEY}
             onClick={() => operations.onAddShot(point.id, null)}
             style={addArrival.style}
             // The row's own tracks, so the plus sits under the numbers and
@@ -495,7 +516,10 @@ export function BlackShotsWell({
               strokeWidth={2}
               aria-hidden="true"
             />
-            <span className="col-[2/-1] min-w-0 truncate">Add shot</span>
+            <span className="col-[2/-1] flex min-w-0 items-center">
+              Add shot
+              <AcceptKeyChip letter={ADD_KEY} />
+            </span>
           </button>
         ) : null}
       </div>
@@ -543,8 +567,7 @@ let pressedShotId: string | null = null;
  * the end to place, which is the one the court opens on (`unplacedEnd`). The row carries no hover actions: its requests (Split
  * point here, Add shot after, Reset, Delete) sit in a tray (`ShotTray`)
  * drawn right under the row while it is selected, where the console can
- * write. Reset only asks the console to confirm; Delete, Split and Add run
- * at once. On the point's last live stroke, while the point ended in an
+ * write, and each runs at once. On the point's last live stroke, while the point ended in an
  * error (`errorKindShotId`), the tray also carries the Forced | Unforced
  * pair, which writes the point's `error_kind` at once.
  *
@@ -590,7 +613,7 @@ export function BlackShotRow({
     LabelPoint,
     "id" | "status" | "shots" | "winner" | "ending" | "endedBy" | "errorKind"
   >;
-  /** The point's number, for the confirm the console opens. */
+  /** The point's number, for the labels its controls are read by. */
   pointNumber: number;
   edit: EditContext;
   playing?: boolean;
@@ -599,7 +622,9 @@ export function BlackShotRow({
   const tone = edit.tone ?? "dark";
   const operations = editable ? edit.operations : undefined;
   const selected = shot.id === edit.selectedShotId;
-  const lit = selected || playing;
+  // One lit row: the film plays into a stroke from just before it, so picking
+  // one while paused lit the row above it as well.
+  const lit = selected || (playing && edit.selectedShotId === null);
   const fault = isFault(shot);
   const changed = shot.status === "edited" || shot.status === "added";
   // A click on the row already selected (the one a flag jump landed on) is
@@ -1157,7 +1182,7 @@ function openShotSuggestions(
 /**
  * A suggested stroke: two strokes in a row by one player, so the other's is
  * probably missing between them. A yellow row on the stroke row's tracks
- * (`rowGrid`); the sentence is what truncates. Its time and player are what
+ * (`ROW_GRID`); the sentence is what truncates. Its time and player are what
  * "Add shot" will write (`planAddedShot`); when that rule refuses there is no
  * row.
  */
@@ -1166,11 +1191,14 @@ function BlackSuggestedShot({
   point,
   edit,
   arrive,
+  addKey,
 }: {
   suggestion: ShotSuggestion;
   point: LabelPoint;
   edit: EditContext;
   arrive?: number;
+  /** A adds the shot here: the button wears it. */
+  addKey: boolean;
 }) {
   const arrival = rowArrival(arrive);
   const plan = planAddedShot(point, suggestion.afterShotId);
@@ -1248,7 +1276,11 @@ function BlackSuggestedShot({
             }}
           >
             Add shot
-            {armed ? <AcceptKeyChip /> : null}
+            {armed ? (
+              <AcceptKeyChip />
+            ) : addKey ? (
+              <AcceptKeyChip letter={ADD_KEY} />
+            ) : null}
           </BlackTextAction>
           <BlackTextAction
             answer
@@ -1439,7 +1471,7 @@ export type ShotTrayAction = {
  * the well's own Add shot row, placed right after this stroke), Reset shot
  * (when there is a seed to go back to), and Delete shot, always and last.
  * Each carries its key, in Check match's words (`CleanShotTray`).
- * Reset only asks the console to confirm; Delete, Split and Add run at once.
+ * Every one runs at once.
  */
 export function shotTrayActions({
   shot,
@@ -1479,7 +1511,7 @@ export function shotTrayActions({
       key: "add",
       // Two adds on a point's first shot, so each says which side.
       label: actions.some((a) => a.key === "before") ? "Add after" : "Add shot",
-      shortcut: "A",
+      shortcut: ADD_KEY,
       ariaLabel: `Add shot after shot ${number}`,
       run: () => operations.onAddShot(point.id, shot.id),
     });

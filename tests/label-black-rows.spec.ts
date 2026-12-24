@@ -742,7 +742,7 @@ function shotRow(html: string, shotId: string): string {
 }
 
 test.describe("the black shots well", () => {
-  test("one row a live stroke, the tombstone between them, and Add shot", () => {
+  test("one row a live stroke and the tombstone between them, with no Add shot after", () => {
     const html = renderWell();
     expect(tag(html, "data-shots-well")).toContain('data-shots-well="p-well"');
 
@@ -763,19 +763,53 @@ test.describe("the black shots well", () => {
       html.indexOf('data-shot-id="w-lit"'),
     );
 
-    expect(html.indexOf("data-add-shot")).toBeGreaterThan(
-      html.indexOf('data-shot-id="w-lit"'),
-    );
-    expect(text(html.slice(html.indexOf("data-add-shot")))).toContain(
-      "Add shot",
-    );
+    expect(html).not.toContain("data-add-shot");
   });
 
-  test("Add shot appends to the rally, and only a writable session has it", () => {
+  test("the gap's Add shot wears A while A adds there", () => {
+    const { BlackShotsWell } = well();
+    const html = (selectedShotId: string | null, gap: boolean) =>
+      renderToStaticMarkup(
+        React.createElement(BlackShotsWell, {
+          point: rally(),
+          edit: wellEdit({ selectedShotId }),
+          marks: {
+            points: {},
+            shots: {},
+            serveSides: {},
+            suggestions: gap
+              ? [
+                  {
+                    kind: "missing_shot",
+                    key: "missing_shot:1",
+                    pointId: "p-well",
+                    afterShotId: "w-serve",
+                    beforeShotId: "w-return",
+                    hitter: "p2",
+                    videoTime: null,
+                  },
+                ]
+              : [],
+          },
+        } as never),
+      );
+    const wears = (markup: string, attr: string) => {
+      const at = markup.indexOf(attr);
+      expect(at, attr).toBeGreaterThan(-1);
+      return /<kbd[^>]*>A</.test(
+        markup.slice(at, markup.indexOf("</button>", at)),
+      );
+    };
+    expect(wears(html(null, true), "data-suggestion-add")).toBe(true);
+    expect(wears(html("w-serve", true), "data-suggestion-add")).toBe(true);
+    expect(wears(html("w-return", true), "data-suggestion-add")).toBe(false);
+  });
+
+  test("a point with no shots keeps its Add shot, in a writable session alone", () => {
     const added: [string, string | null][] = [];
     const { BlackShotsWell } = well();
     const tree = BlackShotsWell({
-      point: rally(),
+      point: { ...rally(), shots: [] },
       edit: wellEdit({
         operations: {
           ...OPERATIONS,

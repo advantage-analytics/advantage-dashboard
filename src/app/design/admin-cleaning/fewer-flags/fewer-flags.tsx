@@ -423,7 +423,7 @@ function BigAsk({
         Point {number}
         {score ? ` · ${score}` : ""} · {question.because}
       </p>
-      <p className="mt-1 text-[18px] leading-6 font-medium text-white">
+      <p className="mt-1 text-[16px] leading-6 font-medium text-white">
         {question.asks}
       </p>
       <div className="mt-3 -ml-1 flex items-center gap-5">

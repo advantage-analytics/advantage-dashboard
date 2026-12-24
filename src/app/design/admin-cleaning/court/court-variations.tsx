@@ -353,8 +353,8 @@ const UNLINKED: [State, string] = [
 
 export function CourtVariations() {
   return (
-    <main className="min-h-dvh bg-[#1b1b1d] p-8 font-sans text-white">
-      <h1 className="text-[20px] leading-7 font-medium">
+    <main className="min-h-dvh bg-[var(--surface-dark-hover)] p-8 font-sans text-white">
+      <h1 className="text-[16px] leading-6 font-medium">
         Label court variations
       </h1>
       <div className="mt-6 flex flex-col gap-10">

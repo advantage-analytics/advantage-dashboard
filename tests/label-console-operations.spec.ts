@@ -1,10 +1,10 @@
-import { liveShotsInOrder } from "@/lib/services/labels/session";
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { liveShotsInOrder } from "@/lib/services/labels/session";
 import { INITIAL_SAVE_STATUS } from "@/components/admin/labels/save-status";
 import {
   applyGameWrites,
@@ -295,42 +295,25 @@ test.describe("add point above / below", () => {
   });
 });
 
-// ── Delete asks first ──────────────────────────────────────────────────────
+// ── Delete ─────────────────────────────────────────────────────────────────
 
 test.describe("delete", () => {
-  test("the ⋯ menu's Delete only asks: the request goes up and nothing is deleted", () => {
+  test("the ⋯ menu's Delete sends its request up", () => {
     // (A stroke's ✕ doing the same is label-black-rows.spec.ts's.)
     const { asked, operations } = askSpies();
     menuActions(P4, operations).remove();
     expect(asked).toEqual({ onAskDeletePoint: [[P4]] });
   });
 
-  test("the confirm asks, and the write waits for its action", async () => {
+  test("a point delete asks nothing: it is written at once", async () => {
     const { calls, operations } = spies();
-    const html = renderConsole({
-      ...SAVES,
-      operations,
-      initialConfirm: {
-        kind: "delete-point",
-        pointId: P4,
-        pointNumber: 4,
-        shotCount: 0,
-      },
-    });
-    const dialog = dialogs.at(-1)!;
-    expect(dialog).toMatchObject({
-      open: true,
-      title: "Delete point 4?",
-      confirmLabel: "Delete point",
-      tone: "danger",
-    });
-    expect(String(dialog.description)).toMatch(/^This deletes the row/);
-    expect(html).toContain("data-confirm");
-    expect(calls).toEqual({});
-
-    (dialog.onConfirm as () => void)();
+    const rows = railProps({ ...SAVES, operations }).operations as {
+      onAskDeletePoint: (id: string) => void;
+    };
+    rows.onAskDeletePoint(P4);
     await Promise.resolve();
     expect(calls).toEqual({ deletePoint: [[P4]] });
+    expect(dialogs.filter((dialog) => dialog.open)).toEqual([]);
   });
 
   test("a shot delete asks nothing: it is written at once, with a reason", async () => {
@@ -387,44 +370,24 @@ test.describe("move point", () => {
       "Move to game 1",
     ]);
 
-    // Picking one only asks: the console owns the "switch players?" confirm.
+    // Picking one names the point and the game; the console writes it.
     from2[0].run();
     expect(asked).toEqual({
       onMovePoint: [[P2, { setNumber: 1, gameNumber: 2 }]],
     });
   });
 
-  test('into a game someone else serves: "<player> is serving this game, switch players?"', async () => {
+  test("into a game someone else serves: written at once, the players switching with it", async () => {
     const { calls, operations } = spies();
-    renderConsole({
-      ...SAVES,
-      operations,
-      initialConfirm: {
-        kind: "move-point",
-        pointId: P2,
-        pointNumber: 2,
-        to: { setNumber: 1, gameNumber: 2 },
-        gameInSet: 2,
-        server: "p2",
-        swaps: "shots-and-winner",
-      },
-    });
-    const dialog = dialogs.at(-1)!;
-    expect(dialog.title).toBe("Vargas is serving this game, switch players?");
-    expect(dialog).toMatchObject({
-      confirmLabel: "Switch players",
-      tone: "primary",
-      // P2 is Lee's ace: a yes flips the ace and the point to Vargas.
-      description:
-        "Point 2 moves to set 1, game 2, and Vargas becomes its server. Every shot in this point changes hands, and so does who won it.",
-    });
-    expect(calls).toEqual({});
-
-    (dialog.onConfirm as () => void)();
+    const rows = railProps({ ...SAVES, operations }).operations as {
+      onMovePoint: (id: string, to: object) => void;
+    };
+    rows.onMovePoint(P2, { setNumber: 1, gameNumber: 2 });
     await Promise.resolve();
     expect(calls).toEqual({
       movePoint: [[P2, { setNumber: 1, gameNumber: 2 }, true]],
     });
+    expect(dialogs.filter((dialog) => dialog.open)).toEqual([]);
   });
 });
 
@@ -728,35 +691,15 @@ test.describe("reset", () => {
     expect(asked).toEqual({ onAskResetPoint: [[P1]] });
   });
 
-  test("the shot confirm asks, and the reset waits for its action", async () => {
+  test("a shot reset asks nothing: it is written at once", async () => {
     const { calls, operations } = spies();
-    renderConsole({
-      ...SAVES,
-      operations,
-      initialConfirm: {
-        kind: "reset-shot",
-        shotId: "s-return",
-        shotNumber: 2,
-        pointNumber: 1,
-      },
-    });
-    const dialog = dialogs.at(-1)!;
-    expect(dialog).toMatchObject({
-      open: true,
-      title: "Reset shot 2 to its original values?",
-      confirmLabel: "Reset",
-      tone: "primary",
-    });
-    expect(String(dialog.description)).toMatch(
-      /^Your changes to this shot in point 1 are replaced/,
-    );
-    // No reason picker: a reset asks nothing more.
-    expect(dialog.children ?? null).toBeNull();
-    expect(calls).toEqual({});
-
-    (dialog.onConfirm as () => void)();
+    const rows = railProps({ ...SAVES, operations }).operations as {
+      onAskResetShot: (id: string) => void;
+    };
+    rows.onAskResetShot("s-return");
     await Promise.resolve();
     expect(calls).toEqual({ resetShot: [["s-return"]] });
+    expect(dialogs.filter((dialog) => dialog.open)).toEqual([]);
   });
 });
 
@@ -1057,6 +1000,34 @@ test.describe("game bands", () => {
     ]);
   });
 
+  test("a run of games the server stops part way reports it was not all saved", async () => {
+    const { operations } = spies();
+    const session = labelSessionFixture();
+    const game = { setNumber: 1, gameNumber: 1 };
+    const games = [
+      { game, server: "p2" },
+      { game: { setNumber: 1, gameNumber: 2 }, server: "p1" },
+    ];
+    const answer = (stopped: string | null) => {
+      const table = railProps({
+        session,
+        ...SAVES,
+        operations: {
+          ...operations,
+          setGameServers: async () => ({
+            ok: true,
+            points: [],
+            shots: [],
+            stopped,
+          }),
+        },
+      });
+      return (table.onAnswerServeRepeat as (run: unknown) => unknown)(games);
+    };
+    expect(await answer(null)).toBe(true);
+    expect(await answer("That game changed.")).toBe(false);
+  });
+
   test("the console plans the game on the client, then calls the action with the session", async () => {
     const { calls, operations } = spies();
     const session = labelSessionFixture();
@@ -1233,6 +1204,32 @@ test.describe("how it ended follows the shot rows", () => {
     ]);
   });
 
+  test("a serve given to the other player takes its game with it, and asks nothing", async () => {
+    const { shot, saves } = saveSpies();
+    const { calls, operations } = spies();
+    const session = labelSessionFixture();
+    const serve = liveShotsInOrder(session.points[0], true)[0];
+    const other = serve.hitter === "p1" ? "p2" : "p1";
+    const table = consoleTable({ ...saves, operations, session });
+    (table.onPatchShot as PatchShot)(serve.id, { hitter: other });
+    await settled();
+    expect(shot).toEqual([]);
+    expect(calls.setGameServer).toHaveLength(1);
+    expect(calls.setGameServer[0]).toContain(other);
+    expect(dialogs.filter((dialog) => dialog.open)).toEqual([]);
+  });
+
+  test("a gesture the server journals as several steps is one Undo and one Redo", () => {
+    // Undo's state never settles in a static render: read the source.
+    const source = readFileSync(
+      "src/components/admin/labels/label-console.tsx",
+      "utf8",
+    );
+    expect(source).toContain("if (served) setGestureSteps(2);");
+    expect(source).toContain("taken >= gestureSteps || result.remaining === 0");
+    expect(source).toContain("taken >= redoSteps || result.remaining === 0");
+  });
+
   test("a spin edit, and a shot write that fails, send nothing either", async () => {
     const { shot, point, saves } = saveSpies();
     const table = consoleTable({ ...saves, operations: spies().operations });
@@ -1281,18 +1278,10 @@ test.describe("how it ended follows the shot rows", () => {
   test("a point reset is one call for the whole point — no shot resets of its own, and no ending patch follows", async () => {
     const { point, saves } = saveSpies();
     const { calls, operations } = spies();
-    consoleTable({
-      ...saves,
-      operations,
-      initialConfirm: {
-        kind: "reset-point",
-        pointId: P1,
-        pointNumber: 1,
-        fields: true,
-        shots: 1,
-      },
-    });
-    (dialogs.at(-1)!.onConfirm as () => void)();
+    const table = consoleTable({ ...saves, operations });
+    (
+      table.operations as { onAskResetPoint: (id: string) => void }
+    ).onAskResetPoint(P1);
     await settled();
     // The server runs the restores, removals and resets in order inside one
     // Undo step (reset-session.ts `writeLabelPointWholeReset`).

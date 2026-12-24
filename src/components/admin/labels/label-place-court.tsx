@@ -41,7 +41,7 @@ import {
   type PlacementState,
   type PlacementTarget,
 } from "./court-placement";
-import { LabelCourt } from "./label-court";
+import { LabelCourt, MAX_ZOOM } from "./label-court";
 import { RESULT_LABEL, STROKE_LABEL, type SideNames } from "./label-format";
 import { RAIL_TONE_CLASS } from "./label-rail-tone";
 
@@ -70,7 +70,6 @@ const BACK = (50 * (COURT_HEIGHT - COURT_LENGTH)) / COURT_HEIGHT;
 const BOX = { left: SIDE, right: 100 - SIDE, top: BACK, bottom: 100 - BACK };
 const NONE: ReadonlyMap<string, MatchShot> = new Map();
 const NO_STROKES: [] = [];
-const MAX_ZOOM = 4;
 /**
  * The court panel while a stroke is selected and the console may write: Check
  * match's court (`CleanCourtOverlay`) over the console's drawing. The whole

@@ -459,7 +459,8 @@ export function markHover(mark: LabelMark, names: MarkNames): string {
     case "placement_missing": {
       const { stroke, missing } = mark.params;
       const gap = PLACEMENT_GAP_WORDS[missing];
-      const fix = `Place ${missing === "both" ? "them" : "it"}, or dismiss if the video doesn’t show ${missing === "both" ? "them" : "it"}.`;
+      const them = missing === "both" ? "them" : "it";
+      const fix = `Place ${them}, or dismiss if the video doesn’t show ${them}.`;
       switch (stroke) {
         case "serve":
           return `This serve has no ${gap}, so serve placement skips it. ${fix}`;

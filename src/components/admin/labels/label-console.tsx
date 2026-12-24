@@ -1542,21 +1542,38 @@ export function LabelConsole({
     !statusSaving &&
     !confirm &&
     saveStatus.pending === 0;
+  // One gesture the server journaled as several steps (a serve's hitter and
+  // then its game's server): Undo takes back all of them, and Redo brings all
+  // of them back, so a press never stops half-way through. Any other write to
+  // the rows ends it, and its steps are undone one by one again.
+  const [gestureSteps, setGestureSteps] = useState(1);
+  const [redoSteps, setRedoSteps] = useState(1);
+  if (gestureSteps > 1 && saveStatus.pending > 0 && !undoing) {
+    setGestureSteps(1);
+  }
   async function undoLast() {
     if (!canUndo || !operations?.undo) return;
     setUndoing(true);
     dispatchSave({ type: "start" });
-    const result = await settle(operations.undo(session.id));
+    let result = await settle(operations.undo(session.id));
+    let taken = 0;
+    while (!("error" in result)) {
+      const { changed, removedPointIds } = result;
+      setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
+      taken += 1;
+      if (taken >= gestureSteps || result.remaining === 0) break;
+      result = await settle(operations.undo(session.id));
+    }
     setUndoing(false);
+    // What is left of a gesture an undo stopped part-way is undone next.
+    setGestureSteps(Math.max(1, "error" in result ? gestureSteps - taken : 1));
+    setRedoSteps(Math.max(1, taken));
     if ("error" in result) {
       dispatchSave({ type: "failure", message: result.error });
       return;
     }
     setPlacement(NO_PLACEMENT);
     setPlacedEnd(null);
-    setPoints((rows) =>
-      applyUndoDiff(rows, result.changed, result.removedPointIds),
-    );
     dispatchSave({ type: "success", at: Date.now() });
     // After the success above, which counts as a write settling.
     setUndoEmpty(result.undone === null || result.remaining === 0);
@@ -1600,17 +1617,24 @@ export function LabelConsole({
     if (!canRedo || !operations?.redo) return;
     setRedoing(true);
     dispatchSave({ type: "start" });
-    const result = await settle(operations.redo(session.id));
+    let result = await settle(operations.redo(session.id));
+    let taken = 0;
+    while (!("error" in result)) {
+      const { changed, removedPointIds } = result;
+      setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
+      taken += 1;
+      if (taken >= redoSteps || result.remaining === 0) break;
+      result = await settle(operations.redo(session.id));
+    }
     setRedoing(false);
+    setRedoSteps(Math.max(1, "error" in result ? redoSteps - taken : 1));
+    setGestureSteps(Math.max(1, taken));
     if ("error" in result) {
       dispatchSave({ type: "failure", message: result.error });
       return;
     }
     setPlacement(NO_PLACEMENT);
     setPlacedEnd(null);
-    setPoints((rows) =>
-      applyUndoDiff(rows, result.changed, result.removedPointIds),
-    );
     dispatchSave({ type: "success", at: Date.now() });
     setRedoable(result.remaining);
     if (result.redone !== null) setUndoEmpty(false);
@@ -2796,28 +2820,19 @@ export function LabelConsole({
     });
   }
 
-  /** A move asks first only when someone else serves the destination. */
+  /**
+   * A move is written at once, the players switching where someone else
+   * serves the destination: Undo is one key away (the user, 2026-12-24).
+   */
   function requestMove(pointId: string, to: LabelGame) {
     const point = points.find((p) => p.id === pointId);
     if (!point || !operations) return;
     const server = destinationServerIn(points, pointId, to);
-    if (server !== null && moveNeedsServerSwitch(point, server)) {
-      setConfirm({
-        kind: "move-point",
-        pointId,
-        pointNumber: point.pointIndex + 1,
-        to,
-        gameInSet: gameInSetOf(points, to),
-        server,
-        swaps: moveSwapsPlayers(point, server)
-          ? point.winner === null
-            ? "shots"
-            : "shots-and-winner"
-          : null,
-      });
-      return;
-    }
-    void movePoint(pointId, to, false);
+    void movePoint(
+      pointId,
+      to,
+      server !== null && moveNeedsServerSwitch(point, server),
+    );
   }
 
   /**
@@ -2850,9 +2865,8 @@ export function LabelConsole({
 
   /**
    * A game's header dragged to a new start (`game-boundary.ts`): the points
-   * it passed move into the neighbouring game, one move each. Asks first only
-   * when a moved point's players switch with its server; a point that only
-   * changes game and server goes at once.
+   * it passed move into the neighbouring game at once, their players switching
+   * with their server.
    */
   function requestMoveBoundary(game: LabelGame, beforePointId: string) {
     if (!operations) return;
@@ -2860,24 +2874,7 @@ export function LabelConsole({
     if ("error" in plan) return refuse(plan.error);
     const { to, pointIds, lockPointId, unlockPointIds } = plan.write;
     if (pointIds.length === 0) return;
-    const lock: GameBoundaryLock = { lockPointId, unlockPointIds };
-    const server = destinationServerIn(points, pointIds[0], to);
-    const swaps = pointIds.filter((id) => {
-      const point = points.find((p) => p.id === id);
-      return point ? moveSwapsPlayers(point, server) : false;
-    }).length;
-    if (swaps === 0 || server === null) {
-      return void moveBoundary(to, pointIds, lock);
-    }
-    setConfirm({
-      kind: "move-boundary",
-      to,
-      gameInSet: gameInSetOf(points, to),
-      pointIds,
-      lock,
-      server,
-      swaps,
-    });
+    void moveBoundary(to, pointIds, { lockPointId, unlockPointIds });
   }
 
   /**
@@ -2995,7 +2992,9 @@ export function LabelConsole({
         gameNumber: source.gameNumber,
       });
     }
-    for (const game of games) await fixTiebreakServe(game, rows);
+    let fixed = 0;
+    for (const game of games) fixed += await fixTiebreakServe(game, rows);
+    setGestureSteps(fixed + (operations.movePoints ? 1 : steps.length));
   }
 
   /**
@@ -3071,9 +3070,17 @@ export function LabelConsole({
       writes.push(...plan.writes);
       shots.push(...plan.shots);
     }
-    return runGameOperation({ ok: true, writes, shots }, () =>
-      run(session.id, fixes),
-    );
+    let stopped: string | null = null;
+    return runGameOperation({ ok: true, writes, shots }, async () => {
+      const result = await run(session.id, fixes);
+      if (!("error" in result)) stopped = result.stopped;
+      return result;
+    })?.then((saved) => {
+      // Some games were written and the rest refused: say why, after the
+      // success reported for the ones that landed.
+      if (stopped !== null) refuse(stopped);
+      return saved && stopped === null;
+    });
   }
 
   /** One answer to "Same server two games in a row", its whole run at once. */
@@ -3084,9 +3091,9 @@ export function LabelConsole({
   }
 
   /**
-   * The labeller's shot edit. A serve given to the other player asks first
-   * whether the rest follows it (`planServeHitterFollow`): the point's other
-   * rows, and the game's server. Every other edit is written at once.
+   * The labeller's shot edit, written at once. A serve given to the other
+   * player takes what follows from it (`planServeHitterFollow`): the point's
+   * other rows, and the game's server.
    */
   function requestPatchShot(shotId: string, edit: LabelShotPatch) {
     // A stroke made a serve after the point's first takes that server.
@@ -3109,13 +3116,7 @@ export function LabelConsole({
       );
       const point = follow && points.find((p) => p.id === follow.pointId);
       if (follow && point && !point.id.startsWith(PENDING_POINT_PREFIX)) {
-        setConfirm({
-          kind: "serve-hitter",
-          shotId,
-          pointNumber: point.pointIndex + 1,
-          gameInSet: scores.points.get(point.id)?.gameInSet ?? null,
-          follow,
-        });
+        void followServeHitter(shotId, follow);
         return;
       }
     }
@@ -3144,23 +3145,26 @@ export function LabelConsole({
    * already serves right but whose strokes are the other player's switches
    * players, one write each; then the game's server from the order's first
    * server, planned over the rows with those switches on them.
+   * Answers how many of those writes landed, for one Undo (`gestureSteps`).
    */
   async function fixTiebreakServe(
     game: LabelGame,
     from: readonly LabelPoint[] = points,
-  ) {
+  ): Promise<number> {
     const order = tiebreakServeOrders(from).find(
       (o) =>
         o.game.setNumber === game.setNumber &&
         o.game.gameNumber === game.gameNumber,
     );
-    if (!order || !operations) return;
+    if (!order || !operations) return 0;
+    let written = 0;
     let rows: LabelPoint[] = [...from];
     for (const off of order.off.filter(servedRightHitWrong)) {
       const point = rows.find((p) => p.id === off.pointId);
       const plan = point ? planPlayerSwitch(point) : null;
       if (!plan || "error" in plan) continue;
-      if (!(await switchPlayers(off.pointId))) return;
+      if (!(await switchPlayers(off.pointId))) return written;
+      written += 1;
       rows = applyShotSwaps(
         replacePoint(rows, off.pointId, (p) =>
           applyPlayerSwitch(p, plan.write),
@@ -3168,10 +3172,16 @@ export function LabelConsole({
         plan.shots,
       );
     }
-    if (serversOffOrder(order)) setGameServer(game, order.first, rows);
+    if (
+      serversOffOrder(order) &&
+      (await setGameServer(game, order.first, rows))
+    ) {
+      written += 1;
+    }
+    return written;
   }
 
-  /** A yes to the serve's confirm, by the operation its plan names. */
+  /** What a serve changing hands takes with it, by the operation its plan names. */
   async function followServeHitter(shotId: string, follow: ServeHitterFollow) {
     if (follow.run === "switch-point") return switchPlayers(follow.pointId);
     if (!follow.game) return;
@@ -3181,11 +3191,12 @@ export function LabelConsole({
     // game's server planned over the rows with that edit on them.
     const saved = await writeShot(points, shotId, { hitter: follow.hitter });
     if (!saved) return;
-    setGameServer(
+    const served = await setGameServer(
       game,
       first,
       points.map((p) => (p.id === saved.id ? saved : p)),
     );
+    if (served) setGestureSteps(2);
   }
 
   function setGameType(game: LabelGame, type: LabelGameType) {
@@ -3235,7 +3246,7 @@ export function LabelConsole({
     );
   }
 
-  /** Back to the seed. The dialog asked first; the write happens here. */
+  /** Back to the seed. */
   function resetShot(shotId: string): Promise<unknown> {
     const before = findShot(points, shotId);
     if (!before || !operations) return Promise.resolve(null);
@@ -3301,24 +3312,6 @@ export function LabelConsole({
   function confirmed(question: LabelConfirm) {
     setConfirm(null);
     switch (question.kind) {
-      case "delete-point":
-        deletePoint(question.pointId);
-        return;
-      case "move-point":
-        void movePoint(question.pointId, question.to, true);
-        return;
-      case "move-boundary":
-        void moveBoundary(question.to, question.pointIds, question.lock);
-        return;
-      case "serve-hitter":
-        void followServeHitter(question.shotId, question.follow);
-        return;
-      case "reset-shot":
-        resetShot(question.shotId);
-        return;
-      case "reset-point":
-        void resetPoint(question.pointId);
-        return;
       case "complete-session":
         // An edit made while the confirm was open would be refused.
         if (saveStatus.pending > 0) {
@@ -3341,15 +3334,10 @@ export function LabelConsole({
   const { switchSessionPlayers, saveUploadEdits, saveMatchFields } =
     operations ?? {};
 
-  /** A confirm's second way out ("Mark errors", "Only this shot"). */
+  /** A confirm's second way out: "Mark errors". */
   function confirmAlternative(question: LabelConfirm) {
     setConfirm(null);
     if (question.kind === "complete-session") startMarkingErrors();
-    if (question.kind === "serve-hitter") {
-      void patchShot(question.shotId, {
-        hitter: question.follow.hitter,
-      });
-    }
   }
 
   // The rail's rows are memoised, so every callback they receive keeps one
@@ -3365,17 +3353,7 @@ export function LabelConsole({
         suggestedDeleteReason(shots, shotId, drawsGhosts(marks)) ?? "other",
       );
     },
-    onAskDeletePoint: (pointId) => {
-      const point = points.find((p) => p.id === pointId);
-      if (!point) return;
-      setConfirm({
-        kind: "delete-point",
-        pointId,
-        pointNumber: point.pointIndex + 1,
-        shotCount: point.shots.filter((shot) => shot.status !== "deleted")
-          .length,
-      });
-    },
+    onAskDeletePoint: deletePoint,
     onRestoreShot: restoreShot,
     onRestorePoint: restorePoint,
     onRestoreSiteRemoval: restoreSiteRemoval,
@@ -3390,25 +3368,13 @@ export function LabelConsole({
     onMovePoint: requestMove,
     onSetChecked: setChecked,
     onAddShot: addShot,
-    onAskResetShot: (shotId, shotNumber, pointNumber) =>
-      setConfirm({ kind: "reset-shot", shotId, shotNumber, pointNumber }),
+    onAskResetShot: resetShot,
     onAskResetPoint: (pointId) => {
       const point = points.find((p) => p.id === pointId);
       const scope = point
         ? pointResetScope(point, sharesVendorRally(point, points))
         : null;
-      if (!point || !scope) return;
-      setConfirm({
-        kind: "reset-point",
-        pointId,
-        pointNumber: point.pointIndex + 1,
-        fields: scope.fields,
-        shots: scope.shotIds.length,
-        added: scope.addedIds.length,
-        deleted: scope.deletedIds.length,
-        // Edited, but a split half: its fields are held back, and it says so.
-        fieldsKept: !scope.fields && canResetPoint(point),
-      });
+      if (scope) void resetPoint(pointId);
     },
   });
   const railHandlers = useLatestHandlers({
@@ -3426,7 +3392,8 @@ export function LabelConsole({
     setGameServer,
     answerServeRepeat,
     moveGameBoundary: requestMoveBoundary,
-    fixTiebreakServe,
+    fixTiebreakServe: async (game: LabelGame) =>
+      setGestureSteps(Math.max(1, await fixTiebreakServe(game))),
     switchPlayersByEnd,
     setGameType,
     findGap,
@@ -3893,8 +3860,8 @@ export function LabelConsole({
       );
       return true;
     };
-    // R / ⇧R only ask: the same confirm as the tray's Reset shot and the
-    // pencil / point menu's Reset point, never a direct reset.
+    // R / ⇧R: the tray's Reset shot and the pencil / point menu's Reset
+    // point, at once like them.
     resetShotKey.current = () => {
       if (!operable || confirm || placement.shotId === null) return false;
       const owner = pointOfShot(points, placement.shotId);
@@ -4037,8 +4004,8 @@ export function LabelConsole({
       return true;
     };
     // A stroke with no hitter takes the one an added stroke would
-    // (`switchedHitter`). Through `requestPatchShot`, so a serve asks whether
-    // the rest of the point follows, as the menu does.
+    // (`switchedHitter`). Through `requestPatchShot`, so the rest of
+    // the point follows a serve, as it does from the menu.
     hitterKey.current = () => {
       if (!operable || confirm) return false;
       const shot = keyShot();
@@ -4385,7 +4352,7 @@ export function LabelConsole({
       // C (call), D (direction), X (split here), ⇧X (combine points), H (hitter), T (time = frame),
       // E (forced ↔ unforced), L (let), Y / N (the question),
       // Delete / Backspace (delete the stroke)
-      // and R / ⇧R (ask to reset the stroke / point); a text field, a menu and
+      // and R / ⇧R (reset the stroke / point); a text field, a menu and
       // a dialog keep all of them.
       const lower = key.length === 1 ? key.toLowerCase() : key;
       const consoleKey = isStrokeKey(key)
@@ -4477,8 +4444,16 @@ export function LabelConsole({
       ) {
         return;
       }
+      // Enter and Space press a focused button. The flag and frame keys mean
+      // nothing to one, so they still work right after a click on a row.
       const target = event.target as Element | null;
-      if (target?.closest?.(KEY_OWNER_SELECTOR)) return;
+      if (
+        key === "Enter" || key === " "
+          ? target?.closest?.(KEY_OWNER_SELECTOR)
+          : keysAreSpoken(target)
+      ) {
+        return;
+      }
       event.preventDefault();
       if (key === "Enter") unfoldOpenPoint.current();
       else if (key === "]" || key === "[") {
@@ -5325,7 +5300,6 @@ export function LabelConsole({
       (status === "submitted" && confirm?.kind === "complete-session") ? (
         <LabelConfirmDialog
           confirm={confirm}
-          names={names}
           onCancel={() => setConfirm(null)}
           onConfirm={confirmed}
           // A submitted session takes no edits, so Publish's "Mark

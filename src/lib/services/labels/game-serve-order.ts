@@ -46,6 +46,7 @@
  */
 
 import {
+  MAX_SERVER_GAMES,
   gameFirstServer,
   gameTypeOf,
   planGameServer,
@@ -160,7 +161,7 @@ export function gameServeRepeats(
       const run = [{ game: wrong.game, server: expected }];
       for (
         let j = i + 1;
-        wrong === after && j < games.length && run.length < MAX_RUN;
+        wrong === after && j < games.length && run.length < MAX_SERVER_GAMES;
         j++
       ) {
         const last = run[run.length - 1].server;
@@ -191,9 +192,6 @@ export function gameServeRepeats(
   }
   return repeats.sort((a, b) => a.pointNumber - b.pointNumber);
 }
-
-/** The most games one answer switches: what one write takes (`MAX_SERVER_GAMES`). */
-const MAX_RUN = 20;
 
 const NO_POINT_IDS: ReadonlySet<string> = new Set();
 

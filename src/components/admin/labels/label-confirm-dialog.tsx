@@ -2,27 +2,20 @@
 
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { labelConfirmCopy, type LabelConfirm } from "./label-confirm";
-import type { SideNames } from "./label-format";
 
 /**
- * The console's one confirm, drawn by the product's `ConfirmDialog`: delete a
- * point, move a point into a game someone else serves, reset an edited stroke
- * or point to its seed, give a serve to the other player (with "Only this
- * shot" as its second answer), or mark the session complete (listing what is
- * still open, with "Mark errors" as its second answer while any is unmarked).
- * Deleting a stroke asks nothing. The dialog closes on its action without
- * waiting on the server (`runOperation`'s contract); nothing is written on
- * Cancel.
+ * The console's one confirm, drawn by the product's `ConfirmDialog`: publish
+ * the session (listing what is still open, with "Mark errors" as its second
+ * answer while any is unmarked) or reopen it. No edit asks: each is one Undo
+ * away. Nothing is written on Cancel.
  */
 export function LabelConfirmDialog({
   confirm,
-  names,
   onCancel,
   onConfirm,
   onAlternative,
 }: {
   confirm: LabelConfirm | null;
-  names: SideNames;
   onCancel: () => void;
   /** The dialog's action. */
   onConfirm: (confirm: LabelConfirm) => void;
@@ -30,7 +23,7 @@ export function LabelConfirmDialog({
   onAlternative?: (confirm: LabelConfirm) => void;
 }) {
   if (!confirm) return null;
-  const copy = labelConfirmCopy(confirm, names);
+  const copy = labelConfirmCopy(confirm);
   const completeList =
     confirm.kind === "complete-session" ? confirm.warnings : [];
 
