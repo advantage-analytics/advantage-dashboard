@@ -49,7 +49,11 @@ import {
   OverviewUploadPanel,
 } from "./proposed-overview-lean";
 import { OverviewPlace } from "./proposed-overview-three";
-import { DialogDirection, ListWithDetails } from "./proposed-dialogs";
+import {
+  DialogDirection,
+  ListDetails,
+  ListWithDetails,
+} from "./proposed-dialogs";
 import {
   MineCard,
   MinePublished,
@@ -411,14 +415,23 @@ const SCENES: Record<string, () => ReactNode> = {
   ),
   ...Object.fromEntries(
     (["score", "video", "list", "beside", "steps"] as const).flatMap((look) =>
-      (["working", "long", "published", "labeller"] as const).map((kind) => [
+      (
+        [
+          "working",
+          "long",
+          "published",
+          "labeller",
+          "labeller-ready",
+          "labeller-sent",
+        ] as const
+      ).map((kind) => [
         `dialog-${look}-${kind}`,
         () => (
           <DialogDirection
             look={look}
             kind={kind}
             frame={(children) =>
-              kind === "labeller" ? (
+              kind.startsWith("labeller") ? (
                 <LabelFrame>{children}</LabelFrame>
               ) : (
                 <AdminPage className="gap-8">{children}</AdminPage>
@@ -428,6 +441,25 @@ const SCENES: Record<string, () => ReactNode> = {
         ),
       ]),
     ),
+  ),
+  ...Object.fromEntries(
+    (
+      ["edit", "menu", "players", "published-edit", "labeller-edit"] as const
+    ).map((kind) => [
+      `dialog-list-${kind}`,
+      () => (
+        <ListDetails
+          kind={kind}
+          frame={(children) =>
+            kind === "labeller-edit" ? (
+              <LabelFrame>{children}</LabelFrame>
+            ) : (
+              <AdminPage className="gap-8">{children}</AdminPage>
+            )
+          }
+        />
+      ),
+    ]),
   ),
   ...Object.fromEntries(
     (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ArrowUpDown, Check, ChevronRight } from "lucide-react";
+import { ArrowUpDown, Check, ChevronDown, ChevronRight } from "lucide-react";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 import { formatPair } from "@/lib/services/labels/set-scores";
 import { advButton } from "@/lib/ui/adv-button";
@@ -353,6 +353,211 @@ function ListFirst({ r, kind, name, about }: Shown) {
   );
 }
 
+/** One line for each kind of detail, as what is left has one for each problem. */
+export type DetailsCase =
+  "edit" | "menu" | "players" | "published-edit" | "labeller-edit";
+
+type Line = {
+  what: ReactNode;
+  value: string;
+  edit: boolean;
+  /** What the line opens: each value on its own, some of them only read. */
+  open?: ReactNode;
+};
+
+function Popover({ children }: { children: ReactNode }) {
+  return (
+    <div className="absolute top-10 right-0 z-10 flex w-[300px] flex-col gap-1 rounded-[var(--radius-dropdown)] border border-[var(--border-card)] bg-[var(--surface-card)] p-3 shadow-[var(--shadow-dropdown)]">
+      {children}
+    </div>
+  );
+}
+
+function Field({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex h-8 items-center justify-between gap-3 text-[13px]">
+      <span className="text-[var(--ink-600)]">{label}</span>
+      <Changeable value={value} edit />
+    </div>
+  );
+}
+
+export function ListDetails({
+  kind,
+  frame,
+}: {
+  kind: DetailsCase;
+  frame: (children: ReactNode) => ReactNode;
+}) {
+  const base: Case =
+    kind === "published-edit"
+      ? "published"
+      : kind === "labeller-edit"
+        ? "labeller"
+        : "working";
+  const [r] = useState(() =>
+    read(
+      base === "published" ? "published" : "working",
+      isLabeller(base) ? "labeller" : "admin",
+    ),
+  );
+  const name = isLabeller(base)
+    ? "Your match"
+    : `${r.names.p1} vs ${r.names.p2}`;
+  const open = base !== "published";
+  const admin = open && !isLabeller(base);
+  const free = admin && !r.upload.onScheduledLine;
+  const fact = new Map(uploadFacts(r).map(([k, v]) => [k, v]));
+  const get = (key: string) => fact.get(key) ?? "Not entered";
+  const far = farSideOf(r.upload) ?? "p2";
+  const near = far === "p1" ? "p2" : "p1";
+  const player = (side: "p1" | "p2", end: string): Line => ({
+    what: (
+      <>
+        {r.names[side]}
+        <span className="text-[var(--ink-600)]">, {end}</span>
+      </>
+    ),
+    value: get(r.names[side]),
+    edit: open,
+    open:
+      kind === "players" && side === far ? (
+        <Popover>
+          <FilmStill className="block w-full rounded-[var(--radius-element)]" />
+          <div className="flex h-9 items-center justify-between text-[13px]">
+            <span className="text-[var(--ink-600)]">Starts at the far end</span>
+            <button type="button" className={LINK}>
+              Switch players
+            </button>
+          </div>
+          <Field label="Plays" value="Left" />
+          <Field label="Backhand" value="Not entered" />
+        </Popover>
+      ) : null,
+  });
+  const lines: Line[] = [
+    player(far, "far end"),
+    player(near, "near end"),
+    { what: "Score", value: get("Score"), edit: admin },
+    {
+      what: "Rules",
+      value: `${get("Format")}, ${get("Scoring").toLowerCase()}, lets ${get("Let serves").toLowerCase()}`,
+      edit: open,
+      open:
+        kind === "menu" ? (
+          <Popover>
+            <Field label="Format" value={get("Format")} />
+            <Field label="Scoring" value={get("Scoring")} />
+            <Field label="Let serves" value={get("Let serves")} />
+          </Popover>
+        ) : null,
+    },
+    { what: "Court", value: get("Court"), edit: free },
+    ...(isLabeller(base)
+      ? []
+      : [
+          {
+            what: "Event",
+            value: `${r.upload.event ?? "Not entered"}, ${r.upload.round ?? "no round"}`,
+            edit: free,
+          },
+          {
+            what: "Played",
+            value: `${formatMatchDayMedium(r.upload.playedAt ?? "")}, ${typeText(r.upload.matchType).toLowerCase()}`,
+            edit: free,
+          },
+        ]),
+    {
+      what: "Video",
+      value: `${get("Analysed")}, ${get("Camera").toLowerCase()} camera`,
+      edit: open,
+    },
+  ];
+  return (
+    <>
+      {frame(<Board r={r} kind={base} />)}
+      <div className="fixed inset-0 z-40 bg-black/50" aria-hidden />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={name}
+        className="fixed top-1/2 left-1/2 z-50 flex w-[560px] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[var(--radius-card)] bg-[var(--surface-card)] shadow-lg"
+      >
+        <div className="flex flex-col gap-5 p-6 pb-3">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <Heading name={name} about={aboutOf(base)} />
+              <span className="pt-0.5">
+                <button type="button" className={cn(LINK, "text-[12px]")}>
+                  {open ? "What is left" : "What was published"}
+                </button>
+              </span>
+            </div>
+            <CloseButton />
+          </div>
+          <div className="flex flex-col gap-1">
+            <p className="text-title">Match details</p>
+            <p className="text-[13px] text-[var(--ink-600)]">
+              {!open
+                ? "Reopen the match to change these."
+                : admin
+                  ? "Click a line to change it. It saves straight away."
+                  : "You can change the lines with an arrow. It saves straight away."}
+            </p>
+          </div>
+          <ul className="-mx-3 flex flex-col">
+            {lines.map((line, i) => {
+              const inside = (
+                <>
+                  <span className="shrink-0 text-[var(--ink-900)]">
+                    {line.what}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-right text-[var(--ink-600)] tabular-nums">
+                    {line.value}
+                  </span>
+                  {open ? (
+                    <span className="size-3.5 shrink-0">
+                      {line.edit ? (
+                        <ChevronDown
+                          className="size-3.5 text-[var(--ink-400)]"
+                          strokeWidth={1.8}
+                          aria-hidden
+                        />
+                      ) : null}
+                    </span>
+                  ) : null}
+                </>
+              );
+              const row =
+                "flex h-10 w-full items-center gap-3 rounded-[var(--radius-button)] px-3 text-left text-[13px]";
+              return (
+                <li key={i} className="relative">
+                  {line.edit ? (
+                    <button
+                      type="button"
+                      aria-expanded={!!line.open}
+                      className={cn(
+                        row,
+                        "cursor-pointer hover:bg-[var(--surface-subtle)] aria-expanded:bg-[var(--surface-subtle)]",
+                      )}
+                    >
+                      {inside}
+                    </button>
+                  ) : (
+                    <div className={row}>{inside}</div>
+                  )}
+                  {line.open}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <Foot kind={base} />
+      </div>
+    </>
+  );
+}
+
 // ── D with its details ─────────────────────────────────────────────────────
 
 export type TabsCase = Case | "published-edit";
@@ -682,7 +887,11 @@ export function DialogDirection({
 }) {
   const [r] = useState(() => {
     const it = read(
-      kind === "published" ? "published" : "working",
+      kind === "published"
+        ? "published"
+        : kind === "labeller-ready"
+          ? "ready"
+          : "working",
       isLabeller(kind) ? "labeller" : "admin",
     );
     return kind === "long" ? longMatch(it) : it;
