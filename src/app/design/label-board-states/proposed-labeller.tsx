@@ -57,7 +57,14 @@ function mineWords(row: MineRow): {
   return { state: leftText(open), detail: "", button: "Continue labelling" };
 }
 
-export function MineCard({ row }: { row: MineRow }) {
+export function MineCard({
+  row,
+  panel = false,
+}: {
+  row: MineRow;
+  /** The match is open beside the board, which has the button then. */
+  panel?: boolean;
+}) {
   const { state, detail, button } = mineWords(row);
   return (
     <article className={CARD}>
@@ -85,14 +92,19 @@ export function MineCard({ row }: { row: MineRow }) {
           </p>
         ) : null}
       </div>
-      <Link href="#" className={cn(advButton("primary", "md"), "w-full gap-1")}>
-        {button}
-        <ChevronRight
-          className="size-3.5"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
-      </Link>
+      {panel ? null : (
+        <Link
+          href="#"
+          className={cn(advButton("primary", "md"), "w-full gap-1")}
+        >
+          {button}
+          <ChevronRight
+            className="size-3.5"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        </Link>
+      )}
       {row.sentBack ? (
         <p className="text-[12px] text-[var(--ink-600)]">
           Your first version stays live until then.
@@ -213,10 +225,16 @@ export function ProposedLabeller({
   held,
   justPublished = false,
   refusal = false,
+  panel = false,
+  scrolled = 0,
 }: {
   held: MineRow | null;
   justPublished?: boolean;
   refusal?: boolean;
+  /** A match is open beside the board. */
+  panel?: boolean;
+  /** How far the lanes are scrolled sideways, in px. */
+  scrolled?: number;
 }) {
   const board = labellerBoard(held);
   const others = board.inProgress.filter((r) => !r.mine) as MineRow[];
@@ -253,7 +271,10 @@ export function ProposedLabeller({
         </p>
       ) : null}
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-start gap-4">
+        <div
+          className="flex flex-wrap items-start gap-4"
+          style={{ transform: `translateX(${-scrolled}px)` }}
+        >
           <Todo holding={held !== null} refusal={refusal} />
           <Lane
             id="proposed-progress"
@@ -262,7 +283,7 @@ export function ProposedLabeller({
           >
             <div className="flex flex-col gap-1">
               {held ? (
-                <MineCard row={held} />
+                <MineCard row={held} panel={panel} />
               ) : (
                 <LaneEmpty>Your match appears here once you claim.</LaneEmpty>
               )}

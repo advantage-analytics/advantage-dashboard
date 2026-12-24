@@ -39,10 +39,12 @@ import {
   type OverviewState,
 } from "./proposed-overview";
 import {
+  LabellerOverviewDrawer,
   OverviewDrawer,
   OverviewInFullScreen,
   OverviewOneScreen,
   OverviewScoreboard,
+  OverviewUploadPanel,
 } from "./proposed-overview-lean";
 import {
   MineCard,
@@ -361,6 +363,22 @@ const SCENES: Record<string, () => ReactNode> = {
   "overview-working-d": () => <OverviewScoreboard />,
   "overview-working-e": () => <OverviewDrawer state="working" />,
   "overview-published-e": () => <OverviewDrawer state="published" />,
+  ...Object.fromEntries(
+    (["working", "ready", "sentBack", "published"] as const).map((state) => [
+      `overview-labeller-${state}-e`,
+      () => (
+        <LabelFrame>
+          <LabellerOverviewDrawer state={state} />
+        </LabelFrame>
+      ),
+    ]),
+  ),
+  "overview-upload-e": () => <OverviewUploadPanel viewer="admin" />,
+  "overview-labeller-upload-e": () => (
+    <LabelFrame>
+      <OverviewUploadPanel viewer="labeller" />
+    </LabelFrame>
+  ),
   "overview-working-f": () => <OverviewInFullScreen />,
   "overview-ready-today": () => overview("ready"),
   "overview-ready-a": () => <ProposedOverview state="ready" />,

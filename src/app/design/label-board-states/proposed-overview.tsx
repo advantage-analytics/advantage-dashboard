@@ -391,7 +391,7 @@ const LINE =
   "flex min-h-11 w-full items-center gap-3 border-t border-[var(--border-card)] text-left text-[13px] first:border-t-0";
 
 /** Everything still open, the amber first, each with where it is. */
-function leftRows(r: Reading) {
+export function leftRows(r: Reading) {
   const off = differing(r);
   const rows: {
     tone: "fix" | "look";
