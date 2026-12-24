@@ -49,11 +49,11 @@ function Answers({ asked, no = "No" }: { asked: boolean; no?: string }) {
     <span className="flex shrink-0 items-center gap-1">
       <BlackTextAction answer small ink="plain">
         Add
-        <KeyCaps keys={asked ? "Y" : "A"} className="ml-1.5" />
+        <KeyCaps keys="Y" className="ml-1.5" />
       </BlackTextAction>
       <BlackTextAction answer small ink="muted">
         {no}
-        {asked ? <KeyCaps keys="N" className="ml-1.5" /> : null}
+        <KeyCaps keys="N" className="ml-1.5" />
       </BlackTextAction>
     </span>
   );
@@ -64,7 +64,7 @@ function SameAsOthers({ asked }: { asked: boolean }) {
   return (
     <div
       className={cn(
-        "flex h-[28px] items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
+        "flex h-[34px] items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
         QUESTION_GROUND,
       )}
     >

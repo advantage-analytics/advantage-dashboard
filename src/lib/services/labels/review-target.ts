@@ -54,29 +54,24 @@ export function openMissingShot(point: LabelPoint, marks: LabelMarks) {
 }
 
 /**
- * The "Missing?" row A fills and N dismisses: the open suggestion after the
- * selected stroke, or with none selected the point's first. Null where no shot
- * can be planned there, since the well then draws no row.
+ * The "Missing shot?" row Y fills and N dismisses: the open suggestion after
+ * the selected stroke, else the point's first, whichever stroke is selected.
+ * A slot no shot can be planned in is passed over, since the well draws no row
+ * there. Null with none.
  */
 export function missingShotAt(
   point: LabelPoint,
   marks: LabelMarks,
   selectedShotId: string | null,
 ) {
-  const at =
-    selectedShotId === null
-      ? openMissingShot(point, marks)
-      : marks.suggestions.find(
-          (s) =>
-            s.kind === "missing_shot" &&
-            s.pointId === point.id &&
-            s.afterShotId === selectedShotId &&
-            suggestionState(s, point) === "open",
-        );
-  return at?.kind === "missing_shot" &&
-    !("error" in planAddedShot(point, at.afterShotId))
-    ? at
-    : null;
+  const open = marks.suggestions.filter(
+    (s): s is Extract<typeof s, { kind: "missing_shot" }> =>
+      s.kind === "missing_shot" &&
+      s.pointId === point.id &&
+      suggestionState(s, point) === "open" &&
+      !("error" in planAddedShot(point, s.afterShotId)),
+  );
+  return open.find((s) => s.afterShotId === selectedShotId) ?? open[0] ?? null;
 }
 
 /**

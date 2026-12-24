@@ -37,7 +37,7 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
     items: [
       {
         keys: ["Y"],
-        action: "Yes to the question",
+        action: "Yes to the question, or add the missing shot",
         note: "⇧Y gives the other answer, such as Fault",
       },
       {

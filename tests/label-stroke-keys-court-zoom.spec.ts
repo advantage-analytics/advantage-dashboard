@@ -679,6 +679,22 @@ test.describe("L: a serve's let", () => {
     expect(fn).toContain("otherHintAction(hint)");
   });
 
+  test("Y adds the missing shot whose row wears it, after the point's own question", () => {
+    const body = source.slice(
+      source.indexOf("    acceptKey.current = () => {"),
+    );
+    const fn = body.slice(0, body.indexOf("\n    };\n"));
+    expect(fn).toMatch(
+      /missingShotAt\(expanded, liveMarks, placement\.shotId\)[\s\S]*addShot\(expanded\.id, missing\.afterShotId\)/,
+    );
+    expect(fn.indexOf("firstHintAction(hint)")).toBeLessThan(
+      fn.indexOf("missingShotAt("),
+    );
+    expect(fn.indexOf("missingShotAt(")).toBeLessThan(
+      fn.indexOf("acceptRow.current?.accept"),
+    );
+  });
+
   test("N answers the open question, and takes nothing with none", () => {
     expect(source).toContain("? () => refuseKey.current()");
     const body = source.slice(
@@ -686,7 +702,7 @@ test.describe("L: a serve's let", () => {
     );
     const fn = body.slice(0, body.indexOf("\n    };\n"));
     expect(fn).toContain("askedHint()?.dismissKey ??");
-    // Else the "Missing?" row A would fill.
+    // Else the "Missing shot?" row Y would fill.
     expect(fn).toContain(
       "missingShotAt(expanded, liveMarks, placement.shotId)?.key",
     );

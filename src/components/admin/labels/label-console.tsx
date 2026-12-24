@@ -4272,7 +4272,7 @@ export function LabelConsole({
               s.afterShotId === slot.afterShotId,
           )?.key
         : (askedHint()?.dismissKey ??
-          // Else the missing-shot row A would fill, whose No wears the key.
+          // Else the missing-shot row Y would fill, whose No wears the key.
           (liveMarks
             ? missingShotAt(expanded, liveMarks, placement.shotId)?.key
             : undefined));
@@ -4294,6 +4294,14 @@ export function LabelConsole({
       const action = hint ? firstHintAction(hint) : null;
       if (action) {
         action.run();
+        return true;
+      }
+      // No question with an answer: the missing-shot row wearing the key.
+      const missing = liveMarks
+        ? missingShotAt(expanded, liveMarks, placement.shotId)
+        : null;
+      if (missing) {
+        addShot(expanded.id, missing.afterShotId);
         return true;
       }
       // Nothing on the point itself: the row between points the rail marked.

@@ -64,6 +64,7 @@ import {
   doubleFaultAt,
   suggestionState,
 } from "@/lib/services/labels/suggestions";
+import { missingShotAt } from "@/lib/services/labels/review-target";
 import {
   AcceptKeyChip,
   KeyCaps,
@@ -335,6 +336,13 @@ export function BlackShotsWell({
     (gap && !("error" in planAddedShot(point, gap.afterShotId))
       ? gap.afterShotId
       : null);
+  // The one gap Y fills and N dismisses while no other question takes them:
+  // the slot a flag jump armed, else the console's own pick.
+  const asked = armed
+    ? edit.armedSlotAfterShotId
+    : marks
+      ? (missingShotAt(point, marks, edit.selectedShotId)?.afterShotId ?? null)
+      : null;
   const hintLineAfter = (shotId: string) => {
     if (!shown || shown.afterShotId !== shotId) return;
     rows.push(
@@ -447,12 +455,15 @@ export function BlackShotsWell({
           point={point}
           edit={edit}
           arrive={arrive()}
-          addKey={suggestion.afterShotId === addsAfter}
-          refuseKey={
-            armed
-              ? suggestion.afterShotId === edit.armedSlotAfterShotId
-              : suggestion.afterShotId === addsAfter && !shown?.dismissKey
+          addKey={
+            suggestion.afterShotId === asked &&
+            !(shown && firstHintAction(shown))
+              ? ACCEPT_KEY
+              : suggestion.afterShotId === addsAfter
+                ? ADD_KEY
+                : null
           }
+          refuseKey={suggestion.afterShotId === asked && !shown?.dismissKey}
         />,
       );
     }
@@ -1188,7 +1199,7 @@ function openShotSuggestions(
  * A suggested stroke: two strokes in a row by one player, so the other's is
  * probably missing between them. Asked as the table's other questions are
  * (`BlackEndedSuggestion`): the arrow, the words, then its answers, on the
- * same faint yellow ground and a little shorter. Its time and player are what "Add" will write
+ * same faint yellow ground and at the same height. Its time and player are what "Add" will write
  * (`planAddedShot`); when that rule refuses there is no row.
  */
 function BlackSuggestedShot({
@@ -1203,8 +1214,8 @@ function BlackSuggestedShot({
   point: LabelPoint;
   edit: EditContext;
   arrive?: number;
-  /** A adds the shot here: the button wears it. */
-  addKey: boolean;
+  /** The key that adds the shot here (Y, or A), which the button wears. */
+  addKey: string | null;
   /** N dismisses this one: its No wears it. */
   refuseKey: boolean;
 }) {
@@ -1229,7 +1240,7 @@ function BlackSuggestedShot({
       data-slot-armed={armed ? "" : undefined}
       style={arrival.style}
       className={cn(
-        "flex h-[28px] min-w-0 cursor-default items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
+        "flex h-[34px] min-w-0 cursor-default items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
         QUESTION_GROUND,
         arrival.className,
       )}
@@ -1270,11 +1281,7 @@ function BlackSuggestedShot({
             }}
           >
             Add
-            {armed ? (
-              <AcceptKeyChip />
-            ) : addKey ? (
-              <AcceptKeyChip letter={ADD_KEY} />
-            ) : null}
+            {addKey ? <AcceptKeyChip letter={addKey} /> : null}
           </BlackTextAction>
           <BlackTextAction
             answer

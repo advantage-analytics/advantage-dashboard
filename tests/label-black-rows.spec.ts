@@ -766,7 +766,7 @@ test.describe("the black shots well", () => {
     expect(html).not.toContain("data-add-shot");
   });
 
-  test("the gap's Add wears A, and its No N, while those keys answer it", () => {
+  test("the gap's answers wear Y and N, whichever stroke is selected, unless the point's own question takes them", () => {
     const { BlackShotsWell } = well();
     const html = (selectedShotId: string | null, gap: boolean) =>
       renderToStaticMarkup(
@@ -800,21 +800,25 @@ test.describe("the black shots well", () => {
         markup.slice(at, markup.indexOf("</button>", at)),
       );
     };
-    expect(wears(html(null, true), "data-suggestion-add")).toBe(true);
-    expect(wears(html("w-serve", true), "data-suggestion-add")).toBe(true);
-    expect(wears(html("w-return", true), "data-suggestion-add")).toBe(false);
-    // N is one row's at a time: the point's own question before the gap's.
-    const gapNo = (selected: string | null) => {
+    // Y and N are one row's at a time: the point's own question before the
+    // gap's, whose Add then wears A where A would fill it.
+    const gapKeys = (selected: string | null) => {
       const markup = html(selected, true);
       const row = markup.slice(markup.indexOf("data-shot-suggestion="));
       const own = /data-point-hint/.test(markup);
-      return { own, n: wears(row, "data-suggestion-dismiss", "N") };
+      return {
+        own,
+        y: wears(row, "data-suggestion-add", "Y"),
+        a: wears(row, "data-suggestion-add"),
+        n: wears(row, "data-suggestion-dismiss", "N"),
+      };
     };
-    for (const selected of [null, "w-serve"]) {
-      const { own, n } = gapNo(selected);
+    for (const selected of [null, "w-serve", "w-return"]) {
+      const { own, y, a, n } = gapKeys(selected);
+      expect(y, String(selected)).toBe(!own);
       expect(n, String(selected)).toBe(!own);
+      expect(a, String(selected)).toBe(own && selected !== "w-return");
     }
-    expect(gapNo("w-return").n).toBe(false);
   });
 
   test("a point with no shots keeps its Add shot, in a writable session alone", () => {
