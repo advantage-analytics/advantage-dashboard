@@ -13,6 +13,10 @@ import {
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { formatClock } from "@/components/dashboard/matches/match-detail/format-clock";
+import {
+  finishedMatchWinner,
+  pointTitle,
+} from "@/components/dashboard/matches/match-detail/point-title";
 import { PlaceholderMomentum } from "@/components/dashboard/shared/placeholder-momentum";
 import {
   LegendDash,
@@ -59,10 +63,11 @@ import { cn } from "@/lib/utils";
  * point in the Video tab (`actions.watchPoint`) — hovering alone never moves
  * the video. Without one the markup is exactly the read-only chart.
  *
- * Each break line is a target of its own: a strip over it (narrow for a mouse,
- * finger-wide on touch) opens the break's readout on hover and — with a video —
- * clicks through to the point that broke serve. The readout is the page's one
- * readout (`ChartReadout`), hung ABOVE the plot so it never covers the series.
+ * Under a mouse a break is one more nearest point, so it never hides its
+ * neighbours. For a finger or the keyboard each break line is a target of its
+ * own: a strip over it opens the break's readout and — with a video — clicks
+ * through to the point that broke serve. The readout is the page's one readout
+ * (`ChartReadout`), hung ABOVE the plot so it never covers the series.
  *
  * On touch the same readout answers a finger: a tap or a horizontal drag over
  * the plot selects the nearest point (the plot is `pan-y`, so a vertical swipe
@@ -90,11 +95,13 @@ const BREAK_DASH = `${BREAK_DASH_ON} ${BREAK_DASH_OFF}`;
 const BREAK_STROKE = "var(--ink-400)";
 
 /**
- * Width of each break line's hover/click strip: 6px under a mouse, 24px under a
- * finger or keyboard focus. A long match puts a point every 3px, so a strip as
- * wide as a finger needs hid the points either side of the break from a mouse.
+ * Each break line's strip: finger-wide on touch and under keyboard focus. A
+ * mouse passes through it to the plot, which picks the nearest point: a long
+ * match puts a point every 2–3px, so a strip of any useful width would take
+ * the points beside the break.
  */
-const BREAK_HIT_CLASS = "w-1.5 pointer-coarse:w-6 focus-visible:w-6";
+const BREAK_HIT_CLASS =
+  "pointer-events-none w-1 pointer-coarse:pointer-events-auto pointer-coarse:w-6 focus-visible:w-6";
 
 const EASE_CHART = [0.2, 0, 0.4, 1] as const;
 
@@ -160,7 +167,7 @@ function detectBreakIndices(points: MatchPoint[]): number[] {
 }
 
 export function PerformanceTrackerChart() {
-  const { points } = useMatchData();
+  const { match, points } = useMatchData();
   const { meta, actions } = useMatchReport();
   const sides = useMatchSides();
   const shouldReduceMotion = useReducedMotion();
@@ -341,21 +348,16 @@ export function PerformanceTrackerChart() {
   const readoutDiff = readoutIndex === null ? 0 : samples[readoutIndex].diff;
   const readoutX = readoutIndex === null ? 0 : geometry.coords[readoutIndex][0];
 
-  // Title: who won the point, in the words its moment earns. A break of serve
-  // outranks the point flags, then match/set/break point. A break point that
-  // did not break was won by the server, so it was saved.
-  const pointTitle = (point: MatchPoint, index: number) => {
-    const winner = point.wonByPlayer1 === youIsPlayer1 ? youName : oppName;
-    if (breakIndexSet.has(index)) return `${winner} broke serve`;
-    if (point.isMatchPoint) return `${winner} won match point`;
-    if (point.isSetPoint) return `${winner} won set point`;
-    if (point.isBreakPoint && point.wonByPlayer1 === point.serverIsPlayer1)
-      return `${winner} saved break point`;
-    return `${winner} won the point`;
-  };
+  // Title: who won the point, named by `sides` (never player order).
   const title =
     readoutPoint && readoutIndex !== null
-      ? pointTitle(readoutPoint, readoutIndex)
+      ? pointTitle(
+          points,
+          readoutIndex,
+          readoutPoint.wonByPlayer1 === youIsPlayer1 ? youName : oppName,
+          breakIndexSet.has(readoutIndex),
+          finishedMatchWinner(match),
+        )
       : "";
 
   // Who leads this point's set, oriented by `sides` (never player order).
@@ -379,8 +381,9 @@ export function PerformanceTrackerChart() {
     showScores && readoutPoint
       ? gamesYouFirst(readoutPoint, youIsPlayer1)
       : null;
+  // The point first: its number counts across the match, not within the set.
   const placeRow: ReadoutRow | null = readoutPoint && {
-    name: `Set ${readoutPoint.setNumber}, point ${readoutPoint.pointNumber}`,
+    name: `Point ${readoutPoint.pointNumber}, set ${readoutPoint.setNumber}`,
     value: games ? `Games ${games}` : undefined,
     muted: true,
   };
