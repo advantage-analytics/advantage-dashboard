@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Flag, Scale } from "lucide-react";
+import { ChevronDown, Flag } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import {
   FloatMenu,
@@ -82,10 +82,10 @@ export const DATA_KEYS = { next: "'", prev: ";" } as const;
  * back, are the console's keys for the same), and a quiet chevron that opens
  * every flag in one `FloatMenu`, grouped by the item each point asks. The
  * score mismatch, when there is one, leads the list (`score`) and is a stop
- * of its own (`scoreStop`): its words sit before the count as an amber chip
- * that goes to the set's last point, it counts as one point, and the jumps
- * land on it. It was a 6 px dot by the chevron until 2026-10-10, and a set
- * labelled 5–5 against a 6–4 record went to publish unnoticed.
+ * of its own (`scoreStop`): it counts as one point and the jumps land on it,
+ * at the set's last point, where the rail says it in place. Its words had a
+ * chip of their own here until 2026-12-24 (the user: one place is enough);
+ * Publish still warns of it.
  */
 export function LabelFlagSummary({
   openMarks,
@@ -230,38 +230,11 @@ export function LabelFlagSummary({
       data-label-flag-summary=""
       className={cn(
         "inline-flex items-center",
-        // The score chip truncates (its tooltip says it whole) before the
-        // header's buttons are pushed out of a narrow rail.
-        notice || scoreStop ? "min-w-0 shrink" : "shrink-0",
+        // The notice truncates before the header's buttons are pushed out of
+        // a narrow rail.
+        notice ? "min-w-0 shrink" : "shrink-0",
       )}
     >
-      {scoreStop ? (
-        <ChromeTooltip
-          label={scoreStop.label}
-          detail={`Point ${scoreStop.pointNumber} · the set's last point`}
-          side="bottom"
-          hidden={open}
-        >
-          <button
-            type="button"
-            data-label-score-stop=""
-            aria-label={`Score doesn’t add up: ${scoreStop.label}`}
-            disabled={!onGoToPoint}
-            onClick={() => go(scoreStop.pointId)}
-            className={cn(
-              "mr-1 inline-flex h-6 max-w-[240px] min-w-0 cursor-pointer items-center gap-1 rounded-[6px] px-[7px] text-[11px] whitespace-nowrap transition-colors duration-150 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default",
-              ink.next,
-            )}
-          >
-            <Scale
-              className="size-3 shrink-0"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-            <span className="truncate">{scoreStop.label}</span>
-          </button>
-        </ChromeTooltip>
-      ) : null}
       {noticeChip}
       {next && onGoToPoint ? (
         <ChromeTooltip

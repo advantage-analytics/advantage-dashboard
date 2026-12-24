@@ -909,18 +909,15 @@ test.describe("the header's total", () => {
     );
   });
 
-  test("a set that doesn't add up is a flag: counted, a chip that names it, and a slot after the set's last point", () => {
+  test("a set that doesn't add up is a flag: counted, and a slot after the set's last point", () => {
     // The fixture's points make 1–0 against a 6–3 record.
     const session = labelSessionFixture();
     const head = header(black(session, EMPTY_MARKS));
     expect(tag(head, 'data-label-rail-to-check=""')).toContain(
       'aria-label="1 point to fix"',
     );
-    const chip = tag(head, 'data-label-score-stop=""');
-    expect(chip).toContain(
-      'aria-label="Score doesn’t add up: Set 1 ends 1–0, record 6–3"',
-    );
-    // The chip replaces the dot by the chevron.
+    // Counted, and said in the list and at the set's end: not in the header.
+    expect(head).not.toContain("Set 1 ends");
     expect(CHEVRON(black(session, EMPTY_MARKS))).not.toContain(
       "rounded-full bg-[var(--rail-amber)]",
     );
@@ -932,9 +929,8 @@ test.describe("the header's total", () => {
     expect(html).toContain(
       "The match record says 6–3. A game is missing or credited to the wrong player",
     );
-    // Video ends early answers it: no chip, no slot, nothing counted.
+    // Video ends early answers it: no slot, nothing counted.
     const early = black({ ...session, videoEndsEarly: true }, EMPTY_MARKS);
-    expect(early).not.toContain("data-label-score-stop");
     expect(early).not.toContain('data-row="set-score"');
   });
 

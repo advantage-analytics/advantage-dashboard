@@ -235,6 +235,7 @@ export function LabelBlackRail({
   onSwitchPlayersByEnd,
   onMoveGameBoundary,
   slotStops,
+  holdNewFlags = false,
   onSetGameType,
   openGhostIds = NO_IDS,
   onToggleGhost,
@@ -389,6 +390,8 @@ export function LabelBlackRail({
    * the header's count and jumps. Absent: none.
    */
   slotStops?: readonly ScoreStop[];
+  /** The console is about to answer some of them itself: draw no new ones. */
+  holdNewFlags?: boolean;
   onSetGameType?: (game: LabelGame, type: LabelGameType) => void;
   /** Ghosts shown as their faint row (the console's state). */
   openGhostIds?: ReadonlySet<string>;
@@ -459,7 +462,7 @@ export function LabelBlackRail({
   // marks built, not once the labeller has said the video ends early, and only
   // on a disagreement.
   const hasMarks = marks !== null;
-  const mismatch = useMemo(
+  const readMismatch = useMemo(
     () =>
       hasMarks
         ? sessionScoreMismatch({
@@ -481,6 +484,15 @@ export function LabelBlackRail({
       startScore,
     ],
   );
+  const heldMismatch = useHeld(
+    holdNewFlags,
+    useMemo(
+      () =>
+        new Map(readMismatch ? [[readMismatch.setNumber, readMismatch]] : []),
+      [readMismatch],
+    ),
+  );
+  const mismatch = heldMismatch.values().next().value ?? null;
   // The mismatch as a flag of its own: counted, jumped to, and a slot after
   // the set's last point (`BlackSetScoreSlot`).
   const setScoreStop = useMemo(
@@ -698,9 +710,12 @@ export function LabelBlackRail({
       matchScore,
     ],
   );
-  const foldBefore = useMemo(
-    () => new Map(folds.map((fold) => [fold.pointIds[0], fold])),
-    [folds],
+  const foldBefore = useHeld(
+    holdNewFlags,
+    useMemo(
+      () => new Map(folds.map((fold) => [fold.pointIds[0], fold])),
+      [folds],
+    ),
   );
   // A game band in the air, and the point its drop would land above — set
   // only where `planGameBoundary` has something to move.
@@ -753,10 +768,13 @@ export function LabelBlackRail({
     return nearest === dragStart ? null : nearest;
   };
   // The tiebreaks off their serve order, by the first point that is off it.
-  const serveOrderBefore = useMemo(
-    () =>
-      tiebreakServeBeforePoints(editable ? tiebreakServeOrders(points) : []),
-    [editable, points],
+  const serveOrderBefore = useHeld(
+    holdNewFlags,
+    useMemo(
+      () =>
+        tiebreakServeBeforePoints(editable ? tiebreakServeOrders(points) : []),
+      [editable, points],
+    ),
   );
   // The games served by the same player as the game beside them, by their
   // first point.
@@ -764,58 +782,80 @@ export function LabelBlackRail({
     () => (editable ? gameServeRepeats(points, foldedPointIds(folds)) : []),
     [editable, points, folds],
   );
-  const serveRepeatBefore = useMemo(
-    () => gameServeRepeatBeforePoints(askedServeRepeats(serveRepeats)),
-    [serveRepeats],
+  const serveRepeatBefore = useHeld(
+    holdNewFlags,
+    useMemo(
+      () => gameServeRepeatBeforePoints(askedServeRepeats(serveRepeats)),
+      [serveRepeats],
+    ),
   );
   // The games whose points have the players at each other's end, by the
   // first point to switch: only in a set whose games make the entered score,
   // or a game whose start the labeller locked (court-end.ts).
-  const courtEndBefore = useMemo(
-    () =>
-      editable && onSwitchPlayersByEnd
-        ? courtEndSwapBeforePoints(
-            sessionCourtEndSwaps({
-              points,
-              games: scores.games,
-              finalScore,
-              matchScore,
-              videoEndsEarly,
-              startScore,
-              // The same-server slot stands for both on a game with each.
-              serveRepeats,
-            }),
-          )
-        : NO_COURT_END,
-    [
-      serveRepeats,
-      editable,
-      onSwitchPlayersByEnd,
-      points,
-      scores,
-      finalScore,
-      matchScore,
-      videoEndsEarly,
-      startScore,
-    ],
+  const courtEndBefore = useHeld(
+    holdNewFlags,
+    useMemo(
+      () =>
+        editable && onSwitchPlayersByEnd
+          ? courtEndSwapBeforePoints(
+              sessionCourtEndSwaps({
+                points,
+                games: scores.games,
+                finalScore,
+                matchScore,
+                videoEndsEarly,
+                startScore,
+                // The same-server slot stands for both on a game with each.
+                serveRepeats,
+              }),
+            )
+          : NO_COURT_END,
+      [
+        serveRepeats,
+        editable,
+        onSwitchPlayersByEnd,
+        points,
+        scores,
+        finalScore,
+        matchScore,
+        videoEndsEarly,
+        startScore,
+      ],
+    ),
   );
   // The games that run over, by their first leftover point. Read off the
   // labeller's own rows, so on every editable session — marks on or off.
-  const overflowBefore = useMemo(
-    () =>
-      editable
-        ? overflowBeforePoints(points, adScoring, matchTiebreakSet, startScore)
-        : NO_OVERFLOW,
-    [editable, points, adScoring, matchTiebreakSet, startScore],
+  const overflowBefore = useHeld(
+    holdNewFlags,
+    useMemo(
+      () =>
+        editable
+          ? overflowBeforePoints(
+              points,
+              adScoring,
+              matchTiebreakSet,
+              startScore,
+            )
+          : NO_OVERFLOW,
+      [editable, points, adScoring, matchTiebreakSet, startScore],
+    ),
   );
   // The games that end short, by their last live point. On the same sessions
   // as the slot above.
-  const underflowAfter = useMemo(
-    () =>
-      editable
-        ? underflowAfterPoints(points, adScoring, matchTiebreakSet, startScore)
-        : NO_UNDERFLOW,
-    [editable, points, adScoring, matchTiebreakSet, startScore],
+  const underflowAfter = useHeld(
+    holdNewFlags,
+    useMemo(
+      () =>
+        editable
+          ? underflowAfterPoints(
+              points,
+              adScoring,
+              matchTiebreakSet,
+              startScore,
+            )
+          : NO_UNDERFLOW,
+      [editable, points, adScoring, matchTiebreakSet, startScore],
+    ),
   );
   // Variant D: the overflow's question on the bands, its answers bound here.
   const bandQuestions = useMemo(() => {
@@ -863,12 +903,15 @@ export function LabelBlackRail({
   // The locked games that do not add up, by their first live point: the
   // "doesn't add up" slot under the band, in place of the two above, which
   // skip a locked game (label-game-locked.tsx).
-  const lockedAt = useMemo(
-    () =>
-      editable
-        ? lockedSlotsAtPoints(points, scores.games, adScoring, startScore)
-        : NO_LOCKED,
-    [editable, points, scores, adScoring, startScore],
+  const lockedAt = useHeld(
+    holdNewFlags,
+    useMemo(
+      () =>
+        editable
+          ? lockedSlotsAtPoints(points, scores.games, adScoring, startScore)
+          : NO_LOCKED,
+      [editable, points, scores, adScoring, startScore],
+    ),
   );
   // The row between points the accept key (Y) answers: the first one drawn
   // at the open point, with its lead answer — a tiebreak to make, a point to
@@ -1824,6 +1867,24 @@ export function bandOutcomeShown(
 ): boolean {
   if (band.outcome.kind !== "unfinished") return true;
   return band !== games.at(-1) && band.points.p1 + band.points.p2 > 0;
+}
+
+/**
+ * `slots` as they stand, but for those that were not there before `hold`: a
+ * question the console is about to answer itself never shows. One that is
+ * gone goes at once.
+ */
+function useHeld<K, V>(
+  hold: boolean,
+  slots: ReadonlyMap<K, V>,
+): ReadonlyMap<K, V> {
+  const [settled, setSettled] = useState<ReadonlyMap<K, V> | null>(null);
+  if (!hold && settled !== slots) setSettled(slots);
+  return useMemo(
+    () =>
+      hold ? new Map([...slots].filter(([key]) => settled?.has(key))) : slots,
+    [hold, slots, settled],
+  );
 }
 
 /**

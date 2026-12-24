@@ -388,18 +388,17 @@ test.describe("A adds a shot, C changes the call", () => {
     expect(source).toContain(
       "if (anchor.shots.some((shot) => shot.id === placement.shotId)) {",
     );
-    // Back in play, the strokes a miss removed come back with the call, only
-    // after its own write has landed: each settles the point's ending.
+    // Back in play, the strokes a miss removed are drawn back with the call,
+    // and sent after its own write: each settles the point's ending.
     expect(source).toContain(
       'owner && result === "in" && (isMissedResult(was) || isLetServe(shot))',
     );
-    expect(source).toContain("void patchShot(shotId, patch).then((saved) => {");
-    expect(source).toContain("if (saved) restoreShots(owner.id, run);");
-    // Called again while that write was out: the strokes stay gone, or they
-    // would come back behind a ball that is out.
-    expect(source).toContain(
-      "if (last !== call && last?.shotId === shotId) return;",
-    );
+    expect(source).toContain("const saved = patchShot(shotId, patch);");
+    expect(source).toContain("const back = restoreShots(owner.id, run, {");
+    expect(source).toContain("after && !(await after.saved)");
+    // Called again while those are out: the new call is sent after both.
+    expect(source).toContain("const turn = Promise.all([saved, back]);");
+    expect(source).toContain("if (!saving) await turn;");
     expect(source).toContain(
       "if (kept && expanded.shots.some((shot) => shot.id === kept.id))",
     );
@@ -426,7 +425,7 @@ test.describe("A adds a shot, C changes the call", () => {
     // waits for its row: an add behind every add in flight, a split and a
     // remove behind its own, and no serve-hitter follow while it is in flight.
     expect(source).toContain(
-      "Promise.all([...addsInFlight.current.values()]).then(() =>",
+      "...addsInFlight.current.values(),\n        ]).then(() =>",
     );
     expect(source).toContain(
       "afterAdd(shotId, () => operations.splitPoint(pointId, shotId))",

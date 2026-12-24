@@ -267,6 +267,13 @@ import {
 } from "./court-placement";
 import { keepAutoFixKey, readTriedKeys } from "./auto-fix-keys";
 import {
+  EndingFollows,
+  pointEndingPatch,
+  shotEndingPatch,
+  withReconciledEndings,
+  type EndingFollow,
+} from "./ending-follow";
+import {
   foldedPointIds,
   gameServeRepeats,
   serveRepeatKey,
@@ -804,6 +811,12 @@ export function LabelConsole({
   // An added stroke's add while it is in flight, by the id the console gave
   // it: true once its row is saved. Its edits and its delete wait on it.
   const addsInFlight = useRef(new Map<string, Promise<boolean>>());
+  // How each point ended while edits to it are saving (ending-follow.ts).
+  const [endings] = useState(() => new EndingFollows());
+  // Strokes a call puts back after it (`callThenRestore`), by point: a later
+  // edit to the point is sent after them, so the server takes the edits in the
+  // order they were made.
+  const restoring = useRef(new Map<string, Promise<unknown>>());
   const [pointFocus, setPointFocus] = useState<PointFocus>(
     initialPointFocus ?? FOLLOW,
   );
@@ -1220,44 +1233,63 @@ export function LabelConsole({
       // A draft point has no id the server knows yet; its insert is still in
       // flight, and the saved row replaces it when that lands.
       if (pointId.startsWith(PENDING_POINT_PREFIX)) return false;
+      const follow = endings.begin(
+        before,
+        pointEndingPatch(before, patch, drawsGhosts(marks)),
+      );
       setPoints((current) =>
-        current.map((point) =>
-          point.id === pointId
-            ? {
-                ...applyLabelPointPatch(point, patch),
-                // The note annotates the point: it is not one of the values
-                // `applyLabelPointPatch` moves, and it never moves the status.
-                note: "note" in patch ? (patch.note ?? null) : point.note,
-              }
-            : point,
+        follow.apply(
+          current.map((point) =>
+            point.id === pointId
+              ? {
+                  ...applyLabelPointPatch(point, patch),
+                  // The note annotates the point: it is not one of the values
+                  // `applyLabelPointPatch` moves, and it never moves the status.
+                  note: "note" in patch ? (patch.note ?? null) : point.note,
+                }
+              : point,
+          ),
         ),
       );
 
       dispatchSave({ type: "start" });
+      await restoring.current.get(pointId);
       const result = await settle(onSavePoint(pointId, patch));
+      const refused = "error" in result;
+      const { draw } = follow.land(
+        refused
+          ? // The three fields the server still holds, whatever moved them.
+            {}
+          : {
+              ...("winner" in patch ? { winner: patch.winner } : {}),
+              ...("ending" in patch ? { ending: patch.ending } : {}),
+              ...("ended_by" in patch ? { endedBy: patch.ended_by } : {}),
+              status: result.status,
+              // A winner pick lets the ending follow the rows on the server.
+              ...result.point,
+            },
+      );
       setPoints((current) =>
-        current.map((point) => {
-          if (point.id !== pointId) return point;
-          if ("error" in result) {
-            return {
-              ...point,
-              winner: "winner" in patch ? before.winner : point.winner,
-              ending: "ending" in patch ? before.ending : point.ending,
-              endedBy: "ended_by" in patch ? before.endedBy : point.endedBy,
-              serveSide:
-                "serve_side" in patch ? before.serveSide : point.serveSide,
-              errorKind:
-                "error_kind" in patch ? before.errorKind : point.errorKind,
-              note: "note" in patch ? before.note : point.note,
-              status: before.status,
-            };
-          }
-          // A winner pick lets the ending follow the rows on the server.
-          return applyEndingSync(
-            { ...point, status: result.status },
-            result.point,
-          );
-        }),
+        draw(
+          refused
+            ? current.map((point) =>
+                point.id === pointId
+                  ? {
+                      ...point,
+                      serveSide:
+                        "serve_side" in patch
+                          ? before.serveSide
+                          : point.serveSide,
+                      errorKind:
+                        "error_kind" in patch
+                          ? before.errorKind
+                          : point.errorKind,
+                      note: "note" in patch ? before.note : point.note,
+                    }
+                  : point,
+              )
+            : current,
+        ),
       );
       dispatchSave(
         "error" in result
@@ -1266,7 +1298,7 @@ export function LabelConsole({
       );
       return !("error" in result);
     },
-    [points, onSavePoint],
+    [points, onSavePoint, endings, marks],
   );
 
   /**
@@ -1345,30 +1377,36 @@ export function LabelConsole({
               shots: p.shots.map((s) => back.get(s.id) ?? s),
             }));
       };
-      const undoEnding = (current: LabelPoint[]) =>
-        ending.undo(current, pointOfShot(current, shotId)?.id);
       // The ending the server will settle in this same call, now.
       const ownerRead = pointOfShot(rows, shotId);
-      const ending = endingFollow(
+      const follow = endings.begin(
+        ownerRead,
         SHOT_FIELDS_MOVING_ENDING.some((field) => field in patch)
-          ? ownerRead
+          ? shotEndingPatch(
+              ownerRead,
+              ownerRead ? change([ownerRead])[0] : null,
+              drawsGhosts(marks),
+            )
           : null,
-        ownerRead ? change([ownerRead])[0] : null,
-        drawsGhosts(marks),
+        shotId,
       );
-      setPoints((current) => ending.apply(change(current)));
+      setPoints((current) => follow.apply(change(current)));
+      const turn = ownerRead && restoring.current.get(ownerRead.id);
 
       dispatchSave({ type: "start" });
       // An added stroke is drawn and edited at once (`addShot`); its row is
       // written when its add lands, and this edit only after that.
       const adding = addsInFlight.current.get(shotId);
       if (adding && !(await adding)) {
+        const { draw } = follow.land();
+        setPoints(draw);
         dispatchSave({
           type: "failure",
           message: "That shot was not added, so the change was not saved.",
         });
         return null;
       }
+      if (!saving) await turn;
       const result = await settle(saving ?? onSaveShot(shotId, patch));
       if ("error" in result) {
         // Put back exactly the fields this edit changed, and its status.
@@ -1379,8 +1417,9 @@ export function LabelConsole({
             prior[key as keyof typeof prior],
           ]),
         ) as LabelShotPatch;
+        const { draw } = follow.land();
         setPoints((current) =>
-          undoEnding(
+          draw(
             putBackDead(
               updateShot(current, shotId, retime, (shot) => ({
                 ...applyLabelShotPatch(shot, undo),
@@ -1394,32 +1433,29 @@ export function LabelConsole({
       }
       const removed = result.removedAfter;
       const removedIds = new Set(removed?.map((r) => r.id));
+      // While a later edit to the point is saving, this answer describes rows
+      // that have since moved on: the strokes it took, and the ending, are the
+      // last answer's to draw.
+      const { last, draw } = follow.land(result.point);
       setPoints((current) => {
-        // With no `point` answered the server settled nothing: the ending
-        // taken ahead of it goes back.
         const saved = updateShot(
-          putBackDead(result.point ? current : undoEnding(current), removedIds),
+          last ? putBackDead(current, removedIds) : current,
           shotId,
           false,
-          (shot) => ({
-            ...shot,
-            status: result.status,
-          }),
+          (shot) => (last ? withSavedStatus(shot, result.status) : shot),
         );
         // The owning row as it stands now, not as it was when the write
         // went out: a split's draft point may have been replaced by the
         // saved one in the meantime, and the answer lands on that.
         const owner = pointOfShot(current, shotId);
-        const synced = owner
-          ? replacePoint(saved, owner.id, (p) =>
-              applyEndingSync(
-                removed
-                  ? { ...p, shots: applyShotsRemoved(p.shots, removed, reason) }
-                  : p,
-                result.point,
-              ),
-            )
-          : saved;
+        const synced = draw(
+          owner && removed && last
+            ? replacePoint(saved, owner.id, (p) => ({
+                ...p,
+                shots: applyShotsRemoved(p.shots, removed, reason),
+              }))
+            : saved,
+        );
         const freed = result.restoredGhostId;
         return freed
           ? replaceShot(synced, freed, (s) =>
@@ -1443,7 +1479,7 @@ export function LabelConsole({
         ? { ...saved, shots: applyShotsRemoved(saved.shots, removed, reason) }
         : saved;
     },
-    [onSaveShot, marks],
+    [onSaveShot, marks, endings],
   );
 
   /**
@@ -1481,9 +1517,10 @@ export function LabelConsole({
         return (await writeShot(points, shotId, patch)) !== null;
       }
       const writes = [{ shotId, patch }, ...followers];
-      const answers = Promise.all(
-        writes.map((write) => addsInFlight.current.get(write.shotId)),
-      ).then(() =>
+      const answers = Promise.all([
+        restoring.current.get(applied.id),
+        ...writes.map((write) => addsInFlight.current.get(write.shotId)),
+      ]).then(() =>
         onSaveShots
           ? onSaveShots(writes)
           : saveInOrder(writes, (write) =>
@@ -1515,22 +1552,37 @@ export function LabelConsole({
    * One row operation: apply `optimistic` to the rows at once, call the
    * server, then `settleRows` with its answer — or put back what the
    * operation changed (`revert`) and report the error on the save line.
+   * `follow` is the point's ending, when the operation can move it.
    */
   async function runOperation<R extends object>(
     optimistic: (rows: LabelPoint[]) => LabelPoint[],
     call: () => Promise<R | { error: string }>,
     settleRows: (rows: LabelPoint[], result: R) => LabelPoint[],
     revert: (rows: LabelPoint[]) => LabelPoint[],
+    follow?: EndingFollow,
   ): Promise<R | null> {
-    setPoints(optimistic);
+    setPoints((rows) => {
+      const next = optimistic(rows);
+      return follow ? follow.apply(next) : next;
+    });
     dispatchSave({ type: "start" });
     const result = await settle(call());
     if ("error" in result) {
-      setPoints(revert);
+      const landed = follow?.land();
+      setPoints((rows) => {
+        const back = revert(rows);
+        return landed ? landed.draw(back) : back;
+      });
       dispatchSave({ type: "failure", message: result.error });
       return null;
     }
-    setPoints((rows) => settleRows(rows, result));
+    const landed = follow?.land(
+      (result as { point?: LabelPointEndingSynced }).point,
+    );
+    setPoints((rows) => {
+      const settled = settleRows(rows, result);
+      return landed ? landed.draw(settled) : settled;
+    });
     dispatchSave({ type: "success", at: Date.now() });
     return result;
   }
@@ -1711,75 +1763,65 @@ export function LabelConsole({
     if (first?.videoTime != null) player.current?.seekTo(first.videoTime);
   }
 
-  /**
-   * The server's answer about a stroke's point once a stroke changed: its
-   * ending as the rows now say (`result.point`), onto the owning row.
-   */
-  const settlePointOf =
-    (shotId: string) =>
-    (rows: LabelPoint[], result: { point?: LabelPointEndingSynced }) => {
-      const owner = pointOfShot(rows, shotId);
-      return owner
-        ? replacePoint(rows, owner.id, (p) => applyEndingSync(p, result.point))
-        : rows;
-    };
+  /** The ending a stroke operation brings its point: see ending-follow.ts. */
+  const followShot = (
+    shotId: string,
+    change: (rows: LabelPoint[]) => LabelPoint[],
+  ) => {
+    const owner = pointOfShot(points, shotId);
+    return endings.begin(
+      owner,
+      shotEndingPatch(
+        owner,
+        owner ? change([owner])[0] : null,
+        drawsGhosts(marks),
+      ),
+      shotId,
+    );
+  };
 
   function deleteShot(shotId: string, reason: LabelDeleteReason) {
     const before = findShot(points, shotId);
     if (!before || !operations) return;
     if (placement.shotId === shotId) setPlacement(NO_PLACEMENT);
-    const settlePoint = settlePointOf(shotId);
     const gone = (rows: LabelPoint[]) =>
       replaceShot(rows, shotId, (s) => applyShotDelete(s, reason));
-    const owner = pointOfShot(points, shotId);
-    const ending = endingFollow(
-      owner,
-      owner ? gone([owner])[0] : null,
-      drawsGhosts(marks),
-    );
     void runOperation(
-      (rows) => ending.apply(gone(rows)),
+      gone,
       () => afterAdd(shotId, () => operations.deleteShot(shotId, reason)),
-      (rows, result) =>
-        settlePoint(result.point ? rows : ending.undo(rows), result),
-      (rows) => ending.undo(putBackShot(shotId, before)(rows)),
+      (rows) => rows,
+      putBackShot(shotId, before),
+      followShot(shotId, gone),
     );
   }
 
-  /** `call` once `shotId`'s add has landed (`addsInFlight`), else at once. */
+  /**
+   * `call` once `shotId`'s add has landed (`addsInFlight`), and any strokes on
+   * their way back to its point (`restoring`), else at once.
+   */
   async function afterAdd<R extends object>(
     shotId: string,
     call: () => Promise<R>,
   ): Promise<R | { error: string }> {
     const adding = addsInFlight.current.get(shotId);
+    const turn = restoring.current.get(pointOfShot(points, shotId)?.id ?? "");
     if (adding && !(await adding)) return { error: "That shot was not added." };
+    await turn;
     return call();
   }
 
   function restoreShot(shotId: string) {
     const before = findShot(points, shotId);
     if (!before || !operations) return;
-    const settlePoint = settlePointOf(shotId);
     const back = (rows: LabelPoint[]) =>
       replaceShot(rows, shotId, applyShotRestore);
-    const owner = pointOfShot(points, shotId);
-    const ending = endingFollow(
-      owner,
-      owner ? back([owner])[0] : null,
-      drawsGhosts(marks),
-    );
     void runOperation(
-      (rows) => ending.apply(back(rows)),
-      () => operations.restoreShot(shotId),
+      back,
+      () => afterAdd(shotId, () => operations.restoreShot(shotId)),
       (rows, result) =>
-        settlePoint(
-          replaceShot(result.point ? rows : ending.undo(rows), shotId, (s) => ({
-            ...s,
-            status: result.status,
-          })),
-          result,
-        ),
-      (rows) => ending.undo(putBackShot(shotId, before)(rows)),
+        replaceShot(rows, shotId, (s) => withSavedStatus(s, result.status)),
+      putBackShot(shotId, before),
+      followShot(shotId, back),
     );
   }
 
@@ -1822,54 +1864,66 @@ export function LabelConsole({
         ids.has(s.id) ? applyShotDelete(s, reason) : s,
       ),
     });
-    const ending = endingFollow(point, removeFrom(point), drawsGhosts(marks));
     void runOperation(
-      (rows) => ending.apply(replacePoint(rows, pointId, removeFrom)),
+      (rows) => replacePoint(rows, pointId, removeFrom),
       () => afterAdd(shotId, () => operations.removeShotsAfter(shotId)),
       (rows, result) =>
-        replacePoint(result.point ? rows : ending.undo(rows), pointId, (p) =>
-          applyEndingSync(
-            { ...p, shots: applyShotsRemoved(p.shots, result.removed, reason) },
-            result.point,
-          ),
-        ),
-      (rows) => ending.undo(putBackShots(pointId, after)(rows)),
+        replacePoint(rows, pointId, (p) => ({
+          ...p,
+          shots: applyShotsRemoved(p.shots, result.removed, reason),
+        })),
+      putBackShots(pointId, after),
+      endings.begin(
+        point,
+        shotEndingPatch(point, removeFrom(point), drawsGhosts(marks)),
+      ),
     );
   }
 
-  function restoreShots(pointId: string, shotIds: string[]) {
-    const point = points.find((p) => p.id === pointId);
-    if (!point || !operations) return;
-    if (pointId.startsWith(PENDING_POINT_PREFIX)) return;
+  /**
+   * `after`: the call that brings the strokes back, still saving. They are
+   * drawn back with it, and sent once it has landed; `from` is the point as
+   * that call leaves it.
+   */
+  function restoreShots(
+    pointId: string,
+    shotIds: string[],
+    after?: { saved: Promise<boolean>; from: LabelPoint },
+  ) {
+    const point = after?.from ?? points.find((p) => p.id === pointId);
+    if (!point || !operations) return Promise.resolve(null);
+    if (pointId.startsWith(PENDING_POINT_PREFIX)) return Promise.resolve(null);
     const before = point.shots.filter(
       (shot) => shot.status === "deleted" && shotIds.includes(shot.id),
     );
-    if (before.length === 0) return;
+    if (before.length === 0) return Promise.resolve(null);
     const ids = new Set(before.map((shot) => shot.id));
-    void runOperation(
-      (rows) =>
+    const back = (p: LabelPoint): LabelPoint => ({
+      ...p,
+      shots: p.shots.map((s) => (ids.has(s.id) ? applyShotRestore(s) : s)),
+    });
+    return runOperation(
+      (rows) => replacePoint(rows, pointId, back),
+      async () =>
+        after && !(await after.saved)
+          ? { error: "The call was not saved, so its shots were left out." }
+          : operations.restoreShots([...ids]),
+      (rows, result) =>
         replacePoint(rows, pointId, (p) => ({
           ...p,
-          shots: p.shots.map((s) => (ids.has(s.id) ? applyShotRestore(s) : s)),
-        })),
-      () => operations.restoreShots([...ids]),
-      (rows, result) =>
-        replacePoint(rows, pointId, (p) =>
-          applyEndingSync(
-            {
-              ...p,
-              // One a later call has taken again since stays gone.
-              shots: applyShotsRestored(
-                p.shots,
-                result.restored.filter((r) =>
-                  p.shots.some((s) => s.id === r.id && s.status !== "deleted"),
-                ),
-              ),
-            },
-            result.point,
+          // One a later call has taken again since stays gone.
+          shots: applyShotsRestored(
+            p.shots,
+            result.restored.filter((r) =>
+              p.shots.some((s) => s.id === r.id && s.status !== "deleted"),
+            ),
           ),
-        ),
+        })),
       putBackShots(pointId, before),
+      endings.begin(
+        point,
+        shotEndingPatch(point, back(point), drawsGhosts(marks)),
+      ),
     );
   }
 
@@ -1881,20 +1935,18 @@ export function LabelConsole({
     const before = findShot(points, shotId);
     if (!before || !operations) return;
     const at = new Date().toISOString();
-    const settlePoint = settlePointOf(shotId);
+    const back = (rows: LabelPoint[]) =>
+      replaceShot(rows, shotId, (s) => applySiteRemovalRestore(s, at));
     void runOperation(
-      (rows) =>
-        replaceShot(rows, shotId, (s) => applySiteRemovalRestore(s, at)),
+      back,
       () => operations.restoreSiteRemoval(shotId),
       (rows, result) =>
-        settlePoint(
-          replaceShot(rows, shotId, (s) => ({
-            ...s,
-            siteRemovalRestoredAt: result.siteRemovalRestoredAt,
-          })),
-          result,
-        ),
+        replaceShot(rows, shotId, (s) => ({
+          ...s,
+          siteRemovalRestoredAt: result.siteRemovalRestoredAt,
+        })),
       putBackShot(shotId, before),
+      followShot(shotId, back),
     );
     closeGhost(shotId);
   }
@@ -2282,7 +2334,7 @@ export function LabelConsole({
     session.matchScore,
     pickedServers,
   ]);
-  useOncePerKey(
+  const orderFixPending = useOncePerKey(
     `${session.id}:serve-order`,
     orderFix ? serveRepeatKey(orderFix, points) : null,
     rowsSettled,
@@ -2310,13 +2362,37 @@ export function LabelConsole({
     }
     return null;
   }, [autoFixes, points, marks]);
-  useOncePerKey(
+  const letReplayPending = useOncePerKey(
     `${session.id}:let-replay`,
     letReplayFix,
     rowsSettled,
     async () =>
       letReplayFix === null ||
       Boolean(await patchShot(letReplayFix, { stroke: "first_serve" })),
+  );
+
+  // One of them is about to run: a question it answers would show for as long
+  // as the save before it takes, then go. New ones wait for it (`useHeld`).
+  // Not after an Undo, when none of them runs.
+  const fixComing =
+    !autoHeld &&
+    (gameFixPending ||
+      cutPending ||
+      endFixPending ||
+      serveFixPending ||
+      orderFixPending ||
+      letReplayPending);
+  // The serve that fix renames is not asked about while it waits its turn.
+  const railPoints = useMemo(
+    () =>
+      letReplayPending && !autoHeld && letReplayFix !== null
+        ? points.map((point) =>
+            point.shots.some((shot) => shot.id === letReplayFix)
+              ? applyDismiss(point, hintDismissKey("first_serve_after_let"))
+              : point,
+          )
+        : points,
+    [letReplayPending, autoHeld, letReplayFix, points],
   );
 
   /**
@@ -2385,7 +2461,12 @@ export function LabelConsole({
     }
     landedShotId.current = null;
     void runOperation<PointSplitSaved>(
-      (rows) => applyPointSplit(rows, pointId, draft, plan.write),
+      (rows) =>
+        withReconciledEndings(
+          applyPointSplit(rows, pointId, draft, plan.write),
+          [pointId, tempId],
+          drawsGhosts(marks),
+        ),
       // A stroke just added is split at once its row is saved.
       () => afterAdd(shotId, () => operations.splitPoint(pointId, shotId)),
       (rows, result) => settlePointSplit(rows, tempId, result),
@@ -2417,7 +2498,12 @@ export function LabelConsole({
     const removed = points.find((point) => point.id === plan.write.removedId);
     if (!kept || !removed) return;
     void runOperation<PointCombineSaved>(
-      (rows) => applyPointCombine(rows, plan.write),
+      (rows) =>
+        withReconciledEndings(
+          applyPointCombine(rows, plan.write),
+          [plan.write.keptId],
+          drawsGhosts(marks),
+        ),
       () => operations.combinePoints(pointId, direction, openingServe),
       (rows, result) => settlePointCombine(rows, result),
       (rows) => withdrawPointCombine(rows, kept, removed),
@@ -2871,20 +2957,25 @@ export function LabelConsole({
       // one among the saved rows — after a stroke just added, or after the
       // rally's last.
       () =>
-        Promise.all([...addsInFlight.current.values()]).then(() =>
-          operations.addShot(pointId, afterShotId, filmTime, id),
-        ),
+        Promise.all([
+          restoring.current.get(pointId),
+          ...addsInFlight.current.values(),
+        ]).then(() => operations.addShot(pointId, afterShotId, filmTime, id)),
       // The row as the labeller has edited it since stands; the saved one
       // only fills in a row that is not there.
       (rows, result) =>
-        replacePoint(
-          rows.some((p) => p.shots.some((shot) => shot.id === id))
-            ? rows
-            : insertShot(rows, pointId, result.shot),
-          pointId,
-          (p) => applyEndingSync(p, result.point),
-        ),
+        rows.some((p) => p.shots.some((shot) => shot.id === id))
+          ? rows
+          : insertShot(rows, pointId, result.shot),
       (rows) => removeShot(rows, id),
+      endings.begin(
+        point,
+        shotEndingPatch(
+          point,
+          insertShot([point], pointId, draft)[0],
+          drawsGhosts(marks),
+        ),
+      ),
     );
     addsInFlight.current.set(
       id,
@@ -3342,7 +3433,6 @@ export function LabelConsole({
     const before = findShot(points, shotId);
     if (!before || !operations) return Promise.resolve(null);
     // A reset can move the stroke's time, so it re-sorts like a time edit.
-    const settlePoint = settlePointOf(shotId);
     // A reset point is asked again: its check goes, as the server clears it
     // (reset-session.ts), and comes back if the reset fails.
     const checkedBefore = pointOfShot(points, shotId)?.checkedAt ?? null;
@@ -3353,18 +3443,18 @@ export function LabelConsole({
           shotId,
           null,
         ),
-      () => operations.resetShot(shotId),
+      () => afterAdd(shotId, () => operations.resetShot(shotId)),
       (rows, result) =>
-        settlePoint(
-          replaceShot(rows, shotId, (s) => ({ ...s, status: result.status })),
-          result,
-        ),
+        replaceShot(rows, shotId, (s) => withSavedStatus(s, result.status)),
       (rows) =>
         setCheckedOfShot(
           updateShot(rows, shotId, true, () => before),
           shotId,
           checkedBefore,
         ),
+      followShot(shotId, (rows) =>
+        updateShot(rows, shotId, true, applyShotReset),
+      ),
     );
   }
 
@@ -3543,8 +3633,6 @@ export function LabelConsole({
   const errorKindKey = useRef<() => boolean>(() => false);
   const letKey = useRef<() => boolean>(() => false);
   const refuseKey = useRef<() => boolean>(() => false);
-  /** The newest call C or L made (`callThenRestore`). */
-  const lastCall = useRef<{ shotId: string } | null>(null);
   // ⇧Y: the open question's other answer ("Fault" where Y is "Let").
   const otherKey = useRef<() => boolean>(() => false);
   // Y: the open point's suggestion, answered (label-black-mark.tsx
@@ -4042,23 +4130,34 @@ export function LabelConsole({
       selectShot(first.id, undefined, { seek: false });
       return first;
     };
-    // One key's call on a stroke, then the strokes an earlier call took, back
-    // after it. Not once the key has called the stroke again: called out
-    // while the "in" was still saving, it would get back the very strokes the
-    // new call ends the point before.
+    // One key's call on a stroke, and the strokes an earlier call took, back
+    // with it at once: drawn in two steps, the point reads as ended on the
+    // called ball in between, and asks about it. Sent one after the other, and
+    // anything done to the point since waits for both (`restoring`).
     const callThenRestore = (
       shotId: string,
       patch: LabelShotPatch,
       owner: LabelPoint | null | undefined,
       run: string[],
     ) => {
-      const call = { shotId };
-      lastCall.current = call;
       if (!owner || run.length === 0) return requestPatchShot(shotId, patch);
-      void patchShot(shotId, patch).then((saved) => {
-        const last = lastCall.current;
-        if (last !== call && last?.shotId === shotId) return;
-        if (saved) restoreShots(owner.id, run);
+      const called = {
+        ...owner,
+        shots: owner.shots.map((shot) =>
+          shot.id === shotId ? applyLabelShotPatch(shot, patch) : shot,
+        ),
+      };
+      const ending = shotEndingPatch(owner, called, drawsGhosts(marks));
+      const saved = patchShot(shotId, patch);
+      const back = restoreShots(owner.id, run, {
+        saved,
+        from: ending ? applyLabelPointPatch(called, ending) : called,
+      });
+      const turns = restoring.current;
+      const turn = Promise.all([saved, back]);
+      turns.set(owner.id, turn);
+      void turn.finally(() => {
+        if (turns.get(owner.id) === turn) turns.delete(owner.id);
       });
     };
     // C: the selected stroke's call, the next of in, out and net
@@ -4071,8 +4170,7 @@ export function LabelConsole({
       const was = effectiveShotResult(shot);
       const result = nextCall(was);
       // Back in play, the strokes a miss or a let took out come back with it,
-      // when they are all that follows (`deadBallRun`), after the call's own
-      // write has landed, since each of the two settles the point's ending.
+      // when they are all that follows (`deadBallRun`).
       const owner = pointOfShot(points, shot.id);
       const run =
         owner && result === "in" && (isMissedResult(was) || isLetServe(shot))
@@ -5063,7 +5161,7 @@ export function LabelConsole({
       onFocusCapture={railHandlers.holdOnEditorFocus}
       affordance={affordance}
       onFollow={followPlayback}
-      points={points}
+      points={railPoints}
       enteredHands={session.enteredHands}
       adScoring={adScoring}
       matchTiebreakSet={matchTiebreakSetNumber}
@@ -5095,6 +5193,7 @@ export function LabelConsole({
           : undefined
       }
       slotStops={slotJumpStops}
+      holdNewFlags={fixComing}
       onMoveGameBoundary={operable ? railHandlers.moveGameBoundary : undefined}
       onSetGameType={operable ? railHandlers.setGameType : undefined}
       onPullGame={operable ? railHandlers.pullGamePoints : undefined}
@@ -5858,55 +5957,16 @@ function pointMovePutBack(
 }
 
 /**
- * The ending a shot change calls for (`endingPatchForShotChange`, the rule
- * the server settles it by), applied at once and taken back as it was read:
- * while a write is in flight the stored ending must not disagree with the
- * rows, or "Different ending?" asks about a change the write is already
- * making. The server's `point` stays the last word.
+ * A shot with the status a write answered. One deleted since stays deleted:
+ * the answer is about the row before that.
  */
-function endingFollow(
-  before: LabelPoint | null | undefined,
-  after: LabelPoint | null | undefined,
-  ghosts: boolean,
-): {
-  apply: (rows: LabelPoint[]) => LabelPoint[];
-  /** `pointId`: the row to put it back on, when its id may have changed. */
-  undo: (rows: LabelPoint[], pointId?: string) => LabelPoint[];
-} {
-  const patch =
-    before && after ? endingPatchForShotChange(before, after, ghosts) : null;
-  if (!patch || !before) return { apply: (rows) => rows, undo: (rows) => rows };
-  return {
-    apply: (rows) =>
-      replacePoint(rows, before.id, (p) => applyLabelPointPatch(p, patch)),
-    undo: (rows, pointId = before.id) =>
-      replacePoint(rows, pointId, (p) => ({
-        ...p,
-        ending: before.ending,
-        endedBy: before.endedBy,
-        winner: before.winner,
-        status: before.status,
-      })),
-  };
-}
-
-/**
- * The point as the server left it once its ending followed the rows
- * (ending-session.ts): the ending, who ended it, the winner and the status
- * it implies. Unchanged when the write moved none of them.
- */
-function applyEndingSync(
-  point: LabelPoint,
-  synced: LabelPointEndingSynced | undefined,
-): LabelPoint {
-  if (!synced) return point;
-  return {
-    ...point,
-    ending: synced.ending,
-    endedBy: synced.endedBy,
-    winner: synced.winner,
-    status: synced.status,
-  };
+function withSavedStatus(
+  shot: LabelShot,
+  status: LabelShot["status"],
+): LabelShot {
+  return shot.status === "deleted" && status !== "deleted"
+    ? { ...shot, statusBeforeDelete: status }
+    : { ...shot, status };
 }
 
 /** `points` with one shot replaced, in place (a status change never moves it). */

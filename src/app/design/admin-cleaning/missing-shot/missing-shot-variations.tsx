@@ -64,7 +64,7 @@ function SameAsOthers({ asked }: { asked: boolean }) {
   return (
     <div
       className={cn(
-        "flex h-[34px] items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
+        "flex h-[28px] items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
         QUESTION_GROUND,
       )}
     >

@@ -5,6 +5,11 @@ import {
   LabelConsole,
   type LabelConsoleOperations,
 } from "@/components/admin/labels/label-console";
+import {
+  pointEndingPatch,
+  shotEndingPatch,
+  withReconciledEndings,
+} from "@/components/admin/labels/ending-follow";
 import { addShotRows } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import {
   applyLabelPointPatch,
@@ -100,6 +105,18 @@ function memory(start: LabelPoint[]) {
     );
     return shotOf(id)!;
   };
+  /** A point's ending once its strokes changed, settled as the server does. */
+  const settled = (was: LabelPoint) => {
+    const now = rows.find((p) => p.id === was.id)!;
+    const patch = shotEndingPatch(was, now, true);
+    if (!patch) return {};
+    const point = applyLabelPointPatch(now, patch);
+    rows = rows.map((p) => (p === now ? point : p));
+    const { ending, endedBy, winner, status } = point;
+    return { point: { ending, endedBy, winner, status } };
+  };
+  const ownerOf = (id: string) =>
+    rows.find((p) => p.shots.some((s) => s.id === id))!;
   const setPoint = (id: string, next: (point: LabelPoint) => LabelPoint) => {
     write(rows.map((p) => (p.id === id ? next(p) : p)));
     return rows.find((p) => p.id === id)!;
@@ -173,14 +190,16 @@ function memory(start: LabelPoint[]) {
   };
 
   const operations: LabelConsoleOperations = {
-    deleteShot: async (id, reason) => ({
-      ok: true,
-      status: setShot(id, (s) => applyShotDelete(s, reason)).status,
-    }),
-    restoreShot: async (id) => ({
-      ok: true,
-      status: setShot(id, applyShotRestore).status,
-    }),
+    deleteShot: async (id, reason) => {
+      const was = ownerOf(id);
+      const { status } = setShot(id, (s) => applyShotDelete(s, reason));
+      return { ok: true as const, status, ...settled(was) };
+    },
+    restoreShot: async (id) => {
+      const was = ownerOf(id);
+      const { status } = setShot(id, applyShotRestore);
+      return { ok: true as const, status, ...settled(was) };
+    },
     removeShotsAfter: async (id) => {
       const point = rows.find((p) => p.shots.some((s) => s.id === id))!;
       const removed = shotsRemovedAfter(point.shots, id, true).map((s) => ({
@@ -191,23 +210,23 @@ function memory(start: LabelPoint[]) {
         ...p,
         shots: applyShotsRemoved(p.shots, removed),
       }));
-      return { ok: true, removed };
+      return { ok: true, removed, ...settled(point) };
     },
-    restoreShots: (ids) =>
-      inTurn(() => {
-        const restored = ids.map((id) => ({
-          id,
-          status: shotOf(id)?.statusBeforeDelete ?? ("kept" as const),
-        }));
-        write(
-          rows.map((p) =>
-            p.shots.some((s) => ids.includes(s.id))
-              ? { ...p, shots: applyShotsRestored(p.shots, restored) }
-              : p,
-          ),
-        );
-        return { ok: true as const, restored };
-      }),
+    restoreShots: async (ids) => {
+      const was = ownerOf(ids[0]);
+      const restored = ids.map((id) => ({
+        id,
+        status: shotOf(id)?.statusBeforeDelete ?? ("kept" as const),
+      }));
+      write(
+        rows.map((p) =>
+          p.shots.some((s) => ids.includes(s.id))
+            ? { ...p, shots: applyShotsRestored(p.shots, restored) }
+            : p,
+        ),
+      );
+      return { ok: true as const, restored, ...settled(was) };
+    },
     deletePoint: async (id) => ({
       ok: true,
       status: setPoint(id, applyPointDelete).status,
@@ -218,10 +237,11 @@ function memory(start: LabelPoint[]) {
     }),
     addShot: async (pointId, afterId, _film, shotId) => {
       const id = shotId ?? crypto.randomUUID();
+      const was = rows.find((p) => p.id === pointId)!;
       const next = addShotRows(rows, pointId, afterId, id);
       if ("error" in next) return next;
       write(next);
-      return { ok: true, shot: shotOf(id)! };
+      return { ok: true as const, shot: shotOf(id)!, ...settled(was) };
     },
     setChecked: async (id, checked) => ({
       ok: true,
@@ -230,10 +250,11 @@ function memory(start: LabelPoint[]) {
         checkedAt: checked ? new Date().toISOString() : null,
       })).checkedAt,
     }),
-    resetShot: async (id) => ({
-      ok: true,
-      status: setShot(id, applyShotReset).status,
-    }),
+    resetShot: async (id) => {
+      const was = ownerOf(id);
+      const { status } = setShot(id, applyShotReset);
+      return { ok: true as const, status, ...settled(was) };
+    },
     dismissSuggestion: async (id, key) => ({
       ok: true,
       dismissed: setPoint(id, (p) => applyDismiss(p, key)).dismissed ?? [],
@@ -242,10 +263,23 @@ function memory(start: LabelPoint[]) {
       const plan = planPointCombine(rows, id, direction, openingServe);
       if ("error" in plan) return plan;
       const combine = plan.write;
-      write(applyPointCombine(rows, combine));
+      write(
+        withReconciledEndings(
+          applyPointCombine(rows, combine),
+          [combine.keptId],
+          true,
+        ),
+      );
+      const kept = rows.find((p) => p.id === combine.keptId)!;
       return {
         ok: true,
-        kept: { id: combine.keptId, ...combine.kept },
+        kept: {
+          id: combine.keptId,
+          ...combine.kept,
+          winner: kept.winner,
+          ending: kept.ending,
+          ended_by: kept.endedBy,
+        },
         removed: { id: combine.removedId, ...combine.removed },
         retyped: combine.retyped.map(({ shotId }) => {
           const { stroke, result, hitter, status } = shotOf(shotId)!;
@@ -264,18 +298,29 @@ function memory(start: LabelPoint[]) {
       if ("error" in plan) return plan;
       const id = crypto.randomUUID();
       write(
-        applyPointSplit(
-          rows,
-          pointId,
-          draftSplitPoint(plan.write.insert, id),
-          plan.write,
+        withReconciledEndings(
+          applyPointSplit(
+            rows,
+            pointId,
+            draftSplitPoint(plan.write.insert, id),
+            plan.write,
+          ),
+          [pointId, id],
+          true,
         ),
       );
       const point = rows.find((p) => p.id === id)!;
+      const kept = rows.find((p) => p.id === pointId)!;
       return {
         ok: true,
         point,
-        anchor: { id: pointId, ...plan.write.anchor },
+        anchor: {
+          id: pointId,
+          ...plan.write.anchor,
+          winner: kept.winner,
+          ending: kept.ending,
+          ended_by: kept.endedBy,
+        },
       };
     },
     undo: async () => {
@@ -344,14 +389,23 @@ function memory(start: LabelPoint[]) {
     switchPlayers: no,
     updateSessionFields: no,
   };
+  // Every write waits its turn, as the server takes them.
+  const queued = Object.fromEntries(
+    Object.entries(operations).map(([name, run]) => [
+      name,
+      (...args: unknown[]) =>
+        inTurn(() => (run as (...args: unknown[]) => unknown)(...args)),
+    ]),
+  ) as unknown as LabelConsoleOperations;
   return {
-    operations,
+    operations: queued,
     onSaveShot: (
       id: string,
       patch: Parameters<typeof applyLabelShotPatch>[1],
     ) =>
       inTurn(() => {
         const before = shotOf(id)!;
+        const was = ownerOf(id);
         const { status, stroke } = setShot(id, (s) =>
           applyLabelShotPatch(s, patch),
         );
@@ -367,22 +421,31 @@ function memory(start: LabelPoint[]) {
           id: s.id,
           statusBeforeDelete: s.status as "kept" | "edited" | "added",
         }));
-        if (removedAfter.length === 0) return { ok: true as const, status };
+        if (removedAfter.length === 0) {
+          return { ok: true as const, status, ...settled(was) };
+        }
         const reason = deadBallReason(stroke);
         rows = rows.map((p) =>
           p === point
             ? { ...p, shots: applyShotsRemoved(p.shots, removedAfter, reason) }
             : p,
         );
-        return { ok: true as const, status, removedAfter };
+        return { ok: true as const, status, removedAfter, ...settled(was) };
       }),
-    onSavePoint: async (
+    onSavePoint: (
       id: string,
       patch: Parameters<typeof applyLabelPointPatch>[1],
-    ) => ({
-      ok: true as const,
-      status: setPoint(id, (p) => applyLabelPointPatch(p, patch)).status,
-    }),
+    ) =>
+      inTurn(() => {
+        const was = rows.find((p) => p.id === id)!;
+        // A winner picked alone lets the ending follow the strokes.
+        const ending = pointEndingPatch(was, patch, true);
+        const { status } = setPoint(id, (p) => {
+          const next = applyLabelPointPatch(p, patch);
+          return ending ? applyLabelPointPatch(next, ending) : next;
+        });
+        return { ok: true as const, status };
+      }),
   };
 }
 

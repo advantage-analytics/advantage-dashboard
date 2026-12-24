@@ -1199,8 +1199,9 @@ function openShotSuggestions(
  * A suggested stroke: two strokes in a row by one player, so the other's is
  * probably missing between them. Asked as the table's other questions are
  * (`BlackEndedSuggestion`): the arrow, the words, then its answers, on the
- * same faint yellow ground and at the same height. Its time and player are what "Add" will write
- * (`planAddedShot`); when that rule refuses there is no row.
+ * same faint yellow ground, and a step shorter than a shot: nothing is there
+ * yet. Its time and player are what "Add" will write (`planAddedShot`); when
+ * that rule refuses there is no row.
  */
 function BlackSuggestedShot({
   suggestion,
@@ -1240,7 +1241,7 @@ function BlackSuggestedShot({
       data-slot-armed={armed ? "" : undefined}
       style={arrival.style}
       className={cn(
-        "flex h-[34px] min-w-0 cursor-default items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
+        "flex h-[28px] min-w-0 cursor-default items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
         QUESTION_GROUND,
         arrival.className,
       )}
