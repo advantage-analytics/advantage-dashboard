@@ -4,13 +4,12 @@ import { trackOpponentCutChange } from "./opponents-analytics";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Brain } from "lucide-react";
-import { useRowSelection } from "@/components/dashboard/schedule/use-row-selection";
+import { ListPager } from "@/components/dashboard/shared/list-pager";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
 import type { PersonalOpponentsData } from "@/lib/data/personal-opponents-server";
 import { cn } from "@/lib/utils";
-import { OpponentDrawer } from "./opponent-drawer";
 import { OpponentsFilterStrip } from "./opponents-filter-strip";
-import { OpponentsTable, opponentRowId } from "./opponents-table";
+import { OpponentsTable } from "./opponents-table";
 import {
   OPPONENTS_PAGE_COLUMN,
   OPPONENTS_PAGE_FRAME,
@@ -25,52 +24,33 @@ import {
   emptyOpponentCut,
   hasOpponentFilters,
   NO_OPPONENT_FILTERS,
+  OPPONENTS_PAGE_SIZE,
+  personalAnalyzedLine,
   personalOpponentsSubline,
   RESTING_OPPONENT_CUT,
   type OpponentCut,
 } from "./opponents-views";
+import { useOpponentsPaging } from "./use-opponents-paging";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /**
  * The populated personal Opponents page: title row, toolbar, the table card
  * and the footer line — the one list-page shape (`reference/tables.md`).
  *
- * A client component because it owns two things: the cut (which view chip,
- * which filter, which sort — all applied here, client-side, to the rows the
- * loader already sent) and which opponent is selected.
- *
- * ── The selection ───────────────────────────────────────────────────────────
- * The shared peek-drawer model, `useRowSelection` (`schedule/`): a row click
- * opens the drawer beside the column, so the table reflows; re-clicking the
- * selected row, Esc or the X closes it; ↑/↓ step through `visibleOpponents`;
- * and the choice mirrors into `?opponent=<group key>`. `selectedId` is the
- * row that is washed, `drawerId` the record the drawer is drawing — they part
- * for the 200ms of the slide-out, when nothing is selected and the drawer
- * still needs somebody to show.
- *
- * Esc and the arrows are the hook's window listener, so they work wherever
- * focus is; it stands down for fields, open menus, modal dialogs and this
- * page's toolbar, and tells the drawer's own `role="dialog"` from those by
- * `DRAWER_ATTR`.
+ * A client component because it owns the cut (which view chip, which filter,
+ * which sort), applied here to the rows the loader already sent. A row opens
+ * the opponent's profile, as on the team page; the peek drawer that sat beside
+ * this table is retired, and its saved `?opponent=` links redirect (`page.tsx`).
  */
 export function OpponentsPageContent({
   opponents,
   totals,
-  initialSelectedKey = null,
-}: Pick<PersonalOpponentsData, "opponents" | "totals"> & {
-  /** `?opponent=` from the URL, or null. Ignored unless it names a listed row. */
-  initialSelectedKey?: string | null;
-}) {
+}: Pick<PersonalOpponentsData, "opponents" | "totals">) {
   const [cut, setCut] = useState<OpponentCut>(RESTING_OPPONENT_CUT);
 
   /**
-   * `visibleOpponents` is the table's rows in the order it draws them — after
-   * the chip, the filter and the sort. It is the one sequence anything that
-   * walks the list (the drawer's ‹ › and ↑↓ stepping, its "n / N" counter)
-   * must step through, so read it from here rather than re-deriving it.
-   *
-   * `inView` is how many the chip alone holds: the filter's "N of M" reads
-   * against it, since a filter is a cut of the view it is applied to.
+   * `visibleOpponents` is the table's rows in the order it draws them. `inView`
+   * is how many the chip alone holds, which the filter's "N of M" reads against.
    */
   const { visible: visibleOpponents, inView } = useMemo(
     () => applyOpponentCut(opponents, cut),
@@ -79,57 +59,12 @@ export function OpponentsPageContent({
   // Teach the page's loading skeleton how many rows to hold open next visit.
   useRememberOpponentsRows("personal", opponents);
 
-  const visibleKeys = useMemo(
-    () => visibleOpponents.map((o) => o.key),
-    [visibleOpponents],
-  );
+  const { page, pageRows, shortBy, rootRef, turnTo, openRow } =
+    useOpponentsPaging({ rows: visibleOpponents, cut });
 
-  // A deep link is the one case that lands open — and only on a row the
-  // resting cut actually lists, which is what `ids` holds on the first render.
-  const {
-    selectedId,
-    drawerId,
-    closing,
-    openedByKeyboard,
-    index,
-    total,
-    toggle,
-    step,
-    close,
-    finishClose,
-  } = useRowSelection({
-    ids: visibleKeys,
-    initialId: initialSelectedKey,
-    param: "opponent",
-    rowId: opponentRowId,
-  });
-
-  // Looked up in every opponent, not the visible ones: when a cut hides the
-  // selected row the drawer still has its record to draw while it slides out.
-  // An opponent gone from the data itself draws nothing, and the hook lets go
-  // of the id.
-  const drawerOpponent = drawerId
-    ? (opponents.find((o) => o.key === drawerId) ?? null)
-    : null;
-
-  /**
-   * Every chip, filter and sort change comes through here. A cut that no
-   * longer lists the selected opponent closes the drawer in the same event —
-   * left open, it would describe a row the table is not showing, and ↑/↓
-   * would have nowhere to step from. The close comes BEFORE the cut so the
-   * drawer is already sliding out when the shorter list arrives, and the hook
-   * lets the slide-out finish instead of dropping the drawer on the spot.
-   */
+  /** Every chip, filter and sort change comes through here. */
   const applyCut = (patch: Partial<OpponentCut>) => {
     const next = { ...cut, ...patch };
-    if (
-      selectedId &&
-      !applyOpponentCut(opponents, next).visible.some(
-        (o) => o.key === selectedId,
-      )
-    ) {
-      close(null);
-    }
     trackOpponentCutChange("opponents_personal", cut, next);
     setCut(next);
   };
@@ -141,7 +76,10 @@ export function OpponentsPageContent({
 
   return (
     <div className={OPPONENTS_PAGE_FRAME}>
-      <div className={cn(OPPONENTS_PAGE_COLUMN, OPPONENTS_PAGE_GAP)}>
+      <div
+        ref={rootRef}
+        className={cn(OPPONENTS_PAGE_COLUMN, OPPONENTS_PAGE_GAP)}
+      >
         <OpponentsTitleRow subline={personalOpponentsSubline(totals)} />
         <OpponentsToolbar
           view={cut.view}
@@ -163,34 +101,43 @@ export function OpponentsPageContent({
 
         {/* A cut that leaves nothing keeps the card and its header row and
             says so in the body; the title row, chips and footer do not move. */}
-        <OpponentsTable
-          opponents={visibleOpponents}
-          selectedKey={selectedId}
-          onToggle={toggle}
-          compact={selectedId !== null}
-          empty={
-            <TableEmptyBody
-              icon={Brain}
-              title={emptyCut.title}
-              action={{
-                label: emptyCut.action.label,
-                onClick: () => applyCut(emptyCut.action.undo),
-              }}
+        <div>
+          <OpponentsTable
+            opponents={pageRows}
+            onOpen={openRow}
+            empty={
+              <TableEmptyBody
+                icon={Brain}
+                title={emptyCut.title}
+                action={{
+                  label: emptyCut.action.label,
+                  onClick: () => applyCut(emptyCut.action.undo),
+                }}
+              />
+            }
+          />
+          {/* A short last page keeps the page numbers where the pointer left
+              them. 52px is the table's row. */}
+          {shortBy > 0 && (
+            <div
+              aria-hidden="true"
+              className="hidden lg:block"
+              style={{ height: shortBy * 52 }}
             />
-          }
-        />
+          )}
+        </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-micro tabular">
-            {shown} of {totals.opponents}{" "}
-            {totals.opponents === 1 ? "opponent" : "opponents"} ·{" "}
-            {totals.analyzed} of {totals.matches}{" "}
-            {totals.matches === 1 ? "match" : "matches"} analyzed
-            {totals.unnamed > 0
-              ? ` · ${totals.unnamed} more ${totals.unnamed === 1 ? "match names" : "matches name"} no opponent`
-              : null}
-          </span>
-          <div className="flex-1" />
+        <div className="flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <ListPager
+              page={page}
+              pageSize={OPPONENTS_PAGE_SIZE}
+              total={shown}
+              noun={`opponents · ${personalAnalyzedLine(totals)}`}
+              whole={`${shown} of ${totals.opponents} ${totals.opponents === 1 ? "opponent" : "opponents"} · ${personalAnalyzedLine(totals)}`}
+              onPage={turnTo}
+            />
+          </div>
           <Link
             href="/dashboard/statistics"
             className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
@@ -199,22 +146,6 @@ export function OpponentsPageContent({
           </Link>
         </div>
       </div>
-
-      {/* A sibling of the padded column, so it sits flush to the right edge
-          and the column — not the page — gives up the 340px. */}
-      {drawerOpponent && (
-        <OpponentDrawer
-          opponent={drawerOpponent}
-          index={Math.max(index, 0)}
-          total={Math.max(total, 1)}
-          closing={closing}
-          autoFocus={openedByKeyboard}
-          onPrev={() => step(-1)}
-          onNext={() => step(1)}
-          onClose={() => close(drawerOpponent.key)}
-          onClosed={finishClose}
-        />
-      )}
     </div>
   );
 }

@@ -2,8 +2,8 @@
 
 import { trackOpponentCutChange } from "./opponents-analytics";
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Brain } from "lucide-react";
+import { ListPager } from "@/components/dashboard/shared/list-pager";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
 import { ScoutingEmptyBody } from "@/components/dashboard/shared/scouting-empty-body";
 import type { TeamOpponentsGrouping } from "@/lib/data/team-opponents";
@@ -25,13 +25,17 @@ import {
   initialOpponentCut,
   isScoutingFilmEmpty,
   NO_OPPONENT_FILTERS,
+  OPPONENTS_PAGE_SIZE,
   opponentFacedByChoices,
   opponentProgramChoices,
+  showsProgramPicker,
+  teamAnalyzedLine,
   teamOpponentsFooter,
   teamOpponentsSubline,
   type OpponentCut,
 } from "./opponents-views";
 import { TeamOpponentsTable } from "./team-opponents-table";
+import { useOpponentsPaging } from "./use-opponents-paging";
 
 /**
  * The populated team Opponents page: title row, toolbar, the table card and
@@ -42,12 +46,12 @@ import { TeamOpponentsTable } from "./team-opponents-table";
  * here to the rows the loader already sent).
  *
  * ── The cut ─────────────────────────────────────────────────────────────────
- * The four view chips and three sorts are the personal page's. The filter
- * panel adds two checklists a team has and a person does not: Faced by (one
- * row per roster player on any listed opponent) and Program (one per place
- * the listed opponents play, then "No team"). Both lists are built from every
- * opponent the loader sent, not from the rows a chip leaves, so a tick never
- * disappears from under the cursor when the view changes.
+ * The four view chips and three sorts are the personal page's. A team adds
+ * two cuts a person does not have: the program pill beside the chips (one
+ * place at a time, `ProgramPicker`) and a Faced by checklist in the filter
+ * panel (one row per roster player on any listed opponent). Both lists are
+ * built from every opponent the loader sent, not from the rows a chip leaves,
+ * so a row never disappears from under the cursor when the view changes.
  *
  * ── Scouting ────────────────────────────────────────────────────────────────
  * For staff (`canScout`) the panel opens on a Source facet — Any · Faced ·
@@ -97,20 +101,22 @@ export function TeamOpponentsPageContent({
 
   /**
    * `visibleOpponents` is the table's rows in the order it draws them. `inView` is how many
-   * the chip alone holds, which the filter's "N of M" reads against.
+   * the chip and the program hold, which the filter's "N of M" reads against.
    */
-  const { visible: visibleOpponents, inView } = useMemo(
-    () => applyOpponentCut(opponents, cut),
-    [opponents, cut],
-  );
+  const {
+    visible: visibleOpponents,
+    inView,
+    acrossPrograms,
+    byProgram,
+  } = useMemo(() => applyOpponentCut(opponents, cut), [opponents, cut]);
+  const hasPicker = showsProgramPicker(programChoices);
+  const programLabel =
+    programChoices.find((c) => c.value === cut.program)?.label ?? null;
   // Teach the page's loading skeleton how many rows to hold open next visit.
-  useRememberOpponentsRows("team", opponents);
+  useRememberOpponentsRows("team", opponents, hasPicker);
 
-  const router = useRouter();
-  const openRow = (href: string, newTab: boolean) => {
-    if (newTab) window.open(href, "_blank", "noopener");
-    else router.push(href);
-  };
+  const { page, pageRows, shortBy, rootRef, turnTo, openRow } =
+    useOpponentsPaging({ rows: visibleOpponents, cut });
 
   /** Every chip, filter and sort change comes through here. */
   const applyCut = (patch: Partial<OpponentCut>) => {
@@ -121,12 +127,15 @@ export function TeamOpponentsPageContent({
 
   const filtered = hasOpponentFilters(cut.filters);
   const clearFilters = () => applyCut({ filters: NO_OPPONENT_FILTERS });
-  const emptyCut = emptyOpponentCut(cut);
+  const emptyCut = emptyOpponentCut(cut, programLabel);
   const shown = visibleOpponents.length;
 
   return (
     <div className={OPPONENTS_PAGE_FRAME}>
-      <div className={cn(OPPONENTS_PAGE_COLUMN, OPPONENTS_PAGE_GAP)}>
+      <div
+        ref={rootRef}
+        className={cn(OPPONENTS_PAGE_COLUMN, OPPONENTS_PAGE_GAP)}
+      >
         <OpponentsTitleRow subline={teamOpponentsSubline(totals)} />
         <OpponentsToolbar
           view={cut.view}
@@ -137,7 +146,17 @@ export function TeamOpponentsPageContent({
           onSortChange={(sort) => applyCut({ sort })}
           resultCount={shown}
           totalCount={inView}
-          programChoices={programChoices}
+          programPicker={
+            hasPicker
+              ? {
+                  choices: programChoices,
+                  value: cut.program,
+                  onChange: (program) => applyCut({ program }),
+                  counts: byProgram,
+                  total: acrossPrograms,
+                }
+              : undefined
+          }
           facedByChoices={facedByChoices}
           sourceFacet={canScout}
         />
@@ -146,7 +165,6 @@ export function TeamOpponentsPageContent({
           description={
             filtered
               ? describeOpponentFilters(cut.filters, {
-                  programs: programChoices,
                   facedBy: facedByChoices,
                 })
               : null
@@ -158,30 +176,45 @@ export function TeamOpponentsPageContent({
 
         {/* A cut that leaves nothing keeps the card and its header row and
             says so in the body; the title row, chips and footer do not move. */}
-        <TeamOpponentsTable
-          opponents={visibleOpponents}
-          onOpen={openRow}
-          empty={
-            isScoutingFilmEmpty(opponents, cut.filters) ? (
-              <ScoutingEmptyBody />
-            ) : (
-              <TableEmptyBody
-                icon={Brain}
-                title={emptyCut.title}
-                action={{
-                  label: emptyCut.action.label,
-                  onClick: () => applyCut(emptyCut.action.undo),
-                }}
-              />
-            )
-          }
-        />
-
-        <div className="flex items-center gap-2">
-          <span className="text-micro tabular">
-            {teamOpponentsFooter(shown, totals)}
-          </span>
+        <div>
+          <TeamOpponentsTable
+            opponents={pageRows}
+            scoutedCount={visibleOpponents.filter((o) => o.scoutingOnly).length}
+            onOpen={openRow}
+            empty={
+              isScoutingFilmEmpty(opponents, cut.filters) ? (
+                <ScoutingEmptyBody />
+              ) : (
+                <TableEmptyBody
+                  icon={Brain}
+                  title={emptyCut.title}
+                  action={{
+                    label: emptyCut.action.label,
+                    onClick: () => applyCut(emptyCut.action.undo),
+                  }}
+                />
+              )
+            }
+          />
+          {/* A short last page keeps the page numbers where the pointer left
+              them. 52px is the table's row. */}
+          {shortBy > 0 && (
+            <div
+              aria-hidden="true"
+              className="hidden lg:block"
+              style={{ height: shortBy * 52 }}
+            />
+          )}
         </div>
+
+        <ListPager
+          page={page}
+          pageSize={OPPONENTS_PAGE_SIZE}
+          total={shown}
+          noun={`opponents · ${teamAnalyzedLine(totals)}`}
+          whole={teamOpponentsFooter(shown, totals)}
+          onPage={turnTo}
+        />
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import {
   SortTrigger,
 } from "@/components/dashboard/shared/list-toolbar-trigger";
 import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
+import { ProgramPicker, ProgramPickerPill } from "./program-picker";
 import {
   DEFAULT_OPPONENT_SORT,
   DEFAULT_OPPONENT_VIEW,
@@ -39,6 +40,8 @@ const noop = () => {};
 const TOOLBAR_ROW =
   "flex flex-wrap items-center justify-between gap-x-3 gap-y-2";
 const TOOLBAR_GROUP = "flex items-center gap-2";
+/** Wraps, so a long program name never pushes the page sideways on a phone. */
+const TOOLBAR_CUTS = "flex min-w-0 flex-wrap items-center gap-2";
 
 /**
  * The Opponents toolbar at rest, drawn and `inert`: the four view chips on the
@@ -50,10 +53,15 @@ const TOOLBAR_GROUP = "flex items-center gap-2";
  * it can do anything: a chip that takes focus and changes nothing is worse
  * than one that cannot be reached.
  */
-export function OpponentsToolbarStatic() {
+export function OpponentsToolbarStatic({
+  programPicker = false,
+}: {
+  /** Hold the program pill open too: the page drew one last time. */
+  programPicker?: boolean;
+}) {
   return (
     <div inert aria-hidden="true" className={TOOLBAR_ROW}>
-      <div className={TOOLBAR_GROUP}>
+      <div className={TOOLBAR_CUTS}>
         {OPPONENT_VIEWS.map((view) => (
           <Chip
             key={view.value}
@@ -62,6 +70,12 @@ export function OpponentsToolbarStatic() {
             onClick={noop}
           />
         ))}
+        {programPicker && (
+          <>
+            <ToolbarHairline />
+            <ProgramPickerPill chosen={null} />
+          </>
+        )}
       </div>
       <div className={TOOLBAR_GROUP}>
         <FilterTrigger />
@@ -143,7 +157,7 @@ export function OpponentsToolbar({
   onSortChange,
   resultCount,
   totalCount,
-  programChoices,
+  programPicker,
   facedByChoices,
   sourceFacet = false,
 }: {
@@ -158,11 +172,14 @@ export function OpponentsToolbar({
   /** Rows the current chip holds before the filter — its "M". */
   totalCount: number;
   /**
-   * Team page only: the Program checklist (`opponentProgramChoices`) and the
-   * Faced-by checklist (`opponentFacedByChoices`). The personal page passes
-   * neither and its panel stays the one "Opponent" section.
+   * Team page only: the program pill beside the view chips. The personal page
+   * passes nothing, and so does a team whose opponents all play at one place.
    */
-  programChoices?: readonly OpponentFacetChoice[];
+  programPicker?: React.ComponentProps<typeof ProgramPicker>;
+  /**
+   * Team page only: the Faced-by checklist (`opponentFacedByChoices`). The
+   * personal page passes none and its panel stays the one "Opponent" section.
+   */
   facedByChoices?: readonly OpponentFacetChoice[];
   /**
    * Team page, staff only: offer the Source facet. A player never reads
@@ -171,16 +188,14 @@ export function OpponentsToolbar({
   sourceFacet?: boolean;
 }) {
   // Where we know them from, then facets about our own side, then the
-  // counterparty's: who on the roster faced them, where they play, and how
-  // they play (law 6).
+  // counterparty's: who on the roster faced them and how they play (law 6).
   const sections = useMemo(
     () => [
       ...(sourceFacet ? [SOURCE_SECTION] : []),
       ...checklistSection("Faced by", "facedBy", facedByChoices),
-      ...checklistSection("Program", "programs", programChoices),
       STYLE_SECTION,
     ],
-    [facedByChoices, programChoices, sourceFacet],
+    [facedByChoices, sourceFacet],
   );
 
   return (
@@ -188,15 +203,23 @@ export function OpponentsToolbar({
     // belong to that control, not to the open drawer (`useRowSelection`).
     <div className={TOOLBAR_ROW} data-row-keys="ignore">
       {/* A fixed view switcher, not filter chips: no counts, no dots (law 7). */}
-      <div className={TOOLBAR_GROUP} role="group" aria-label="View">
-        {OPPONENT_VIEWS.map((option) => (
-          <Chip
-            key={option.value}
-            label={option.label}
-            active={option.value === view}
-            onClick={() => onViewChange(option.value)}
-          />
-        ))}
+      <div className={TOOLBAR_CUTS}>
+        <div className={TOOLBAR_CUTS} role="group" aria-label="View">
+          {OPPONENT_VIEWS.map((option) => (
+            <Chip
+              key={option.value}
+              label={option.label}
+              active={option.value === view}
+              onClick={() => onViewChange(option.value)}
+            />
+          ))}
+        </div>
+        {programPicker && (
+          <>
+            <ToolbarHairline />
+            <ProgramPicker {...programPicker} />
+          </>
+        )}
       </div>
       <div className={TOOLBAR_GROUP}>
         <MatchesFilterPanel<OpponentFacetKey>
@@ -225,6 +248,16 @@ export function OpponentsToolbar({
         <OpponentsSortMenu value={sort} onChange={onSortChange} />
       </div>
     </div>
+  );
+}
+
+/** Between the view chips and the program pill: they are different cuts. */
+function ToolbarHairline() {
+  return (
+    <span
+      aria-hidden="true"
+      className="mx-1 hidden h-4 w-px bg-[var(--border-hairline)] sm:block"
+    />
   );
 }
 

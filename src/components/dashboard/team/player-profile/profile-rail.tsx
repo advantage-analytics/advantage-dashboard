@@ -499,11 +499,16 @@ function TeamBlock({
  *     Opponents is a plain count: no list holds the people an opponent played;
  *   - the foot is "Upload scouting film", absent when the viewer cannot
  *     upload it (`uploadHref` null), as New match is.
+ *
+ * `personal` is the same rail in a personal workspace, less what one does not
+ * have: no Lineup row (there is no lineup to record) and no Opponents count
+ * (it is always the viewer alone), and the foot is New match.
  */
 export function OpponentProfileRail({
   profile,
   matchesHref,
   uploadHref,
+  personal = false,
 }: {
   profile: Pick<
     OpponentProfile,
@@ -521,8 +526,10 @@ export function OpponentProfileRail({
   };
   /** The Matches list cut to this opponent. */
   matchesHref: string;
-  /** The wizard for scouting film, or null when the viewer cannot upload it. */
+  /** Where the foot's button goes, or null when the viewer cannot upload. */
   uploadHref: string | null;
+  /** The viewer's own opponent, in their personal workspace. */
+  personal?: boolean;
 }) {
   return (
     <MatchReportRail label="Player summary">
@@ -534,7 +541,10 @@ export function OpponentProfileRail({
           wins={profile.wins}
           losses={profile.losses}
           form={profile.form}
-          noRecordLabel="No record against your team"
+          noRecordLabel={
+            personal ? "No record against you" : "No record against your team"
+          }
+          lineup={!personal}
           lineupSpot={profile.scouted?.lineupSpot ?? null}
           scouted
           lineupAsOf={profile.scouted?.lineupAsOf ?? null}
@@ -553,7 +563,9 @@ export function OpponentProfileRail({
           count={profile.sides.length}
           href={matchesHref}
         />
-        <RailRow label="Opponents" count={profile.opponentsCount} />
+        {!personal && (
+          <RailRow label="Opponents" count={profile.opponentsCount} />
+        )}
       </nav>
 
       <MatchReportSpacer />
@@ -563,7 +575,7 @@ export function OpponentProfileRail({
             href={uploadHref}
             className={cn(advButton("primary", "md"), "w-full")}
           >
-            Upload scouting film
+            {personal ? "New match" : "Upload scouting film"}
           </Link>
         </MatchReportRailFooter>
       )}

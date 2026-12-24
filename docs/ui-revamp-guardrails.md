@@ -1531,8 +1531,11 @@ upload. Every figure on an opponent's profile is the OPPONENT'S
 loader recorded (`TeamOpponent.scoutingSeats`; `scoutedSeat` where no list row
 exists), and a meeting always from seat two, because `groupTeamOpponents` lists
 a match only when the roster player is player one. A row that is neither throws
-rather than guess, and no seat is ever derived from a name. The Record there is
-theirs, 2–3 where the Opponents table prints the team's 3-2. The court-end question (#1 above)
+rather than guess, and no seat is ever derived from a name. In a personal workspace
+(`personal-opponent-profile-server.ts`) the opponent's seat is the one across from
+`viewerSide()`'s answer, seat one included, and a match with no seat for the viewer
+is left out. The Record there is
+theirs, 2–3 where the Opponents table prints the team's 3-2 or the viewer's. The court-end question (#1 above)
 therefore names seat one's typed name, never "you" or a roster player; its meaning
 is unchanged, so keep it camera-relative at the first frame. The trim step asks
 it (`court-end-question.ts`, `TrimStepContent.tsx`): "Jake at the

@@ -19,13 +19,15 @@ import {
   matchesHandFilter,
   matchesOpponentFilters,
   matchesOpponentView,
-  matchesProgramFilter,
+  matchesProgram,
   matchesSourceFilter,
   opponentFacedByChoices,
   opponentProgramChoices,
   opponentProgramKey,
   opponentSortTriggerLabel,
+  showsProgramPicker,
   sortOpponents,
+  opponentsPage,
   teamOpponentsFooter,
   teamOpponentsSubline,
   toggleFacetValue,
@@ -302,6 +304,7 @@ test.describe("chip, filter and sort together", () => {
   test("the filter's N of M reads against the chip's set", () => {
     const { visible, inView: held } = applyOpponentCut(OPPONENTS, {
       view: "never-beaten",
+      program: null,
       filters: { ...NO_OPPONENT_FILTERS, hand: "left", backhand: "one-handed" },
       sort: "name",
     });
@@ -312,6 +315,7 @@ test.describe("chip, filter and sort together", () => {
   test("a cut that leaves nothing names itself and offers one way out", () => {
     const cut = {
       view: "this-season",
+      program: null,
       filters: { ...NO_OPPONENT_FILTERS, hand: "left", backhand: "one-handed" },
       sort: "last-played",
     } as const;
@@ -322,27 +326,25 @@ test.describe("chip, filter and sort together", () => {
       "No left-handed opponents with a one-handed backhand this season",
     );
     expect(empty.action.label).toBe("Clear filter");
-    expect(empty.action.undo).toEqual({
-      view: "this-season",
-      filters: NO_OPPONENT_FILTERS,
-    });
+    expect(empty.action.undo).toEqual({ filters: NO_OPPONENT_FILTERS });
   });
 
   test("with no filter on, the way out of an empty chip is All", () => {
     const empty = emptyOpponentCut({
       view: "played-3",
+      program: null,
       filters: NO_OPPONENT_FILTERS,
     });
     expect(empty.title).toBe("No opponents played 3 or more times");
     expect(empty.action).toEqual({
       label: "Show all opponents",
-      undo: { view: "all", filters: NO_OPPONENT_FILTERS },
+      undo: { view: "all" },
     });
   });
 });
 
 /**
- * The team page's two checklist facets, over four opponents grouped by the
+ * The team page's program picker and Faced-by facet, over four opponents grouped by the
  * real team grouping.
  *
  * | Opponent     | Program (kind)            | Faced by   |
@@ -352,7 +354,7 @@ test.describe("chip, filter and sort together", () => {
  * | Cara Ellis   | —                         | Cy         |
  * | Dina Frost   | State University (listed) | Ada        |
  */
-test.describe("the team page's Program and Faced-by facets", () => {
+test.describe("the team page's program picker and Faced-by facet", () => {
   const ROSTER: TeamOpponentRosterPlayer[] = [
     { playerId: "p-ada", userId: null, name: "Ada Okafor", photoUrl: null },
     { playerId: "p-bea", userId: null, name: "Bea Lindqvist", photoUrl: null },
@@ -424,8 +426,8 @@ test.describe("the team page's Program and Faced-by facets", () => {
   const STATE_KEY = "id:prog-state";
   const HARBOR_KEY = "name:harbor college";
 
-  const inPrograms = (programs: readonly string[]) =>
-    names(TEAM.filter((o) => matchesProgramFilter(o, programs))).sort();
+  const inProgram = (program: string | null) =>
+    names(TEAM.filter((o) => matchesProgram(o, program))).sort();
   const facedBy = (players: readonly string[]) =>
     names(TEAM.filter((o) => matchesFacedByFilter(o, players))).sort();
 
@@ -437,8 +439,11 @@ test.describe("the team page's Program and Faced-by facets", () => {
     expect(key("Cara Ellis")).toBe(NO_PROGRAM_KEY);
   });
 
-  test("the Program checklist is one row per place, A–Z, then No team", () => {
-    expect(opponentProgramChoices(TEAM)).toEqual([
+  const labelled = (choices: readonly { value: string; label: string }[]) =>
+    choices.map(({ value, label }) => ({ value, label }));
+
+  test("the picker lists one row per place, A–Z, then No team", () => {
+    expect(labelled(opponentProgramChoices(TEAM))).toEqual([
       { value: HARBOR_KEY, label: "Harbor College" },
       { value: STATE_KEY, label: "State University" },
       { value: NO_PROGRAM_KEY, label: "No team" },
@@ -452,7 +457,7 @@ test.describe("the team page's Program and Faced-by facets", () => {
       ...TEAM,
       { program: null, school: null, unattached: true },
     ];
-    expect(opponentProgramChoices(withUnattached).slice(-2)).toEqual([
+    expect(labelled(opponentProgramChoices(withUnattached)).slice(-2)).toEqual([
       { value: "unattached", label: "Unattached" },
       { value: NO_PROGRAM_KEY, label: "No team" },
     ]);
@@ -464,25 +469,90 @@ test.describe("the team page's Program and Faced-by facets", () => {
     ).toBe(false);
   });
 
-  test("Program: nothing ticked keeps everybody", () => {
-    expect(inPrograms([])).toHaveLength(4);
+  test("the picker's rows carry the crest and short code of a listed program", () => {
+    const listed = opponentProgramChoices([
+      {
+        program: { ...STATE, crestUrl: "https://example.test/crest.png" },
+      },
+    ]);
+    expect(listed).toEqual([
+      {
+        value: STATE_KEY,
+        label: "State University",
+        crestUrl: "https://example.test/crest.png",
+        shortCode: "STU",
+      },
+    ]);
+  });
+
+  test("the picker is drawn only when there is a choice, and No team only when somebody has none", () => {
+    const atState = TEAM.filter((o) => o.program !== null);
+    expect(labelled(opponentProgramChoices(atState))).toEqual([
+      { value: STATE_KEY, label: "State University" },
+    ]);
+    expect(showsProgramPicker(opponentProgramChoices(atState))).toBe(false);
+    expect(showsProgramPicker(opponentProgramChoices([]))).toBe(false);
+    expect(showsProgramPicker(opponentProgramChoices(TEAM))).toBe(true);
+  });
+
+  test("Program: All programs keeps everybody", () => {
+    expect(inProgram(null)).toHaveLength(4);
   });
 
   test("Program: a directory program keeps the opponents who play there", () => {
-    expect(inPrograms([STATE_KEY])).toEqual(["Ana Castillo", "Dina Frost"]);
+    expect(inProgram(STATE_KEY)).toEqual(["Ana Castillo", "Dina Frost"]);
   });
 
   test("Program: a typed school is its own place, not No team", () => {
-    expect(inPrograms([HARBOR_KEY])).toEqual(["Bea Dorn"]);
-    expect(inPrograms([NO_PROGRAM_KEY])).toEqual(["Cara Ellis"]);
+    expect(inProgram(HARBOR_KEY)).toEqual(["Bea Dorn"]);
+    expect(inProgram(NO_PROGRAM_KEY)).toEqual(["Cara Ellis"]);
   });
 
-  test("Program: several ticks OR", () => {
-    expect(inPrograms([STATE_KEY, NO_PROGRAM_KEY])).toEqual([
-      "Ana Castillo",
-      "Cara Ellis",
-      "Dina Frost",
-    ]);
+  test("Program: counts follow the chip and filter, never the picked program", () => {
+    const cut = applyOpponentCut(TEAM, {
+      ...RESTING_OPPONENT_CUT,
+      program: HARBOR_KEY,
+      filters: { ...NO_OPPONENT_FILTERS, facedBy: ["p-ada", "p-bea"] },
+    });
+    expect(names(cut.visible)).toEqual(["Bea Dorn"]);
+    expect(cut.inView).toBe(1);
+    expect(cut.acrossPrograms).toBe(3);
+    expect([...cut.byProgram].sort()).toEqual(
+      [
+        [STATE_KEY, 2],
+        [HARBOR_KEY, 1],
+      ].sort(),
+    );
+  });
+
+  test("an empty program says so, and leads back to all programs", () => {
+    const empty = emptyOpponentCut(
+      {
+        view: "this-season",
+        program: STATE_KEY,
+        filters: NO_OPPONENT_FILTERS,
+      },
+      "State University",
+    );
+    expect(empty.title).toBe("No opponents from State University this season");
+    expect(empty.action).toEqual({
+      label: "Show all programs",
+      undo: { program: null },
+    });
+    // A filter is the narrower cut, so it goes first.
+    expect(
+      emptyOpponentCut(
+        {
+          view: "all",
+          program: NO_PROGRAM_KEY,
+          filters: { ...NO_OPPONENT_FILTERS, hand: "left" },
+        },
+        "No team",
+      ),
+    ).toEqual({
+      title: "No left-handed opponents without a team",
+      action: { label: "Clear filter", undo: { filters: NO_OPPONENT_FILTERS } },
+    });
   });
 
   test("the Faced-by checklist is one row per roster player present, A–Z", () => {
@@ -516,23 +586,18 @@ test.describe("the team page's Program and Faced-by facets", () => {
         matchesOpponentFilters(o, { ...NO_OPPONENT_FILTERS, ...filters }),
       ).length;
     expect(kept({ facedBy: ["p-ada"] })).toBe(0);
-    expect(kept({ programs: [STATE_KEY] })).toBe(0);
-    // …and reads as "No team", which is true of it.
-    expect(kept({ programs: [NO_PROGRAM_KEY] })).toBe(OPPONENTS.length);
   });
 
   test("the facets AND with each other and with Hand", () => {
     const cut = applyOpponentCut(TEAM, {
       ...RESTING_OPPONENT_CUT,
-      filters: {
-        ...NO_OPPONENT_FILTERS,
-        programs: [STATE_KEY, HARBOR_KEY],
-        facedBy: ["p-bea"],
-      },
+      program: STATE_KEY,
+      filters: { ...NO_OPPONENT_FILTERS, facedBy: ["p-bea"] },
       sort: "name",
     });
-    expect(names(cut.visible)).toEqual(["Ana Castillo", "Bea Dorn"]);
-    expect(cut.inView).toBe(4);
+    expect(names(cut.visible)).toEqual(["Ana Castillo"]);
+    // "N of M" reads against the chip and the program.
+    expect(cut.inView).toBe(2);
 
     expect(
       names(
@@ -550,9 +615,6 @@ test.describe("the team page's Program and Faced-by facets", () => {
   test("a tick counts as a filter, and toggling returns a new list", () => {
     expect(hasOpponentFilters(NO_OPPONENT_FILTERS)).toBe(false);
     expect(
-      hasOpponentFilters({ ...NO_OPPONENT_FILTERS, programs: [STATE_KEY] }),
-    ).toBe(true);
-    expect(
       hasOpponentFilters({ ...NO_OPPONENT_FILTERS, facedBy: ["p-ada"] }),
     ).toBe(true);
 
@@ -562,9 +624,8 @@ test.describe("the team page's Program and Faced-by facets", () => {
     expect(ticked).toEqual(["p-ada"]);
   });
 
-  test("the strip names the ticked players and places", () => {
+  test("the strip names the ticked players", () => {
     const choices = {
-      programs: opponentProgramChoices(TEAM),
       facedBy: opponentFacedByChoices(TEAM),
     };
     expect(
@@ -573,14 +634,11 @@ test.describe("the team page's Program and Faced-by facets", () => {
           hand: "left",
           backhand: null,
           source: null,
-          programs: [NO_PROGRAM_KEY, STATE_KEY],
           facedBy: ["p-bea"],
         },
         choices,
       ),
-    ).toBe(
-      "Faced by Bea Lindqvist · State University or No team · Left-handed",
-    );
+    ).toBe("Faced by Bea Lindqvist · Left-handed");
     expect(
       describeOpponentFilters(
         { ...NO_OPPONENT_FILTERS, facedBy: ["p-cy", "p-ada"] },
@@ -632,16 +690,16 @@ test.describe("the team page's Program and Faced-by facets", () => {
   test("an empty team cut says a filter emptied it and clears it", () => {
     const empty = emptyOpponentCut({
       view: "all",
+      program: null,
       filters: {
         ...NO_OPPONENT_FILTERS,
-        programs: [HARBOR_KEY],
         facedBy: ["p-cy"],
       },
     });
     expect(empty.title).toBe("No opponents in this filter");
     expect(empty.action).toEqual({
       label: "Clear filter",
-      undo: { view: "all", filters: NO_OPPONENT_FILTERS },
+      undo: { filters: NO_OPPONENT_FILTERS },
     });
   });
 
@@ -763,12 +821,45 @@ test.describe("the team page's Source facet", () => {
     expect(describeOpponentFilters({ ...filters, hand: "left" })).toBe(
       "Scouting only · Left-handed",
     );
-    expect(emptyOpponentCut({ view: "all", filters }).title).toBe(
-      "No scouted opponents",
-    );
     expect(
-      emptyOpponentCut({ view: "all", filters: { ...filters, hand: "left" } })
-        .title,
+      emptyOpponentCut({ view: "all", program: null, filters }).title,
+    ).toBe("No scouted opponents");
+    expect(
+      emptyOpponentCut({
+        view: "all",
+        program: null,
+        filters: { ...filters, hand: "left" },
+      }).title,
     ).toBe("No left-handed scouted opponents");
+  });
+});
+
+test.describe("pages of ten", () => {
+  const rows = Array.from({ length: 23 }, (_, i) => ({ key: `o${i + 1}` }));
+  const keys = (view: { pageRows: { key: string }[] }) =>
+    view.pageRows.map((row) => row.key);
+
+  test("slices the list, and a short last page says by how much", () => {
+    expect(keys(opponentsPage(rows, 2))).toEqual(
+      rows.slice(10, 20).map((row) => row.key),
+    );
+    expect(opponentsPage(rows, 1).shortBy).toBe(0);
+    expect(keys(opponentsPage(rows, 3))).toEqual(["o21", "o22", "o23"]);
+    expect(opponentsPage(rows, 3).shortBy).toBe(7);
+  });
+
+  test("a page that does not exist is the nearest one", () => {
+    expect(opponentsPage(rows, 99).page).toBe(3);
+    for (const asked of [0, -4, Number.NaN]) {
+      expect(opponentsPage(rows, asked).page).toBe(1);
+    }
+    expect(opponentsPage([], 5)).toEqual({ page: 1, pageRows: [], shortBy: 0 });
+  });
+
+  test("a list of ten or fewer is one page with nothing held open", () => {
+    expect(opponentsPage(rows.slice(0, 10), 2)).toMatchObject({
+      page: 1,
+      shortBy: 0,
+    });
   });
 });

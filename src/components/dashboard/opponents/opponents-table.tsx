@@ -1,4 +1,4 @@
-import { LIST_TRACK_TRANSITION } from "@/components/dashboard/matches/match-list-layout";
+import { opponentProfileHref } from "@/lib/data/opponent-profile";
 import type { PersonalOpponent } from "@/lib/data/personal-opponents";
 import { cn } from "@/lib/utils";
 import {
@@ -6,21 +6,21 @@ import {
   OpponentNameCell,
   OpponentPlaysCell,
   OpponentRecordCell,
+  OpponentRowChevron,
 } from "./opponent-cells";
 import { opponentFormBars } from "./opponent-form-links";
 import {
   OPPONENTS_CARD_PADDING,
+  OPPONENTS_GRID_COLS,
   OPPONENTS_MIN_WIDTH,
-  OPPONENTS_MIN_WIDTH_COMPACT,
   OPPONENTS_ROW_BOX,
   OPPONENTS_ROW_FRAME,
-  opponentRowControl,
-  opponentRowWash,
-  personalOpponentsGrid,
+  OPPONENTS_ROW_WASH,
+  opponentRowLink,
 } from "./opponents-table-layout";
 import { OpponentsTableHeader } from "./opponents-table-header";
 
-/** The row's DOM id — what ↑/↓ stepping scrolls to and Esc returns focus to. */
+/** The row's DOM id. */
 export function opponentRowId(key: string): string {
   // A group key holds a colon and may hold spaces; an id may not hold a space.
   return `opponent-row-${encodeURIComponent(key)}`;
@@ -33,17 +33,10 @@ export function opponentRowId(key: string): string {
  *
  * Opponent · Plays · Record · Last match
  *
- * The three cells after the name are the shared ones in `opponent-cells.tsx`,
- * the same the team table draws, so the two pages cannot drift. Beside the
- * open drawer (`compact`) Plays slides shut, as it does on the team table:
- * the drawer states the hand and backhand under the name, and a 1280 window
- * leaves the card too little room for all four (`opponents-table-layout`).
- *
- * An opponent is a CONTAINER row (law 3): it peeks in the drawer rather than
- * travelling. The whole row takes the click and the selected one keeps its
- * wash; it is focusable and Enter or Space opens it, as a Matches or Roster row
- * does. The links inside it travel and stop their own clicks: the name to this
- * opponent's matches, a form bar or Last match to that match's report.
+ * The cells are the shared ones in `opponent-cells.tsx`, so this page and the
+ * team's cannot drift. An opponent is a RECORD row (law 3), as on the team
+ * table: it opens their profile and carries the record chevron. A form bar is
+ * still its own link, to the match it stands for.
  *
  * Every cell that can be unknown draws the one `EmptyMark`, on the same x as
  * the column's real values — a style nobody recorded, a meeting with no
@@ -51,21 +44,13 @@ export function opponentRowId(key: string): string {
  */
 export function OpponentsTable({
   opponents,
-  selectedKey,
-  onToggle,
+  onOpen,
   empty,
-  compact = false,
 }: {
-  /** The rows to draw, already chipped, filtered and sorted by the page. */
+  /** One page of rows, already chipped, filtered and sorted. */
   opponents: readonly PersonalOpponent[];
-  /** `PersonalOpponent.key` of the row the drawer is showing, if any. */
-  selectedKey: string | null;
-  /**
-   * A row was pressed: open its drawer, or close it when it is the selected
-   * one. `viaKeyboard` is true for Enter/Space on the row, so the drawer can
-   * take focus for the person who cannot click into it.
-   */
-  onToggle: (key: string, viaKeyboard: boolean) => void;
+  /** A row was pressed, with ⌘ or Ctrl asking for a new tab. */
+  onOpen: (href: string, newTab: boolean) => void;
   /**
    * What the body shows when a chip or filter leaves no rows — a
    * `TableEmptyBody`. It is drawn under the column headers: the card and its
@@ -73,8 +58,6 @@ export function OpponentsTable({
    * bare page.
    */
   empty?: React.ReactNode;
-  /** The drawer is open beside the table: Plays collapses. */
-  compact?: boolean;
 }) {
   return (
     <section
@@ -82,13 +65,8 @@ export function OpponentsTable({
       className="surface-card overflow-x-auto"
       style={{ padding: OPPONENTS_CARD_PADDING }}
     >
-      <div
-        className={cn(
-          compact ? OPPONENTS_MIN_WIDTH_COMPACT : OPPONENTS_MIN_WIDTH,
-          LIST_TRACK_TRANSITION,
-        )}
-      >
-        <OpponentsTableHeader compact={compact} />
+      <div className={OPPONENTS_MIN_WIDTH}>
+        <OpponentsTableHeader />
         {opponents.length === 0 ? (
           empty
         ) : (
@@ -97,9 +75,7 @@ export function OpponentsTable({
               <OpponentRow
                 key={opponent.key}
                 opponent={opponent}
-                selected={opponent.key === selectedKey}
-                onToggle={onToggle}
-                compact={compact}
+                onOpen={onOpen}
               />
             ))}
           </div>
@@ -111,31 +87,18 @@ export function OpponentsTable({
 
 function OpponentRow({
   opponent,
-  selected,
-  onToggle,
-  compact,
+  onOpen,
 }: {
   opponent: PersonalOpponent;
-  selected: boolean;
-  compact: boolean;
-  onToggle: (key: string, viaKeyboard: boolean) => void;
+  onOpen: (href: string, newTab: boolean) => void;
 }) {
-  const grid = personalOpponentsGrid(compact);
   return (
     <div
       id={opponentRowId(opponent.key)}
-      {...opponentRowControl(opponent.key, selected, onToggle)}
-      className={cn(
-        OPPONENTS_ROW_FRAME,
-        OPPONENTS_ROW_BOX,
-        grid.className,
-        LIST_TRACK_TRANSITION,
-        "cursor-pointer",
-        opponentRowWash(selected),
-      )}
-      style={grid.style}
+      {...opponentRowLink(opponentProfileHref(opponent), onOpen)}
+      className={cn(OPPONENTS_ROW_FRAME, OPPONENTS_ROW_BOX, OPPONENTS_ROW_WASH)}
+      style={OPPONENTS_GRID_COLS}
     >
-      {/* It truncates bare; the drawer, one click away, states it in full. */}
       <OpponentNameCell name={opponent.name} />
 
       <OpponentPlaysCell hand={opponent.hand} backhand={opponent.backhand} />
@@ -147,6 +110,8 @@ function OpponentRow({
       />
 
       <OpponentLastMatchCell lastMatch={opponent.lastMatch} />
+
+      <OpponentRowChevron />
     </div>
   );
 }

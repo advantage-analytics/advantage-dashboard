@@ -19,8 +19,8 @@ import { opponentBackhandLabel, opponentHandLabel } from "./opponent-style";
  * ── One row type, two pages ─────────────────────────────────────────────────
  * Every predicate reads a `Pick` of the fields it needs, so the personal
  * page's `PersonalOpponent` and the team page's `TeamOpponent` both pass
- * through the same functions. The two team-only facets — Program and Faced by
- * — read fields a personal row does not carry (`ProgramFields`,
+ * through the same functions. The two team-only cuts — the program picker and
+ * the Faced by facet — read fields a personal row does not carry (`ProgramFields`,
  * `FacedByFields`, all optional): a personal row simply never matches a
  * program or a roster player, and the personal toolbar never offers either.
  */
@@ -93,16 +93,14 @@ export interface OpponentFilters {
   backhand: OpponentBackhandFilter | null;
   /** Team page only — faced, scouting-only, or either (`null`). */
   source: OpponentSourceFilter | null;
-  /** Team page only — `opponentProgramKey` values. */
-  programs: readonly string[];
   /** Team page only — roster `playerId`s. */
   facedBy: readonly string[];
 }
 
 /** The two-or-three-option facets, drawn as segmented rows. */
 export type OpponentSegmentedFacetKey = "hand" | "backhand" | "source";
-/** The open, data-driven facets, drawn as checklists. */
-export type OpponentChecklistFacetKey = "programs" | "facedBy";
+/** The open, data-driven facet, drawn as a checklist. */
+export type OpponentChecklistFacetKey = "facedBy";
 export type OpponentFacetKey =
   OpponentSegmentedFacetKey | OpponentChecklistFacetKey;
 
@@ -110,7 +108,6 @@ export const NO_OPPONENT_FILTERS: OpponentFilters = {
   hand: null,
   backhand: null,
   source: null,
-  programs: [],
   facedBy: [],
 };
 
@@ -159,7 +156,6 @@ export function hasOpponentFilters(filters: OpponentFilters): boolean {
     filters.hand !== null ||
     filters.backhand !== null ||
     filters.source !== null ||
-    filters.programs.length > 0 ||
     filters.facedBy.length > 0
   );
 }
@@ -263,7 +259,7 @@ export function matchesSourceFilter(
   return source === "scouting" ? scoutingOnly : !scoutingOnly;
 }
 
-/* ── Program and Faced by — the team page's two checklist facets ─────────── */
+/* ── Program (the toolbar's picker) and Faced by (a checklist) ────────────── */
 
 /** One checklist row: the value the filter stores and the words beside it. */
 export interface OpponentFacetChoice {
@@ -271,10 +267,21 @@ export interface OpponentFacetChoice {
   label: string;
 }
 
-/** Where an opponent plays, as far as the Program facet reads it. */
+/** One row of the program picker: a place, and the crest that marks it. */
+export interface OpponentProgramChoice extends OpponentFacetChoice {
+  crestUrl: string | null;
+  shortCode: string | null;
+}
+
+/** Where an opponent plays, as far as the program picker reads it. */
 interface ProgramFields {
   /** The directory program on their matches, when one was chosen. */
-  program?: { id: string; schoolName: string } | null;
+  program?: {
+    id: string;
+    schoolName: string;
+    shortCode?: string | null;
+    crestUrl?: string | null;
+  } | null;
   /** The school as somebody typed it — only ever set when `program` is null. */
   school?: string | null;
   /** No school or club, said on purpose — only when both above are null. */
@@ -286,21 +293,21 @@ interface FacedByFields {
   facedBy?: readonly { playerId: string; name: string }[];
 }
 
-/** The Program facet's value for an opponent with neither program nor school. */
+/** The picker's value for an opponent with neither program nor school. */
 export const NO_PROGRAM_KEY = "none";
 export const NO_PROGRAM_LABEL = "No team";
 
-/** The Program facet's value for an opponent marked as playing for no one. */
+/** The picker's value for an opponent marked as playing for no one. */
 export const UNATTACHED_KEY = "unattached";
 export const UNATTACHED_LABEL = "Unattached";
 
 /**
- * The Program facet's value for one opponent.
+ * The program picker's value for one opponent.
  *
  * A directory program is keyed by id. A school somebody typed, with no
  * directory program behind it, is a place of its own and is keyed by its
  * normalised name — the rule `teamOpponentTotals` counts programs by, so the
- * facet lists exactly as many places as the title row's "P programs" says. It
+ * picker lists exactly as many places as the title row's "P programs" says. It
  * is never folded into "No team": that option means nobody has said where the
  * opponent plays at all.
  */
@@ -317,35 +324,47 @@ function byLabel(a: OpponentFacetChoice, b: OpponentFacetChoice): number {
 }
 
 /**
- * The Program checklist: one row per place the listed opponents play, A–Z,
- * then "No team" last — always offered, so the cut "nobody has said where they
- * play" is reachable whichever rows the loader sent.
+ * The picker's rows: one per place the listed opponents play, A–Z, then
+ * "Unattached" and "No team" last. Those two appear only when somebody is in
+ * them: an option no row could ever match is noise.
  */
 export function opponentProgramChoices(
   opponents: readonly ProgramFields[],
-): OpponentFacetChoice[] {
-  const labels = new Map<string, string>();
+): OpponentProgramChoice[] {
+  const places = new Map<string, OpponentProgramChoice>();
+  const keys = new Set<string>();
   for (const opponent of opponents) {
     const key = opponentProgramKey(opponent);
-    if (key === NO_PROGRAM_KEY || key === UNATTACHED_KEY || labels.has(key)) {
+    keys.add(key);
+    if (key === NO_PROGRAM_KEY || key === UNATTACHED_KEY || places.has(key)) {
       continue;
     }
-    labels.set(
-      key,
-      opponent.program?.schoolName ?? opponent.school?.trim() ?? "",
-    );
+    places.set(key, {
+      value: key,
+      label: opponent.program?.schoolName ?? opponent.school?.trim() ?? "",
+      crestUrl: opponent.program?.crestUrl ?? null,
+      shortCode: opponent.program?.shortCode ?? null,
+    });
   }
-  // "Unattached" only when somebody is: an option no row could match is noise.
-  const anyUnattached = opponents.some(
-    (opponent) => opponentProgramKey(opponent) === UNATTACHED_KEY,
-  );
-  return [
-    ...[...labels].map(([value, label]) => ({ value, label })).sort(byLabel),
-    ...(anyUnattached
-      ? [{ value: UNATTACHED_KEY, label: UNATTACHED_LABEL }]
-      : []),
+  const unnamed = [
+    { value: UNATTACHED_KEY, label: UNATTACHED_LABEL },
     { value: NO_PROGRAM_KEY, label: NO_PROGRAM_LABEL },
+  ].filter((choice) => keys.has(choice.value));
+  return [
+    ...[...places.values()].sort(byLabel),
+    ...unnamed.map((choice) => ({
+      ...choice,
+      crestUrl: null,
+      shortCode: null,
+    })),
   ];
+}
+
+/** One place to choose is no choice: the picker is drawn from two up. */
+export function showsProgramPicker(
+  choices: readonly OpponentProgramChoice[],
+): boolean {
+  return choices.length > 1;
 }
 
 /** The Faced-by checklist: one row per roster player on any listed row, A–Z. */
@@ -361,13 +380,12 @@ export function opponentFacedByChoices(
   return [...names].map(([value, label]) => ({ value, label })).sort(byLabel);
 }
 
-/** Program: nothing ticked keeps everybody; otherwise any ticked place. */
-export function matchesProgramFilter(
+/** Program: `null` (All programs) keeps everybody; otherwise that place's. */
+export function matchesProgram(
   opponent: ProgramFields,
-  programs: readonly string[],
+  program: string | null,
 ): boolean {
-  if (programs.length === 0) return true;
-  return programs.includes(opponentProgramKey(opponent));
+  return program === null || opponentProgramKey(opponent) === program;
 }
 
 /**
@@ -393,7 +411,7 @@ export function toggleFacetValue(
     : [...values, value];
 }
 
-type FilterFields = StyleFields & SourceFields & ProgramFields & FacedByFields;
+type FilterFields = StyleFields & SourceFields & FacedByFields;
 
 /** Every facet at once — they AND. */
 export function matchesOpponentFilters(
@@ -404,7 +422,6 @@ export function matchesOpponentFilters(
     matchesHandFilter(opponent, filters.hand) &&
     matchesBackhandFilter(opponent, filters.backhand) &&
     matchesSourceFilter(opponent, filters.source) &&
-    matchesProgramFilter(opponent, filters.programs) &&
     matchesFacedByFilter(opponent, filters.facedBy)
   );
 }
@@ -419,18 +436,19 @@ function chosenLabels(
 }
 
 /**
- * The cut in words, for the applied strip: "Faced by Ana Ruiz · No team ·
- * Left-handed · Two-handed". Plain phrases joined by middots, each starting
+ * The cut in words, for the applied strip: "Faced by Ana Ruiz · Left-handed ·
+ * Two-handed". Plain phrases joined by middots, each starting
  * with a capital (law 6); empty when no filter is on.
  *
- * `choices` are the checklists the panel drew, so a ticked program or player
- * is named rather than counted. Several ticks in one facet read as one phrase
+ * The program is not in it: its pill already names it, a row above.
+ *
+ * `choices` is the checklist the panel drew, so a ticked player is named
+ * rather than counted. Several ticks in one facet read as one phrase
  * joined by "or", because that is how they combine.
  */
 export function describeOpponentFilters(
   filters: OpponentFilters,
   choices: {
-    programs?: readonly OpponentFacetChoice[];
     facedBy?: readonly OpponentFacetChoice[];
   } = {},
 ): string {
@@ -442,14 +460,6 @@ export function describeOpponentFilters(
       names.length > 0
         ? `Faced by ${names.join(" or ")}`
         : `Faced by ${filters.facedBy.length} of the roster`,
-    );
-  }
-  if (filters.programs.length > 0) {
-    const names = chosenLabels(filters.programs, choices.programs);
-    phrases.push(
-      names.length > 0
-        ? names.join(" or ")
-        : `Program is one of ${filters.programs.length}`,
     );
   }
   if (filters.hand) phrases.push(HAND_PHRASE[filters.hand]);
@@ -528,16 +538,19 @@ export function sortOpponents<T extends SortFields>(
   }
 }
 
-/* ── The three together ──────────────────────────────────────────────────── */
+/* ── All together ──────────────────────────────────────────────────── */
 
 export interface OpponentCut {
   view: OpponentView;
+  /** Team page only — the picker's `opponentProgramKey`, `null` for all. */
+  program: string | null;
   filters: OpponentFilters;
   sort: OpponentSort;
 }
 
 export const RESTING_OPPONENT_CUT: OpponentCut = {
   view: DEFAULT_OPPONENT_VIEW,
+  program: null,
   filters: NO_OPPONENT_FILTERS,
   sort: DEFAULT_OPPONENT_SORT,
 };
@@ -569,26 +582,68 @@ export function initialOpponentCut(
   };
 }
 
-type CutFields = ViewFields & FilterFields & SortFields;
+type CutFields = ViewFields & ProgramFields & FilterFields & SortFields;
 
 /**
  * The list a cut leaves, in the order the table draws it (sorted, then the
  * scouting-only rows grouped last — `groupScoutedLast`), plus the size of the
- * chip's own set — the "M" the filter's "N of M" reads against.
+ * set the chip and the program leave — the "M" the filter's "N of M" reads
+ * against — and how many rows each program would leave, for the picker.
  */
 export function applyOpponentCut<T extends CutFields>(
   opponents: readonly T[],
   cut: OpponentCut,
-): { visible: T[]; inView: number } {
+): {
+  visible: T[];
+  inView: number;
+  /** Rows under the chip and the filter, whatever program is picked. */
+  acrossPrograms: number;
+  /** The same, per `opponentProgramKey`; a place with none is absent. */
+  byProgram: ReadonlyMap<string, number>;
+} {
   const viewed = opponents.filter((opponent) =>
     matchesOpponentView(opponent, cut.view),
   );
   const filtered = viewed.filter((opponent) =>
     matchesOpponentFilters(opponent, cut.filters),
   );
+  const byProgram = new Map<string, number>();
+  for (const opponent of filtered) {
+    const key = opponentProgramKey(opponent);
+    byProgram.set(key, (byProgram.get(key) ?? 0) + 1);
+  }
+  const inProgram = (opponent: T) => matchesProgram(opponent, cut.program);
   return {
-    visible: groupScoutedLast(sortOpponents(filtered, cut.sort)),
-    inView: viewed.length,
+    visible: groupScoutedLast(
+      sortOpponents(filtered.filter(inProgram), cut.sort),
+    ),
+    inView: viewed.filter(inProgram).length,
+    acrossPrograms: filtered.length,
+    byProgram,
+  };
+}
+
+/* ── Pages ───────────────────────────────────────────────────────────────── */
+
+/** Rows on a page of either table, as on Matches (`MATCHES_PAGE_SIZE`). */
+export const OPPONENTS_PAGE_SIZE = 10;
+
+/**
+ * One page of the listed rows: the one asked for, or the nearest that exists.
+ * `shortBy` is how many rows a last page lacks, 0 when everything fits one page.
+ */
+export function opponentsPage<T>(
+  rows: readonly T[],
+  asked: number,
+): { page: number; pageRows: T[]; shortBy: number } {
+  const pageCount = Math.max(1, Math.ceil(rows.length / OPPONENTS_PAGE_SIZE));
+  const page = Math.min(Math.max(1, Math.floor(asked) || 1), pageCount);
+  const from = (page - 1) * OPPONENTS_PAGE_SIZE;
+  const pageRows = rows.slice(from, from + OPPONENTS_PAGE_SIZE);
+  return {
+    page,
+    pageRows,
+    shortBy: pageCount > 1 ? OPPONENTS_PAGE_SIZE - pageRows.length : 0,
   };
 }
 
@@ -604,14 +659,20 @@ const VIEW_CLAUSE: Record<OpponentView, string> = {
 /**
  * The one sentence the table body shows when a chip or filter leaves no rows,
  * naming what emptied it ("No left-handed opponents with a two-handed backhand
- * this season"), and the single way back out: drop the filter if one is on —
- * it is the narrower of the two — otherwise return to All.
+ * this season"), and the single way back out: drop the narrowest cut that is
+ * on — the filter, then the program, then the chip.
+ *
+ * `programLabel` names the picked program; without it the sentence leaves the
+ * program out.
  */
-export function emptyOpponentCut(cut: Pick<OpponentCut, "view" | "filters">): {
+export function emptyOpponentCut(
+  cut: Pick<OpponentCut, "view" | "program" | "filters">,
+  programLabel: string | null = null,
+): {
   title: string;
-  action: { label: string; undo: Pick<OpponentCut, "view" | "filters"> };
+  action: { label: string; undo: Partial<OpponentCut> };
 } {
-  const { view, filters } = cut;
+  const { view, program, filters } = cut;
   const noun =
     filters.source === "scouting"
       ? "scouted opponents"
@@ -624,29 +685,41 @@ export function emptyOpponentCut(cut: Pick<OpponentCut, "view" | "filters">): {
   const backhand = filters.backhand
     ? ` with a ${BACKHAND_PHRASE[filters.backhand].toLowerCase()} backhand`
     : "";
-  // A program or a roster player is named in the strip above the table, not
-  // repeated here: the sentence would run past the card on three ticks.
-  const checklist =
-    filters.programs.length > 0 || filters.facedBy.length > 0
-      ? " in this filter"
-      : "";
-  const title = `No ${subject}${backhand}${VIEW_CLAUSE[view]}${checklist}`;
+  const from =
+    program === null || programLabel === null
+      ? ""
+      : program === NO_PROGRAM_KEY
+        ? " without a team"
+        : program === UNATTACHED_KEY
+          ? " who are unattached"
+          : ` from ${programLabel}`;
+  // A roster player is named in the strip above the table, not repeated here:
+  // the sentence would run past the card on three ticks.
+  const checklist = filters.facedBy.length > 0 ? " in this filter" : "";
+  const title = `No ${subject}${backhand}${from}${VIEW_CLAUSE[view]}${checklist}`;
 
-  return hasOpponentFilters(filters)
-    ? {
-        title,
-        action: {
-          label: "Clear filter",
-          undo: { view, filters: NO_OPPONENT_FILTERS },
-        },
-      }
-    : {
-        title,
-        action: {
-          label: "Show all opponents",
-          undo: { view: DEFAULT_OPPONENT_VIEW, filters },
-        },
-      };
+  if (hasOpponentFilters(filters)) {
+    return {
+      title,
+      action: {
+        label: "Clear filter",
+        undo: { filters: NO_OPPONENT_FILTERS },
+      },
+    };
+  }
+  if (program !== null) {
+    return {
+      title,
+      action: { label: "Show all programs", undo: { program: null } },
+    };
+  }
+  return {
+    title,
+    action: {
+      label: "Show all opponents",
+      undo: { view: DEFAULT_OPPONENT_VIEW },
+    },
+  };
 }
 
 /* ── The count lines ─────────────────────────────────────────────────────── */
@@ -688,15 +761,31 @@ export function teamOpponentsSubline(totals: {
  */
 export function teamOpponentsFooter(
   shown: number,
-  totals: {
-    opponents: number;
-    matches: number;
-    analyzed: number;
-    unattributed: number;
-  },
+  totals: { opponents: number } & Parameters<typeof teamAnalyzedLine>[0],
 ): string {
-  const line = `${shown} of ${count(totals.opponents, "opponent", "opponents")} · ${totals.analyzed} of ${count(totals.matches, "match", "matches")} analyzed`;
+  return `${shown} of ${count(totals.opponents, "opponent", "opponents")} · ${teamAnalyzedLine(totals)}`;
+}
+
+/** The footer after its count, which the pager's "1–10 of 73 opponents" keeps. */
+export function teamAnalyzedLine(totals: {
+  matches: number;
+  analyzed: number;
+  unattributed: number;
+}): string {
+  const line = `${totals.analyzed} of ${count(totals.matches, "match", "matches")} analyzed`;
   return totals.unattributed > 0
     ? `${line} · ${count(totals.unattributed, "more match", "more matches")} with no roster player`
+    : line;
+}
+
+/** The personal footer after its count. */
+export function personalAnalyzedLine(totals: {
+  matches: number;
+  analyzed: number;
+  unnamed: number;
+}): string {
+  const line = `${totals.analyzed} of ${count(totals.matches, "match", "matches")} analyzed`;
+  return totals.unnamed > 0
+    ? `${line} · ${totals.unnamed} more ${totals.unnamed === 1 ? "match names" : "matches name"} no opponent`
     : line;
 }
