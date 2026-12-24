@@ -383,6 +383,7 @@ const SCENES: Record<string, () => ReactNode> = {
           "working",
           "long",
           "edit",
+          "menu",
           "published",
           "labeller",
           "labeller-edit",

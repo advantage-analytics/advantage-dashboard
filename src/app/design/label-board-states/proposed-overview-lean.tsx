@@ -14,6 +14,7 @@ import { PersonAvatar } from "@/components/ui/person-avatar";
 import { farSideOf } from "@/components/admin/labels/label-upload-card";
 import { MATCH_TYPE_OPTIONS } from "@/lib/matches/match-type";
 import { formatMatchDayMedium } from "@/lib/data/match-day";
+import { formatClock } from "@/lib/services/labels/upload-edits";
 import { formatPair } from "@/lib/services/labels/set-scores";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
@@ -376,11 +377,6 @@ const typeText = (type: string | null) =>
   type ??
   "Not entered";
 
-const DETAIL_GROUPS = [
-  ["Score", "Scoring", "Format", "Let serves"],
-  ["Video starts", "Video ends", "Analysed", "Camera", "Court"],
-];
-
 /**
  * The upload, in the same panel: Back returns to the match. A value with an
  * arrow changes in place and saves at once; the rest is only read.
@@ -402,8 +398,9 @@ export function MatchFields({
   const facts = uploadFacts(r);
   const far = farSideOf(r.upload) ?? "p2";
   const near = far === "p1" ? "p2" : "p1";
+  const open = r.state !== "published";
   // A match on a schedule line takes these from the schedule, as today.
-  const free = !r.upload.onScheduledLine;
+  const free = open && !r.upload.onScheduledLine;
   const pick = (label: string) =>
     facts
       .filter((f) => f[0] === label)
@@ -412,21 +409,11 @@ export function MatchFields({
         value,
         edit && (free || (name !== "Court" && name !== "Format")),
       ]);
-  const groups: [string, string, boolean?][][] = [
-    facts.slice(0, 2),
-    ...(r.viewer === "admin"
-      ? [
-          [
-            ["Event", r.upload.event ?? "Not entered", free],
-            ["Round", r.upload.round ?? "Not entered", free],
-            ["Played", formatMatchDayMedium(r.upload.playedAt ?? ""), free],
-            ["Type", typeText(r.upload.matchType), free],
-          ] as [string, string, boolean][],
-        ]
-      : []),
-    ...DETAIL_GROUPS.map((labels) => labels.flatMap(pick)),
-  ];
-  const groupOf = (group: (typeof groups)[number]) => (
+  const hands = facts.slice(0, 2);
+  const rules = ["Score", "Scoring", "Format", "Let serves", "Court"].flatMap(
+    pick,
+  );
+  const groupOf = (group: [string, string, boolean?][]) => (
     <dl
       key={group[0][0]}
       className="flex flex-col border-t border-[var(--border-card)] py-2"
@@ -481,7 +468,7 @@ export function MatchFields({
   const ends = (
     <div className="flex gap-4 pb-4">
       <FilmStill className="block w-[176px] shrink-0 rounded-[var(--radius-element)]" />
-      <div className="flex min-w-0 flex-1 flex-col justify-between">
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
         {(
           [
             ["Far end", far],
@@ -495,35 +482,189 @@ export function MatchFields({
             </span>
           </p>
         ))}
-        <button
-          type="button"
-          className={cn(advButton("outline", "sm"), "w-full")}
-        >
-          <ArrowUpDown className="size-3.5" strokeWidth={1.6} aria-hidden />
-          Switch players
-        </button>
+        {open ? (
+          <button
+            type="button"
+            className={cn(advButton("outline", "sm"), "w-full")}
+          >
+            <ArrowUpDown className="size-3.5" strokeWidth={1.6} aria-hidden />
+            Switch players
+          </button>
+        ) : null}
       </div>
     </div>
+  );
+  const lower = (
+    <>
+      {r.viewer === "admin" ? (
+        <Block title="Event">
+          <div
+            className={cn(
+              "grid gap-x-6 gap-y-4",
+              wide ? "grid-cols-[1.6fr_1fr_1fr_1fr]" : "grid-cols-2",
+            )}
+          >
+            {(
+              [
+                ["Opponent or tournament", r.upload.event ?? "Not entered"],
+                ["Round", r.upload.round ?? "Not entered"],
+                ["Played", formatMatchDayMedium(r.upload.playedAt ?? "")],
+                ["Type", typeText(r.upload.matchType)],
+              ] as const
+            ).map(([label, value]) => (
+              <Stacked key={label} label={label} value={value} edit={free} />
+            ))}
+          </div>
+        </Block>
+      ) : null}
+      <VideoBlock r={r} open={open} wide={wide} />
+    </>
   );
   if (!wide) {
     return (
       <div className="flex flex-col">
         {ends}
-        {groups.map(groupOf)}
+        {groupOf(hands)}
+        {groupOf(rules)}
+        {lower}
       </div>
     );
   }
-  const half = r.viewer === "admin" ? 2 : 1;
   return (
-    <div className="grid grid-cols-2 items-start gap-x-10">
-      <div className="flex flex-col">
-        {ends}
-        {groups.slice(0, half).map(groupOf)}
+    <div className="flex flex-col">
+      <div className="grid grid-cols-2 items-start gap-x-10 pb-3">
+        <div className="flex flex-col">
+          {ends}
+          {groupOf(hands)}
+        </div>
+        <div className="[&>dl]:border-t-0 [&>dl]:pt-0">{groupOf(rules)}</div>
       </div>
-      <div className="-mt-px flex flex-col [&>dl:first-child]:border-t-0 [&>dl:first-child]:pt-0">
-        {groups.slice(half).map(groupOf)}
-      </div>
+      {lower}
     </div>
+  );
+}
+
+function Block({
+  title,
+  aside,
+  children,
+}: {
+  title: string;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-3 border-t border-[var(--border-card)] py-4 last:pb-0">
+      <div className="flex items-center justify-between gap-4">
+        <h3 className="text-[13px] font-medium text-[var(--ink-900)]">
+          {title}
+        </h3>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** A value on its own, with the arrow only where it can be changed. */
+function Changeable({ value, edit }: { value: string; edit?: boolean }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-[var(--ink-900)] tabular-nums">
+      <span className="truncate">{value}</span>
+      {edit ? (
+        <ChevronDown
+          className="size-3 shrink-0 text-[var(--ink-400)]"
+          strokeWidth={1.8}
+          aria-hidden
+        />
+      ) : null}
+    </span>
+  );
+}
+
+function Stacked({
+  label,
+  value,
+  edit,
+}: {
+  label: string;
+  value: string;
+  edit?: boolean;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-[12px] text-[var(--ink-600)]">{label}</span>
+      <Changeable value={value} edit={edit} />
+    </div>
+  );
+}
+
+/** The whole file's length, in seconds, for the bar to be drawn against. */
+const FILE_SECONDS = 4680;
+
+/**
+ * The analysed stretch drawn on the file it was cut from, with each end's time
+ * and score under it: four rows of times said as one picture.
+ */
+function VideoBlock({
+  r,
+  open,
+  wide,
+}: {
+  r: Reading;
+  open: boolean;
+  wide?: boolean;
+}) {
+  const start = r.upload.trim?.start ?? 0;
+  const end = r.upload.trim?.end ?? FILE_SECONDS;
+  const admin = open && r.viewer === "admin";
+  const left = Math.max((start / FILE_SECONDS) * 100, 1);
+  return (
+    <Block
+      title="Video"
+      aside={
+        <Changeable
+          value={r.upload.fixedCamera ? "Fixed camera" : "Moving camera"}
+          edit={admin}
+        />
+      }
+    >
+      <div
+        role="img"
+        aria-label={`Analysed from ${formatClock(start)} to ${formatClock(end)} of ${formatClock(FILE_SECONDS)}`}
+        className="relative h-2 rounded-full bg-[var(--ink-200)]"
+      >
+        <span
+          className="absolute inset-y-0 rounded-full bg-[var(--blue)]"
+          style={{
+            left: `${left}%`,
+            right: `${100 - (end / FILE_SECONDS) * 100}%`,
+          }}
+        />
+      </div>
+      <div className="flex justify-between gap-6">
+        {(
+          [
+            ["Starts", start, "At 0–0"],
+            ["Ends", end, "At the last point"],
+          ] as const
+        ).map(([label, at, score]) => (
+          <div
+            key={label}
+            className={cn(
+              "flex",
+              wide ? "items-baseline gap-4" : "flex-col gap-1 last:items-end",
+            )}
+          >
+            <span className="flex items-baseline gap-2">
+              <span className="text-[12px] text-[var(--ink-600)]">{label}</span>
+              <Changeable value={formatClock(at)} edit={admin} />
+            </span>
+            <Changeable value={score} edit={open} />
+          </div>
+        ))}
+      </div>
+    </Block>
   );
 }
 

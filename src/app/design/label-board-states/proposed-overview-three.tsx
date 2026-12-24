@@ -33,6 +33,7 @@ export type Case =
   | "working"
   | "long"
   | "edit"
+  | "menu"
   | "labeller-edit"
   | "published"
   | "labeller"
@@ -152,6 +153,7 @@ function Buttons({ kind, size }: { kind: Case; size: "sm" | "md" }) {
   const [quiet, main] = {
     long: ["Publish", "Open labelling"],
     edit: ["Publish", "Open labelling"],
+    menu: ["Publish", "Open labelling"],
     "labeller-edit": ["Publish", "Continue labelling"],
     working: ["Publish", "Open labelling"],
     published: ["Send back", "Mark checked"],
@@ -259,7 +261,8 @@ export function OverviewPlace({
     );
     return kind === "long" ? longMatch(it) : it;
   });
-  const editing = kind === "edit" || kind === "labeller-edit";
+  const editing =
+    kind === "edit" || kind === "menu" || kind === "labeller-edit";
   const name = isLabeller(kind)
     ? "Your match"
     : `${r.names.p1} vs ${r.names.p2}`;
@@ -294,7 +297,7 @@ export function OverviewPlace({
         <section className="flex flex-col gap-5 border-t border-[var(--border-card)] pt-8">
           <h2 className="text-title-lg">Match details</h2>
           <div className="max-w-[1000px]">
-            <MatchFields r={r} wide openMenu={editing ? SCORING : undefined} />
+            <MatchFields r={r} wide />
           </div>
         </section>
       </>,
@@ -332,7 +335,11 @@ export function OverviewPlace({
             </div>
             <CloseButton />
           </div>
-          <MatchFields r={r} wide openMenu={SCORING} />
+          <MatchFields
+            r={r}
+            wide
+            openMenu={kind === "menu" ? SCORING : undefined}
+          />
         </div>
       </>
     );
@@ -342,7 +349,11 @@ export function OverviewPlace({
     return (
       <>
         {board}
-        <UploadPanel r={r} title={name} openMenu={SCORING} />
+        <UploadPanel
+          r={r}
+          title={name}
+          openMenu={kind === "menu" ? SCORING : undefined}
+        />
       </>
     );
   }
