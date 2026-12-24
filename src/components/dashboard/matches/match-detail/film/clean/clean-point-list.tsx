@@ -33,7 +33,11 @@ import {
   type PointHint,
   pointHints,
 } from "@/components/admin/labels/label-black-mark";
-import { RAIL_PRESS } from "@/components/admin/labels/label-black-parts";
+import {
+  AcceptKeyChip,
+  RAIL_PRESS,
+  REFUSE_KEY,
+} from "@/components/admin/labels/label-black-parts";
 import {
   BlackEndedSuggestion,
   settleWellOnArrival,
@@ -1856,23 +1860,50 @@ export function cleanHints(
   const volley = volleyCheck(point);
   if (volley && !hints.some((hint) => hint.afterShotId === volley.shotId)) {
     const { shotId, stroke, noBounce, dismissKey } = volley;
+    const answer = (side: "forehand" | "backhand") => ({
+      label: side === "forehand" ? "Forehand volley" : "Backhand volley",
+      shortcut: side === "forehand" ? "F" : "B",
+      run: () => edit.onPatchShot(shotId, { stroke: `${side}_volley` }),
+    });
     hints.push({
-      code: "groundstroke_at_net",
+      code: VOLLEY_CODE,
       label: VOLLEY_QUESTION,
       detail: noBounce
-        ? `The ball before it has no bounce. Yes makes it a ${stroke} volley.`
-        : `It was hit from inside the service line. Yes makes it a ${stroke} volley.`,
+        ? "The ball before it has no bounce."
+        : "It was hit from inside the service line.",
       afterShotId: shotId,
       dismissKey,
-      actions: [
-        {
-          label: "Yes",
-          run: () => edit.onPatchShot(shotId, { stroke: `${stroke}_volley` }),
-        },
-      ],
+      // The side the analysis read comes first: it is what Y takes.
+      actions:
+        stroke === "forehand"
+          ? [answer("forehand"), answer("backhand")]
+          : [answer("backhand"), answer("forehand")],
     });
   }
   return hints;
+}
+
+const VOLLEY_CODE = "groundstroke_at_net";
+
+/**
+ * Whether F and B answer the volley question: with its shot picked, or none.
+ * With another shot picked they are that shot's own Forehand and Backhand.
+ */
+function volleyKeysOn(hint: PointHint, pickedShotId: string | null): boolean {
+  return (
+    hint.code === VOLLEY_CODE &&
+    (pickedShotId === null || pickedShotId === hint.afterShotId)
+  );
+}
+
+/** What F or B answers on `hint`, the one the keys are on. */
+export function volleyKeyAction(
+  hint: PointHint | null,
+  key: string,
+  pickedShotId: string | null,
+): PointHint["actions"][number] | null {
+  if (!hint || !volleyKeysOn(hint, pickedShotId)) return null;
+  return hint.actions.find((a) => a.shortcut === key.toUpperCase()) ?? null;
 }
 
 /**
@@ -2042,7 +2073,9 @@ export function asQuestion(hint: PointHint): PointHint & { asks: boolean } {
     ...hint,
     label: hint.label.slice(0, end + 1),
     actions,
-    asks: actions.some((action) => action.label.startsWith("Yes")),
+    asks:
+      hint.code === VOLLEY_CODE ||
+      actions.some((action) => action.label.startsWith("Yes")),
   };
 }
 
@@ -2147,13 +2180,16 @@ function OpenPoint({
     ? cleanHints(point, session.marks, names, edit)
     : [];
   const accepted = acceptedHint(hints, point, pickedShotId);
+  const volley = hints.find((h) => h.code === VOLLEY_CODE) ?? null;
   const shotIds = new Set(shots.map((s) => s.id));
   const hintRows = (shotId: string | null) =>
     hints
-      .filter((h) =>
-        shotId === null
-          ? !h.afterShotId || !shotIds.has(h.afterShotId)
-          : h.afterShotId === shotId,
+      .filter(
+        (h) =>
+          h !== volley &&
+          (shotId === null
+            ? !h.afterShotId || !shotIds.has(h.afterShotId)
+            : h.afterShotId === shotId),
       )
       .map((hint) => (
         <div
@@ -2209,6 +2245,7 @@ function OpenPoint({
           const picked = !leaving && shot.id === pickedShotId;
           const lit =
             !leaving && pickedShotId === null && shot.id === playingShotId;
+          const asked = !leaving && volley?.afterShotId === shot.id;
           // Reset shot is R and Undo: the tray keeps to the two that matter.
           const actions = shotTrayActions({
             shot,
@@ -2252,7 +2289,13 @@ function OpenPoint({
             <Fold key={shot.id} open={!leaving} arrives={arrived} passes>
               {/* The row and its tray on one wash, which travels between
                   shots; the tray's own paint gives way to it. */}
-              <div className="relative isolate [&_[data-shot-tray]]:bg-transparent">
+              <div
+                className={cn(
+                  "relative isolate [&_[data-shot-tray]]:bg-transparent",
+                  // The shot and its question are one block.
+                  asked && !picked && "bg-white/[0.06]",
+                )}
+              >
                 {picked ? <ShotWash lastRef={washRef} /> : null}
                 <CleanShotRow
                   shot={shot}
@@ -2263,8 +2306,19 @@ function OpenPoint({
                   order={item.order}
                   picked={picked}
                   lit={lit}
+                  asked={asked}
                   onSelect={onSelectShot}
                 />
+                {asked && volley ? (
+                  <VolleyAnswers
+                    hint={volley}
+                    accepted={volley === accepted}
+                    keysOn={volleyKeysOn(volley, pickedShotId)}
+                    onRefuse={() =>
+                      session.dismissSuggestion(point.id, volley.dismissKey!)
+                    }
+                  />
+                ) : null}
                 <Fold open={picked && actions.length > 0}>
                   <CleanShotTray number={number} actions={actions} />
                 </Fold>
@@ -2275,6 +2329,74 @@ function OpenPoint({
         })}
         {hintRows(null)}
       </div>
+    </div>
+  );
+}
+
+/**
+ * "Volley?" under its shot: what the stroke becomes, in the stroke's own size
+ * and weight, and "Not a volley" on the right, under the call. The word in
+ * question is the shot's stroke, in amber (`asked`).
+ */
+function VolleyAnswers({
+  hint,
+  accepted,
+  keysOn,
+  onRefuse,
+}: {
+  hint: PointHint;
+  /** The question the keys are on: N is its "Not a volley". */
+  accepted: boolean;
+  keysOn: boolean;
+  onRefuse: () => void;
+}) {
+  const answer = (
+    label: string,
+    letter: string,
+    keyed: boolean,
+    run: () => void,
+    className: string,
+  ) => (
+    <button
+      key={letter}
+      type="button"
+      data-volley-answer={letter}
+      onClick={(event) => {
+        event.stopPropagation();
+        run();
+      }}
+      className={cn(
+        "inline-flex h-7 shrink-0 cursor-pointer items-center rounded-[var(--radius-button)] px-2 text-[11px] leading-none font-medium whitespace-nowrap hover:bg-white/[0.12] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        className,
+        RAIL_PRESS,
+      )}
+    >
+      {label}
+      {/* Holds its place where the key is another shot's, so nothing moves. */}
+      <span aria-hidden="true" className={cn(!keyed && "invisible")}>
+        <AcceptKeyChip letter={letter} />
+      </span>
+    </button>
+  );
+  return (
+    <div
+      role="group"
+      aria-label={`${hint.label} ${hint.detail}`}
+      data-point-hint={hint.code}
+      className="flex h-[34px] items-center gap-1 pr-1.5 pb-1 pl-[26px]"
+    >
+      {hint.actions
+        .toSorted((a, b) => b.label.localeCompare(a.label))
+        .map((a) =>
+          answer(a.label, a.shortcut!, accepted && keysOn, a.run, "text-white"),
+        )}
+      {answer(
+        "Not a volley",
+        REFUSE_KEY,
+        accepted,
+        onRefuse,
+        "ml-auto text-white/70",
+      )}
     </div>
   );
 }
@@ -2345,6 +2467,7 @@ function CleanShotRow({
   order,
   picked,
   lit,
+  asked,
   onSelect,
 }: {
   shot: LabelShot;
@@ -2358,6 +2481,8 @@ function CleanShotRow({
   picked: boolean;
   /** The film is on this shot, and none is picked. */
   lit: boolean;
+  /** Its stroke is what the open question is about. */
+  asked: boolean;
   onSelect: (shotId: string) => void;
 }) {
   const { session, names, hands, ballEnds, permissions } = useCleanList();
@@ -2445,6 +2570,7 @@ function CleanShotRow({
         {...cell}
         name="stroke"
         strong
+        asked={asked}
         text={shot.stroke ? STROKE_LABEL[shot.stroke] : null}
         value={shot.stroke}
         options={may("stroke") ? STROKE_OPTIONS : null}
@@ -2525,6 +2651,7 @@ function ValueMenu({
   picked,
   lit,
   strong = false,
+  asked = false,
   missed = false,
   end = false,
   onReach,
@@ -2538,6 +2665,8 @@ function ValueMenu({
   picked: boolean;
   lit: boolean;
   strong?: boolean;
+  /** An open question is about this value: it is in the flag's amber. */
+  asked?: boolean;
   missed?: boolean;
   /** The call: on the row's right edge, under the tick. */
   end?: boolean;
@@ -2547,11 +2676,13 @@ function ValueMenu({
   const [open, setOpen] = useState(false);
   const ink = missed
     ? "text-[color-mix(in_oklab,var(--danger)_70%,white)]"
-    : picked || (lit && strong)
-      ? "text-white"
-      : strong
-        ? "text-white/[0.72]"
-        : "text-white/50";
+    : asked
+      ? "text-[var(--rail-amber)]"
+      : picked || (lit && strong)
+        ? "text-white"
+        : strong
+          ? "text-white/[0.72]"
+          : "text-white/50";
   const words = (
     <span className="min-w-0 truncate">
       {text !== null ? (

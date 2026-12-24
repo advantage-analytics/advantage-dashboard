@@ -19,6 +19,7 @@ import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/
 import {
   asQuestion,
   cleanHints,
+  volleyKeyAction,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-point-list";
 import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/clean-rail";
 import { patchShotRows } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
@@ -245,7 +246,7 @@ test("C goes round: in, out, net", () => {
   expect(nextCall(null)).toBe("in");
 });
 
-/* ── Was this a volley? ────────────────────────────────────────────────── */
+/* ── Volley? ────────────────────────────────────────────────── */
 
 /** A rally whose third shot, a forehand, was hit `fromNet` metres from the net. */
 function atNet(fromNet: number, bounced = true): LabelPoint[] {
@@ -309,9 +310,13 @@ test("the volley question is a point to check until a no, a volley or a tick", (
   expect(
     volleyStops(patchShotRows(rows, "v3", { stroke: "forehand_volley" })),
   ).toEqual([]);
+  // Either side answers it, and so does O.
+  for (const stroke of ["backhand_volley", "overhead"] as const) {
+    expect(volleyStops(patchShotRows(rows, "v3", { stroke }))).toEqual([]);
+  }
 });
 
-test("the open point asks it, and its yes makes that shot a volley", () => {
+test("the open point asks it, and its answers are the two volleys", () => {
   const rows = atNet(4);
   const patches: unknown[] = [];
   const hint = cleanHints(rows[0], roomMarks(rows), { p1: "Lee", p2: "Kim" }, {
@@ -327,6 +332,20 @@ test("the open point asks it, and its yes makes that shot a volley", () => {
   )!;
   expect(hint).toMatchObject({ afterShotId: "v3", dismissKey: "volley:v3" });
   expect(asQuestion(hint).asks).toBe(true);
+  expect(hint.actions.map((a) => a.label)).toEqual([
+    "Forehand volley",
+    "Backhand volley",
+  ]);
+  // Y keeps the side the analysis read; F and B say which.
   hint.actions[0].run();
-  expect(patches).toEqual([["v3", { stroke: "forehand_volley" }]]);
+  volleyKeyAction(hint, "b", null)!.run();
+  volleyKeyAction(hint, "f", "v3")!.run();
+  expect(patches).toEqual([
+    ["v3", { stroke: "forehand_volley" }],
+    ["v3", { stroke: "backhand_volley" }],
+    ["v3", { stroke: "forehand_volley" }],
+  ]);
+  // On another picked shot they are that shot's own keys.
+  expect(volleyKeyAction(hint, "f", "v4")).toBeNull();
+  expect(volleyKeyAction(null, "f", null)).toBeNull();
 });

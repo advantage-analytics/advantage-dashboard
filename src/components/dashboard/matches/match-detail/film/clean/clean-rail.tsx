@@ -68,6 +68,7 @@ import {
   cleanHints,
   CleanListContext,
   useCleanTools,
+  volleyKeyAction,
 } from "./clean-point-list";
 import {
   directionOptions,
@@ -468,14 +469,20 @@ export function CleanRail({
       // Y answers the open point's question: a row the rail armed, else the
       // hint under the selected shot, or the first one with none selected:
       // a flagged point is reached before any shot of it is. N is that hint's No.
+      // F and B answer "Volley?" with its shot, or none, picked.
       const refuses = lower === REFUSE_KEY.toLowerCase();
-      if ((lower === ACCEPT_KEY.toLowerCase() || refuses) && !e.shiftKey) {
+      const accepts = lower === ACCEPT_KEY.toLowerCase();
+      const sides = lower === "f" || lower === "b";
+      if ((accepts || refuses || sides) && !e.shiftKey) {
         const row = acceptRowRef.current;
-        if (row && !refuses) {
+        if (row && accepts) {
           take();
           row();
           return;
         }
+        // The shot the list has picked, not the one the film is on: the row
+        // that wears the keys is the one they answer.
+        const picked = latest.current.onLetGo ? shotId : null;
         const hint = acceptedHint(
           cleanHints(point, s.marks, latest.current.names, {
             onPatchPoint: s.patchPoint,
@@ -488,21 +495,26 @@ export function CleanRail({
             operations: latest.current.operations,
           }),
           point,
-          shot?.id ?? null,
+          picked,
         );
-        if (!hint) return;
         if (refuses) {
-          if (!hint.dismissKey || !asQuestion(hint).asks) return;
+          if (!hint?.dismissKey || !asQuestion(hint).asks) return;
           take();
           s.dismissSuggestion(point.id, hint.dismissKey);
           return;
         }
-        const action = firstHintAction(hint);
+        const action = sides
+          ? allows({ permissions: latest.current.permissions }, "stroke")
+            ? volleyKeyAction(hint, lower, picked)
+            : null
+          : hint && firstHintAction(hint);
         if (action) {
           take();
           action.run();
+          return;
         }
-        return;
+        // F and B are the shot's own stroke keys everywhere else.
+        if (!sides) return;
       }
       if (!shot) return;
       // A key whose field this reviewer may not change falls through to the

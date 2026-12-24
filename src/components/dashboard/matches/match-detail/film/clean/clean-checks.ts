@@ -182,7 +182,7 @@ export function endingCheck(
 }
 
 /** What the room asks of a groundstroke that may have been a volley. */
-export const VOLLEY_QUESTION = "Was this a volley?";
+export const VOLLEY_QUESTION = "Volley?";
 
 export interface VolleyCheck {
   shotId: string;
