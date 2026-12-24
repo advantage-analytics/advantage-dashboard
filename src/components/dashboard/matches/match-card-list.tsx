@@ -132,9 +132,9 @@ export function MatchCardList({
   const href = `/dashboard/matches/${match.id}`;
   const isTeam = scope === "team";
   const change = showChange ? lastChange(match, scope) : null;
+  const uploaded = showUploaded ? uploadedAt(match) : null;
   // A practice session records no result: its Result cell is the em dash, its
   // empty Event cell reads "Practice".
-  const uploaded = showUploaded ? uploadedAt(match) : null;
   const isPractice = isPracticeMatch(match.matchType);
   // Film of two players who are both somebody else's: it carries the
   // binoculars, and its result reads from seat one like any other row.

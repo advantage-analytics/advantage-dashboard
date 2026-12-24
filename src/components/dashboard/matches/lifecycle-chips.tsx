@@ -45,21 +45,16 @@ export function LifecycleChips({
   /** Program staff, the only readers of scouting film (`isProgramStaff`). */
   showScouting?: boolean;
 }) {
-  const chips = matchViews(showScouting).map((value) => ({
-    value,
-    label: LABEL[value],
-  }));
-
   return (
     <div className="flex items-center gap-2" role="group" aria-label="View">
-      {chips.map((chip) => {
-        const isActive = active === chip.value;
+      {matchViews(showScouting).map((value) => {
+        const isActive = active === value;
         return (
           <button
-            key={chip.value}
+            key={value}
             type="button"
             aria-pressed={isActive}
-            onClick={() => onSelect(chip.value)}
+            onClick={() => onSelect(value)}
             className={`flex h-[26px] items-center rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-[var(--duration-hover)] ${
               isActive ? "" : "hover:bg-[var(--surface-subtle)]"
             }`}
@@ -74,7 +69,7 @@ export function LifecycleChips({
               fontWeight: isActive ? 500 : 400,
             }}
           >
-            {chip.label}
+            {LABEL[value]}
           </button>
         );
       })}

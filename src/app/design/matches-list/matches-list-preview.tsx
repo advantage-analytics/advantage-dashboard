@@ -1,6 +1,5 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { HoursLeftProvider } from "@/components/dashboard/hours-left-provider";
 import { MatchesPageContent } from "@/components/dashboard/matches/matches-page-content";
@@ -9,6 +8,7 @@ import { MatchesTitleRow } from "@/components/dashboard/matches/matches-title-ro
 import { PresenceProvider } from "@/components/dashboard/presence-provider";
 import { ToastProvider } from "@/components/dashboard/toast/toast-provider";
 import { WorkspaceProvider } from "@/components/dashboard/workspace-provider";
+import { useMounted } from "@/lib/ui/use-mounted";
 import { buildMatches, WORKSPACE } from "./fixture";
 
 const PRESENCE = Promise.resolve(null) as unknown as React.ComponentProps<
@@ -19,15 +19,9 @@ const MATCHES = buildMatches(Date.now());
 const OPENED = MATCHES.filter((_, i) => i % 9 !== 2).map((m) => m.id);
 /** `?imports=undated`: SwingVision imports as they are stored today. */
 const UNDATED = MATCHES.map((m) => ({ ...m, addedAt: undefined }));
-const noop = () => () => {};
 
 export function MatchesListPreview() {
-  const ready = useSyncExternalStore(
-    noop,
-    () => true,
-    () => false,
-  );
-  if (!ready) return null;
+  if (!useMounted()) return null;
   const q = new URLSearchParams(window.location.search);
   const loading = q.has("loading");
   const player = q.get("as") === "player";

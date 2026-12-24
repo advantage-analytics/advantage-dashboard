@@ -395,21 +395,20 @@ function draftCount(count: number): string {
 const MATCHES_SCOUTING_LINE =
   "Upload a match between two players you'll face. The film lands here, and both players get a profile under Opponents.";
 
-/** What the footer's range counts: "1–10 of 19 new uploads". */
-const FOOTER_NOUN: Record<LifecycleValue, string> = {
-  all: "matches",
-  new: "new uploads",
-  team: "team matches",
-  scouting: "scouting matches",
-  "in-progress": "matches in progress",
-};
-
 /** The chip's own name, as a heading reads it. */
 const LIFECYCLE_NOUN: Record<Exclude<LifecycleValue, "all">, string> = {
   new: "new uploads",
   team: "team matches",
   "in-progress": "matches in progress",
   scouting: "scouting film",
+};
+
+/** What the footer's range counts: "1–10 of 19 new uploads". */
+const FOOTER_NOUN: Record<LifecycleValue, string> = {
+  all: "matches",
+  ...LIFECYCLE_NOUN,
+  // Film is counted in matches, though a heading calls it film.
+  scouting: "scouting matches",
 };
 
 /**
@@ -646,9 +645,11 @@ export function MatchesPageContent({
 
   function selectView(view: LifecycleValue) {
     setLifecycle(view);
-    // Each view opens in its own order; one the reader chose stays put.
-    if (sortField === defaultSort(lifecycle)) {
-      setSortField(defaultSort(view));
+    // Each view opens in its own order; one the reader chose stays put, and so
+    // does "Oldest first" between two views that share a default.
+    const [from, to] = [defaultSort(lifecycle), defaultSort(view)];
+    if (from !== to && sortField === from) {
+      setSortField(to);
       setSortDir("desc");
     }
   }

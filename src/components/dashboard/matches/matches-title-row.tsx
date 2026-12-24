@@ -22,8 +22,8 @@ export function MatchesTitleRow({
   canUpload = true,
 }: {
   scope: "personal" | "team";
-  /** Just enough per match to compute "N analyzed · M unread" honestly. */
   canUpload?: boolean;
+  /** Just enough per match to compute "N analyzed · M unread" honestly. */
   readyMatches?: {
     id: string;
     status?: AnalysisStatus;

@@ -70,7 +70,7 @@ const SCORES: [number, number][][] = [
 export function buildMatches(now: number): DisplayMatch[] {
   return Array.from({ length: 59 }, (_, i) => {
     // 18 of ours among 41 scouting films.
-    const scouting = i % 59 >= 3 && (i * 18) % 59 >= 18;
+    const scouting = i >= 3 && (i * 18) % 59 >= 18;
     const sets = SCORES[(i * 5) % SCORES.length]!;
     const won = sets.filter(([a, b]) => a > b).length * 2 > sets.length;
     const [event, round] = EVENTS[(i * 7) % EVENTS.length]!;

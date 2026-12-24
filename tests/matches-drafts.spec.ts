@@ -512,6 +512,14 @@ test.describe("the counts add up to the rows on screen", () => {
     await expect(footer(page)).toHaveText("2 matches");
   });
 
+  test("a reversed order survives a change of view", async ({ page }) => {
+    await openCut(page, "?scope=team&many=6&dir=asc");
+    const oldest = page.getByRole("button", { name: "Oldest first" });
+    await expect(oldest).toHaveCount(1);
+    await page.getByRole("button", { name: "Team", exact: true }).click();
+    await expect(oldest).toHaveCount(1);
+  });
+
   test("ten rows a page, drafts counted, and a new cut starts at page 1", async ({
     page,
   }) => {
