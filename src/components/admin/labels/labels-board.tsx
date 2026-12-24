@@ -2,9 +2,20 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  completeLabelSessionAction,
+  readLabelMatchAction,
+  saveLabelMatchFieldsAction,
+  saveLabelUploadEditsAction,
+  switchLabelSessionPlayersAction,
+  updateLabelSessionFieldsAction,
+} from "@/app/admin/labels/actions";
 import {
   AdminLaneRow,
+  CheckActions,
   FlagLegend,
+  JustChecked,
   LABEL_COLUMNS,
   LABEL_GRID,
   LabelJobListRow,
@@ -12,13 +23,19 @@ import {
 } from "@/components/admin/labels-board/label-job-row";
 import { labelJobSeenKey } from "@/components/admin/labels-board/seen-key";
 import { AdminPage } from "@/components/admin/admin-page";
+import { useStartLabelling } from "@/components/admin/labels/start-labelling-button";
 import {
   Lane,
   LaneEmpty,
   ROW_GRID,
   TODO_VISIBLE,
+  hours,
   laneCount,
-} from "@/components/label/label-board";
+} from "@/components/label/board-parts";
+import {
+  MatchDialog,
+  type MatchDialogOperations,
+} from "@/components/label/match-dialog";
 import {
   PendingBar,
   PendingRegion,
@@ -31,7 +48,17 @@ import type {
 } from "@/lib/data/label-queue-server";
 import type { LabelJobRow } from "@/lib/data/labels-server";
 import type { Labeller } from "@/lib/services/labels/assign-session";
+import {
+  labellerLoads,
+  noWorkText,
+  type LabellerLoad,
+} from "@/lib/services/labels/board-words";
 import { jobState, type FlagCounts } from "@/lib/services/labels/job-groups";
+import {
+  agoText,
+  labelDueText,
+  labelPublishedText,
+} from "@/lib/services/labels/queue";
 import { cn } from "@/lib/utils";
 
 /**
@@ -43,8 +70,9 @@ import { cn } from "@/lib/utils";
  * added to To do (`label_todo`) and work already past it. Everything else
  * waits in Not in To do under the lanes (`not-in-todo.tsx`).
  *
- * Every row opens its match for the admin (`AdminLaneRow`); a row with a
- * session keeps the Assign menu. `RequestedReviews`, above the lanes on the
+ * Every card opens its match in a dialog (`MatchDialog`): what is left on it,
+ * its details, and the way into the console. The board holds which one is open
+ * by its job, so a card that changes lanes under it stays the same match. `RequestedReviews`, above the lanes on the
  * page, is the list of matches a player has reported, which are usually
  * published and so off the queue.
  *
@@ -66,7 +94,7 @@ const LANES: readonly {
     lane: "todo",
     id: "admin-labels-todo",
     title: "To do",
-    empty: "Nothing is waiting to be labelled.",
+    empty: "Empty. Add a match from Not in To do below.",
   },
   {
     lane: "inProgress",
@@ -78,8 +106,8 @@ const LANES: readonly {
     lane: "toCheck",
     id: "admin-labels-to-check",
     title: "Published, to check",
-    empty: "Nothing published is waiting for a check.",
-    foot: "These are already live for the player. Matches you publish yourself skip this list.",
+    empty: "Everything published is checked.",
+    foot: "Already live for the player. Yours skip this list.",
   },
   {
     // Sessions handed in before submit published; it empties out.
@@ -101,11 +129,17 @@ function LaneRows({
   rows,
   now,
   labellers,
+  loads,
+  onOpen,
+  onChecked,
 }: {
   lane: AdminLane;
   rows: readonly AdminLabelBoardRow[];
   now: number;
   labellers: readonly Labeller[];
+  loads: ReadonlyMap<string, LabellerLoad>;
+  onOpen: (row: AdminLabelBoardRow) => void;
+  onChecked: (row: AdminLabelBoardRow) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   // Only To do runs long; the other lanes are as long as the team.
@@ -122,7 +156,9 @@ function LaneRows({
             lane={lane}
             now={now}
             labellers={labellers}
-            onOpen={() => markOpened(row.jobId)}
+            loads={loads}
+            onOpen={() => onOpen(row)}
+            onChecked={() => onChecked(row)}
           />
         ))}
       </div>
@@ -160,17 +196,147 @@ export function LabelsHeading({ lede }: { lede: React.ReactNode }) {
   );
 }
 
+/** What the dialog calls, each the console page's own action. */
+const OPERATIONS: MatchDialogOperations = {
+  read: readLabelMatchAction,
+  publish: completeLabelSessionAction,
+  saveFields: updateLabelSessionFieldsAction,
+  saveEdits: saveLabelUploadEditsAction,
+  saveMatch: saveLabelMatchFieldsAction,
+  switchPlayers: switchLabelSessionPlayersAction,
+};
+
+/** "Lena Kovac, no work in 3 days.", or "Lena Kovac has it." */
+function whoText(row: AdminLabelBoardRow, now: number): string {
+  if (!row.labellerName) return "Nobody is on it.";
+  const quiet = noWorkText(row.lastBeatAt, now);
+  return quiet
+    ? `${row.labellerName}, ${quiet}.`
+    : `${row.labellerName} has it.`;
+}
+
+/** The open card's match. */
+function AdminMatchDialog({
+  row,
+  now,
+  operations,
+  onClose,
+  onChecked,
+}: {
+  row: AdminLabelBoardRow;
+  now: number;
+  operations: MatchDialogOperations;
+  onClose: () => void;
+  onChecked: () => void;
+}) {
+  const router = useRouter();
+  const { start, isPending, error } = useStartLabelling(row.jobId);
+  const { sessionId, publishedAt } = row;
+  const players = `${row.player1Name} vs ${row.player2Name}`;
+  const timeliness = publishedAt
+    ? labelPublishedText(publishedAt, row.dueAt).toLowerCase()
+    : null;
+  return (
+    <MatchDialog
+      audience="admin"
+      sessionId={sessionId}
+      name={players}
+      about={[
+        row.programName,
+        `${hours(row.videoSeconds)} h`,
+        publishedAt
+          ? row.urgency === "express"
+            ? "Express"
+            : null
+          : labelDueText(row.dueAt, now),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      who={whoText(row, now)}
+      published={
+        publishedAt
+          ? {
+              by: row.labellerName ?? "an admin",
+              photoUrl: row.labellerPhotoUrl,
+              when: `${agoText(publishedAt, now)}, ${timeliness}`,
+            }
+          : null
+      }
+      sentBack={
+        row.sentBack
+          ? { ago: agoText(row.sentBack.at, now), note: row.sentBack.note }
+          : null
+      }
+      hrefFor={(pointId) =>
+        `/admin/labels/${sessionId}?${pointId ? `point=${pointId}` : "view=label"}`
+      }
+      reportHref={`/admin/matches/${encodeURIComponent(row.matchId)}`}
+      operations={operations}
+      start={sessionId ? undefined : { run: start, pending: isPending, error }}
+      publishedActions={
+        publishedAt && sessionId ? (
+          <CheckActions
+            look="dialog"
+            sessionId={sessionId}
+            players={players}
+            labellerName={row.labellerName}
+            onChecked={onChecked}
+            onSentBack={onClose}
+          />
+        ) : null
+      }
+      onPublished={() => {
+        onClose();
+        router.refresh();
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
 export function LabelsBoard({
   board,
   now,
   labellers = [],
+  operations = OPERATIONS,
 }: {
   board: AdminLabelBoard;
   /** Epoch ms, read once on the server, for every due text. */
   now: number;
   /** Who the Assign menu offers (`listLabellers`). */
   labellers?: readonly Labeller[];
+  /** The dialog's reads and writes; `/design/labels` passes made-up ones. */
+  operations?: MatchDialogOperations;
 }) {
+  const [openJobId, setOpenJobId] = useState<string | null>(null);
+  const [checked, setChecked] = useState<{
+    sessionId: string;
+    players: string;
+  } | null>(null);
+  const loads = labellerLoads(board, now);
+  // Read off the board each time: a match that left it closes its dialog.
+  const openRow = openJobId
+    ? Object.values(board)
+        .flat()
+        .find((row: AdminLabelBoardRow) => row.jobId === openJobId)
+    : undefined;
+  const open = (row: AdminLabelBoardRow) => {
+    setOpenJobId(row.jobId);
+    markOpened(row.jobId);
+  };
+  const markChecked = (row: AdminLabelBoardRow) => {
+    setOpenJobId(null);
+    if (!row.sessionId) return;
+    setChecked({
+      sessionId: row.sessionId,
+      players: `${row.player1Name} vs ${row.player2Name}`,
+    });
+  };
+  // A match sent back or published again since is not "just checked".
+  const undoable =
+    checked && !board.toCheck.some((r) => r.sessionId === checked.sessionId)
+      ? checked
+      : null;
   return (
     <div data-labels-board="" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start gap-4">
@@ -179,6 +345,13 @@ export function LabelsBoard({
           if (onlyWithRows && rows.length === 0) return null;
           return (
             <Lane key={id} id={id} title={title} count={laneCount(rows)}>
+              {lane === "toCheck" && undoable ? (
+                <JustChecked
+                  key={undoable.sessionId}
+                  {...undoable}
+                  onUndone={() => setChecked(null)}
+                />
+              ) : null}
               {rows.length === 0 ? (
                 <LaneEmpty>{empty}</LaneEmpty>
               ) : (
@@ -187,6 +360,9 @@ export function LabelsBoard({
                   rows={rows}
                   now={now}
                   labellers={labellers}
+                  loads={loads}
+                  onOpen={open}
+                  onChecked={markChecked}
                 />
               )}
               {foot ? (
@@ -198,6 +374,16 @@ export function LabelsBoard({
           );
         })}
       </div>
+      {openRow ? (
+        <AdminMatchDialog
+          key={openRow.jobId}
+          row={openRow}
+          now={now}
+          operations={operations}
+          onClose={() => setOpenJobId(null)}
+          onChecked={() => markChecked(openRow)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -238,7 +424,7 @@ export function LabelsPageSkeleton() {
                   {Array.from({ length: PENDING_LANE_ROWS[lane] }, (_, i) => (
                     <div
                       key={i}
-                      className="flex flex-col rounded-[var(--radius-element)] bg-[var(--surface-card)] px-3 pb-2"
+                      className="flex flex-col rounded-[var(--radius-element)] bg-[var(--surface-card)] px-3 pb-2.5"
                     >
                       <span className={cn(ROW_GRID, "h-[40px] w-full")}>
                         <PendingBar className="h-3.5 w-10" />
@@ -249,6 +435,10 @@ export function LabelsPageSkeleton() {
                       </span>
                       <span className="flex h-[18px] items-center">
                         <PendingBar className="h-3 w-48" />
+                      </span>
+                      <span className="flex h-[36px] items-center justify-between pt-2">
+                        <PendingBar className="h-3 w-24" />
+                        <PendingBar className="h-7 w-24 rounded-full" />
                       </span>
                     </div>
                   ))}

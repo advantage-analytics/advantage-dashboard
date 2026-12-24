@@ -11,10 +11,15 @@ import type {
   AdminLabelBoard,
   AdminLabelBoardRow,
 } from "@/lib/data/label-queue-server";
+import type { LabelMatch } from "@/lib/data/label-match-server";
+import type { LabellerBoard } from "@/lib/data/label-queue-server";
 import type { LabelJobRow } from "@/lib/data/labels-server";
+import type { Labeller } from "@/lib/services/labels/assign-session";
 import type { LabelMark, LabelMarks } from "@/lib/services/labels/marks";
+import { labelMatchSummary } from "@/lib/services/labels/match-summary";
 import type {
   LabelPoint,
+  LabelSession,
   LabelShot,
   LabelSide,
 } from "@/lib/services/labels/session";
@@ -516,6 +521,7 @@ export const BOARD: AdminLabelBoard = {
       claimable: true,
       sessionId: "board-s3",
       flags: { left: 23 },
+      open: { amber: 9, grey: 14 },
     }),
   ],
   inProgress: [
@@ -528,7 +534,8 @@ export const BOARD: AdminLabelBoard = {
       labellerId: "lena",
       labellerName: "Lena Kovac",
       lastBeatAt: at(-72),
-      flags: { resolved: 38, total: 41 },
+      flags: { resolved: 38, total: 52 },
+      open: { amber: 3, grey: 11 },
     }),
     boardRow(5, {
       player1Name: "Theo Marchetti",
@@ -541,7 +548,8 @@ export const BOARD: AdminLabelBoard = {
       labellerId: "maya-rao",
       labellerName: "Maya Rao",
       lastBeatAt: at(-0.2),
-      flags: { left: 14 },
+      flags: { left: 5 },
+      open: { amber: 0, grey: 5 },
     }),
     boardRow(7, {
       player1Name: "Ruth Adeyemi",
@@ -553,6 +561,7 @@ export const BOARD: AdminLabelBoard = {
       labellerName: "Sam Ortiz",
       lastBeatAt: at(-1),
       flags: { left: 2 },
+      open: { amber: 2, grey: 0 },
       sentBack: {
         at: at(-2),
         note: "Set 2, game 5 has two points merged into one.",
@@ -598,3 +607,144 @@ export const BOARD: AdminLabelBoard = {
     }),
   ],
 };
+
+/** Who the board's Assign menu offers. */
+export const LABELLERS: Labeller[] = [
+  { id: "dev", name: "Dev Patel", email: "dev@example.com" },
+  { id: "lena", name: "Lena Kovac", email: "lena@example.com" },
+  { id: "maya-rao", name: "Maya Rao", email: "maya@example.com" },
+  { id: "sam-ortiz", name: "Sam Ortiz", email: "sam@example.com" },
+];
+
+/** What the match dialog reads, for any card: always the made-up match. */
+export function labelMatch({
+  sessionId,
+  labeller = false,
+  status = "labelling",
+  clean = false,
+}: {
+  sessionId: string;
+  /** The players as a labeller sees them. */
+  labeller?: boolean;
+  status?: LabelSession["status"];
+  /** Nothing left to fix. */
+  clean?: boolean;
+}): LabelMatch {
+  const { points: all, marks } = fixtureMatch();
+  // Nearly done: every point checked but a few of the flagged ones.
+  const left = clean ? [] : [38, 44, 51, 58, 63, 76];
+  const points = all.map((point, i) => ({
+    ...point,
+    checkedAt: left.includes(i) ? null : "2026-10-12T18:00:00Z",
+  }));
+  const names = labeller ? { p1: "Player 1", p2: "Player 2" } : NAMES;
+  const session: LabelSession = {
+    id: sessionId,
+    jobId: null,
+    matchId: "board-m",
+    status,
+    derivationVersion: "fixture",
+    player1Name: names.p1,
+    player2Name: names.p2,
+    adScoring: false,
+    marksEnabled: true,
+    playOnLets: true,
+    finalScore: null,
+    videoEndsEarly: null,
+    startScore: null,
+    matchScore: clean ? { player1: [6, 3], player2: [3, 6] } : MATCH_SCORE,
+    bestOf: 3,
+    points,
+  };
+  return {
+    sessionId,
+    status,
+    names,
+    adScoring: false,
+    startScore: null,
+    firstGameType: "game",
+    videoEndsEarly: null,
+    video: null,
+    upload: UPLOAD,
+    summary: labelMatchSummary(
+      session,
+      clean
+        ? { points: {}, shots: {}, suggestions: [], serveSides: {} }
+        : marks,
+    ),
+  };
+}
+
+const sessionRow = (
+  overrides: Partial<LabellerBoard["inProgress"][number]>,
+): LabellerBoard["inProgress"][number] => ({
+  mine: false,
+  labellerFirstName: "Lena",
+  labellerPhotoUrl: null,
+  flags: null,
+  videoSeconds: 4500,
+  urgency: "standard",
+  dueAt: at(9),
+  submittedAt: null,
+  publishedAt: null,
+  sentBack: null,
+  ...overrides,
+});
+
+const MINE = sessionRow({
+  mine: true,
+  sessionId: "mine",
+  labellerFirstName: "Dev",
+  urgency: "express",
+  videoSeconds: 3780,
+  dueAt: at(2),
+  flags: { resolved: 38, total: 52 },
+  open: { amber: 3, grey: 11 },
+  given: false,
+});
+
+/** The labeller's board on `/label`: free to claim, working, sent back. */
+export const LABELLER_BOARDS: Record<
+  "free" | "working" | "sentBack",
+  LabellerBoard
+> = (() => {
+  const todo = [-1.5, 5, 12, 17, 22].map((due, i) => ({
+    jobId: `todo-${i}`,
+    videoSeconds: 3060 + i * 720,
+    urgency: i === 1 ? ("express" as const) : ("standard" as const),
+    dueAt: at(due),
+    claimable: i < 3,
+    flags: null,
+  }));
+  const board = (mine: typeof MINE | null): LabellerBoard => ({
+    todo,
+    inProgress: [
+      ...(mine ? [mine] : []),
+      sessionRow({ labellerFirstName: "Lena" }),
+      sessionRow({ labellerFirstName: "Sam", dueAt: at(12) }),
+    ],
+    published: [
+      sessionRow({
+        mine: true,
+        sessionId: "mine-published",
+        labellerFirstName: "Dev",
+        publishedAt: at(-20),
+      }),
+      sessionRow({ labellerFirstName: "Maya", publishedAt: at(-5) }),
+    ],
+    submitted: [],
+    holding: mine !== null,
+  });
+  return {
+    free: board(null),
+    working: board(MINE),
+    sentBack: board({
+      ...MINE,
+      open: { amber: 2, grey: 0 },
+      sentBack: {
+        at: at(-2),
+        note: "Set 2, game 5 has two points merged into one.",
+      },
+    }),
+  };
+})();

@@ -10,6 +10,7 @@ import {
   getLabelSession,
   readLabelSessionNames,
 } from "@/lib/data/labels-server";
+import { firstAmberStop } from "@/lib/services/labels/labeller-view";
 import { readPracticeSourceId } from "@/lib/data/practice-server";
 import {
   addLabelShotAction,
@@ -107,10 +108,18 @@ export async function generateMetadata({
 
 export default async function AdminLabelSessionPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ sessionId: string }>;
+  searchParams: Promise<{
+    point?: string | string[];
+    view?: string | string[];
+  }>;
 }) {
-  const { sessionId } = await params;
+  const [{ sessionId }, { point, view }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const [result, upload] = await Promise.all([
     getLabelSession(sessionId),
     // Allowed to fail: the overview says the inputs could not be read.
@@ -128,6 +137,11 @@ export default async function AdminLabelSessionPage({
   }
 
   const { session, video, marks } = result;
+  // From the board's dialog, which has already shown what the overview says:
+  // open on the points, at the one that was pressed or the first to fix.
+  const asked = session.points.find((row) => row.id === point)?.id;
+  const toPoints = asked !== undefined || view === "label";
+  const startAt = asked ?? (toPoints ? firstAmberStop(session, marks) : null);
 
   return (
     <AdminPage className={LABEL_SESSION_PAGE}>
@@ -139,7 +153,8 @@ export default async function AdminLabelSessionPage({
       <LabelSessionConsole
         readPlayersSwitched={readLabelPlayersSwitchedAction}
         session={session}
-        initialLayoutMode="overview"
+        initialLayoutMode={toPoints ? "black" : "overview"}
+        {...(startAt ? { initialExpandedPointId: startAt } : {})}
         upload={upload}
         video={video}
         marks={marks}

@@ -28,6 +28,7 @@ import {
   readLastLabelBeats,
   readOpenCounts,
 } from "@/lib/data/labels-server";
+import type { FlagCounts } from "@/lib/services/labels/job-groups";
 import { one } from "@/lib/data/embed";
 import { programDisplayName } from "@/lib/data/programs-server";
 import { labellerName } from "@/lib/services/labels/assign-session";
@@ -204,6 +205,11 @@ export interface LabelQueueEntrySession extends QueueSession {
    */
   sentBack: LabelSentBack | null;
   flags: BoardFlags;
+  /**
+   * What the console last counted still open: amber to fix, grey worth a
+   * look. Null until the console has opened the session once.
+   */
+  open?: FlagCounts | null;
   /** `label_sessions.labeller`, for `countLabelWorkMinutes`. */
   labellerId: string | null;
   /** The holder's newest work beat on it; filled in by `readLabelQueue`. */
@@ -399,6 +405,7 @@ export function buildLabelQueue(source: LabelQueueSource): LabelQueueEntry[] {
                 : null,
             sentBack: sentBackOf(session),
             flags: boardFlags(session.start_open_counts, session.open_counts),
+            open: readOpenCounts(session.open_counts),
             labellerId: session.labeller,
             lastBeatAt: null,
             minutesWorked: 0,
@@ -482,6 +489,10 @@ export interface LabellerSessionRow {
   labellerFirstName: string | null;
   labellerPhotoUrl: string | null;
   flags: BoardFlags;
+  /** What is still open, amber and grey. Set only on the viewer's own row. */
+  open?: FlagCounts | null;
+  /** The viewer's own row, assigned by an admin and not claimed. */
+  given?: boolean;
   videoSeconds: number;
   urgency: UrgencyLevel;
   /** ISO moment. */
@@ -542,7 +553,13 @@ export function toLabellerBoard(
     }
     const mine = session.assignedTo === viewerId;
     board[lane].push({
-      ...(mine ? { sessionId: session.id } : {}),
+      ...(mine
+        ? {
+            sessionId: session.id,
+            open: session.open ?? null,
+            given: session.claimedAt === null,
+          }
+        : {}),
       mine,
       labellerFirstName: session.assignee?.firstName ?? null,
       labellerPhotoUrl: session.assignee?.photoUrl ?? null,
@@ -600,6 +617,8 @@ export interface AdminLabelBoardRow {
   /** Minutes of labelling work on the session (`countLabelWorkMinutes`). */
   minutesWorked: number;
   flags: BoardFlags;
+  /** What is still open; null until the console has opened the session. */
+  open?: FlagCounts | null;
 }
 
 export interface AdminLabelBoard {
@@ -655,6 +674,7 @@ export function toAdminLabelBoard(
       lastBeatAt: session?.lastBeatAt ?? null,
       minutesWorked: session?.minutesWorked ?? 0,
       flags: session?.flags ?? null,
+      open: session?.open ?? null,
     });
   }
   return board;

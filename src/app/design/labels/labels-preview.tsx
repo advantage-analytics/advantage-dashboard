@@ -6,6 +6,8 @@ import {
   LabelsBoard,
   RequestedReviews,
 } from "@/components/admin/labels/labels-board";
+import { LabelBoard } from "@/components/label/label-board";
+import type { MatchDialogOperations } from "@/components/label/match-dialog";
 import { labelScores } from "@/lib/services/labels/score";
 import { completeWarnings } from "@/lib/services/labels/session-status";
 import {
@@ -14,15 +16,43 @@ import {
   fixtureMatch,
   FLAGS,
   JOBS,
+  LABELLER_BOARDS,
+  LABELLERS,
+  labelMatch,
   MATCH_SCORE,
   NAMES,
   OWNERS,
   UPLOAD,
 } from "./fixture";
 
+const done = async () => ({ ok: true as const });
+
+/** The dialog's reads and writes on the made-up match. A write saves nothing. */
+const OPERATIONS = (labeller: boolean): MatchDialogOperations => ({
+  read: async (sessionId) => ({
+    ok: true,
+    match: labelMatch({
+      sessionId,
+      labeller,
+      status: ["board-s8", "board-s9"].includes(sessionId)
+        ? "complete"
+        : "labelling",
+      clean: sessionId === "board-s5",
+    }),
+  }),
+  publish: done,
+  saveFields: done,
+  saveEdits: done,
+  saveMatch: labeller ? undefined : done,
+  switchPlayers: done,
+});
+const ADMIN_OPERATIONS = OPERATIONS(false);
+const LABELLER_OPERATIONS = OPERATIONS(true);
+
 /**
- * `/design/labels`: a match's overview on a made-up match, then the Labels
- * board: Requested reviews over the three lanes. The real components on fixed
+ * `/design/labels`: a match's overview on a made-up match, the admin's Labels
+ * board (Requested reviews over the three lanes), then the labeller's board
+ * free to claim, working and sent back. The real components on fixed
  * inputs; a point's link has nowhere to go here, and says so in the page's
  * own note rather than doing nothing silently.
  */
@@ -105,8 +135,8 @@ export function LabelsDesignPreview() {
           </h2>
           <p className="max-w-[72ch] text-[13px] leading-[1.6] text-[var(--ink-600)]">
             Requested reviews, then the queue in three lanes: To do, In
-            progress, Submitted. These matches do not exist, so opening or
-            assigning one here only shows its error.
+            progress, Submitted. A card opens the made-up match; assigning or
+            checking one here only shows its error.
           </p>
         </div>
         <RequestedReviews
@@ -114,8 +144,38 @@ export function LabelsDesignPreview() {
           owners={OWNERS}
           flagCounts={FLAGS}
         />
-        <LabelsBoard board={BOARD} now={BOARD_NOW} />
+        <LabelsBoard
+          board={BOARD}
+          now={BOARD_NOW}
+          labellers={LABELLERS}
+          operations={ADMIN_OPERATIONS}
+        />
       </section>
+
+      {(
+        [
+          ["free", "The labeller’s board, free to claim"],
+          ["working", "The labeller’s board, with a match"],
+          ["sentBack", "The labeller’s board, sent back"],
+        ] as const
+      ).map(([state, title]) => (
+        <section
+          key={state}
+          aria-label={title}
+          data-labeller-board={state}
+          className="flex flex-col gap-6"
+        >
+          <h2 className="text-title-lg border-t border-[var(--border-card)] pt-5">
+            {title}
+          </h2>
+          <LabelBoard
+            board={LABELLER_BOARDS[state]}
+            now={BOARD_NOW}
+            canClaim
+            operations={LABELLER_OPERATIONS}
+          />
+        </section>
+      ))}
     </main>
   );
 }

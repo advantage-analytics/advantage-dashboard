@@ -1,10 +1,11 @@
 /**
  * The admin's two answers to a labeller's publish ("Published, to check" in
  * the console, `20261114091835_label_publish_check.sql`): Check passes it,
- * Send back returns it to its labeller with a note.
+ * Send back returns it to its labeller with a note. `uncheckLabelSession` takes
+ * the admin's own check back, for the board's Undo.
  *
- * Both are admin-only (`requireAdminActor`, refused with `ADMIN_REQUIRED`)
- * and both are ONE update on `label_sessions`, matched on the state it acts
+ * All are admin-only (`requireAdminActor`, refused with `ADMIN_REQUIRED`)
+ * and each is ONE update on `label_sessions`, matched on the state it acts
  * on, so a second tab or a racing Reopen finds nothing to match and is told
  * so. Only `analyst` sessions: a practice copy is graded, never published,
  * and the database keeps every check column off it.
@@ -136,6 +137,39 @@ export function checkLabelSession(
         return { error: `Could not check the session: ${error.message}` };
       }
       if (!data || data.length === 0) return { error: NOT_WAITING_FOR_CHECK };
+      return { ok: true, status: "complete" };
+    },
+  );
+}
+
+/** Undo matched nothing: reopened, sent back, or checked by someone else. */
+export const NOT_YOUR_CHECK =
+  "That check can no longer be undone. Reload to see where it stands.";
+
+/**
+ * Undo a Check: the session waits for a check again. Matched on the caller's
+ * own check, so it never takes back another admin's. The day of the first
+ * check stays (`first_checked_at`, which pay reads). Never throws.
+ */
+export function uncheckLabelSession(
+  sessionId: unknown,
+  deps: LabelCheckDependencies = defaultLabelWriteDependencies,
+): Promise<LabelSessionStatusResult> {
+  return adminWrite(
+    sessionId,
+    deps,
+    "undo the check",
+    async (supabase, id, actorId) => {
+      const { data, error } = await supabase
+        .from("label_sessions")
+        .update({ checked_at: null, checked_by: null })
+        .eq("id", id)
+        .eq("status", "complete")
+        .eq("kind", "analyst")
+        .eq("checked_by", actorId)
+        .select("id");
+      if (error) return { error: `Could not undo the check: ${error.message}` };
+      if (!data || data.length === 0) return { error: NOT_YOUR_CHECK };
       return { ok: true, status: "complete" };
     },
   );

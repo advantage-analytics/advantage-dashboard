@@ -119,7 +119,6 @@ markers is hand-written — edit it as things move.
 | `/design/feedback` | [`src/app/design/feedback/page.tsx`](src/app/design/feedback/page.tsx) |
 | `/design/file-step` | [`src/app/design/file-step/page.tsx`](src/app/design/file-step/page.tsx) |
 | `/design/ipad` | [`src/app/design/ipad/page.tsx`](src/app/design/ipad/page.tsx) |
-| `/design/label-board-states` | [`src/app/design/label-board-states/page.tsx`](src/app/design/label-board-states/page.tsx) |
 | `/design/labels-auto` | [`src/app/design/labels-auto/page.tsx`](src/app/design/labels-auto/page.tsx) |
 | `/design/labels` | [`src/app/design/labels/page.tsx`](src/app/design/labels/page.tsx) |
 | `/design/matches-list` | [`src/app/design/matches-list/page.tsx`](src/app/design/matches-list/page.tsx) |
@@ -135,9 +134,9 @@ markers is hand-written — edit it as things move.
 | `/design/video-cut` | [`src/app/design/video-cut/page.tsx`](src/app/design/video-cut/page.tsx) |
 | `/invitations/[inviteId]` | [`src/app/invitations/[inviteId]/page.tsx`](src/app/invitations/[inviteId]/page.tsx) |
 | `/join/[token]` | [`src/app/join/[token]/page.tsx`](src/app/join/[token]/page.tsx) |
+| `/label` | [`src/app/label/(board)/page.tsx`](src/app/label/(board)/page.tsx) |
 | `/label/[sessionId]` | [`src/app/label/[sessionId]/page.tsx`](src/app/label/[sessionId]/page.tsx) |
 | `/label/guide` | [`src/app/label/guide/page.tsx`](src/app/label/guide/page.tsx) |
-| `/label` | [`src/app/label/page.tsx`](src/app/label/page.tsx) |
 | `/m/[token]` | [`src/app/m/[token]/page.tsx`](src/app/m/[token]/page.tsx) |
 | `/onboarding` | [`src/app/onboarding/page.tsx`](src/app/onboarding/page.tsx) |
 | `/` | [`src/app/page.tsx`](src/app/page.tsx) |

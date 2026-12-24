@@ -1,12 +1,15 @@
 "use client";
 
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
   useState,
   useTransition,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import {
@@ -101,6 +104,14 @@ export interface LabelUploadCardProps {
     patch: Record<string, unknown>,
   ) => Promise<LabelUploadWriteResult>;
 }
+
+/**
+ * Where this file's menus and editors mount. The match dialog
+ * (`components/label/match-details.tsx`) draws the same editors inside itself
+ * and passes its own element: a menu mounted on the page would sit outside the
+ * dialog's scroll lock, which swallows every wheel over it.
+ */
+export const UploadEditorContainer = createContext<HTMLElement | null>(null);
 
 const INK_600 = { color: "var(--ink-600)" } as const;
 const INK_900 = { color: "var(--ink-900)" } as const;
@@ -619,7 +630,13 @@ export function switchDescription({
 // ── The first frame ──────────────────────────────────────────────────────────
 
 /** The analysed window's first frame, from the session's own signed file. */
-function FirstFrame({ video, at }: { video: LabelVideo | null; at: number }) {
+export function FirstFrame({
+  video,
+  at,
+}: {
+  video: LabelVideo | null;
+  at: number;
+}) {
   const ref = useRef<HTMLVideoElement | null>(null);
   // The file's own clock: a trimmed copy starts where the window does.
   const time = Math.max(0, at - (video?.startTimeSeconds ?? 0));
@@ -678,7 +695,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function ReadValue({
+export function ReadValue({
   children,
   note,
 }: {
@@ -700,20 +717,20 @@ function ReadValue({
   );
 }
 
-const FORMATS = [
+export const FORMATS = [
   { value: "1", label: "Best of 1" },
   { value: "3", label: "Best of 3" },
   { value: "5", label: "Best of 5" },
 ] as const;
-const SCORING = [
+export const SCORING = [
   { value: "ad", label: "Ad" },
   { value: "no-ad", label: "No-ad" },
 ] as const;
-const LETS = [
+export const LETS = [
   { value: "replay", label: "Replay" },
   { value: "play-on", label: "Play on" },
 ] as const;
-const ENDS = [
+export const ENDS = [
   {
     value: "last",
     label: "At the last point",
@@ -725,14 +742,14 @@ const ENDS = [
     description: "The points stop before the match did; the score stands",
   },
 ] as const;
-const CAMERA = [
+export const CAMERA = [
   { value: "fixed", label: "Fixed" },
   { value: "moved", label: "Moved or panned" },
 ] as const;
-const NEXT_ANALYSIS = "Used the next time the video is analysed.";
+export const NEXT_ANALYSIS = "Used the next time the video is analysed.";
 
 /** A menu while it can change, else its label alone. */
-function Choice({
+export function Choice({
   label,
   value,
   options,
@@ -753,6 +770,7 @@ function Choice({
   disabled?: boolean;
   placeholder?: string;
 }) {
+  const container = useContext(UploadEditorContainer);
   // A stored value the list does not hold still shows, and stays chosen.
   const known =
     value === null || options.some((option) => option.value === value);
@@ -777,13 +795,14 @@ function Choice({
       note={note}
       scroll={scroll}
       disabled={disabled}
+      container={container}
       onChange={onChange}
     />
   );
 }
 
 /** A line of text edited where it stands; saved on Enter or on leaving it. */
-function TextValue({
+export function TextValue({
   label,
   value,
   disabled,
@@ -823,6 +842,7 @@ function EditorValue({
   open,
   onOpenChange,
   disabled,
+  trigger,
   children,
 }: {
   label: string;
@@ -830,34 +850,44 @@ function EditorValue({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   disabled?: boolean;
+  /** Opens it in place of the value itself, for a row that is one control. */
+  trigger?: ReactElement;
   children: ReactNode;
 }) {
+  const container = useContext(UploadEditorContainer);
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={`${label}: ${text ?? "not entered"}`}
-          aria-haspopup="dialog"
-          disabled={disabled}
-          className={cn(
-            "-mx-1.5 flex h-8 w-fit max-w-[calc(100%+12px)] cursor-pointer items-center gap-1 rounded-[5px] px-1.5 text-left text-[13px] text-[var(--ink-900)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60",
-            open && "bg-[var(--surface-subtle)]",
-          )}
-        >
-          <span
-            className={cn("tabular truncate", !text && "text-[var(--ink-600)]")}
+        {trigger ?? (
+          <button
+            type="button"
+            aria-label={`${label}: ${text ?? "not entered"}`}
+            aria-haspopup="dialog"
+            disabled={disabled}
+            className={cn(
+              "-mx-1.5 flex h-8 w-fit max-w-[calc(100%+12px)] cursor-pointer items-center gap-1 rounded-[5px] px-1.5 text-left text-[13px] text-[var(--ink-900)] transition-colors duration-150 hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60",
+              open && "bg-[var(--surface-subtle)]",
+            )}
           >
-            {text ?? "Not entered"}
-          </span>
-          <ChevronDown
-            className="size-3 shrink-0 text-[var(--ink-500)]"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </button>
+            <span
+              className={cn(
+                "tabular truncate",
+                !text && "text-[var(--ink-600)]",
+              )}
+            >
+              {text ?? "Not entered"}
+            </span>
+            <ChevronDown
+              className="size-3 shrink-0 text-[var(--ink-500)]"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </button>
+        )}
       </PopoverTrigger>
       <PopoverContent
+        container={container}
+        align={trigger ? "end" : "start"}
         aria-label={label}
         collisionPadding={16}
         className="rounded-[var(--radius-dropdown)] border-[var(--border-card)] bg-[var(--surface-card)] p-3.5 shadow-[var(--shadow-dropdown)]"
@@ -967,7 +997,7 @@ function Player({
 // ── When it was played ───────────────────────────────────────────────────────
 
 /** Behind a Save: the field reports a date for every digit of a typed year. */
-function PlayedEditor({
+export function PlayedEditor({
   day,
   disabled,
   onSave,
@@ -1061,15 +1091,18 @@ export function scoreFromCells(cells: Cells):
   };
 }
 
-function ScoreEditor({
+export function ScoreEditor({
   upload,
   names,
   disabled,
+  trigger,
   onSave,
 }: {
   upload: LabelUploadInfo;
   names: Record<LabelSide, string>;
   disabled: boolean;
+  /** Opens it in place of the score itself (`EditorValue`). */
+  trigger?: ReactElement;
   onSave?: (score: Record<string, unknown>) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -1114,6 +1147,7 @@ function ScoreEditor({
       text={text}
       open={open}
       disabled={disabled}
+      trigger={trigger}
       onOpenChange={(next) => {
         setOpen(next);
         if (next) setCells(cellsOf(upload));
@@ -1384,7 +1418,7 @@ function StartEditor({
 
 // ── The analysed window ──────────────────────────────────────────────────────
 
-function WindowEditor({
+export function WindowEditor({
   text,
   start,
   end,
@@ -1466,3 +1500,5 @@ function WindowEditor({
     </EditorValue>
   );
 }
+
+export { StartEditor };

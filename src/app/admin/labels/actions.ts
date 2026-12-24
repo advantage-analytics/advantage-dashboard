@@ -1,6 +1,10 @@
 "use server";
 
 import {
+  readLabelMatch,
+  type LabelMatchResult,
+} from "@/lib/data/label-match-server";
+import {
   seedLabelSession,
   type SeedLabelSessionResult,
 } from "@/lib/services/labels/seed-session";
@@ -104,6 +108,7 @@ import {
 import { submitLabelSession } from "@/lib/services/labels/submit-session";
 import {
   checkLabelSession,
+  uncheckLabelSession,
   sendBackLabelSession,
 } from "@/lib/services/labels/check-session";
 import {
@@ -877,5 +882,24 @@ export async function deletePracticeCopyAction(
   const result = await deletePracticeCopy(sessionId);
   if ("ok" in result)
     revalidatePath(`/admin/labels/${sourceSessionId}/practice`);
+  return result;
+}
+
+/**
+ * One match for the board's dialog: what is left on it and its details. Reads
+ * only; the gate is the loader's own (an admin).
+ */
+export async function readLabelMatchAction(
+  sessionId: string,
+): Promise<LabelMatchResult> {
+  return readLabelMatch(sessionId, "admin");
+}
+
+/** The board's Undo on a check just made: the match waits for a check again. */
+export async function uncheckLabelSessionAction(
+  sessionId: string,
+): Promise<LabelSessionStatusResult> {
+  const result = await uncheckLabelSession(sessionId);
+  if ("ok" in result) revalidatePath("/admin/labels");
   return result;
 }

@@ -18,7 +18,7 @@ import { AutoTodoPanel } from "@/components/admin/labels/auto-todo-settings";
 import { listLabelJobs, type LabelJobRow } from "@/lib/data/labels-server";
 import { listLabellers } from "@/lib/services/labels/assign-session";
 import type { FlagCounts } from "@/lib/services/labels/job-groups";
-import { isOverdue } from "@/lib/services/labels/queue";
+import { adminLede } from "@/lib/services/labels/board-words";
 import { isFresh, lookAtSurface } from "@/lib/admin/seen-server";
 import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
 
@@ -38,36 +38,13 @@ import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
  */
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Labels" };
-
 /**
- * The lede, as the AdminAudit artboard writes it: what is waiting on the
- * admin first, then what is late, then what is back with its labeller.
+ * The board's actions run under this too: a card's dialog publishes a match
+ * (as the console's own page does) and reads one, marks and all.
  */
-function ledeText(toCheck: number, overdue: number, sentBack: number): string {
-  const parts = [
-    toCheck === 0
-      ? "No published matches to check."
-      : toCheck === 1
-        ? "1 published match to check."
-        : `${toCheck} published matches to check.`,
-  ];
-  if (overdue > 0) {
-    parts.push(
-      overdue === 1
-        ? "1 match is overdue for labelling."
-        : `${overdue} matches are overdue for labelling.`,
-    );
-  }
-  if (sentBack > 0) {
-    parts.push(
-      sentBack === 1
-        ? "1 is back with its labeller for fixes."
-        : `${sentBack} are back with their labellers for fixes.`,
-    );
-  }
-  return parts.join(" ");
-}
+export const maxDuration = 120;
+
+export const metadata = { title: "Labels" };
 
 /**
  * The reported matches' jobs, with what their rows show. Only read when a
@@ -123,18 +100,12 @@ export default async function AdminLabelsPage() {
   // browser's first render is the same string.
   // eslint-disable-next-line react-hooks/purity -- a request-time clock, not a render-time one
   const now = Date.now();
-  const overdue = board.todo.filter((row) => isOverdue(row.dueAt, now)).length;
-  const sentBack = board.inProgress.filter((row) => row.sentBack).length;
   const assignable = "ok" in labellers ? labellers.labellers : [];
 
   return (
     <AdminPage className="gap-8">
       <LabelsHeading
-        lede={
-          <p className="text-body-sm mt-[9px]">
-            {ledeText(board.toCheck.length, overdue, sentBack)}
-          </p>
-        }
+        lede={<p className="text-body-sm mt-[9px]">{adminLede(board, now)}</p>}
       />
 
       <RequestedReviews

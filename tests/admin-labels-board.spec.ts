@@ -74,6 +74,7 @@ function board(overrides: Partial<AdminLabelBoard> = {}): AdminLabelBoard {
         labellerId: "user-ines",
         labellerName: "Ines Okafor",
         flags: { resolved: 3, total: 10 },
+        open: { amber: 2, grey: 5 },
         lastBeatAt: iso(-75),
       }),
       row(4, {
@@ -81,6 +82,7 @@ function board(overrides: Partial<AdminLabelBoard> = {}): AdminLabelBoard {
         labellerId: "user-tariq",
         labellerName: "Tariq Lindqvist",
         flags: { left: 4 },
+        open: { amber: 0, grey: 4 },
         lastBeatAt: iso(-1),
       }),
     ],
@@ -125,7 +127,10 @@ function loadBoard(started: string[]) {
         useRouter: () => ({ push: () => {}, refresh: () => {} }),
       },
       "lucide-react": {
+        Check: marker("Check"),
         ChevronDown: marker("ChevronDown"),
+        MoreHorizontal: marker("MoreHorizontal"),
+        UserPlus: marker("UserPlus"),
         ChevronRight: marker("ChevronRight"),
       },
       "@/app/label/actions": {
@@ -143,6 +148,17 @@ function loadBoard(started: string[]) {
         sendBackLabelSessionAction: async () => {
           throw new Error("Send back must not be called while rendering");
         },
+        seedLabelSessionAction: async () => {
+          throw new Error("No match is started while rendering");
+        },
+        completeLabelSessionAction: async () => ({ error: "x" }),
+        readLabelMatchAction: async () => ({ error: "x" }),
+        removeFromLabelTodoAction: async () => ({ error: "x" }),
+        saveLabelMatchFieldsAction: async () => ({ error: "x" }),
+        saveLabelUploadEditsAction: async () => ({ error: "x" }),
+        switchLabelSessionPlayersAction: async () => ({ error: "x" }),
+        uncheckLabelSessionAction: async () => ({ error: "x" }),
+        updateLabelSessionFieldsAction: async () => ({ error: "x" }),
       },
       // Radix portals draw nothing on the server, so the dialog is drawn
       // inline, open or not, with its confirm's held state.
@@ -178,6 +194,12 @@ function loadBoard(started: string[]) {
               )
             : null,
       },
+      "@/components/label/match-dialog": { MatchDialog: marker("MatchDialog") },
+      "@/components/dashboard/shared/chrome-tooltip": {
+        ChromeTooltip: ({ children }: { children: React.ReactNode }) =>
+          children,
+      },
+      "@/components/ui/person-avatar": { PersonAvatar: marker("PersonAvatar") },
       "@/app/admin/seen-actions": {
         markAdminRowSeen: async () => {
           throw new Error("Seen must not be marked while rendering");
@@ -198,6 +220,8 @@ function loadBoard(started: string[]) {
       "@/components/ui/float-menu": {
         FloatMenu: ({ trigger }: { trigger: React.ReactNode }) => trigger,
         FloatMenuItem: marker("FloatMenuItem"),
+        FloatMenuDivider: marker("FloatMenuDivider"),
+        ChosenCheck: marker("ChosenCheck"),
       },
       "@/components/ui/state-pill": {
         StatePill: ({ children }: { children: React.ReactNode }) =>
@@ -285,7 +309,7 @@ test.describe("the admin's Labels board", () => {
     expect(html).toContain("1 match · 1.00 h");
     // The line under the to-check lane.
     expect(text(html)).toContain(
-      "These are already live for the player. Matches you publish yourself skip this list.",
+      "Already live for the player. Yours skip this list.",
     );
     // No date line any more: what is not in To do waits in its own list.
     expect(text(html)).not.toContain("The board shows matches analysed from");
@@ -305,21 +329,20 @@ test.describe("the admin's Labels board", () => {
     );
   });
 
-  test("an In progress row names its labeller and reads '3 of 10 flags resolved'", () => {
+  test("an In progress row names its labeller, how far it is, and what is left", () => {
     const html = rowHtml(render(board()), "job-3");
     expect(text(html)).toContain("Ines Okafor");
-    expect(text(html)).toContain("3 of 10 flags resolved");
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="3"');
     expect(html).toContain('aria-valuemax="10"');
     // The holder's last beat was three days ago.
-    expect(text(html)).toContain("no work in 3 days · 3 of 10 flags resolved");
+    expect(text(html)).toContain("No work in 3 days · 2 to fix");
   });
 
-  test("a row with no starting count reads 'N flags left', with no bar", () => {
+  test("a row with no starting count has no bar", () => {
     const html = rowHtml(render(board()), "job-4");
     expect(text(html)).toContain("Tariq Lindqvist");
-    expect(text(html)).toContain("4 flags left");
+    expect(text(html)).toContain("Ready to publish · 4 worth a look");
     expect(html).not.toContain('role="progressbar"');
     expect(text(html)).not.toContain("no work in");
   });
@@ -331,33 +354,29 @@ test.describe("the admin's Labels board", () => {
     expect(text(html)).not.toContain("flags resolved");
   });
 
-  test("every row in every lane opens through useStartLabelling", () => {
+  test("every card in every lane opens its match, and starts nothing", () => {
     const started: string[] = [];
     const html = render(board(), started);
-    expect([...started].sort()).toEqual([
-      "job-1",
-      "job-2",
-      "job-3",
-      "job-4",
-      "job-5",
-      "job-6",
-    ]);
+    // The dialog is what starts a match, and none is open yet.
+    expect(started).toEqual([]);
+    expect(html).not.toContain('data-component="MatchDialog"');
     expect(html.match(/aria-label="Open [^"]+"/g)).toHaveLength(6);
   });
 
-  test("rows with a session keep the Assign menu; rows without have none", () => {
+  test("every card but a published one has the Assign menu", () => {
     const html = render(board());
     for (const session of ["session-3", "session-4", "session-5"]) {
       expect(html).toContain(`data-labels-assign="${session}"`);
     }
-    expect(rowHtml(html, "job-1")).not.toContain("data-labels-assign");
-    expect(rowHtml(html, "job-2")).not.toContain("data-labels-assign");
+    // A match nobody has started is assigned by its job, which starts it.
+    expect(html).toContain('data-labels-assign="job-1"');
+    expect(html).toContain('data-labels-assign="job-2"');
   });
 
   test("an empty lane says so; an empty Submitted lane is not drawn", () => {
     const html = render(board({ inProgress: [], toCheck: [], submitted: [] }));
     expect(html).toContain("Nobody is labelling a match.");
-    expect(html).toContain("Nothing published is waiting for a check.");
+    expect(html).toContain("Everything published is checked.");
     expect(html).toContain("0 matches · 0.00 h");
     expect(html).not.toContain(">Submitted</span>");
     expect(html).not.toContain("Nothing has been submitted.");
@@ -371,7 +390,7 @@ test.describe("the admin's Labels board", () => {
     const html = rowHtml(render(board()), "job-6");
     expect(text(html)).toContain(`Hollis Varga vs Tomasz Moreau · ${TEAM}`);
     expect(text(html)).toContain("1.25 h");
-    expect(text(html)).toContain("Ines Okafor · published 2 h ago");
+    expect(text(html)).toContain("2 h ago · 8 h late");
     // Published 8 h after it was due.
     expect(html).toMatch(/data-label-published-late="true"[^>]*>8 h late</);
     // Published, it has no Assign menu.
@@ -383,7 +402,7 @@ test.describe("the admin's Labels board", () => {
     const check = rowHtml(html, "job-6");
     expect(check).toContain('data-labels-check="session-6"');
     expect(check).toContain('data-labels-send-back="session-6"');
-    expect(text(check)).toContain("Check");
+    expect(text(check)).toContain("Mark checked");
     expect(text(check)).toContain("Send back");
     expect(html.match(/data-labels-check=/g)).toHaveLength(1);
     expect(html.match(/data-labels-send-back=/g)).toHaveLength(1);
@@ -448,9 +467,9 @@ test.describe("the admin's Labels board", () => {
     );
     expect(text(html)).toContain("Sent back");
     expect(text(html)).toContain("Sam Ortiz");
-    expect(text(html)).toContain("sent back 2 h ago");
+    expect(text(html)).toContain("Sent back 2 h ago");
     expect(text(html)).toContain(
-      "Note: Set 2, game 5 has two points merged into one.",
+      "Set 2, game 5 has two points merged into one.",
     );
     // An open session: it keeps its Assign menu, and has no Check.
     expect(html).toContain('data-labels-assign="session-7"');

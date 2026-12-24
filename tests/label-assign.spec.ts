@@ -211,8 +211,18 @@ test.describe("listLabellers", () => {
     expect(await listLabellers(deps(fake))).toEqual({
       ok: true,
       labellers: [
-        { id: ADMIN_ID, name: "ana", email: "ana@example.com" },
-        { id: LABELLER_ID, name: "Lena Park", email: "lena@example.com" },
+        {
+          id: ADMIN_ID,
+          name: "ana",
+          email: "ana@example.com",
+          photoUrl: null,
+        },
+        {
+          id: LABELLER_ID,
+          name: "Lena Park",
+          email: "lena@example.com",
+          photoUrl: null,
+        },
       ],
     });
     expect(fake.calls).toHaveLength(1);
