@@ -67,7 +67,6 @@ import {
 import { missingShotAt } from "@/lib/services/labels/review-target";
 import {
   AcceptKeyChip,
-  KeyCaps,
   ACCEPT_KEY,
   REFUSE_KEY,
   QUESTION_GROUND,
@@ -118,7 +117,12 @@ import {
   type LabelRowOperations,
   type RailAction,
 } from "./label-row-parts";
-import { errorKindShotId, serveOffersLet } from "./stroke-keys";
+import {
+  ERROR_KIND_CHOICES,
+  errorKindShotId,
+  nextErrorKind,
+  serveOffersLet,
+} from "./stroke-keys";
 
 /**
  * The rail's strokes: the open point's shots in a recessed well, each edited in
@@ -174,6 +178,10 @@ const ROW_BOX =
 
 /** A well row's grid. */
 const ROW_GRID = `${SHOT_TRACKS} ${ROW_BOX}`;
+
+/** A stroke before the two an error is judged on, while it is asked about. */
+const EARLIER_SHOT =
+  "[&>*:not([data-select-quiet])]:opacity-40 [&>[data-select-quiet]>*]:opacity-40 [&>*]:transition-opacity [&>[data-select-quiet]>*]:transition-opacity [&:focus-within>*:not([data-select-quiet])]:opacity-100 [&:focus-within>[data-select-quiet]>*]:opacity-100 [&:hover>*:not([data-select-quiet])]:opacity-100 [&:hover>[data-select-quiet]>*]:opacity-100";
 
 /** Adds a stroke. */
 const ADD_KEY = "A";
@@ -391,6 +399,15 @@ export function BlackShotsWell({
       .map((shot, i) => [shot.id, i + 1]),
   );
   let overDrawn = false;
+  // While the errors are being stepped through, the rally before the last two
+  // strokes steps back, like the other points: the shot before the miss is
+  // what decides it, and the ones before stay there to look up at.
+  const askedAt = edit.errorWalking
+    ? inOrder.findIndex((shot) => shot.id === edit.errorAskedShotId)
+    : -1;
+  const earlier = new Set(
+    inOrder.slice(0, Math.max(0, askedAt - 1)).map((shot) => shot.id),
+  );
   for (const [i, shot] of point.shots.entries()) {
     // A stroke the labeller added and then deleted leaves no row.
     if (isWithdrawnAdd(shot)) continue;
@@ -438,6 +455,7 @@ export function BlackShotsWell({
           edit={edit}
           playing={shot.id === playingShotId}
           pastEnd={pastEnd.has(shot.id)}
+          earlier={earlier.has(shot.id)}
           arrive={arrive()}
         />,
       );
@@ -470,9 +488,12 @@ export function BlackShotsWell({
     if (inlineAfter !== null && inlineAfter === shot.id && inline) {
       // Right under the selected stroke and its tray, with no hint or
       // suggestion row between: the note takes the row's wash, so the three
-      // read as one block. Anything between, and a wash would only band.
+      // read as one block. Anything between, and a wash would only band. A
+      // question has its own ground.
       rows.push(
-        shot.id === edit.selectedShotId && rows.length === afterRow ? (
+        inline.note &&
+          shot.id === edit.selectedShotId &&
+          rows.length === afterRow ? (
           <div
             key="review-inline"
             data-review-inline-wash=""
@@ -584,8 +605,9 @@ let pressedShotId: string | null = null;
  * point here, Add shot after, Reset, Delete) sit in a tray (`ShotTray`)
  * drawn right under the row while it is selected, where the console can
  * write, and each runs at once. On the point's last live stroke, while the point ended in an
- * error (`errorKindShotId`), the tray also carries the Forced | Unforced
- * pair, which writes the point's `error_kind` at once.
+ * error (`errorKindShotId`), the tray also carries the error toggle, which
+ * writes the point's `error_kind` at once. While the rail asks about that
+ * stroke (`errorAskedShotId`) the question stands in the tray's place.
  *
  * LIT (selected, or the stroke the film is on) washes the row; a FAULT is a
  * step quieter.
@@ -600,6 +622,7 @@ export function BlackShotRow({
   edit,
   playing = false,
   pastEnd = false,
+  earlier = false,
   arrive,
   resultMenuOpen = false,
 }: {
@@ -615,6 +638,8 @@ export function BlackShotRow({
   arrive?: number;
   /** After a double fault (`PointOverLine`): the row a step quieter. */
   pastEnd?: boolean;
+  /** Before the two strokes the rail asks forced or unforced about. */
+  earlier?: boolean;
   /**
    * The Result menu's state when the row first draws: false but for a
    * spec, which cannot reach a menu's open state any other way.
@@ -622,8 +647,8 @@ export function BlackShotRow({
   resultMenuOpen?: boolean;
   /**
    * The stroke's point, for "Split point here", its ending (nothing on a double
-   * fault is filled In) and the Forced | Unforced pair. Absent, neither the
-   * split nor the pair is offered.
+   * fault is filled In) and the error toggle. Absent, neither the split nor
+   * the toggle is offered.
    */
   point?: Pick<
     LabelPoint,
@@ -705,8 +730,9 @@ export function BlackShotRow({
   const words = fault ? "text-white/35" : "text-white/50";
   const arrival = rowArrival(arrive);
   // The tray: only under the selected row, and only where the console writes.
+  // The question takes its place while it is asked; the keys go on working.
   const trayActions =
-    selected && operations
+    selected && operations && edit.errorAskedShotId !== shot.id
       ? shotTrayActions({
           shot,
           number,
@@ -715,22 +741,20 @@ export function BlackShotRow({
           operations,
         }).filter((action) => allows(edit, TRAY_ACTION_PERMISSION[action.key]))
       : null;
-  // Forced | Unforced: on the stroke that ended the point in an error alone.
+  // Forced or unforced: on the stroke that ended the point in an error alone.
   const onPatchPoint = edit.onPatchPoint;
   const errorKind: ShotTrayErrorKind | null =
     trayActions &&
     point &&
     onPatchPoint &&
     allows(edit, "errorKind") &&
-    errorKindShotId(point) === shot.id &&
-    edit.errorAskedShotId !== shot.id
+    errorKindShotId(point) === shot.id
       ? {
           kind: point.errorKind,
-          pick: (kind) => {
-            if (kind !== point.errorKind) {
-              onPatchPoint(point.id, { error_kind: kind });
-            }
-          },
+          toggle: () =>
+            onPatchPoint(point.id, {
+              error_kind: nextErrorKind(point.errorKind),
+            }),
         }
       : null;
   return (
@@ -745,6 +769,7 @@ export function BlackShotRow({
         data-playing={playing ? "true" : undefined}
         data-fault={fault ? "" : undefined}
         data-past-end={pastEnd ? "" : undefined}
+        data-earlier={earlier ? "" : undefined}
         onPointerDown={(event?: { target: EventTarget | null }) => {
           // A press on the time cell is not a seeking press (`clickTime`).
           const quiet = (event?.target as Element | null)?.closest?.(
@@ -765,12 +790,16 @@ export function BlackShotRow({
           // Dimmed on its cells, not the row, so the arrival and the focus
           // ring keep their own opacity; lit, it reads at full strength.
           pastEnd && !lit && "*:opacity-45",
+          // As far back as the other points, and up again on reach. The time
+          // sits in a `contents` span, which takes no opacity of its own.
+          earlier && !lit && EARLIER_SHOT,
           // A let or a non-point counts for nothing, so its shots step back
           // with its row. The one in use reads in full.
           point &&
             isNonPointEnding(point.ending) &&
             !lit &&
             !pastEnd &&
+            !earlier &&
             "[&:focus-within>*]:opacity-100 [&:hover>*]:opacity-100 [&>*]:opacity-50 [&>*]:transition-opacity",
         )}
       >
@@ -1565,23 +1594,13 @@ const SHOT_TRAY_ICON = {
 } as const;
 
 /**
- * The tray's Forced | Unforced pair: the point's stored kind (null unmarked)
- * and the write a pick makes. A pick of the kind already stored writes
- * nothing.
+ * The tray's error toggle: the point's stored kind (null unmarked) and the
+ * write that moves it on.
  */
 export type ShotTrayErrorKind = {
   kind: LabelErrorKind | null;
-  pick: (kind: LabelErrorKind) => void;
+  toggle: () => void;
 };
-
-/** The pair's two buttons, in order, with their words. */
-export const ERROR_KIND_CHOICES: readonly {
-  kind: LabelErrorKind;
-  label: string;
-}[] = [
-  { kind: "forced", label: "Forced" },
-  { kind: "unforced", label: "Unforced" },
-];
 
 /** The three calls the Result menu offers every stroke; a let is a serve's. */
 export const SHOT_CALLS = ["in", "out", "net"] as const;
@@ -1594,13 +1613,13 @@ export const SHOT_CALLS = ["in", "out", "net"] as const;
  * too narrow, the labels truncate before Delete moves. A click here never
  * reaches the row or the point under it.
  *
- * On a point that ended in an error the Forced | Unforced pair follows Reset
- * shot, ahead of the spacer and Delete, with its key E as a 16px chip after
- * it. The pressed one takes the court panel's pressed wash; nothing in it is
- * a new colour. The pair never gives way: its words stay whole.
+ * On a point that ended in an error one toggle follows Reset shot, ahead of
+ * the spacer and Delete: "Error type", then Forced, then Unforced, on E. It is
+ * the quick way in while there are amber flags to fix; the question itself
+ * (`LabelErrorQuestion`) comes after them and takes the tray's place.
  *
  * Width: the words are short because each carries its key, and the fullest
- * run (a missed last stroke: Split, Add, Reset, Forced | Unforced, Delete)
+ * run (a missed last stroke: Split, Add, Reset, Unforced, Delete)
  * has to fit the rail's 640px default. Every label is `whitespace-nowrap` on
  * one unwrapping flex line, so a narrower rail truncates the first three
  * before anything wraps.
@@ -1629,7 +1648,7 @@ export function ShotTray({
       {actions.map((action) => (
         <Fragment key={action.key}>
           {action.key === "delete" && errorKind ? (
-            <ErrorKindPair number={number} errorKind={errorKind} />
+            <ErrorKindToggle number={number} errorKind={errorKind} />
           ) : null}
           {action.key === "delete" ? (
             <span
@@ -1680,11 +1699,11 @@ export function ShotTray({
           )}
         </Fragment>
       ))}
-      {/* With no Delete to sit before (a reviewer's tray), the pair goes last. */}
+      {/* With no Delete to sit before (a reviewer's tray), the toggle goes last. */}
       {errorKind && !actions.some((action) => action.key === "delete") ? (
         <>
           <span aria-hidden="true" className="min-w-0 flex-1" />
-          <ErrorKindPair number={number} errorKind={errorKind} />
+          <ErrorKindToggle number={number} errorKind={errorKind} />
         </>
       ) : null}
     </div>
@@ -1692,46 +1711,38 @@ export function ShotTray({
 }
 
 /**
- * Forced | Unforced: two tray buttons on the court panel's segmented ground,
- * the stored kind pressed, then the key E. Each says which point it marks.
+ * The error's kind as one toggle: "Error type" until it is said, then the
+ * stored kind in full ink. A click, like E, moves it on (`nextErrorKind`).
  */
-function ErrorKindPair({
+function ErrorKindToggle({
   number,
   errorKind,
 }: {
   number: number;
   errorKind: ShotTrayErrorKind;
 }) {
+  const said = ERROR_KIND_CHOICES.find(({ kind }) => kind === errorKind.kind);
   return (
-    <span
-      data-error-kind-pair=""
-      className="inline-flex shrink-0 items-center gap-1.5"
+    <BlackTextAction
+      ink={said ? "plain" : "quiet"}
+      small
+      data-error-kind={errorKind.kind ?? ""}
+      aria-keyshortcuts="E"
+      aria-label={
+        said
+          ? `Shot ${number}: ${said.label.toLowerCase()} error. Switch it`
+          : `Shot ${number}: mark the error forced`
+      }
+      onClick={(event) => {
+        event.stopPropagation();
+        errorKind.toggle();
+      }}
     >
-      <span
-        role="group"
-        aria-label={`Shot ${number}: forced or unforced error`}
-        className="inline-flex shrink-0 items-center gap-0.5 rounded-[var(--radius-button)] bg-white/[0.08] p-0.5"
-      >
-        {ERROR_KIND_CHOICES.map(({ kind, label }) => (
-          <BlackTextAction
-            key={kind}
-            ink="plain"
-            small
-            pressed={errorKind.kind === kind}
-            data-error-kind={kind}
-            aria-keyshortcuts="E"
-            aria-label={`${label} error`}
-            onClick={(event) => {
-              event.stopPropagation();
-              errorKind.pick(kind);
-            }}
-          >
-            {label}
-          </BlackTextAction>
-        ))}
+      <span className={said ? "text-white" : undefined}>
+        {said?.label ?? "Error type"}
       </span>
-      <KeyCaps keys="E" />
-    </span>
+      <AcceptKeyChip letter="E" />
+    </BlackTextAction>
   );
 }
 

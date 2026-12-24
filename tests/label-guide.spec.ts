@@ -9,9 +9,12 @@ import { shortcutGroupsFor } from "@/components/admin/labels/label-shortcuts";
 /** The guide is the labeller's: their sheet, without the admin-only keys. */
 const LABEL_SHORTCUT_GROUPS = shortcutGroupsFor("labeller");
 import {
-  CLEANING_STANDARD_SECTIONS,
+  GUIDE_CHANGE_GROUPS,
+  GUIDE_QUESTION_GROUPS,
+  GUIDE_RULES,
+  GUIDE_SECTIONS,
+  GUIDE_STEPS,
   GUIDE_VERSION,
-  HOW_TO_SECTIONS,
 } from "@/lib/labels/guide-content";
 import { createLoader } from "./fixtures/vm-modules";
 
@@ -41,27 +44,6 @@ const { LabelGuide } = createLoader().load(
 
 const markup = decode(renderToStaticMarkup(React.createElement(LabelGuide)));
 
-const HOW_TO_HEADINGS = [
-  "Video controls",
-  "The rail",
-  "Keys",
-  "Combine and split points",
-  "Game boundaries",
-  "Players at the wrong end",
-  "Set the server",
-  "Undo and redo",
-  "Publish",
-];
-
-const STANDARD = [
-  "Structure and amber flags first, then grey, then forced/unforced error marks.",
-  "Watch the whole match: a clean flag count does not mean a correct match — a hitter swap raises no flag.",
-  "Never delete a rally. If you are unsure, it is a point.",
-  "Do not adjust shot coordinates.",
-  "Leave anything you cannot resolve flagged.",
-  "Done means: no amber stops, and the score matches.",
-];
-
 /** The markup of one `<section id>`. */
 function part(id: string): string {
   const match = markup.match(
@@ -74,93 +56,119 @@ function part(id: string): string {
 const h3s = (html: string) =>
   [...html.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((m) => m[1]);
 
+const questions = GUIDE_QUESTION_GROUPS.flatMap((group) => group.items);
+const changes = GUIDE_CHANGE_GROUPS.flatMap((group) => group.rows);
+/** Every shortcut as its keys, space between: "⌘ enter". */
+const SHORTCUTS = LABEL_SHORTCUT_GROUPS.flatMap((group) =>
+  group.items.map((item) => item.keys.join(" ")),
+);
+
 test.describe("LabelGuide", () => {
-  test("prints the version", () => {
+  test("prints the day it was last changed", () => {
     expect(GUIDE_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(markup).toContain(`Guide v${GUIDE_VERSION}`);
+    expect(markup).toContain(`data-guide-version="${GUIDE_VERSION}"`);
+    expect(markup).toMatch(/Updated [A-Z][a-z]{2} \d{1,2}, \d{4}/);
   });
 
-  test("How-to has the nine headings, in order", () => {
-    expect(HOW_TO_SECTIONS.map((s) => s.heading)).toEqual(HOW_TO_HEADINGS);
-    expect(h3s(part("how-to"))).toEqual(HOW_TO_HEADINGS);
+  test("opens on the steps, and the contents list links every section", () => {
+    const ids = [...markup.matchAll(/<section id="([^"]*)"/g)].map((m) => m[1]);
+    expect(ids).toEqual(Object.values(GUIDE_SECTIONS).map((s) => s.id));
+    expect(ids[0]).toBe("steps");
+    const links = [...markup.matchAll(/href="#([^"]*)"/g)].map((m) => m[1]);
+    expect(links).toEqual(ids);
   });
 
-  test("the cleaning standard lists the six rules verbatim", () => {
-    const html = part("cleaning-standard");
-    const items = [...html.matchAll(/<li[^>]*>([^<]*)<\/li>/g)].map(
-      (m) => m[1],
+  test("the steps run from the games to Publish", () => {
+    expect(h3s(part("steps"))).toEqual([
+      "Fix the games",
+      "Clear the amber flags",
+      "Look at the grey flags",
+      "Mark the errors",
+      "Watch the whole match",
+      "Publish",
+    ]);
+    expect(part("steps")).toContain(
+      "The match is done when no amber flags are left and the score matches.",
     );
-    for (const sentence of STANDARD) expect(items).toContain(sentence);
-    expect(CLEANING_STANDARD_SECTIONS.length).toBeGreaterThan(0);
+    expect(GUIDE_STEPS.at(-1)!.body).toContain("Publish is at the top");
+    expect(markup).not.toMatch(/submit/i);
   });
 
-  test("an in-page nav links the two sections", () => {
-    expect(markup).toContain('href="#how-to"');
-    expect(markup).toContain('href="#cleaning-standard"');
+  test("the three rules, verbatim", () => {
+    expect(GUIDE_RULES).toEqual([
+      "Never delete a rally. If you’re unsure, it’s a point.",
+      "Only place a landing when the console asks, or when it’s clearly wrong.",
+      "Leave anything you can’t work out flagged.",
+    ]);
+    for (const rule of GUIDE_RULES) expect(part("rules")).toContain(rule);
   });
 
-  test("Keys is generated from LABEL_SHORTCUT_GROUPS", () => {
-    const keys = part("how-to").match(
-      /<div id="keys"[\s\S]*?(?=<div id="combine-and-split")/,
-    )![0];
-    const rendered = [...keys.matchAll(/data-guide-keys="([^"]*)"/g)].map(
-      (m) => m[1],
-    );
-    const expected = LABEL_SHORTCUT_GROUPS.flatMap((group) =>
-      group.items.map((item) => item.keys.join("")),
-    );
-    expect(rendered).toEqual(expected);
-    for (const key of ["]", "[", "'", ";", "⌘Z", "⌘⇧Z"]) {
-      expect(rendered).toContain(key);
+  test("each question is drawn, with nothing in it to press", () => {
+    const html = part("questions");
+    expect(html).not.toContain("<button");
+    for (const question of questions) {
+      expect(html).toContain(question.title);
+      expect(html).toContain(question.means);
     }
+  });
+
+  test("the questions and menu rows are the console's own words", () => {
+    // Hand-written here, so a row renamed there would leave the guide naming
+    // one that no longer exists. A number, player or score is filled in.
+    const source = [
+      "src/components/admin/labels/label-black-point-row.tsx",
+      "src/components/admin/labels/label-black-shot-row.tsx",
+      "src/components/admin/labels/label-black-mark.tsx",
+      "src/components/admin/labels/label-game-band.tsx",
+      "src/components/admin/labels/label-game-underflow.tsx",
+      "src/components/admin/labels/label-point-menu.tsx",
+      "src/components/admin/labels/label-start-score.tsx",
+      "src/lib/services/labels/marks-copy.ts",
+    ]
+      .map(read)
+      .join("\n");
+    const written = (words: string) =>
+      new RegExp(
+        words
+          .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+          .replace(/30–40|\b(Near|Far|\d)\b(?!–)(?<!–\d)/g, "\\$\\{[^`]*?\\}"),
+      );
+    for (const words of [
+      ...questions.flatMap((q) => [q.title, ...q.answers.map((a) => a.label)]),
+      ...changes.flatMap((row) => row.menu ?? []),
+    ]) {
+      expect(source, words).toMatch(written(words));
+    }
+  });
+
+  test("every key the guide names is one of the console's", () => {
+    const named = [
+      ...[...markup.matchAll(/data-guide-inline-keys="([^"]*)"/g)].map(
+        (m) => m[1],
+      ),
+      ...changes.flatMap((row) => row.keys ?? []),
+    ];
+    expect(named).toEqual(expect.arrayContaining(["]", "'", "⌘ enter", "C"]));
+    for (const keys of named) {
+      // "Hold Shift while you click" is the sheet's ⇧ click.
+      expect(SHORTCUTS).toContain(keys === "Shift" ? "⇧ click" : keys);
+    }
+  });
+
+  test("Shortcuts is generated from LABEL_SHORTCUT_GROUPS", () => {
+    const html = part("shortcuts");
+    const rendered = [...html.matchAll(/data-guide-keys="([^"]*)"/g)].map(
+      (m) => m[1],
+    );
+    expect(rendered).toEqual(SHORTCUTS.map((keys) => keys.replaceAll(" ", "")));
     // The shot kinds are an admin's keys: never in a labeller's guide.
     // (L stays: it is a labeller's let as well as an admin's lob.)
     for (const key of ["G", "P"]) {
       expect(rendered).not.toContain(key);
     }
     for (const group of LABEL_SHORTCUT_GROUPS) {
-      expect(keys).toContain(`data-guide-shortcut-group="${group.label}"`);
+      expect(html).toContain(`data-guide-shortcut-group="${group.label}"`);
     }
-  });
-
-  test("every key the prose names in brackets is that action's shortcut", () => {
-    // The prose is hand-written and the Keys table is generated, so a rebind
-    // ("Loop (L)" after Loop moved to ⇧L and L became a let) would otherwise
-    // leave the guide telling a vendor to press the wrong key.
-    const prose = HOW_TO_SECTIONS.flatMap((section) =>
-      section.blocks.flatMap((block) =>
-        block.kind === "paragraph"
-          ? [block.text]
-          : block.kind === "list"
-            ? [...block.items]
-            : [],
-      ),
-    );
-    const shortcuts = LABEL_SHORTCUT_GROUPS.flatMap((group) => group.items);
-    const named = prose.flatMap((text) =>
-      [...text.matchAll(/(\p{L}[\p{L} ]*?) \(([⇧⌘]*\p{Lu})\)/gu)].map((m) => ({
-        name: m[1].split(" ").at(-1)!,
-        key: m[2],
-        text,
-      })),
-    );
-    expect(named.map((n) => n.key)).toEqual(
-      expect.arrayContaining(["⇧L", "⇧D", "M"]),
-    );
-    for (const { key, text } of named) {
-      const shortcut = shortcuts.find((item) => item.keys.join("") === key);
-      expect(shortcut, `"${text}" names ${key}`).toBeDefined();
-    }
-    const loop = shortcuts.find((item) => /^Loop/.test(item.action))!;
-    expect(prose.join(" ")).toContain(`Loop (${loop.keys.join("")})`);
-  });
-
-  test("the last step is Publish, never Submit for review", () => {
-    const howTo = part("how-to");
-    expect(howTo).toContain("press Publish at the top of the page");
-    expect(howTo).toContain("before you publish");
-    expect(markup).not.toContain("Submit for review");
-    expect(markup).not.toContain("before you submit");
   });
 
   test("links nowhere under /admin", () => {
@@ -198,6 +206,7 @@ test.describe("/label/guide page module", () => {
   test("the content and its words import no admin-guard at all", () => {
     for (const file of [
       "src/components/label/label-guide.tsx",
+      "src/components/label/label-guide-question.tsx",
       "src/lib/labels/guide-content.ts",
     ]) {
       expect(read(file)).not.toContain("admin-guard");

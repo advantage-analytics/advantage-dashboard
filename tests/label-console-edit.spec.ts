@@ -653,20 +653,19 @@ test.describe("forced or unforced, through undo and redo", () => {
           "data-error-kind" in element.props,
       );
       return {
-        kind:
-          buttons.find((b) => b.props.pressed)?.props["data-error-kind"] ??
-          null,
-        click: (kind: string) =>
+        kind: buttons[0].props["data-error-kind"] || null,
+        click: () =>
           (
-            buttons.find((b) => b.props["data-error-kind"] === kind)!.props
-              .onClick as (e: { stopPropagation: () => void }) => void
+            buttons[0].props.onClick as (e: {
+              stopPropagation: () => void;
+            }) => void
           )({ stopPropagation: () => {} }),
       };
     };
 
     expect(pressed().kind).toBeNull();
     // The tray's click: Forced.
-    pressed().click("forced");
+    pressed().click();
     expect(pressed().kind).toBe("forced");
     // E on the same stroke: on to Unforced, through the same point write.
     save("u-point", errorKindKeyPatch(row, "u-last")!);

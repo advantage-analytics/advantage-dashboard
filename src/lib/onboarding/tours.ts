@@ -28,8 +28,14 @@ export type HintId = "workspace-switcher" | "activity-tray";
  */
 export type PromptId = "first-match-feedback";
 
+/**
+ * The label console's own two (`lib/labels/first-run.ts`): its first-login
+ * tour and its What's new dialog.
+ */
+export type LabelSeenId = "label-tour" | "label-news";
+
 /** Anything whose seen-state is a `users` column: a tour, a hint or a prompt. */
-export type SeenId = TourId | HintId | PromptId;
+export type SeenId = TourId | HintId | PromptId | LabelSeenId;
 
 /**
  * The `data-tour="<id>"` attribute values a report renders. Adding these
@@ -77,6 +83,8 @@ export const TOUR_COLUMN = {
   "workspace-switcher": "workspace_hint_done_at",
   "activity-tray": "activity_hint_done_at",
   "first-match-feedback": "first_match_feedback_done_at",
+  "label-tour": "label_tour_done_at",
+  "label-news": "label_news_seen_at",
 } as const satisfies Record<SeenId, string>;
 
 export interface TourStep {

@@ -365,7 +365,10 @@ export function markHover(mark: LabelMark, names: MarkNames): string {
       }
       return "This shot reads as out, but one more follows. Remove it, split it into a new point, or fix the landing.";
     case "last_call_overruled": {
-      const { vendorCall } = mark.params;
+      const { vendorCall, short } = mark.params;
+      if (short) {
+        return "It came down before the net, but is stored as in. Watch the bounce.";
+      }
       if (vendorCall === "in") {
         return "It landed out, but was called in. Watch the bounce.";
       }
@@ -373,6 +376,9 @@ export function markHover(mark: LabelMark, names: MarkNames): string {
     }
     case "last_ball_against_game": {
       const { call, gameWinner } = mark.params;
+      if (call === "net") {
+        return `It came down before the net. For this game to add up, ${names[gameWinner]} should win this point.`;
+      }
       return `For this game to add up, ${names[gameWinner]} should win this point. They do if the last ball was ${call}.`;
     }
     case "last_shot_untracked":

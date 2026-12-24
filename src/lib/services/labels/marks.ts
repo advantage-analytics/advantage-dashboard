@@ -351,8 +351,14 @@ export interface LabelMarkParams {
   /**
    * What the vendor called the last ball, against the seed's reading, and
    * which stroke that ball was — the answer is written to that stroke only.
+   * `short` where the vendor said out of a ball that came down before the net:
+   * the call then reads `net` (marks-state.ts `pointRowMarkList`).
    */
-  last_call_overruled: { vendorCall: "in" | "out" | "net"; eventId: number };
+  last_call_overruled: {
+    vendorCall: "in" | "out" | "net";
+    eventId: number;
+    short?: true;
+  };
   /** The vendor stroke the point ends on, whose ball was not tracked. */
   last_shot_untracked: { eventId: number };
   /**
@@ -361,7 +367,7 @@ export interface LabelMarkParams {
    */
   last_ball_against_game: {
     shotId: string;
-    call: "in" | "out";
+    call: "in" | "out" | "net";
     gameWinner: LabelSide;
   };
   let_or_fault: {

@@ -733,7 +733,7 @@ function hintActions(
         {
           label: "Fault",
           likely: mark.params.likely === "fault",
-          says: "Marks this serve out. The next serve joins this point as the second serve.",
+          says: "Marks this serve a fault. The next serve joins this point as the second serve.",
           run: answer("out"),
         },
       ];

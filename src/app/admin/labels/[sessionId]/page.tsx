@@ -1,3 +1,5 @@
+import { markTourDone } from "@/app/dashboard/onboarding-actions";
+import { getLabelFirstRun } from "@/lib/data/label-first-run-server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { IntentLink } from "@/components/dashboard/shared/intent-link";
@@ -111,10 +113,11 @@ export default async function AdminLabelSessionPage({
   params: Promise<{ sessionId: string }>;
 }) {
   const { sessionId } = await params;
-  const [result, upload] = await Promise.all([
+  const [result, upload, firstRun] = await Promise.all([
     getLabelSession(sessionId),
     // Allowed to fail: the overview says the inputs could not be read.
     getLabelUploadInfo(sessionId).catch(() => null),
+    getLabelFirstRun(),
   ]);
 
   if (!result.ok) {
@@ -140,6 +143,8 @@ export default async function AdminLabelSessionPage({
         readPlayersSwitched={readLabelPlayersSwitchedAction}
         session={session}
         initialLayoutMode="overview"
+        firstRun={firstRun}
+        onFirstRunSeen={markTourDone}
         upload={upload}
         video={video}
         marks={marks}
