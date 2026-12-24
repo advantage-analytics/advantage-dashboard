@@ -17,7 +17,7 @@ import {
 import {
   FloatMenu,
   FloatMenuItem,
-  FloatMenuLabel,
+  FloatMenuDivider,
   type FloatMenuTone,
 } from "@/components/ui/float-menu";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
@@ -28,7 +28,7 @@ import {
   isNonPointEnding,
   type LabelPoint,
 } from "@/lib/services/labels/session";
-import { leftoverIds, planGameSplit } from "@/lib/services/labels/game-shift";
+import { planGameSplit } from "@/lib/services/labels/game-shift";
 import {
   destinationServerIn,
   gameInSetOf,
@@ -93,8 +93,6 @@ export function countPointPatch(
  *   either. `countPoint` puts the ending back (`countPointPatch`).
  * - `move`: the games either side of the point; empty with no neighbouring
  *   game.
- * - `shiftOverflow`: only on a row sitting past the one that decided its game
- *   (game-shift.ts).
  * - `reset`: only on a changed point with a stored seed, and not while another
  *   live point was built from one of its vendor rallies (`sharesVendorRally`):
  *   half of a split is not `unchanged`.
@@ -136,7 +134,6 @@ export function pointMenuActions(
     tag?: string;
     run: () => void;
   }[];
-  shiftOverflow: (() => void) | null;
   /** "Start a new game here": null at a game's first point or in a tiebreak. */
   newGame: (() => void) | null;
   reset: (() => void) | null;
@@ -181,14 +178,6 @@ export function pointMenuActions(
     markNotAPoint: uncounted ? null : patch({ ending: "not_a_point" }),
     countPoint: uncounted
       ? patch(countPointPatch(point, context.ghosts ?? false))
-      : null,
-    shiftOverflow: leftoverIds(
-      context.points,
-      context.adScoring ?? true,
-      context.matchTiebreakSet ?? null,
-      context.startScore ?? null,
-    ).has(point.id)
-      ? () => operations.onShiftGameOverflow(point.id)
       : null,
     newGame:
       operations.onStartGame &&
@@ -237,9 +226,11 @@ const POINT_MENU_ACTIONS: readonly RailAction[] = [
 
 /**
  * The row's ⋯: a 22px trigger in the rail's ink, over the menu Check match has
- * (`clean-point-list.tsx`): one line a row under Point and Game, an arrow each
- * way where an action has a direction, and an amber tag for what the words
- * cannot say. Undo covers a wrong guess.
+ * (`clean-point-list.tsx`): one line a row, a rule between what is done to the
+ * point and which game it is in, an arrow each way where an action has a
+ * direction, and an amber tag for what the words cannot say. What is done to a
+ * whole game is on the game's own name (`LabelGameBand`), and a game with a
+ * point too many asks about it in its own row. Undo covers a wrong guess.
  */
 export function PointMenu({
   point,
@@ -440,14 +431,7 @@ export function PointMenuItems({
             )
           : []),
         ...(may("gameBoundary")
-          ? [
-              item("Start a new game here", Rows2, plan.newGame),
-              item(
-                "Move leftovers to next game",
-                CornerDownRight,
-                plan.shiftOverflow,
-              ),
-            ]
+          ? [item("Start a new game here", Rows2, plan.newGame)]
           : []),
       ],
     },
@@ -455,9 +439,9 @@ export function PointMenuItems({
   return groups
     .map((group) => ({ ...group, rows: group.rows.filter(Boolean) }))
     .filter((group) => group.rows.length > 0)
-    .map((group) => (
+    .map((group, i) => (
       <Fragment key={group.name}>
-        <FloatMenuLabel>{group.name}</FloatMenuLabel>
+        {i > 0 ? <FloatMenuDivider /> : null}
         {group.rows}
       </Fragment>
     ));

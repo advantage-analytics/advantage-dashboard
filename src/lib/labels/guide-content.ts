@@ -71,7 +71,9 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       p(
         "When a point is right, mark it checked with ⌘ Enter. The page title counts how many points are checked.",
       ),
-      p("Above the points, the rail keeps two flag lists:"),
+      p(
+        "Above the points, the rail counts two kinds of flag. Click a count to go to its next point:",
+      ),
       list(
         "Amber flags are the points to fix first: the ones most likely to have the wrong winner or ending. ] goes to the next amber stop and [ to the previous one. Amber stops also include the slots drawn between rows, such as a game that is already won or not finished, and a set whose score does not add up.",
         "Grey flags are points worth a look: less likely to be wrong, or data that rarely changes the score. ' goes to the next one and ; to the previous one. A grey flag goes when its point is checked.",
@@ -118,9 +120,10 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       list(
         "Split game: in the point menu, Start a new game here begins a new game at that point. The rest of its game moves with it, served by the other player.",
         "Pull points: when a game ends short, for example at 30–40, an amber slot says the game isn’t finished. Move here pulls the next game’s first points into it. When a point is more likely missing, the slot offers Add point instead.",
-        "Shift overflow: when a game is already won but still has points after it, an amber slot says so. Move to game moves those points into the next game, and on through later games when needed. The point menu has the same action: Move leftover points to the next game.",
+        "Shift overflow: when a game is already won but still has points after it, an amber slot says so. Move to game moves those points into the next game, and on through later games when needed.",
         "Move to game… in the point menu moves one point into the game before or after it.",
-        "You can also drag a game band up or down to the point where the game really starts.",
+        "Whole games: click the game's name. Its menu switches the server, combines it with the game above or below, and makes it a tiebreak or an ordinary game.",
+        "You can also drag a game band up or down to the point where the game really starts. The first game has no game before it, so it can’t be moved.",
       ),
     ],
   },

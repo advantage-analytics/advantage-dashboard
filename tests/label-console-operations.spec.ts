@@ -575,17 +575,15 @@ test.describe("mark as a let / not a point", () => {
     return { html, asked };
   }
 
-  test("the ⋯ menu is Check match's: one line a row, under Point and Game", () => {
+  test("the ⋯ menu is Check match's: one line a row, the point first and then its game", () => {
     const words = openMenu(P2).html.replace(/<[^>]+>/g, "|");
     const order = [
-      "Point",
       "Add a point",
       "Combine with point",
       "Switch players",
       "Mark as a let",
       "Not a point",
       "Delete point",
-      "Game",
       "Move to game 2",
     ].map((label) => words.indexOf(`|${label}|`));
     expect(order.every((at) => at > -1)).toBe(true);
@@ -959,44 +957,51 @@ test.describe("game bands", () => {
     expect(html).not.toContain('data-game-band="1-2"');
   });
 
-  test("the two menus: Game / Tiebreak / Match tiebreak, and both players", () => {
+  test("the game menu: the other player's serve, and what else the game could be", () => {
     const session = labelSessionFixture();
     const { gameBandModel, gameBandMenus } = bandModule();
     const asked: unknown[][] = [];
-    const menus = gameBandMenus(
-      gameBandModel(labelScores(session.points, true).games[0], session.points),
-      NAMES,
-      {
-        onSetGameType: (...args: unknown[]) => asked.push(["type", ...args]),
-        onSetGameServer: (...args: unknown[]) =>
-          asked.push(["server", ...args]),
-      },
-    );
-    expect(menus.type.map((row) => [row.label, row.chosen])).toEqual([
-      ["Game", true],
-      ["Tiebreak", false],
-      ["Match tiebreak", false],
+    const handlers = {
+      onSetGameType: (...args: unknown[]) => asked.push(["type", ...args]),
+      onSetGameServer: (...args: unknown[]) => asked.push(["server", ...args]),
+    };
+    const { games } = labelScores(session.points, true);
+    const model = gameBandModel(games[0], session.points);
+    const menus = gameBandMenus(model, NAMES, handlers);
+    const labels = (rows: BandRow[]) => rows.map((row) => row.label);
+    expect(labels(menus.server)).toEqual(["Switch server to Vargas"]);
+    expect(labels(menus.type)).toEqual([
+      "Make it a tiebreak",
+      "Make it a match tiebreak",
     ]);
-    expect(menus.type[0].description).toBe("Points to 4, deuce at 40–40");
-    expect(menus.server.map((row) => [row.label, row.chosen])).toEqual([
-      ["Lee", true],
-      ["Vargas", false],
-    ]);
-    expect(menus.server[0].description).toBeUndefined();
-    expect(menus.server[1].description).toBe(
-      "Changes the server on all 2 points and recalculates the scores after them",
-    );
-
-    // The chosen row asks for nothing; another hands the game to the console.
     menus.type[0].run();
     menus.server[0].run();
-    expect(asked).toEqual([]);
-    menus.type[1].run();
-    menus.server[1].run();
     const game = { setNumber: 1, gameNumber: 1 };
     expect(asked).toEqual([
       ["type", game, "tiebreak"],
       ["server", game, "p2"],
+    ]);
+
+    // A match tiebreak stands in place of a set: a set's first game only.
+    expect(
+      labels(
+        gameBandMenus(gameBandModel(games[1], session.points), NAMES, handlers)
+          .type,
+      ),
+    ).toEqual(["Make it a tiebreak"]);
+    // Never the type it is already; with nobody serving, one row each.
+    const odd = gameBandMenus(
+      { ...model, type: "tiebreak", server: null },
+      NAMES,
+      handlers,
+    );
+    expect(labels(odd.type)).toEqual([
+      "Make it an ordinary game",
+      "Make it a match tiebreak",
+    ]);
+    expect(labels(odd.server)).toEqual([
+      "Switch server to Lee",
+      "Switch server to Vargas",
     ]);
   });
 

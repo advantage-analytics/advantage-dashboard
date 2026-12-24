@@ -12,7 +12,6 @@ import {
   type RefObject,
 } from "react";
 import {
-  Keyboard,
   Maximize2,
   PanelRightClose,
   Minimize2,
@@ -24,11 +23,7 @@ import {
 import { reducedMotionNow } from "@/components/dashboard/matches/match-detail/film/film-motion";
 import type { FollowAffordance } from "@/components/dashboard/matches/match-detail/film/film-timeline";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import {
-  FloatMenu,
-  FloatMenuItem,
-  FloatMenuNote,
-} from "@/components/ui/float-menu";
+import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { combineNeighbour } from "@/lib/services/labels/point-combine";
 import type {
@@ -47,8 +42,6 @@ import type { LabelMarks } from "@/lib/services/labels/marks";
 import {
   SCORE_MISMATCH_ANSWERS,
   THIN_TRACKING_LABEL,
-  findGapDescription,
-  scoreMismatchDetail,
   thinTrackingDetail,
 } from "@/lib/services/labels/marks-copy";
 import { drawsGhosts, thinTracking } from "@/lib/services/labels/marks-state";
@@ -78,11 +71,8 @@ import {
   type CourtEndSwap,
 } from "@/lib/services/labels/court-end";
 import {
-  mismatchGameKey,
   enteredScore,
-  scoreMismatchSentence,
   sessionScoreMismatch,
-  scoreReasonText,
   type LabelScoreMismatch,
 } from "@/lib/services/labels/set-scores";
 import { cn } from "@/lib/utils";
@@ -90,7 +80,7 @@ import { LabelFollowPill } from "./label-follow-pill";
 import { useRowInView } from "./use-row-in-view";
 import { LabelFlagSummary } from "./label-flag-summary";
 import { acceptedHint, pointHints } from "./label-black-mark";
-import { BlackTextAction, gameSlot } from "./label-black-parts";
+import { BlackTextAction, gameSlot, KeyCaps } from "./label-black-parts";
 import {
   gameDropPoints,
   gameStartPoint,
@@ -248,7 +238,6 @@ export function LabelBlackRail({
   startScore = null,
   onSaveStartScore,
   onVideoEndsEarly,
-  onFindGap,
   onGoToPoint,
   onClearEnteredScore,
   onPullGame,
@@ -424,7 +413,6 @@ export function LabelBlackRail({
    * the source of truth the labelled points are held against.
    */
   onVideoEndsEarly?: () => void;
-  onFindGap?: (pointId: string | null) => void;
   /** Make a point current, hold the rail and bring the row up: the flag jumps. */
   onGoToPoint?: (pointId: string, list?: FlagList) => void;
   /**
@@ -1091,18 +1079,14 @@ export function LabelBlackRail({
     scrollerRef?.current?.scrollTo({ top: 0 });
   };
 
-  // The chip's "Go to game": the band (or slot) carrying the game's key,
-  // brought to the scroller's top.
-  const goToGame = (gameKey: string) => {
-    const root: ParentNode = scrollerRef?.current ?? document;
-    const target = root.querySelector<HTMLElement>(
-      `[data-game-key="${gameKey}"]`,
-    );
-    target?.scrollIntoView({
-      block: "start",
-      behavior: reducedMotionNow() ? "auto" : "smooth",
-    });
-  };
+  // The ⋯'s two occasional actions, each absent when it has nothing to do.
+  const bulkAdd = missingShots > 0 ? onAddMissingShots : undefined;
+  // Only where the stored score is the one held: a match record outranks it
+  // (`enteredScore`).
+  const clearScore =
+    editable && mismatch && finalScore !== null && !matchScore
+      ? onClearEnteredScore
+      : undefined;
 
   return (
     <TooltipProvider>
@@ -1114,66 +1098,23 @@ export function LabelBlackRail({
           data-label-rail-header=""
           className="@container flex h-[46px] shrink-0 items-center gap-[10px] pr-[10px] pl-[14px] shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_8%,transparent)]"
         >
-          {/* Full screen is for fixing the data and nothing else: what is
-              left to do (the count, the two flag lists) leads, and the
-              match's name and format stay on the page it was opened from. */}
-          {showSession ? (
-            <ChromeTooltip
-              label={`${player1Name} vs ${player2Name}`}
-              detail={`${adScoring ? "Ad scoring" : "No-ad scoring"} · ${playOnLets ? "lets: play on" : "lets replayed"}`}
-              side="bottom"
-              align="start"
-            >
-              <span
-                role="img"
-                data-label-rail-progress=""
-                data-match-format={`${adScoring ? "Ad scoring" : "No-ad scoring"} · ${playOnLets ? "Lets: play on" : "Lets replayed"}`}
-                aria-label={`${checked} of ${total} points checked. ${player1Name} vs ${player2Name}`}
-                className="mono tabular shrink-0 text-[11px] whitespace-nowrap text-white"
-              >
-                {checked}
-                <span className="text-white/35"> / {total}</span>
-              </span>
-            </ChromeTooltip>
-          ) : (
-            <span
-              data-label-rail-title=""
-              className="truncate text-[12px] font-medium text-white"
-            >
-              Points
-            </span>
-          )}
+          {/* Check match's header: what this is and what is left on the
+              left, then Undo, Redo, the ⋯ and the count. In full screen the
+              match's name and format are the count's tooltip. */}
+          <span
+            data-label-rail-title=""
+            className="shrink-0 text-[12px] font-medium text-white"
+          >
+            {!showSession ? "Points" : editable ? "Checking" : "Read only"}
+          </span>
           {marks !== null || mismatch ? (
             <LabelFlagSummary
               openMarks={scoreMarks}
               points={points}
               fromPointId={expandedPointId ?? playingPointId}
               onGoToPoint={onGoToPoint}
-              tone={tone}
               scoreStop={setScoreStop}
               extraStops={slotStops}
-              score={
-                mismatch
-                  ? (close) => (
-                      <ScoreRows
-                        mismatch={mismatch}
-                        close={close}
-                        onGoToGame={goToGame}
-                        onVideoEndsEarly={
-                          editable ? onVideoEndsEarly : undefined
-                        }
-                        onFindGap={editable ? onFindGap : undefined}
-                        onClearEnteredScore={
-                          // Only where the stored score is the one held:
-                          // a match record outranks it (`enteredScore`).
-                          editable && finalScore !== null && !matchScore
-                            ? onClearEnteredScore
-                            : undefined
-                        }
-                      />
-                    )
-                  : null
-              }
             />
           ) : null}
           {errorCount}
@@ -1185,85 +1126,11 @@ export function LabelBlackRail({
               points={points}
               fromPointId={expandedPointId ?? playingPointId}
               onGoToPoint={onGoToPoint}
-              tone={tone}
-              score={null}
-              bulk={
-                onAddMissingShots && missingShots > 0
-                  ? {
-                      label:
-                        missingShots === 1
-                          ? "Add the missing shot"
-                          : `Add all ${missingShots} missing shots`,
-                      description: "Each where its slot suggests, as one Undo",
-                      onSelect: onAddMissingShots,
-                    }
-                  : null
-              }
             />
           ) : null}
           <span className="flex-1" />
           {showSession ? (
             <LabelSaveStatus status={saveStatus} tone={tone} />
-          ) : null}
-          {canSetStart ? (
-            <FloatMenu
-              open={sessionMenuOpen}
-              onOpenChange={setSessionMenuOpen}
-              align="end"
-              width={280}
-              tone={tone}
-              label="Session"
-              trigger={
-                <button
-                  type="button"
-                  data-label-rail-session-menu=""
-                  aria-label="Session actions"
-                  aria-haspopup="menu"
-                  aria-expanded={sessionMenuOpen}
-                  className={cn(
-                    HEADER_BUTTON,
-                    "aria-expanded:bg-white/[0.08] aria-expanded:text-white",
-                  )}
-                >
-                  <MoreHorizontal
-                    className="size-3.5"
-                    strokeWidth={1.6}
-                    aria-hidden="true"
-                  />
-                </button>
-              }
-            >
-              <RailSessionMenuRows
-                close={() => setSessionMenuOpen(false)}
-                startScore={startScore}
-                gameType={firstGameType}
-                onEditStartScore={editStartScore}
-              />
-            </FloatMenu>
-          ) : null}
-          {onShowShortcuts ? (
-            <ChromeTooltip
-              label="Keyboard shortcuts"
-              shortcut="⌘/"
-              side="bottom"
-              align="end"
-            >
-              <button
-                type="button"
-                data-label-rail-shortcuts=""
-                aria-label="Keyboard shortcuts"
-                aria-keyshortcuts="Meta+/"
-                aria-haspopup="dialog"
-                onClick={onShowShortcuts}
-                className={HEADER_BUTTON}
-              >
-                <Keyboard
-                  className="size-3.5"
-                  strokeWidth={1.6}
-                  aria-hidden="true"
-                />
-              </button>
-            </ChromeTooltip>
           ) : null}
           {showSession && onUndo ? (
             <ChromeTooltip
@@ -1319,6 +1186,65 @@ export function LabelBlackRail({
                   aria-hidden="true"
                 />
               </button>
+            </ChromeTooltip>
+          ) : null}
+          {onShowShortcuts || canSetStart || bulkAdd || clearScore ? (
+            <FloatMenu
+              open={sessionMenuOpen}
+              onOpenChange={setSessionMenuOpen}
+              align="end"
+              width={250}
+              tone={tone}
+              label="More"
+              trigger={
+                <button
+                  type="button"
+                  data-label-rail-session-menu=""
+                  aria-label="More"
+                  aria-haspopup="menu"
+                  aria-expanded={sessionMenuOpen}
+                  className={cn(
+                    HEADER_BUTTON,
+                    "aria-expanded:bg-white/[0.08] aria-expanded:text-white",
+                  )}
+                >
+                  <MoreHorizontal
+                    className="size-3.5"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                </button>
+              }
+            >
+              <RailSessionMenuRows
+                close={() => setSessionMenuOpen(false)}
+                startScore={startScore}
+                gameType={firstGameType}
+                onShowShortcuts={onShowShortcuts}
+                missingShots={missingShots}
+                onAddMissingShots={bulkAdd}
+                onEditStartScore={canSetStart ? editStartScore : undefined}
+                onClearEnteredScore={clearScore}
+              />
+            </FloatMenu>
+          ) : null}
+          {showSession ? (
+            <ChromeTooltip
+              label={`${player1Name} vs ${player2Name}`}
+              detail={`${adScoring ? "Ad scoring" : "No-ad scoring"} · ${playOnLets ? "lets: play on" : "lets replayed"}`}
+              side="bottom"
+              align="end"
+            >
+              <span
+                role="img"
+                data-label-rail-progress=""
+                data-match-format={`${adScoring ? "Ad scoring" : "No-ad scoring"} · ${playOnLets ? "Lets: play on" : "Lets replayed"}`}
+                aria-label={`${checked} of ${total} points checked. ${player1Name} vs ${player2Name}`}
+                className="mono tabular shrink-0 text-[10px] whitespace-nowrap text-white/70"
+              >
+                {checked}
+                <span className="text-white/35"> / {total}</span>
+              </span>
             </ChromeTooltip>
           ) : null}
           {onCollapse ? (
@@ -1640,149 +1566,69 @@ export function LabelBlackRail({
 }
 
 /**
- * The rail header's session menu, hook-free so a spec can read it: "Video
- * starts mid-match…" opens the start-score editor above point 1, whether or
- * not the prompt is showing.
+ * The rail header's ⋯, hook-free so a spec can read it: what a match needs
+ * once, out of the way of the count and Undo. "Video starts mid-match…" opens
+ * the start-score editor above point 1, whether or not the prompt is showing.
  */
 export function RailSessionMenuRows({
   close,
   startScore,
   gameType = "game",
+  missingShots = 0,
+  onShowShortcuts,
+  onAddMissingShots,
   onEditStartScore,
+  onClearEnteredScore,
 }: {
   close: () => void;
   startScore: LabelStartScore | null;
   gameType?: LabelGameType;
-  onEditStartScore: () => void;
-}) {
-  return (
-    <FloatMenuItem
-      label="Video starts mid-match…"
-      description={
-        startScore
-          ? `Starts at ${formatStartScore(startScore, gameType)}`
-          : "Set the score before the first point on video"
-      }
-      onSelect={() => {
-        close();
-        onEditStartScore();
-      }}
-    />
-  );
-}
-
-/**
- * The score that doesn't add up, as rows in the flag list: with the answers,
- * `ScoreChipMenu`'s rows; without, "Go to game N" when a game is named, else
- * the sentence alone. They write only `label_sessions` (`final_score`,
- * `video_ends_early`), never `matches`.
- */
-export function ScoreRows({
-  mismatch,
-  close,
-  onGoToGame,
-  onVideoEndsEarly,
-  onFindGap,
-  onClearEnteredScore,
-}: {
-  mismatch: LabelScoreMismatch;
-  close: () => void;
-  onGoToGame: (gameKey: string) => void;
-  onVideoEndsEarly?: () => void;
-  onFindGap?: (pointId: string | null) => void;
+  missingShots?: number;
+  onShowShortcuts?: () => void;
+  onAddMissingShots?: () => void;
+  onEditStartScore?: () => void;
   onClearEnteredScore?: () => void;
 }) {
-  const { setNumber, labelled, entered } = mismatch;
-  const detail = scoreMismatchDetail(setNumber, labelled, entered);
-  if (onVideoEndsEarly && onFindGap) {
-    return (
-      <ScoreChipMenu
-        mismatch={mismatch}
-        close={close}
-        onGoToGame={onGoToGame}
-        onVideoEndsEarly={onVideoEndsEarly}
-        onFindGap={onFindGap}
-        onClearEnteredScore={onClearEnteredScore}
-      />
-    );
-  }
-  const game = mismatchGameKey(mismatch);
-  const gameInSet = mismatch.reasons[0]?.gameInSet ?? null;
-  if (game !== null && gameInSet !== null) {
-    return (
+  const row = (
+    label: string,
+    run: (() => void) | undefined,
+    description?: string,
+    keys?: string,
+  ) =>
+    run ? (
       <FloatMenuItem
-        label={`Go to game ${gameInSet}`}
-        description={scoreMismatchSentence(mismatch)}
+        key={label}
+        label={label}
+        description={description}
+        trailing={keys ? <KeyCaps keys={keys} /> : undefined}
         onSelect={() => {
           close();
-          onGoToGame(game);
+          run();
         }}
       />
-    );
-  }
-  return <FloatMenuNote>{detail}</FloatMenuNote>;
-}
-
-/**
- * The chip's menu rows, hook-free so a spec can read them: "Go to game N"
- * when a game is named, the two answers, and "Use the match score again"
- * when given. Each row closes the menu, then asks.
- */
-export function ScoreChipMenu({
-  mismatch,
-  close,
-  onGoToGame,
-  onVideoEndsEarly,
-  onFindGap,
-  onClearEnteredScore,
-}: {
-  mismatch: LabelScoreMismatch;
-  close: () => void;
-  onGoToGame: (gameKey: string) => void;
-  onVideoEndsEarly: () => void;
-  onFindGap: (pointId: string | null) => void;
-  onClearEnteredScore?: () => void;
-}) {
-  const { setNumber, firstPointId } = mismatch;
-  const [reason] = mismatch.reasons;
+    ) : null;
   return (
     <>
-      {reason ? (
-        <FloatMenuItem
-          label={`Go to game ${reason.gameInSet}`}
-          description={scoreReasonText(reason)}
-          onSelect={() => {
-            close();
-            onGoToGame(gameKey(reason));
-          }}
-        />
-      ) : null}
-      <FloatMenuItem
-        label={SCORE_MISMATCH_ANSWERS.endsEarly.label}
-        description={SCORE_MISMATCH_ANSWERS.endsEarly.description}
-        onSelect={() => {
-          close();
-          onVideoEndsEarly();
-        }}
-      />
-      <FloatMenuItem
-        label={SCORE_MISMATCH_ANSWERS.findGap.label}
-        description={findGapDescription(setNumber, firstPointId !== null)}
-        onSelect={() => {
-          close();
-          onFindGap(firstPointId);
-        }}
-      />
-      {onClearEnteredScore ? (
-        <FloatMenuItem
-          label="Use the match score again"
-          description="Forget the stored score; the match record's is held against these points."
-          onSelect={() => {
-            close();
-            onClearEnteredScore();
-          }}
-        />
-      ) : null}
+      {row("Keyboard shortcuts", onShowShortcuts, undefined, "⌘/")}
+      {row(
+        missingShots === 1
+          ? "Add the missing shot"
+          : `Add all ${missingShots} missing shots`,
+        onAddMissingShots,
+        "One Undo takes it back",
+      )}
+      {row(
+        "Video starts mid-match…",
+        onEditStartScore,
+        startScore
+          ? `Starts at ${formatStartScore(startScore, gameType)}`
+          : "Sets the score at the first point",
+      )}
+      {row(
+        "Use the match score again",
+        onClearEnteredScore,
+        "Forgets the score stored here",
+      )}
     </>
   );
 }

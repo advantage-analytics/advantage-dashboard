@@ -1313,41 +1313,8 @@ test.describe("the slot on the black rail", () => {
 // ── The light menu ─────────────────────────────────────────────────────────
 
 test.describe("the ⋯ menu", () => {
-  test("offers the move only on a leftover point, from that point", () => {
-    const { pointMenuActions } = createLoader().load(MENU) as {
-      pointMenuActions: (
-        point: LabelPoint,
-        context: unknown,
-        operations: unknown,
-      ) => { shiftOverflow: (() => void) | null };
-    };
-    const calls: unknown[][] = [];
-    const operations = {
-      onShiftGameOverflow: (...args: unknown[]) => calls.push(args),
-      onInsertPoint: () => {},
-      onMovePoint: () => {},
-      onAskResetPoint: () => {},
-      onAskDeletePoint: () => {},
-    };
-    const points = usersCase();
-    const context = { points, names: NAMES, adScoring: true };
-    expect(
-      pointMenuActions(points[5], context, operations).shiftOverflow,
-    ).toBeNull();
-    expect(
-      pointMenuActions(points[8], context, operations).shiftOverflow,
-    ).toBeNull();
-    for (const leftover of [points[6], points[7]]) {
-      const actions = pointMenuActions(leftover, context, operations);
-      expect(actions.shiftOverflow).not.toBeNull();
-      actions.shiftOverflow?.();
-    }
-    expect(calls).toEqual([[UUID(7)], [UUID(8)]]);
-    // Without a scoring in the context, ad scoring is assumed.
-    expect(
-      pointMenuActions(points[6], { points, names: NAMES }, operations)
-        .shiftOverflow,
-    ).not.toBeNull();
+  test("leaves the leftovers to the row that asks about them", () => {
+    expect(readFileSync(MENU, "utf8")).not.toMatch(/leftover/i);
   });
 });
 

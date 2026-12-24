@@ -3577,7 +3577,6 @@ export function LabelConsole({
       setGestureSteps(Math.max(1, await fixTiebreakServe(game))),
     switchPlayersByEnd,
     setGameType,
-    findGap,
     goToFlag: (pointId: string, list: FlagList = "score") => {
       lastFlagPointId.current = pointId;
       flagWalk.current = list;
@@ -5217,7 +5216,6 @@ export function LabelConsole({
       startScore={startScore}
       onSaveStartScore={operable ? railHandlers.saveStartScore : undefined}
       onVideoEndsEarly={operable ? railHandlers.videoEndsEarly : undefined}
-      onFindGap={operable ? railHandlers.findGap : undefined}
       onGoToPoint={railHandlers.goToFlag}
       errorCount={
         errorsShown ? (

@@ -157,7 +157,7 @@ test.describe("the shortcut sheet", () => {
     expect(key("k", { metaKey: true })).toBe(false);
   });
 
-  test("the dialog draws Kbd chips at ConfirmDialog's geometry, and the rail button opens it in full screen", () => {
+  test("the dialog draws Kbd chips at ConfirmDialog's geometry, and the rail's ⋯ opens it in full screen", () => {
     expect(DIALOG).toContain("<KeyChips keys={shortcut.keys} />");
     expect(DIALOG).toContain('width: "840px"');
     // Shorter than the sheet (a 900px laptop), the list scrolls inside the
@@ -166,9 +166,10 @@ test.describe("the shortcut sheet", () => {
     expect(DIALOG).toMatch(/"flex flex-col gap-0 overflow-hidden/);
     expect(DIALOG).toMatch(/"min-h-0 flex-1 overflow-y-auto"/);
     expect(DIALOG).toContain("Keyboard shortcuts");
-    // An icon button: a label, a dark tooltip naming the key.
-    expect(RAIL).toContain('aria-label="Keyboard shortcuts"');
-    expect(RAIL).toMatch(/label="Keyboard shortcuts"\s+shortcut="⌘\/"/);
+    // The first row of the header's ⋯, with its key.
+    expect(RAIL).toContain(
+      'row("Keyboard shortcuts", onShowShortcuts, undefined, "⌘/")',
+    );
     expect(CONSOLE).toContain(
       "onShowShortcuts={fullScreen ? () => setShortcutsOpen(true) : undefined}",
     );

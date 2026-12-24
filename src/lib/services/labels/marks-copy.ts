@@ -304,43 +304,18 @@ export function thinTrackingDetail(missing: number, serves: number): string {
 
 // ── The score chip ──────────────────────────────────────────────────────────
 
-/** The chip's name: what is wrong. */
-export const SCORE_MISMATCH_LABEL = "Score doesn’t add up";
-
-/** The chip's hover sentence. */
-export function scoreMismatchDetail(
-  setNumber: number,
-  labelled: string,
-  entered: string,
-): string {
-  return `These points make ${labelled} in set ${setNumber}. The score entered was ${entered}. Stats are estimates until one of them is fixed.`;
-}
-
 /**
- * The two answers, each with what choosing it does. Neither rewrites the
- * entered score: "Fix the entered score" (store what the points say) was
- * removed on 2026-10-10 after it overwrote a correct 6–4 6–4 with a mislabelled
- * 5–5 6–4 and hid the chip that could have undone it.
+ * The answer a set that does not add up takes in its own row. Nothing here
+ * rewrites the entered score: "Fix the entered score" (store what the points
+ * say) was removed on 2026-10-10 after it overwrote a correct 6–4 6–4 with a
+ * mislabelled 5–5 6–4 and hid the chip that could have undone it.
  */
 export const SCORE_MISMATCH_ANSWERS = {
   endsEarly: {
     label: "Video ends early",
     description: "The points stop before the match did; the score stands.",
   },
-  findGap: {
-    label: "Find the gap",
-  },
 } as const;
-
-/** "Find the gap"'s second line: where it goes. */
-export function findGapDescription(
-  setNumber: number,
-  reachesSet: boolean,
-): string {
-  return reachesSet
-    ? `Goes to the first point of set ${setNumber}. The entered score is a set total, so the gap can’t be placed at a game.`
-    : `The points never reach set ${setNumber}: goes to the last point labelled.`;
-}
 
 /**
  * The hover line for the mark's code, with the players' names. Five lines have

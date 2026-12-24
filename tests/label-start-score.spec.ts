@@ -236,7 +236,7 @@ test.describe("the prompt above point 1", () => {
 // ── The header menu ────────────────────────────────────────────────────────
 
 test.describe("the rail header's session menu", () => {
-  test("drawn on an editable rail, prompt or none; not read-only", () => {
+  test("drawn on an editable rail, prompt or none; read-only it keeps the shortcuts", () => {
     expect(black(labelSessionFixture())).toContain(
       "data-label-rail-session-menu",
     );
@@ -246,35 +246,49 @@ test.describe("the rail header's session menu", () => {
       matchScore: { player1: [0], player2: [0] },
     };
     const menu = tag(black(agrees), "data-label-rail-session-menu");
-    expect(menu).toContain('aria-label="Session actions"');
+    expect(menu).toContain('aria-label="More"');
     expect(menu).toContain('aria-haspopup="menu"');
-    expect(black(labelSessionFixture(), null)).not.toContain(
+    expect(black(labelSessionFixture(), null)).toContain(
       "data-label-rail-session-menu",
     );
   });
 
   test("“Video starts mid-match…” closes the menu and opens the editor", () => {
     const { RailSessionMenuRows } = createLoader().load(RAIL) as {
-      RailSessionMenuRows: (props: Props) => React.ReactElement<Props>;
+      RailSessionMenuRows: (
+        props: Props,
+      ) => React.ReactElement<{ children: React.ReactElement<Props>[] }>;
     };
+    const rows = (props: Props) =>
+      RailSessionMenuRows(props).props.children.filter(Boolean);
     const order: string[] = [];
-    const row = RailSessionMenuRows({
+    const [row, ...others] = rows({
       close: () => order.push("close"),
       startScore: null,
       onEditStartScore: () => order.push("edit"),
     });
+    // What has nothing to do is not listed.
+    expect(others).toEqual([]);
     expect(row.props.label).toBe("Video starts mid-match…");
-    expect(row.props.description).toBe(
-      "Set the score before the first point on video",
-    );
+    expect(row.props.description).toBe("Sets the score at the first point");
     (row.props.onSelect as () => void)();
     expect(order).toEqual(["close", "edit"]);
-    const saved = RailSessionMenuRows({
+    const all = rows({
       close: () => {},
       startScore: START,
+      missingShots: 3,
+      onShowShortcuts: () => {},
+      onAddMissingShots: () => {},
       onEditStartScore: () => {},
+      onClearEnteredScore: () => {},
     });
-    expect(saved.props.description).toBe("Starts at 2–0 · 15–0");
+    expect(all.map((r) => r.props.label)).toEqual([
+      "Keyboard shortcuts",
+      "Add all 3 missing shots",
+      "Video starts mid-match…",
+      "Use the match score again",
+    ]);
+    expect(all[2].props.description).toBe("Starts at 2–0 · 15–0");
   });
 });
 

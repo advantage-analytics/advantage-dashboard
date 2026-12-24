@@ -555,15 +555,15 @@ test.describe("the black game band", () => {
     );
   }
 
-  test("the game, the set's score before it and who serves, with both menus", () => {
+  test("the game, the set's score before it and who serves, with one menu on the name", () => {
     const html = renderBand(true);
     expect(tag(html, "data-game-band")).toContain('data-game-band="1-1"');
     expect(text(html)).toBe("Set 1 · Game 1 0–0 · Lee serves");
 
-    const type = tag(html, 'data-game-menu="type"');
-    expect(type).toContain('aria-label="Game type: Game 1"');
-    const server = tag(html, 'data-game-menu="server"');
-    expect(server).toContain('aria-label="Server: Lee"');
+    expect(html.match(/data-game-menu/g)).toHaveLength(1);
+    expect(tag(html, "data-game-menu")).toContain(
+      'aria-label="Set 1 · Game 1 actions"',
+    );
 
     // The second game is Vargas's serve; the first stopped at 15–15, and Lee
     // won its last point, so the running count gives it to Lee.

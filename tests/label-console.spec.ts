@@ -830,12 +830,13 @@ test.describe("the two layouts", () => {
       });
       const rail = railOf(html);
       const header = railHeader(html);
-      // The progress leads; the match is its name for a reader, not a title.
+      // The match is the count's name for a reader, not a title.
       expect(text(header)).toMatch(/\d+ \/ \d+/);
       expect(header).toMatch(
         /aria-label="\d+ of \d+ points checked\. Jordan Lee vs Elena Vargas"/,
       );
-      expect(header).not.toContain("data-label-rail-title");
+      // No way to save here, so it says so where it would say Checking.
+      expect(text(header)).toContain("Read only");
       expect(header).toContain("data-save-status");
       expect(count(html, /data-save-status=/g)).toBe(1);
       expect(header).toContain('aria-label="Exit full screen"');
@@ -1002,7 +1003,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(consoleSource).not.toContain("<ReviewInlineBlock");
   });
 
-  test("`]` and the header's flag rows are the only jumps that arm", () => {
+  test("`]` and the header's flag counts are the only jumps that arm", () => {
     expect(consoleSource).toMatch(
       /stepToFlag\.current\(key === "\]" \? 1 : -1, "score"\)/,
     );
@@ -1013,10 +1014,7 @@ test.describe("a flag jump lands on the point's review step", () => {
       /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true, list \}\);/,
     );
     expect(consoleSource).toContain("onGoToPoint={railHandlers.goToFlag}");
-    // "Find the gap", the overview's open-on-point and a clicked row do not.
-    expect(consoleSource).toContain(
-      "onFindGap={operable ? railHandlers.findGap : undefined}",
-    );
+    // The overview's open-on-point and a clicked row do not.
     expect(consoleSource).toMatch(
       /jumpAfterOpen\.current = \(pointId\) => \{[\s\S]{0,160}findGap\(pointId\);/,
     );

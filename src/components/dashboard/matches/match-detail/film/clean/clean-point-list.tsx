@@ -60,6 +60,7 @@ import {
   STROKE_OPTIONS,
   type SideHands,
   type SideNames,
+  shortName,
 } from "@/components/admin/labels/label-format";
 import {
   MenuPairRow,
@@ -1525,10 +1526,6 @@ function MenuGroups({
 }
 
 const SIDES = ["p1", "p2"] as const satisfies readonly LabelSide[];
-
-/** Cut at 14 letters: a menu's row is one line, 236px wide. */
-const shortName = (name: string) =>
-  name.length > 14 ? `${name.slice(0, 13)}…` : name;
 
 /** One row of these menus: its glyph, its words, and a check where it is so. */
 function MenuItem({
