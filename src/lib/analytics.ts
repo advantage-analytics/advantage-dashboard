@@ -117,6 +117,15 @@ export interface AnalyticsEvents {
   // sees. `match_id` only when the address held a UUID, so nothing typed into
   // it is sent. Never whose match it was: the browser does not know.
   match_not_found: { match_id: string | null };
+  // A match the viewer deleted, once the delete route answered ok, so it can be
+  // tied to a later `match_not_found` for the same id. `source` is where the
+  // dialog was opened: "match_detail" on that match's own page, "list" on any
+  // other (the matches list, or the schedule drawer while it is built). No
+  // label, score or name: the id alone, and only when it is a UUID.
+  match_deleted: {
+    match_id: string | null;
+    source: "match_detail" | "list";
+  };
   stat_clicked: { match_id: string; stat_name: string; section: string };
   key_moment_clicked: {
     match_id: string;
