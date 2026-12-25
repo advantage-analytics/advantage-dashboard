@@ -118,18 +118,16 @@ test.describe("a point", () => {
     await expectFieldAtFoot(page);
   });
 
-  test("Enter sends at once, Shift+Enter breaks the line, Send comes with words", async ({
+  test("Enter sends at once, Shift+Enter breaks the line, with no Send button", async ({
     page,
   }) => {
     await open(page);
-    await expect(send(page)).toHaveCount(0);
     await field(page).fill("Shoulders turned");
-    await expect(send(page)).toBeVisible();
+    await expect(send(page)).toHaveCount(0);
     await field(page).press("Shift+Enter");
     await field(page).pressSequentially("early.");
     await field(page).press("Enter");
     await expect(field(page)).toHaveValue("");
-    await expect(send(page)).toHaveCount(0);
     await expect(field(page)).toBeFocused();
     expect(await page.evaluate(() => window.__notesSent)).toEqual([
       "Shoulders turned\nearly.",

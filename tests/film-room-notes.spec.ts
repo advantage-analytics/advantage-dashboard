@@ -214,7 +214,7 @@ test.describe("in the browser", () => {
 
     await field(page).fill("Watch the return.");
     const line = await size();
-    expect(line.width).toBeGreaterThan(empty.width + 30);
+    expect(line.width).toBeGreaterThan(empty.width + 10);
     expect(Math.abs(line.height - empty.height)).toBeLessThan(1);
     await field(page).fill("Watch where the return lands. ".repeat(4));
     const tall = await size();
@@ -223,7 +223,8 @@ test.describe("in the browser", () => {
 
     // Sent, it is an empty bubble again, ready for the next.
     await field(page).fill("Seen it.");
-    await room(page).getByRole("button", { name: "Send" }).click();
+    await expect(draft.getByRole("button")).toHaveCount(0);
+    await field(page).press("Enter");
     expect(await page.evaluate(() => window.__notesSent)).toEqual([
       "p1: Seen it.",
     ]);

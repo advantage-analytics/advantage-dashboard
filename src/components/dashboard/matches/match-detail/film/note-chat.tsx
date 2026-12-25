@@ -17,7 +17,6 @@ import {
   noteAgeShort,
   normalizeNoteBody,
 } from "@/lib/data/point-notes-logic";
-import { advButton } from "@/lib/ui/adv-button";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 import { cn } from "@/lib/utils";
 import {
@@ -78,7 +77,6 @@ export const NOTE_CHAT_COPY = {
   retry: "Try again",
   loadFailed: "Notes didn’t load.",
   sent: "Sent",
-  send: "Send",
   options: "Note options",
   delete: "Delete note",
   earlier: (n: number) => `${n} earlier ${n === 1 ? "note" : "notes"}`,
@@ -575,16 +573,15 @@ export interface NoteFieldProps {
 }
 
 /**
- * One line that grows with the words. Send is there only once there is
- * something to send, and the field empties as it goes: the note itself is
+ * One line that grows with the words. Enter sends, with no button beside it
+ * (Cj 2026-12-25), and the field empties as it goes: the note itself is
  * already in the chat.
  */
 export function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
   const [draft, setDraft] = useState("");
   const ref = useGrow(draft, 5);
-  const ready = normalizeNoteBody(draft) !== null;
   const send = () => {
-    if (!ready) return;
+    if (normalizeNoteBody(draft) === null) return;
     onSend(draft);
     setDraft("");
     ref.current?.focus();
@@ -597,7 +594,7 @@ export function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
         send();
       }}
       className={cn(
-        "flex min-h-10 shrink-0 items-end gap-2 rounded-[var(--radius-element)] border pr-[5px] pl-3 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]",
+        "flex min-h-10 shrink-0 items-end rounded-[var(--radius-element)] border px-3 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]",
         "mt-3 border-[var(--border-field)] bg-[var(--surface-card)]",
       )}
     >
@@ -611,6 +608,8 @@ export function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
         maxLength={maxLength}
         placeholder={placeholder}
         aria-label={placeholder.replace(/…$/, "")}
+        // The return key on a touch keyboard reads "send".
+        enterKeyHint="send"
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           // Space and the arrows drive the player everywhere else; in here
@@ -629,17 +628,6 @@ export function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
           "text-[var(--ink-900)] placeholder:text-[var(--ink-500)]",
         )}
       />
-      {ready && (
-        <button
-          type="submit"
-          className={cn(
-            advButton("primary", "sm"),
-            "note-word-in mb-[5px] h-7",
-          )}
-        >
-          {NOTE_CHAT_COPY.send}
-        </button>
-      )}
     </form>
   );
 }

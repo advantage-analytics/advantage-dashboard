@@ -4166,13 +4166,9 @@ test("the card reads the point in one line, with the note field at its foot", as
   await expect(card.locator("[data-notes-list]")).toHaveCount(0);
   const field = card.getByRole("textbox", { name: "Add a note" });
   await expect(field).toBeVisible();
-  // Send is there only once there is something to send.
-  const send = card.getByRole("button", { name: "Send" });
-  await expect(send).toHaveCount(0);
-  await field.fill("   ");
-  await expect(send).toHaveCount(0);
+  // Enter sends: no button comes with the words.
   await field.fill("Split-step earlier");
-  await expect(send).toBeVisible();
+  await expect(card.getByRole("button", { name: "Send" })).toHaveCount(0);
   await expect(
     card.getByRole("button", { name: "Copy link to this point" }),
   ).toBeVisible();
