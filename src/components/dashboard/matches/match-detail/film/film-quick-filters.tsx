@@ -18,6 +18,7 @@ import {
   FloatMenuItem,
   FloatMenuNote,
 } from "@/components/ui/float-menu";
+import { Kbd, KeyLegend } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 import {
@@ -218,7 +219,9 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
             />
           </>
         ) : null}
-        <FloatMenuNote>← → step through these points only.</FloatMenuNote>
+        <FloatMenuNote>
+          <StepKeys /> step through these points only.
+        </FloatMenuNote>
       </FloatMenu>
     );
   }
@@ -282,7 +285,30 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
           />
         </>
       ) : null}
-      <FilmDarkMenuNote>← → step through these points only.</FilmDarkMenuNote>
+      <FilmDarkMenuNote>
+        <StepKeys dark /> step through these points only.
+      </FilmDarkMenuNote>
     </FilmDarkMenu>
   );
 });
+
+/** The two arrow keys as our keycaps, sized to sit in the menu's note. */
+function StepKeys({ dark = false }: { dark?: boolean }) {
+  return (
+    <span className="mr-0.5 inline-flex gap-1 align-[-2px]">
+      {["←", "→"].map((key) => (
+        <Kbd
+          key={key}
+          size="sm"
+          className={cn(
+            "px-0",
+            dark &&
+              "border-white/[0.12] bg-white/[0.08] text-white/80 shadow-none",
+          )}
+        >
+          <KeyLegend className="size-2.5">{key}</KeyLegend>
+        </Kbd>
+      ))}
+    </span>
+  );
+}
