@@ -1,3 +1,5 @@
+import { pointsWord } from "@/lib/data/match-playlists-logic";
+import { withPlaylistShare } from "@/lib/data/match-share-format";
 import { emailOrigin } from "@/lib/site-url";
 import { formatMatchDayLong } from "@/lib/data/match-day";
 import {
@@ -44,7 +46,7 @@ export function playlistSharedEmail(input: PlaylistSharedInput): EmailMessage {
   } = input;
   const who = sharerName ?? "Your coach";
   const many = playlistNames.length > 1;
-  const count = `${pointCount} ${pointCount === 1 ? "point" : "points"}`;
+  const count = pointsWord(pointCount);
   const day = matchDate ? ` on ${formatMatchDayLong(matchDate)}` : "";
   const match = `your match against ${opponentName}`;
   const names = new Intl.ListFormat("en-US").format([...playlistNames]);
@@ -67,7 +69,10 @@ export function playlistSharedEmail(input: PlaylistSharedInput): EmailMessage {
         ],
     cta: {
       label: many ? "Watch the playlists" : "Watch the playlist",
-      url: `${emailOrigin()}/dashboard/matches/${matchId}?tab=film&pl=${playlistId}`,
+      url: withPlaylistShare(
+        `${emailOrigin()}/dashboard/matches/${matchId}`,
+        playlistId,
+      ),
     },
     note: preferenceNote("Email me when a coach shares a playlist"),
   };

@@ -151,13 +151,12 @@ seedPlaylistPeople({
 });
 window.__peopleFail = params.get("peopleFail") === "1";
 
-// `?from=personal`: the team's match opened from the viewer's own workspace.
-const fromPersonal = params.get("from") === "personal";
+// `?from=`: the team's match opened from the viewer's "personal" workspace, or
+// from "team-2", where they are the coach.
+const from = params.get("from");
 const WORKSPACE = {
   active: { id: "team-1", kind: "team", name: "Test team", mark: "TT" },
-  available: fromPersonal
-    ? [{ id: "team-1", kind: "team", role } as Workspace]
-    : [],
+  available: from ? [{ id: "team-1", kind: "team", role } as Workspace] : [],
   viewer: {
     id: viewerId,
     name: role === "player" ? "Jordan Avery" : "Gia Revelli",
@@ -384,8 +383,10 @@ createRoot(document.getElementById("root")!).render(
               statsPublished={false}
               hasPlayableVideo
               savedViews={[]}
-              workspaceRole={fromPersonal ? "owner" : role}
-              workspaceKind={fromPersonal ? "personal" : "team"}
+              workspaceRole={
+                from === "personal" ? "owner" : from ? "coach" : role
+              }
+              workspaceKind={from === "personal" ? "personal" : "team"}
               workspaceName="Test team"
               bandSettings={DEFAULT_BANDS}
               canEditBands={role !== "player"}

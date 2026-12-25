@@ -10,7 +10,6 @@ import {
 import { ChevronDown, ChevronUp, MoreHorizontal, Trash2 } from "lucide-react";
 
 import type { NoteDelivery } from "@/lib/data/note-outbox";
-import { SENT_FOR_MS } from "@/lib/data/note-outbox";
 import type { NoteReader } from "@/lib/data/playlist-notes";
 import type { NoteAuthor } from "@/lib/data/point-notes";
 import {

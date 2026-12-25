@@ -522,7 +522,7 @@ test.describe("All points' cover", () => {
   });
 });
 
-test("a team's match opened from a personal workspace: the role on the team decides", async ({
+test("a team's match opened from another workspace: the role on its team decides", async ({
   page,
 }) => {
   await open(page, "?from=personal&role=player&pl=pl-noted&opened=1");
@@ -530,4 +530,8 @@ test("a team's match opened from a personal workspace: the role on the team deci
   await expect(idea(page).getByRole("button")).toHaveCount(0);
   await open(page, "?from=personal&pl=pl-noted&opened=1");
   await expect(action(page, "Edit the main idea")).toBeVisible();
+  // Staff of the team they are in, a player on the match's.
+  await open(page, "?from=team-2&role=player&pl=pl-noted&opened=1");
+  await expect(idea(page)).toContainText(NOTE_TEXT);
+  await expect(idea(page).getByRole("button")).toHaveCount(0);
 });

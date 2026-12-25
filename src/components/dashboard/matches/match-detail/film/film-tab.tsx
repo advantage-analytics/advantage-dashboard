@@ -1203,20 +1203,32 @@ export function FilmRoom({
           ? "asked"
           : "open",
   });
-  const forActive = activePointId ? pointNotes.forPoint(activePointId) : null;
+  const {
+    status: noteStatus,
+    authors: noteAuthors,
+    viewerId: noteViewerId,
+    forPoint,
+    send: sendPointNote,
+    resend: resendNote,
+    remove: removeNote,
+    retry: retryNotes,
+  } = pointNotes;
+  const activeNotes = useMemo(
+    () => (activePointId ? forPoint(activePointId) : null),
+    [forPoint, activePointId],
+  );
   // A share link's staff notes, grouped once and read only
   // (`sharedNotesThread`).
   const linkNotes = useMemo(
     () => (sharedNotes ? sharedNotesByPoint(sharedNotes) : null),
     [sharedNotes],
   );
-  // Its own memo: the viewer's notes below change every render, and a
-  // link's thread must not, or the point card re-renders on every tick.
+  // Its own memo: a link's thread changes only with its point, not with the
+  // viewer's own notes below.
   const linkThread = useMemo(
     () => (linkNotes ? sharedNotesThread(linkNotes, activePointId) : undefined),
     [linkNotes, activePointId],
   );
-  const { send: sendPointNote, resend: resendNote } = pointNotes;
   // Who has seen what the viewer wrote: asked for once, after the notes.
   const coverChat = usePlaylistNotes();
   const loadReaders = coverChat?.loadReaders;
@@ -1224,7 +1236,7 @@ export function FilmRoom({
   const coverPeople = coverChat?.people;
   const coverRoles = coverChat?.roles;
   const clearPointReaders = coverChat?.clearPointReaders;
-  const notesLoaded = annotate && pointNotes.status === "ready";
+  const notesLoaded = annotate && noteStatus === "ready";
   useEffect(() => {
     if (notesLoaded) loadReaders?.();
   }, [notesLoaded, loadReaders]);
@@ -1238,26 +1250,31 @@ export function FilmRoom({
   );
   const cardNotes = useMemo<NotesThread | undefined>(() => {
     if (linkNotes) return linkThread;
-    if (!annotate || !activePointId || !forActive) return undefined;
+    if (!annotate || !activePointId || !activeNotes) return undefined;
     return {
-      status: pointNotes.status,
-      notes: forActive.notes,
-      authors: pointNotes.authors,
-      viewerId: pointNotes.viewerId,
+      status: noteStatus,
+      notes: activeNotes,
+      authors: noteAuthors,
+      viewerId: noteViewerId,
       onSend: (body) => sendNote(activePointId, body),
-      onResend: (note) => pointNotes.resend(note.id),
-      onDelete: (note) => void pointNotes.remove(note.id),
+      onResend: (note) => resendNote(note.id),
+      onDelete: (note) => void removeNote(note.id),
       deletesAny,
       readers: pointReaders?.get(activePointId),
-      onRetry: pointNotes.retry,
+      onRetry: retryNotes,
     };
   }, [
     linkNotes,
     linkThread,
     annotate,
     activePointId,
-    forActive,
-    pointNotes,
+    activeNotes,
+    noteStatus,
+    noteAuthors,
+    noteViewerId,
+    resendNote,
+    removeNote,
+    retryNotes,
     sendNote,
     deletesAny,
     pointReaders,

@@ -1,3 +1,5 @@
+import { pointsWord } from "@/lib/data/match-playlists-logic";
+import { withPlaylistShare } from "@/lib/data/match-share-format";
 import { shortName } from "@/lib/data/match-utils";
 import type {
   MatchNews,
@@ -76,12 +78,12 @@ export function newsRows(
     .map((p) => ({
       key: `playlist-${p.id}`,
       kind: "playlist",
-      href: `/dashboard/matches/${p.matchId}?tab=film&pl=${p.id}`,
+      href: withPlaylistShare(`/dashboard/matches/${p.matchId}`, p.id),
       actor: p.actor,
       actorName: p.actor.name ?? NAMELESS,
       verb: "shared",
       object: p.name,
-      detail: `${p.pointCount} ${p.pointCount === 1 ? "point" : "points"}`,
+      detail: pointsWord(p.pointCount),
       match: newsMatchLabel(p, staff),
       at: p.at,
       read: p.read,
@@ -100,14 +102,13 @@ export function newsRows(
       (a, b) => Date.parse(b.at) - Date.parse(a.at),
     );
     const latest = shown[0];
+    const matchPath = `/dashboard/matches/${latest.matchId}`;
     rows.push({
       key: `notes-${key}`,
       kind: "notes",
-      href: `/dashboard/matches/${latest.matchId}?tab=film&${
-        latest.playlistId
-          ? `pl=${latest.playlistId}`
-          : `point=${latest.pointId}`
-      }`,
+      href: latest.playlistId
+        ? withPlaylistShare(matchPath, latest.playlistId)
+        : `${matchPath}?tab=film&point=${latest.pointId}`,
       actor: latest.actor,
       actorName: latest.actor.name ?? NAMELESS,
       verb: notesVerb(shown),

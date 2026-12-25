@@ -70,13 +70,8 @@ import { NO_SUPPORT, type SupportUnread } from "@/lib/data/support-view";
 import { INVITE_REWARD_HOURS } from "@/lib/billing/plans";
 import { isProgramStaff, PROGRAM_ROLE_LABEL } from "@/lib/workspace/types";
 import { PersonAvatar } from "@/components/ui/person-avatar";
-import {
-  NEWS_READ_EVENT,
-  NO_NEWS,
-  withRead,
-  type MatchNews,
-  type NewsRead,
-} from "@/lib/data/match-news";
+import { useLiveNews } from "@/components/dashboard/matches/match-news-context";
+import { NO_NEWS, type MatchNews } from "@/lib/data/match-news";
 import { cn } from "@/lib/utils";
 
 /**
@@ -629,25 +624,6 @@ function MatchNewsRow({ row, onOpen }: { row: NewsRow; onOpen: () => void }) {
   );
 }
 
-/** The server's news, with what is opened in this tab marked read at once. */
-function useLiveNews(initial: MatchNews): MatchNews {
-  const [seeded, setSeeded] = useState(initial);
-  const [news, setNews] = useState(initial);
-  if (seeded !== initial) {
-    setSeeded(initial);
-    setNews(initial);
-  }
-  useEffect(() => {
-    const read = (event: Event) =>
-      setNews((prev) =>
-        withRead(prev, (event as CustomEvent<NewsRead>).detail),
-      );
-    window.addEventListener(NEWS_READ_EVENT, read);
-    return () => window.removeEventListener(NEWS_READ_EVENT, read);
-  }, []);
-  return news;
-}
-
 /**
  * Someone who joined the active program — staff see this, nobody else.
  *
@@ -916,7 +892,7 @@ export function ActivityTray({
   news?: MatchNews;
 }) {
   const { viewer, active } = useWorkspace();
-  const liveNews = useLiveNews(serverNews);
+  const [liveNews] = useLiveNews(serverNews);
   const people = useMemo(
     () =>
       newsRows(liveNews, { staff: isProgramStaff(active), now: new Date() }),

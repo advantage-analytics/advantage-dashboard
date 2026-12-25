@@ -4,6 +4,7 @@ import {
   createContext,
   use,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -12,6 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/client";
 import {
+  NEWS_READ_EVENT,
   saveNewsRead,
   withRead,
   type MatchNews,
@@ -48,6 +50,27 @@ export function useMatchNews(): MatchNewsValue {
   return use(MatchNewsContext);
 }
 
+/** The server's news, with what is opened in this tab marked read at once. */
+export function useLiveNews(initial: MatchNews) {
+  const [seeded, setSeeded] = useState(initial);
+  const [news, setNews] = useState(initial);
+  if (seeded !== initial) {
+    setSeeded(initial);
+    setNews(initial);
+  }
+  const apply = useCallback(
+    (read: NewsRead) => setNews((prev) => withRead(prev, read)),
+    [],
+  );
+  useEffect(() => {
+    const heard = (event: Event) =>
+      apply((event as CustomEvent<NewsRead>).detail);
+    window.addEventListener(NEWS_READ_EVENT, heard);
+    return () => window.removeEventListener(NEWS_READ_EVENT, heard);
+  }, [apply]);
+  return [news, apply] as const;
+}
+
 export function MatchNewsProvider({
   news: initial,
   children,
@@ -55,19 +78,19 @@ export function MatchNewsProvider({
   news: MatchNews;
   children: React.ReactNode;
 }) {
-  const [seeded, setSeeded] = useState(initial);
-  const [news, setNews] = useState(initial);
-  if (seeded !== initial) {
-    setSeeded(initial);
-    setNews(initial);
-  }
+  const [news, apply] = useLiveNews(initial);
   const client = useRef<SupabaseClient | null>(null);
 
-  const markRead = useCallback((read: NewsRead) => {
-    setNews((prev) => withRead(prev, read));
-    client.current ??= createClient();
-    void saveNewsRead(client.current, read);
-  }, []);
+  // Applied here as well as heard back: a child's mount effect can mark
+  // something read before the listener above is attached.
+  const markRead = useCallback(
+    (read: NewsRead) => {
+      apply(read);
+      client.current ??= createClient();
+      void saveNewsRead(client.current, read);
+    },
+    [apply],
+  );
 
   const value = useMemo<MatchNewsValue>(() => {
     const unread = news.notes.filter((n) => !n.read);

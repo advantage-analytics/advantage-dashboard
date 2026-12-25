@@ -14,9 +14,11 @@ import {
   usePlaylistRemoval,
   type PlaylistRemoval,
 } from "./playlist-removal-context";
+import { useExpireWhenIdle } from "./use-expire-when-idle";
 
 /** The writing side of `playlist-removal-context.ts`, and the strip's line. */
 const NONE: readonly string[] = [];
+const noop = () => {};
 
 export function PlaylistRemovalProvider({
   playlist,
@@ -78,7 +80,20 @@ export function PlaylistRemovalProvider({
             failed,
             undo: () => {
               settle();
-              void writes.addPlaylistPoints(playlistId, removed);
+              void writes
+                .addPlaylistPoints(playlistId, removed)
+                .then((result) => {
+                  // Still out: offer Undo again, with any taken out since.
+                  if (result.ok) return;
+                  setLine((prev) => ({
+                    playlistId,
+                    removed:
+                      prev.playlistId === playlistId
+                        ? [...removed, ...prev.removed]
+                        : removed,
+                    failed: false,
+                  }));
+                });
             },
             settle,
           }
@@ -90,31 +105,17 @@ export function PlaylistRemovalProvider({
   );
 }
 
-/** How long the strip offers Undo. */
-const UNDO_FOR_MS = 6000;
-
 /** "Removed 1 point · Undo", at the end of the playlist's strip. */
 export function PlaylistRemovalLine() {
   const removal = usePlaylistRemoval();
   const root = useRef<HTMLSpanElement>(null);
   const removed = removal?.removed ?? NONE;
   const failed = removal?.failed ?? false;
-  const settle = removal?.settle;
+  const settle = removal?.settle ?? noop;
   const shown = removed.length > 0 || failed;
 
-  useEffect(() => {
-    if (!shown || !settle) return;
-    const since = Date.now();
-    // Never pulled from under a pointer, or from a keyboard on Undo.
-    const timer = window.setInterval(() => {
-      const inUse =
-        root.current?.matches(":hover") ||
-        root.current?.querySelector(":focus-visible");
-      if (Date.now() - since >= UNDO_FOR_MS && !inUse) settle();
-    }, 500);
-    return () => window.clearInterval(timer);
-    // `removed` is the count's own clock: another point starts it again.
-  }, [shown, removed, settle]);
+  // `removed` is the count's own clock: another point starts it again.
+  useExpireWhenIdle(root, shown ? removed : null, settle);
 
   if (!shown || !removal) return null;
   return (

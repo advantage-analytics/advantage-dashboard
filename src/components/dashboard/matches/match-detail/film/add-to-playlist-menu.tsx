@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  useEffect,
+  useCallback,
   useRef,
   useState,
   type KeyboardEvent,
@@ -36,6 +36,7 @@ import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 import { cn } from "@/lib/utils";
 
 import { useFilmReadOnly } from "./film-read-only";
+import { useExpireWhenIdle } from "./use-expire-when-idle";
 
 /**
  * "Add to a playlist" — the menu that puts points into this match's
@@ -437,9 +438,6 @@ export function usePlaylistWrites(): MatchPlaylistsContextValue | null {
   return manages && !readOnly ? playlists : null;
 }
 
-/** How long the strip says where the points went before it offers again. */
-const ADDED_MS = 6000;
-
 /**
  * The filter strip's "Add to playlist" and its menu (board 2): every point
  * the cut lists, into a playlist in one write, or into a new one named after
@@ -474,18 +472,9 @@ export function AddCutToPlaylist({
   } | null>(null);
   const root = useRef<HTMLSpanElement>(null);
 
-  useEffect(() => {
-    if (!added) return;
-    // Never pulled from under a pointer, or from a keyboard on Open.
-    const inUse = () =>
-      root.current?.matches(":hover") ||
-      root.current?.querySelector(":focus-visible, [aria-expanded='true']");
-    const since = Date.now();
-    const timer = window.setInterval(() => {
-      if (Date.now() - since >= ADDED_MS && !inUse()) setAdded(null);
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [added]);
+  // The strip says where the points went, then offers again.
+  const forget = useCallback(() => setAdded(null), []);
+  useExpireWhenIdle(root, added, forget);
 
   if (!playlists || !report || pointIds.length === 0) return null;
   const into =

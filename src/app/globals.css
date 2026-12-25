@@ -799,41 +799,6 @@
   }
 }
 
-/* Notes over the film (film/film-room-notes.tsx). Each slides in from the left
-   and goes back the way it came; its place in the column moves as others join
-   or leave. Reduced motion only fades. ASCII only. */
-.room-note {
-  opacity: 1;
-  transition:
-    opacity 280ms var(--ease-out-expo),
-    transform 360ms var(--ease-out-expo);
-}
-@starting-style {
-  .room-note {
-    opacity: 0;
-    transform: translateX(-16px);
-  }
-}
-.room-note[data-leaving] {
-  opacity: 0;
-  transform: translateX(-10px);
-  transition:
-    opacity 200ms ease-in,
-    transform 200ms ease-in;
-}
-@media (prefers-reduced-motion: reduce) {
-  @starting-style {
-    .room-note {
-      transform: none;
-    }
-  }
-  .room-note,
-  .room-note[data-leaving] {
-    transform: none;
-    transition: opacity var(--duration-hover) linear;
-  }
-}
-
 /* The players' eye (players-eye-mark.tsx). The slash is drawn across it to
    close and drawn back to open, and the gap beside it goes along. Transitions
    only, so a page that opens on a closed eye does not play it. The dash starts

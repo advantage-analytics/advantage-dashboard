@@ -127,3 +127,16 @@ test("no minus for a player, or on All points", async ({ page }) => {
   await rows(page).nth(1).hover();
   await expect(minus(page)).toHaveCount(0);
 });
+
+test("a refused Undo is offered again", async ({ page }) => {
+  await open(page);
+  await takeOut(page, 1);
+  await settle(page, "ok");
+  await line(page).getByRole("button", { name: "Undo" }).click();
+  await settle(page, "refuse");
+  await expect(rows(page)).toHaveCount(3);
+  await expect(line(page)).toHaveText("Removed 1 point·Undo");
+  await line(page).getByRole("button", { name: "Undo" }).click();
+  await settle(page, "ok");
+  await expect(rows(page)).toHaveCount(4);
+});

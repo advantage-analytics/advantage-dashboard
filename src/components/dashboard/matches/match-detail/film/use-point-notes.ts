@@ -179,21 +179,19 @@ export function usePointNotes({
 
   /** One point's notes, oldest first. */
   const forPoint = useCallback(
-    (pointId: string) => ({
-      notes: notes.filter((n) => n.pointId === pointId),
-    }),
+    (pointId: string) => notes.filter((n) => n.pointId === pointId),
     [notes],
   );
 
   return {
     status,
-    /** Every note on the match's points, oldest first (the room's D4 note). */
+    /** Every note on the match's points, oldest first. */
     notes,
     authors,
     /**
      * Each author's role on the match (`point_note_author_roles`), read with
      * the names. Null while loading and when that read failed: then nobody
-     * is known to be staff, and the room shows no note rather than guess.
+     * is known to be staff.
      */
     roles,
     viewerId,

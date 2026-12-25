@@ -88,19 +88,18 @@ export function canManagePlaylists(
 
 /**
  * `canManagePlaylists` for the match on screen. A team's match can be opened
- * from a personal workspace (a shared playlist's email does), where the
- * viewer's say comes from their role on that team, not from owning the
- * personal one.
+ * from another workspace (a shared playlist's email does), where the viewer's
+ * say comes from their role on that team, not from the one they are in.
  */
 export function useManagesPlaylists(): boolean {
   const { match } = useMatchData();
   const available = useOptionalWorkspace()?.available;
   const meta = useOptionalMatchReport()?.meta;
   if (!meta || meta.readOnly) return false;
-  if (meta.workspaceKind === "personal" && match.programId) {
-    const team = available?.find((w) => w.id === match.programId);
-    return team !== undefined && canManagePlaylists(team.kind, team.role);
-  }
+  const team = available?.find((w) => w.id === match.programId);
+  if (team) return canManagePlaylists(team.kind, team.role);
+  // Nobody's team: owning a personal workspace says nothing about it.
+  if (meta.workspaceKind === "personal" && match.programId) return false;
   return canManagePlaylists(meta.workspaceKind, meta.workspaceRole);
 }
 
