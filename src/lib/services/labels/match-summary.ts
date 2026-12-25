@@ -54,7 +54,7 @@ export interface LabelMatchSummary {
   live: {
     points: number;
     shots: number;
-    /** Points a labeller changed: the row, or any stroke in it. */
+    /** Of `points`, those a labeller changed: the row, or any stroke in it. */
     changed: number;
     forced: number;
     unforced: number;
@@ -183,7 +183,7 @@ export function labelMatchSummary(
           n + point.shots.filter((shot) => shot.status !== "deleted").length,
         0,
       ),
-      changed: points.filter(changedByHand).length,
+      changed: livePoints.filter(changedByHand).length,
       forced: errors.filter((point) => point.errorKind === "forced").length,
       unforced: errors.filter((point) => point.errorKind === "unforced").length,
     },

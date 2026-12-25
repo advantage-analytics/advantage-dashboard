@@ -40,6 +40,21 @@ const start = (p1: number, p2: number): LabelStartScore => ({
   points: [0, 0],
   server: "p1",
 });
+const summaryOf = (points: LabelPoint[], from: LabelStartScore | null) =>
+  labelMatchSummary(
+    {
+      points,
+      adScoring: true,
+      startScore: from,
+      finalScore: null,
+      matchScore: { player1: [6], player2: [3] },
+      bestOf: 3,
+      videoEndsEarly: null,
+      player1Name: "Lee",
+      player2Name: "Ruiz",
+    } as unknown as LabelSession,
+    null,
+  );
 const labels = (rows: LabelPoint[], from: LabelStartScore | null) =>
   labelScores(rows, true, from).games.map(
     (band) => gameBandModel(band, rows).setLabel,
@@ -101,19 +116,15 @@ test("the readout, the flags and the publish list name the same set", () => {
 });
 
 test("the match dialog names the same set", () => {
-  const summary = labelMatchSummary(
-    {
-      points: rowsOf([1, 1]),
-      adScoring: true,
-      startScore: start(1, 0),
-      finalScore: null,
-      matchScore: { player1: [6], player2: [3] },
-      bestOf: 3,
-      videoEndsEarly: null,
-      player1Name: "Lee",
-      player2Name: "Ruiz",
-    } as unknown as LabelSession,
-    null,
+  expect(summaryOf(rowsOf([1, 1]), start(1, 0)).scoreOff).toBe(
+    "Set 2 is labelled 2–0, entered 6–3.",
   );
-  expect(summary.scoreOff).toBe("Set 2 is labelled 2–0, entered 6–3.");
+});
+
+test("a deleted point is not one of the points changed by hand", () => {
+  const rows = rowsOf([1]).map((point, i) => ({
+    ...point,
+    status: i === 0 ? ("deleted" as const) : ("edited" as const),
+  }));
+  expect(summaryOf(rows, null).live).toMatchObject({ points: 3, changed: 3 });
 });
