@@ -4,11 +4,8 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { AUTO_ADVANCE_MS, afterVideoPick } from "./auto-advance";
 import type { UseUploadMatchWizardReturn } from "./useUploadMatchWizard";
 import type { WizardGates } from "./useWizardGates";
+import { OPEN_DIALOG } from "./useWizardKeys";
 import { wizardHoursNote } from "./wizard-view";
-
-/** Radix's own mark, as `useWizardKeys` reads it: something is open on top. */
-const OPEN_OVERLAY =
-  '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
 
 /**
  * Moves the file step on once a picked video passes with nothing to read
@@ -46,7 +43,7 @@ export function useAutoAdvance(
 
   const advance = useEffectEvent(() => {
     settledPick.current = videoPick;
-    if (document.querySelector(OPEN_OVERLAY)) return;
+    if (document.querySelector(OPEN_DIALOG)) return;
     wizard.handleFileContinue();
     // The drop zone that held focus is gone. The new title takes it, so a
     // screen reader hears where it landed.

@@ -31,6 +31,20 @@ const schoolName = (row: OpponentPlayed) =>
   );
 
 /**
+ * The school a seat's form says was answered, for `suggestOpponents`. One that
+ * came with the last person remembered says nothing about the next.
+ */
+export function answeredSchool(
+  program: OpponentTeamFields["opponentTeamProgram"] | null,
+  school: string | null | undefined,
+  source: OpponentTeamFields["opponentTeamSource"],
+): { programId?: string | null; name?: string | null } | null {
+  return source === "history"
+    ? null
+    : { programId: program?.id, name: program?.schoolName ?? school };
+}
+
+/**
  * The two lists, each person once. Someone both played and scouted is listed
  * as played, unless the two are known to be at different schools: that is two
  * people with one name (`facedRowFor`, `team-opponents.ts`, joins the same

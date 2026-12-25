@@ -19,6 +19,7 @@ import {
 } from "./court-end-question";
 import { FieldCaption, Required } from "./FieldCaption";
 import {
+  answeredSchool,
   knownOpponentNamed,
   seatOnNaming,
   suggestOpponents,
@@ -206,16 +207,11 @@ function SeatRow({
   // Who the seat held when its field opened: every key press writes the name,
   // so the form no longer says.
   const [heldAs, setHeldAs] = useState(typed);
-  // A school answered by hand; a remembered one was the last person's.
-  const askedSchool =
-    source === "history"
-      ? null
-      : { programId: program?.id, name: program?.schoolName ?? school };
   const offered = suggestOpponents(known, {
     // Reopening a named seat asks who else it could be, not for that name.
     term:
       normalizedPersonName(name) === normalizedPersonName(heldAs) ? "" : name,
-    school: askedSchool,
+    school: answeredSchool(program, school, source),
     player: null,
     except: otherName,
   });

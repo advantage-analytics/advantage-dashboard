@@ -41,6 +41,7 @@ import {
 } from "@/components/dashboard/matches/match-list-layout";
 import { drawerSideName } from "@/components/dashboard/matches/drawer-sections";
 import { RowLifecycle } from "@/components/dashboard/matches/row-state";
+import { checkedOnly } from "@/lib/data/match-change";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
@@ -725,11 +726,7 @@ function MatchTableRow({
             analysis={{ status: played.status, providerId: null }}
             label={`${label} match`}
             verificationPending={played.verificationPending}
-            check={{
-              toCheck: null,
-              checked: played.checkedBy != null,
-              by: played.checkedBy,
-            }}
+            check={checkedOnly(played.checkedBy)}
           />
         ) : (
           <EmptyMark label="No analysis" />

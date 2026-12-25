@@ -152,6 +152,7 @@ import {
 } from "./teammates";
 import { ScoreCheckNotice } from "./ScoreCheckNotice";
 import {
+  answeredSchool,
   knownAtSchool,
   knownOpponentNamed,
   splitKnownOpponents,
@@ -1638,20 +1639,14 @@ function DetailsStepContentImpl({
   // ---- Names for the menus
 
   const needle = normalizedPersonName(nameTerm);
-  // A school the reader answered narrows the menu; one that came with the last
-  // opponent says nothing about the next.
-  const askedSchool =
-    formData.opponentTeamSource === "history"
-      ? null
-      : {
-          programId: formData.opponentTeamProgram?.id,
-          name:
-            formData.opponentTeamProgram?.schoolName ??
-            formData.opponentTeamSchool,
-        };
   const shown = suggestOpponents(known, {
     term: nameTerm,
-    school: askedSchool,
+    // A school the reader answered narrows the menu.
+    school: answeredSchool(
+      formData.opponentTeamProgram,
+      formData.opponentTeamSchool,
+      formData.opponentTeamSource,
+    ),
     player:
       workspaceKind === "team"
         ? { id: subject.playerId, name: subject.name }

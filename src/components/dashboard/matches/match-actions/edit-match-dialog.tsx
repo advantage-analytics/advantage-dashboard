@@ -194,6 +194,22 @@ function storedTeam(
   return { ...NO_OPPONENT_TEAM, school: school?.trim() || null };
 }
 
+/** A seat's two team columns, or null when the field says what the row does. */
+function changedTeam(
+  team: OpponentTeamState,
+  storedProgramId: string | null | undefined,
+  storedSchool: string | null | undefined,
+) {
+  const next = opponentTeamColumns({
+    opponentTeamProgram: team.program,
+    opponentTeamSchool: team.school ?? undefined,
+  });
+  return next.opponent_program_id !== (storedProgramId ?? null) ||
+    next.opponent_school !== (storedSchool?.trim() || null)
+    ? next
+    : null;
+}
+
 interface EventContext {
   eventId: string;
   eventName: string;
@@ -811,35 +827,25 @@ export function EditMatchDialog({
         match_type: "Tournament",
       });
     }
-    // Their team goes only when it was changed here, and then as BOTH
-    // columns — one value, the other null — so the either/or CHECK never
-    // meets a leftover on the row.
-    if (opponentTeamTouched) {
-      const team = opponentTeamColumns({
-        opponentTeamProgram: opponentTeam.program,
-        opponentTeamSchool: opponentTeam.school ?? undefined,
+    // A team goes only when it was changed here, and then as BOTH columns —
+    // one value, the other null — so the either/or CHECK never meets a
+    // leftover on the row.
+    const opponentColumns =
+      opponentTeamTouched &&
+      changedTeam(
+        opponentTeam,
+        match.opponent_program_id,
+        match.opponent_school,
+      );
+    if (opponentColumns) Object.assign(body, opponentColumns);
+    const playerColumns =
+      playerTeamTouched &&
+      changedTeam(playerTeam, match.player1_program_id, match.player1_school);
+    if (playerColumns) {
+      Object.assign(body, {
+        player1_program_id: playerColumns.opponent_program_id,
+        player1_school: playerColumns.opponent_school,
       });
-      if (
-        team.opponent_program_id !== (match.opponent_program_id ?? null) ||
-        team.opponent_school !== (match.opponent_school?.trim() || null)
-      ) {
-        Object.assign(body, team);
-      }
-    }
-    if (playerTeamTouched) {
-      const team = opponentTeamColumns({
-        opponentTeamProgram: playerTeam.program,
-        opponentTeamSchool: playerTeam.school ?? undefined,
-      });
-      if (
-        team.opponent_program_id !== (match.player1_program_id ?? null) ||
-        team.opponent_school !== (match.player1_school?.trim() || null)
-      ) {
-        Object.assign(body, {
-          player1_program_id: team.opponent_program_id,
-          player1_school: team.opponent_school,
-        });
-      }
     }
     if (formatEditable) {
       body.format = {

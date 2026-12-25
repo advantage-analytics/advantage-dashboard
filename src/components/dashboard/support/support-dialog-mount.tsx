@@ -29,13 +29,13 @@ const isBoolean = (value: unknown): value is boolean =>
 const MATCH_PAGE = /^\/dashboard\/matches\/([0-9a-f-]{36})(?:\/|$)/i;
 
 /** The search param that IS the dialog's open state. */
-export const MESSAGES_PARAM = "messages";
+const MESSAGES_PARAM = "messages";
 
 /**
  * The current URL with `?messages=open` set or removed, every other param
  * kept.
  */
-export function messagesHref(
+function messagesHref(
   pathname: string,
   search: string | URLSearchParams | null | undefined,
   open: boolean,

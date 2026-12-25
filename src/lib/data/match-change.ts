@@ -66,6 +66,11 @@ export type RowCheckFacts = {
   by?: CleanedBy;
 };
 
+/** `check` where nothing is counted as left to do: only that it was checked. */
+export function checkedOnly(by: CleanedBy): RowCheckFacts {
+  return { toCheck: null, checked: by != null, by };
+}
+
 /** The row's `check` by the two rules above; undefined where it says neither. */
 export function rowCheck(
   match: Pick<

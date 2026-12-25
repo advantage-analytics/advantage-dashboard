@@ -566,7 +566,7 @@ export function isSubmitKey(e: React.KeyboardEvent): boolean {
   return e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
 }
 
-export interface NoteFieldProps {
+interface NoteFieldProps {
   placeholder: string;
   maxLength: number;
   onSend: (body: string) => void;
@@ -577,7 +577,7 @@ export interface NoteFieldProps {
  * (Cj 2026-12-25), and the field empties as it goes: the note itself is
  * already in the chat.
  */
-export function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
+function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
   const [draft, setDraft] = useState("");
   const ref = useGrow(draft, 5);
   const send = () => {
@@ -593,10 +593,7 @@ export function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
         e.preventDefault();
         send();
       }}
-      className={cn(
-        "flex min-h-10 shrink-0 items-end rounded-[var(--radius-element)] border px-3 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]",
-        "mt-3 border-[var(--border-field)] bg-[var(--surface-card)]",
-      )}
+      className="mt-3 flex min-h-10 shrink-0 items-end rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] px-3 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]"
     >
       <textarea
         ref={ref}
@@ -623,10 +620,7 @@ export function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
             e.currentTarget.blur();
           }
         }}
-        className={cn(
-          "my-[9px] h-5 min-w-0 flex-1 resize-none bg-transparent text-[13px] leading-5 outline-none",
-          "text-[var(--ink-900)] placeholder:text-[var(--ink-500)]",
-        )}
+        className="my-[9px] h-5 min-w-0 flex-1 resize-none bg-transparent text-[13px] leading-5 text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-500)]"
       />
     </form>
   );

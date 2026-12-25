@@ -49,6 +49,7 @@ import {
 } from "@/lib/data/match-analysis";
 import { VERIFIED_BY_ADVANTAGE } from "@/lib/data/match-verification";
 import { RowCheck, saysCheck } from "@/components/dashboard/matches/row-state";
+import { checkedOnly } from "@/lib/data/match-change";
 import type {
   AdminMatchBucket,
   AdminMatchRow,
@@ -695,11 +696,7 @@ export function MatchStatus({
       </span>
     );
   }
-  const check = {
-    toCheck: null,
-    checked: row.checkedBy != null,
-    by: row.checkedBy,
-  };
+  const check = checkedOnly(row.checkedBy);
   if (saysCheck(analysis, check)) return <RowCheck check={check} />;
   return (
     <AnalysisStatusLine
