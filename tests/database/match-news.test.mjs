@@ -270,7 +270,7 @@ const reply = (user, body, list = LIST) =>
 const readers = async (user, match = MATCH) =>
   as(user, "select * from match_note_readers($1)", [match]);
 
-// As this migration left it. 20261225190000 moves the name to whoever edits
+// As this migration left it. 20261225184842 moves the name to whoever edits
 // last (match-main-ideas.test.mjs).
 test("the message keeps its first writer and time through an edit", async () => {
   const [old] = (

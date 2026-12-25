@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
-// match_main_ideas (20261225190000): who writes and reads the All points
+// match_main_ideas (20261225184842): who writes and reads the All points
 // cover's text, whose name it carries, and the playlist message's writer. The
 // two migrations it builds on run first, against cut-down tables.
 
@@ -104,7 +104,7 @@ before(async () => {
   `);
   await run("20261215120000_match_playlists.sql");
   await run("20261225161204_match_news.sql");
-  await run("20261225190000_match_main_ideas.sql");
+  await run("20261225184842_match_main_ideas.sql");
 });
 after(() => db.close());
 
