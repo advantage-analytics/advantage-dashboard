@@ -158,7 +158,7 @@ export function labelMatchSummary(
         ? [
             {
               tone: "fix" as const,
-              what: `Set ${mismatch.setNumber} doesn’t add up`,
+              what: `Set ${mismatch.setShown ?? mismatch.setNumber} doesn’t add up`,
               where: `${mismatch.labelled}, not ${mismatch.entered}`,
             },
           ]
@@ -172,7 +172,7 @@ export function labelMatchSummary(
       ...flagRows(grey, "look"),
     ],
     scoreOff: mismatch
-      ? `Set ${mismatch.setNumber} is labelled ${mismatch.labelled}, entered ${mismatch.entered}.`
+      ? `Set ${mismatch.setShown ?? mismatch.setNumber} is labelled ${mismatch.labelled}, entered ${mismatch.entered}.`
       : null,
     setsMatched:
       mismatch || videoEndsEarly === true ? 0 : (entered?.length ?? 0),

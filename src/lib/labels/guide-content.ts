@@ -73,7 +73,7 @@ export const GUIDE_STEPS: readonly { title: string; body: string }[] = [
   },
   {
     title: "Publish",
-    body: "Use the exit button at the top of the point list to reach the match overview. Publish is at the top. The player sees the match straight away, and you can’t edit it after that unless an admin sends it back.",
+    body: "Publish is at the top of the point list. The player sees the match straight away, and you can’t edit it after that unless an admin sends it back.",
   },
 ];
 

@@ -54,7 +54,9 @@ import { relinkToNearest } from "@/lib/services/matches/nearest-relink";
 import { chunksOf } from "./chunks";
 import { isTaggableError } from "@/lib/data/point-error-tags-logic";
 import { PRACTICE_NEVER_PUBLISHED } from "./edit-session";
+import { applyGameShift } from "./game-shift";
 import { labelScores } from "./score";
+import { planSetRenumber } from "./set-cut";
 import {
   enteredScore,
   labelSetScores,
@@ -192,23 +194,27 @@ export function refusePracticePublish(session: {
 
 /** The rows a publish writes, and the checks it refuses on. Pure. */
 export function planApply({ session, beside }: ApplyContext) {
+  const entered = enteredScore(session.finalScore, session.matchScore);
+  // The match's own set numbers, for a session the console never put right.
+  const renumber = planSetRenumber(session.points, entered, session.startScore);
+  const points =
+    "ok" in renumber
+      ? applyGameShift(session.points, renumber.writes)
+      : session.points;
   const built = buildAppliedRows({
-    points: session.points,
+    points,
     adScoring: session.adScoring,
     bestOf: beside.bestOf,
     vendor: vendorShotFacts(beside.vendor, beside.startTimeSeconds ?? 0),
     start: session.startScore,
   });
-  const scores = labelScores(
-    session.points,
-    session.adScoring,
-    session.startScore,
-  );
-  const sets = labelSetScores(session.points, scores.games, session.startScore);
-  const entered = enteredScore(session.finalScore, session.matchScore);
+  const scores = labelScores(points, session.adScoring, session.startScore);
+  const sets = labelSetScores(points, scores.games, session.startScore);
   // A video that ends before the match can't add up to the entered score.
   const mismatch =
-    session.videoEndsEarly === true ? null : scoreMismatch(sets, entered);
+    session.videoEndsEarly === true
+      ? null
+      : scoreMismatch(sets, entered, session.startScore);
   return {
     built,
     sets,

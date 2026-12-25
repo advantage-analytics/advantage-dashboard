@@ -28,6 +28,15 @@ function ErrorGlyph() {
 export const ERRORS_WAIT_AMBER = "Fix the amber flags first";
 export const ERRORS_WAIT_POINTS = "Finish the points Publish lists first";
 
+const errorsLeft = (count: number) =>
+  `${count} ${count === 1 ? "error" : "errors"} left to mark`;
+
+/** Publish's word; a practice copy's is submitted. */
+export function publishButtonLabel(practice: boolean, pending: boolean) {
+  if (practice) return pending ? "Submitting…" : "Submit";
+  return pending ? "Publishing…" : "Publish";
+}
+
 /**
  * The header's count: a jump to the next error to mark. With `waiting`, the
  * same flag greyed out: it says how many are coming and what comes first, and
@@ -48,8 +57,7 @@ export function LabelErrorCount({
   /** What has to be done before these can be marked; null once they can. */
   waiting?: string | null;
 }) {
-  const label =
-    count === 1 ? "1 error left to mark" : `${count} errors left to mark`;
+  const label = errorsLeft(count);
   const shape =
     "mono tabular inline-flex h-6 shrink-0 items-center gap-1 rounded-[6px] px-[5px] text-[10px] whitespace-nowrap focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
   if (waiting !== null) {
@@ -203,7 +211,7 @@ export function LabelErrorPrompt({
   return (
     <Strip
       data-error-prompt=""
-      title={`Nothing left to fix first. ${count} ${count === 1 ? "error" : "errors"} left to mark.`}
+      title={`Nothing left to fix first. ${errorsLeft(count)}.`}
       detail="Forced or unforced, one at a time. Skip it and the match reports plain Errors."
     >
       <button
@@ -223,6 +231,68 @@ export function LabelErrorPrompt({
       >
         Start
         <KeyCaps keys="]" tone="primary" />
+      </button>
+    </Strip>
+  );
+}
+
+/**
+ * Every flag resolved: the way to publish without leaving the point list. The
+ * button opens the same confirm as the header's Publish, which lists
+ * whatever is still open.
+ */
+export function LabelReadyToPublish({
+  unchecked,
+  total,
+  unmarked,
+  practice,
+  pending,
+  disabled,
+  onPublish,
+  onDismiss,
+}: {
+  /** Points not checked yet, of `total`. */
+  unchecked: number;
+  total: number;
+  /** Errors not marked forced or unforced. */
+  unmarked: number;
+  /** A practice copy is submitted, never published. */
+  practice: boolean;
+  /** The publish is on its way. */
+  pending: boolean;
+  /** An edit is still saving. */
+  disabled: boolean;
+  onPublish: () => void;
+  onDismiss: () => void;
+}) {
+  const left = [
+    unmarked > 0 ? errorsLeft(unmarked) : null,
+    unchecked > 0 ? `${unchecked} of ${total} points not checked` : null,
+  ].filter((part) => part !== null);
+  return (
+    <Strip
+      data-ready-to-publish=""
+      title="Every flag is resolved."
+      detail={
+        left.length > 0 ? `${left.join(", ")}.` : "Every point is checked."
+      }
+    >
+      <button
+        type="button"
+        data-ready-dismiss=""
+        onClick={onDismiss}
+        className={STRIP_QUIET}
+      >
+        Not now
+      </button>
+      <button
+        type="button"
+        data-ready-publish=""
+        disabled={disabled || pending}
+        onClick={onPublish}
+        className={advButton("primary", "sm")}
+      >
+        {publishButtonLabel(practice, pending)}
       </button>
     </Strip>
   );

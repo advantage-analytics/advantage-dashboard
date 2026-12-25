@@ -20,8 +20,10 @@
  *
  * Left alone: a set with more or fewer games than its entered score, a
  * tiebreak, a game that is not decided yet and every game after it, and a game
- * where a point to switch was checked, had its winner picked, or had single
- * strokes given to a player by hand. Positions are never moved. Pure.
+ * where a point to switch was checked, had its winner picked, or had its
+ * players or single strokes switched by hand. A game whose server the labeller
+ * picked is theirs, and where it is not the one worked out here, so is every
+ * later game of its set. Positions are never moved. Pure.
  */
 
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
@@ -31,7 +33,7 @@ import {
   settledSetNumbers,
   trustedLockedGames,
 } from "./court-end";
-import type { LabelGame } from "./operations";
+import { gameServer, type LabelGame } from "./operations";
 import { liveSwapShots, servingShot } from "./player-swap";
 import { gameKey, type LabelGameBand } from "./score";
 import {
@@ -116,19 +118,33 @@ export function gameEndFixes(input: {
   matchScore: MatchScore | null;
   videoEndsEarly: boolean | null;
   startScore: LabelStartScore | null;
+  /** Games whose server the labeller picked, by `gameKey`. */
+  picked?: ReadonlySet<string>;
+  /** Points whose players the labeller switched by hand. */
+  switched?: ReadonlySet<string>;
 }): GameEndFix[] {
   if (input.videoEndsEarly === true) return [];
+  // A picked server that is not the one worked out here says the working out
+  // is wrong for the rest of its set too.
+  const overruled = new Set<number>();
   return settledGameServers(
     input.points,
     input.games,
     enteredScore(input.finalScore, input.matchScore),
     input.startScore,
   ).flatMap(({ game, server, live }) => {
+    if (overruled.has(game.setNumber)) return [];
+    if (input.picked?.has(gameKey(game))) {
+      if (gameServer(live) !== server) overruled.add(game.setNumber);
+      return [];
+    }
     const wrong = live.filter(
       (point) => servingShot(point.shots)?.hitter === opponent(server),
     );
     return wrong.length === 0 ||
-      wrong.some((point) => labellersOwn(point, server))
+      wrong.some(
+        (point) => input.switched?.has(point.id) || labellersOwn(point, server),
+      )
       ? []
       : [{ game, server }];
   });

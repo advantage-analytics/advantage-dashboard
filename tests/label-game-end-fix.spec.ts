@@ -302,3 +302,53 @@ test("one pass puts the whole set right and leaves no question", () => {
     match([SET_ONE, SET_TWO]).map((p) => p.winner),
   );
 });
+
+test("a server the labeller picked is not switched back, nor the games after it", () => {
+  const rows = rippled();
+  const keep = (over: object) =>
+    run(rows, over).map((fix) => fix.game.gameNumber);
+  // Game 11 of the match, picked as it stands: against what is worked out.
+  expect(keep({ picked: new Set(["2\u00b711"]) })).toEqual([9, 10]);
+  // Picked as worked out, the rest still follow.
+  const right10 = flipGame(rows, 2, 4);
+  expect(
+    run(right10, { picked: new Set(["2\u00b711"]) }).map(
+      (fix) => fix.game.gameNumber,
+    ),
+  ).toEqual([9, 10, 12, 13, 14]);
+});
+
+test("a point whose players were switched by hand keeps its game", () => {
+  expect(
+    run(rippled(), { switched: new Set(["2-3-2"]) }).map(
+      (fix) => fix.game.gameNumber,
+    ),
+  ).toEqual([9, 11, 12, 13, 14]);
+});
+
+test("putting strokes right leaves a winner picked by hand", () => {
+  // The analysis named the strokes the wrong way round; the server is right.
+  const rows = right().map((p) =>
+    p.id.startsWith("2-2-")
+      ? {
+          ...p,
+          winner: p.id === "2-2-1" ? opponent(p.winner!) : p.winner,
+          shots: p.shots.map((s) => ({
+            ...s,
+            hitter: opponent(s.hitter!),
+            seed: { ...s.seed!, hitter: opponent(s.hitter!) },
+          })),
+        }
+      : p,
+  );
+  const [first] = rows.filter((p) => p.id === "2-2-1");
+  const plan = planGameServer(
+    rows,
+    { setNumber: 2, gameNumber: first.gameNumber! },
+    first.server!,
+    { restore: true },
+  );
+  if ("error" in plan) throw new Error(plan.error);
+  expect(plan.shots.length).toBeGreaterThan(0);
+  expect(plan.writes.find((w) => w.id === first.id)?.winner).toBe(first.winner);
+});

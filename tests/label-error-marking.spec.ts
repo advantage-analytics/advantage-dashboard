@@ -91,7 +91,7 @@ test.describe("while it asks", () => {
     expect(goTo.indexOf("jumpToPointId.current = null;")).toBeGreaterThan(
       goTo.indexOf("findGap(pointId);"),
     );
-    expect(goTo).toContain("jumpToErrorQuestion.current = true;");
+    expect(goTo).toContain('jumpToRow.current = "[data-error-question]";');
   });
 
   test("the list dims while the errors are stepped through, and leaving ends it", () => {
@@ -222,5 +222,41 @@ test.describe("the keys", () => {
     expect(isUnforcedKey("u")).toBe(true);
     expect(isUnforcedKey("U")).toBe(true);
     expect(isUnforcedKey("e")).toBe(false);
+  });
+});
+
+test.describe("every flag resolved", () => {
+  const { LabelReadyToPublish } = createLoader().load(
+    "src/components/admin/labels/label-error-marking.tsx",
+  ) as typeof import("../src/components/admin/labels/label-error-marking");
+  const strip = (
+    over: Partial<React.ComponentProps<typeof LabelReadyToPublish>> = {},
+  ) =>
+    renderToStaticMarkup(
+      React.createElement(LabelReadyToPublish, {
+        unchecked: 0,
+        total: 12,
+        unmarked: 0,
+        practice: false,
+        pending: false,
+        disabled: false,
+        onPublish: () => {},
+        onDismiss: () => {},
+        ...over,
+      }),
+    );
+
+  test("offers Publish, and says what is left", () => {
+    expect(strip()).toContain("Every point is checked.");
+    expect(strip()).toContain(">Publish<");
+    expect(strip({ unchecked: 5, unmarked: 1 })).toContain(
+      "1 error left to mark, 5 of 12 points not checked.",
+    );
+  });
+
+  test("a practice copy is submitted; a saving edit holds the button", () => {
+    expect(strip({ practice: true })).toContain(">Submit<");
+    expect(strip({ practice: true })).not.toContain("Publish<");
+    expect(strip({ disabled: true })).toMatch(/disabled=""[^>]*>Publish</);
   });
 });

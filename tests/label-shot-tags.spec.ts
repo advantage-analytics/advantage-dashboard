@@ -1,3 +1,4 @@
+import { editLabelShot } from "@/lib/services/labels/edit-session";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -215,5 +216,24 @@ test.describe("the labeller's actions refuse shot kinds", () => {
     expect(read("src/app/admin/labels/actions.ts")).not.toContain(
       "labellerShotPatchError",
     );
+  });
+
+  test("a labeller on the admin's action is refused in the shared write", async () => {
+    let opened = false;
+    const deps = (kind: "admin" | "labeller") => ({
+      requireLabelActor: async () => ({ id: "someone", kind }),
+      createAdminClient: () => {
+        opened = true;
+        throw new Error("the write was reached");
+      },
+    });
+    const shot = "33333333-3333-4333-8333-333333333333";
+    expect(
+      await editLabelShot(shot, { tags: ["lob"] }, deps("labeller")),
+    ).toEqual({ error: SHOT_KINDS_ADMIN_ONLY });
+    expect(opened).toBe(false);
+    await expect(
+      editLabelShot(shot, { tags: ["lob"] }, deps("admin")),
+    ).rejects.toThrow("the write was reached");
   });
 });

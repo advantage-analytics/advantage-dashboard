@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import {
   hitterFarAt,
   settleEnds,
+  turnedAfterPlacing,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-ends";
 import {
   assumedHit,
@@ -17,6 +18,7 @@ import {
   tiebreakRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
+import { applyLabelShotPatch } from "@/lib/services/labels/edit";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
 import { pt } from "./fixtures/film-point";
@@ -418,5 +420,72 @@ test.describe("only a hit placed on the court says where anyone stands", () => {
     expect(hit(out, "1a")).toEqual([-1, 23.77]);
     expect(hit(out, "2a")).toEqual([-1, 23.77]);
     expect(settleEnds(out)).toBe(out);
+  });
+});
+
+test.describe("the label console's writes for a hit moved across the net", () => {
+  const rows = toLabelPoints([rally(1, 1), rally(2, 1), rally(3, 2)]);
+  const patch = (all: readonly LabelPoint[], id: string, change: object) =>
+    all.map((p) => ({
+      ...p,
+      shots: p.shots.map((s) =>
+        s.id === id ? applyLabelShotPatch(s, change) : s,
+      ),
+    }));
+  const place = (all: readonly LabelPoint[], id: string, y: number) => {
+    const after = patch(all, id, { contact_x: -1.2, contact_y: y });
+    return {
+      after,
+      writes: turnedAfterPlacing(after, id, get(all, id).contactY),
+    };
+  };
+
+  test("leave the later shots where Check match puts them", () => {
+    const { after, writes } = place(rows, "1a", 23.5);
+    expect(writes.map((w) => w.shotId)).toEqual(["1b", "1c", "2a", "2b", "2c"]);
+    const written = writes.reduce((r, w) => patch(r, w.shotId, w.patch), after);
+    const cleaned = placeShotRows(rows, "1a", "contact", { x: -1.2, y: 23.5 });
+    for (const { shotId } of writes) {
+      expect(hit(written, shotId)).toEqual(hit(cleaned, shotId));
+      expect(land(written, shotId)).toEqual(land(cleaned, shotId));
+    }
+  });
+
+  test("move no shot before the placed one", () => {
+    const { writes } = place(rows, "1c", 23.5);
+    expect(writes.map((w) => w.shotId)).toEqual(["2a", "2b", "2c"]);
+  });
+
+  test("none for a hit moved on its own side, or placed for the first time", () => {
+    expect(place(rows, "1a", 1.5).writes).toEqual([]);
+    const after = patch(rows, "1a", { contact_x: 1, contact_y: 23 });
+    expect(turnedAfterPlacing(after, "1a", null)).toEqual([]);
+  });
+
+  test("never a checked point's, and a later hit placed by hand stands", () => {
+    const checked = rows.map((p) =>
+      p.id === "p2" ? { ...p, checkedAt: "2026-12-24T00:00:00Z" } : p,
+    );
+    expect(place(checked, "1a", 23.5).writes.map((w) => w.shotId)).toEqual([
+      "1b",
+      "1c",
+    ]);
+    const placed = patch(rows, "2a", { contact_x: 0.5, contact_y: 0.4 });
+    expect(place(placed, "1a", 23.5).writes.map((w) => w.shotId)).toEqual([
+      "1b",
+      "1c",
+    ]);
+  });
+
+  test("a match that opens part-way through a game does not shift a later tiebreak", () => {
+    const later = rows.map((p) => ({
+      ...p,
+      gameType: p.gameNumber === 1 ? p.gameType : ("tiebreak" as const),
+    }));
+    const start = { games: [0, 0], points: [3, 3] } as never;
+    const after = patch(later, "3a", { contact_x: 1, contact_y: 23.5 });
+    expect(turnedAfterPlacing(after, "3a", 0, start)).toEqual(
+      turnedAfterPlacing(after, "3a", 0, null),
+    );
   });
 });

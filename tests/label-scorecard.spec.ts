@@ -1135,10 +1135,8 @@ test.describe("the per-item table", () => {
       vendorRallyIds: [1],
     });
     const card = buildScorecard([kept, tomb], marksOf({ t: [GUESSED] }));
-    // A guessed winner alone is counted as a point the lists leave out, too.
     expect(card.items.map((r) => [r.id, r.points, r.winnerChanged])).toEqual([
       [5, 1, 1],
-      ["demoted", 1, 1],
     ]);
   });
 

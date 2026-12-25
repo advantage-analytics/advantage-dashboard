@@ -182,6 +182,36 @@ test("planApply: errorsJudged is T12's gate, and the error's result_type carries
   expect(unmarked.stats.p1.unforcedErrors).toBe(1);
 });
 
+test("planApply: a video that starts in set 2 publishes as set 2, when the score has set 1", () => {
+  const context = sessionContext("forced");
+  const start = {
+    sets: [1, 0] as [number, number],
+    games: [0, 0] as [number, number],
+    points: [0, 0] as [number, number],
+    server: "p1" as const,
+  };
+  const publish = (score: { player1: number[]; player2: number[] }) => {
+    const plan = planApply({
+      ...context,
+      session: { ...context.session, startScore: start, matchScore: score },
+    });
+    return {
+      sets: [...new Set(plan.built.points.map((p) => p.set_number))],
+      mismatch: plan.mismatch?.setNumber ?? null,
+    };
+  };
+  // Held to the record's second set, not its first.
+  expect(publish({ player1: [6, 6], player2: [4, 3] })).toEqual({
+    sets: [2],
+    mismatch: 2,
+  });
+  // The record holds the video's own set alone: the number stays.
+  expect(publish({ player1: [6], player2: [3] })).toEqual({
+    sets: [1],
+    mismatch: 1,
+  });
+});
+
 interface Recorded {
   table: string;
   op: string;

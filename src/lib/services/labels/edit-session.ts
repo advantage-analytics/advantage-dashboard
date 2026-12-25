@@ -43,6 +43,7 @@ import {
   applyLabelShotPatch,
   labelPointStatusAfterPatch,
   labelShotStatusAfterPatch,
+  labellerShotPatchError,
   parseLabelPointPatch,
   parseLabelPointSeed,
   letResultError,
@@ -616,6 +617,8 @@ export async function editLabelShot(
 ): Promise<LabelShotEditResult> {
   const actor = await deps.requireLabelActor({ shotId: targetId(shotId) });
   if (!actor) return { error: ACTOR_REQUIRED };
+  const refused = actor.kind === "admin" ? null : labellerShotPatchError(patch);
+  if (refused) return { error: refused };
   return writeLabelShotEdit({
     supabase: deps.createAdminClient(),
     shotId: typeof shotId === "string" ? shotId.toLowerCase() : shotId,
@@ -625,8 +628,27 @@ export async function editLabelShot(
 
 /** One click writes its edit and what follows it: never more than these. */
 const MAX_LINKED_WRITES = 4;
+/** And the later shots of its game turned to the right end (clean-ends.ts `turnedAfterPlacing`). */
+const MAX_TURNED_WRITES = 400;
+/** Turned shots written at the same time: each is its own row. */
+const TURNED_AT_ONCE = 8;
+const PLACE_FIELDS = new Set([
+  "contact_x",
+  "contact_y",
+  "landing_x",
+  "landing_y",
+]);
 
-/** `editLabelShot` for a click's linked writes, in order (`saveInOrder`). */
+const placesOnly = (patch: unknown): boolean =>
+  typeof patch === "object" &&
+  patch !== null &&
+  Object.keys(patch).every((field) => PLACE_FIELDS.has(field));
+
+/**
+ * `editLabelShot` for a click's linked writes, in order (`saveInOrder`), then
+ * for the shots it turned: places alone, on other shots, so several at a time.
+ * The first to fail stops what has not been sent.
+ */
 export async function editLabelShots(
   writes: unknown,
   deps: LabelWriteDependencies = defaults,
@@ -634,13 +656,33 @@ export async function editLabelShots(
   if (
     !Array.isArray(writes) ||
     writes.length === 0 ||
-    writes.length > MAX_LINKED_WRITES
+    writes.length > MAX_LINKED_WRITES + MAX_TURNED_WRITES
   ) {
     return [{ error: "Could not save those shots." }];
   }
-  return saveInOrder(writes as { shotId: unknown; patch: unknown }[], (write) =>
-    editLabelShot(write.shotId, write.patch, deps),
-  );
+  type Write = { shotId: unknown; patch: unknown };
+  const linked = (writes as Write[]).slice(0, MAX_LINKED_WRITES);
+  const turned = (writes as Write[]).slice(MAX_LINKED_WRITES);
+  const distinct = new Set((writes as Write[]).map((write) => write?.shotId));
+  if (
+    turned.length > 0 &&
+    (distinct.size !== writes.length ||
+      !turned.every((write) => placesOnly(write?.patch)))
+  ) {
+    return [{ error: "Could not save those shots." }];
+  }
+  const save = (write: Write) => editLabelShot(write.shotId, write.patch, deps);
+  const answers = await saveInOrder(linked, save);
+  for (let i = 0; i < turned.length; i += TURNED_AT_ONCE) {
+    const batch = turned.slice(i, i + TURNED_AT_ONCE);
+    const failed = answers.find((answer) => "error" in answer);
+    answers.push(
+      ...(failed
+        ? batch.map(() => failed)
+        : await Promise.all(batch.map(save))),
+    );
+  }
+  return answers;
 }
 
 export async function editLabelPoint(

@@ -1234,6 +1234,21 @@ test.describe("how it ended follows the shot rows", () => {
     expect(source).toContain("taken >= redoSteps || result.remaining === 0");
   });
 
+  test("a fix joins the edit it follows from; one with none is its own step", () => {
+    const source = readFileSync(
+      "src/components/admin/labels/label-console.tsx",
+      "utf8",
+    );
+    expect(source).toContain(
+      "const joins = editIsLast ? session.id : undefined;",
+    );
+    // All six of the console's own fixes run as one of its own, and say so.
+    // (The server order has three shapes.)
+    expect(source.match(/runFix\(/g)?.length).toBe(9);
+    expect(source).toContain("picked: pickedServers,");
+    expect(source).toContain("switched: switchedPoints,");
+  });
+
   test("a spin edit, and a shot write that fails, send nothing either", async () => {
     const { shot, point, saves } = saveSpies();
     const table = consoleTable({ ...saves, operations: spies().operations });

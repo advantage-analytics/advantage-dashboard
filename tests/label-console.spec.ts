@@ -843,7 +843,11 @@ test.describe("a flag jump lands on the point's review step", () => {
     );
     expect(consoleSource).toContain("onGoToPoint={railHandlers.goToFlag}");
     // And the walk those two start (`walkOnFrom`), on from a finished point.
-    expect(consoleSource.match(/arm: true/g)).toHaveLength(3);
+    // Undo and Redo arm only inside a walk, back on the point they change.
+    expect(consoleSource).toContain(
+      "findGap(point.id, list ? { arm: true, list } : {});",
+    );
+    expect(consoleSource.match(/arm: true/g)).toHaveLength(4);
     // The old block focus and the older target are gone.
     expect(consoleSource).not.toContain("reviewFocusTarget");
     expect(consoleSource).not.toContain("focusItem");
@@ -1496,6 +1500,14 @@ test.describe("Undo applies a diff (undo-diff.ts), never a whole re-read", () =>
     const fn = body.slice(0, body.indexOf("\n  }\n"));
     expect(fn).toContain("applyUndoDiff(rows, changed, removedPointIds)");
     expect(fn).not.toContain("setPoints(result.points)");
+  });
+
+  test("a forced or unforced mark taken back is asked for again", () => {
+    // Not only while the walk goes on: `undoLast` lets go of the stroke, and
+    // the last answer ends the walk, so `errorWalking` is already false here.
+    expect(consoleSource).toMatch(
+      /if \(to\.unmarked && errorsShown\) \{\s*goToError\(point\.id\);/,
+    );
   });
 
   test("changed points replace theirs in place, removed ones leave, the rail order holds", () => {

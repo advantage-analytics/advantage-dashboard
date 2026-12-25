@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   movesRows,
   revealFrom,
+  wordOf,
 } from "@/components/admin/labels/shot-row-motion";
 import { tag } from "./fixtures/html-probe";
 import {
@@ -109,10 +110,11 @@ test.describe("the selection travels between shots", () => {
     shotIds: new Set(ids),
   });
 
-  test("on a new selection or a shot added; not on an edit or another point", () => {
+  test("on a new selection, a shot added or deleted; not on an edit or another point", () => {
     const was = layout("a", ["a", "b"]);
     expect(movesRows(was, layout("b", ["a", "b"]))).toBe(true);
     expect(movesRows(was, layout("a", ["a", "x", "b"]))).toBe(true);
+    expect(movesRows(was, layout("a", ["a"]))).toBe(true);
     expect(movesRows(was, layout("a", ["a", "b"]))).toBe(false);
     expect(
       movesRows(was, layout("c", ["c"], {} as unknown as HTMLElement)),
@@ -123,6 +125,11 @@ test.describe("the selection travels between shots", () => {
     expect(revealFrom(32)).toBe("inset(100% 0 0 0)");
     expect(revealFrom(0)).toBe("inset(0 0 100% 0)");
     expect(revealFrom(-32)).toBe("inset(0 0 100% 0)");
+  });
+
+  test("a cell reads the same as text and as its editor", () => {
+    expect(wordOf("—Not set")).toBe(wordOf("—"));
+    expect(wordOf(" Net ")).toBe("Net");
   });
 
   test("reduced motion moves nothing", () => {

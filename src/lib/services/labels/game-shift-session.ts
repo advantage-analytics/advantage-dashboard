@@ -22,7 +22,7 @@ import {
   readBestOf,
 } from "@/lib/data/labels-server";
 import { enteredScore, matchTiebreakSet } from "./set-scores";
-import { NO_SET_CUT, planSetCut } from "./set-cut";
+import { NO_SET_CUT, planSetCut, planSetRenumber } from "./set-cut";
 import type { AdminClient } from "@/lib/supabase/admin";
 import { readJobAdScoring, resolveLabelAdScoring } from "./ad-scoring";
 import {
@@ -382,7 +382,11 @@ export async function writeLabelSetCut(params: {
     params.supabase,
     sessionId,
     (points, adScoring, tiebreakSet, start, entered) => {
-      const plan = planSetCut(points, adScoring, entered, tiebreakSet, start);
+      const renumber = planSetRenumber(points, entered, start);
+      const plan =
+        "ok" in renumber
+          ? renumber
+          : planSetCut(points, adScoring, entered, tiebreakSet, start);
       if ("error" in plan) return plan;
       return plan.cut.setNumber === setNumber ? plan : { error: NO_SET_CUT };
     },

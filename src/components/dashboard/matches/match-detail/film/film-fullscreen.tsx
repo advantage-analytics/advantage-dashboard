@@ -123,6 +123,7 @@ import {
   REACHED_EPSILON_SECONDS,
   displayedPointId as displayedPointOf,
   nowPlayingOf,
+  toFilmTime,
   type FilmClock,
   type FilmStop,
   type PointFocus,
@@ -1398,8 +1399,14 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     [p.onPlaybackTime],
   );
 
+  // Clean match: where the film stops for the question it was taken to
+  // (`goToCheck`), and whether it stands stopped there. Any other seek ends it.
+  const checkStopRef = useRef<number | null>(null);
+  const stoppedForCheckRef = useRef(false);
   const seek = useCallback(
     (seconds: number) => {
+      checkStopRef.current = null;
+      stoppedForCheckRef.current = false;
       const el = videoRef.current;
       if (!el) return;
       const max =
@@ -1931,7 +1938,18 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     if (!p.visiblePoints.some((q) => q.id === pointId)) {
       p.filmFilters.clearAll();
     }
+    // A film stopped for the last question runs again for the next one.
+    const resume = stoppedForCheckRef.current;
     selectCleanPoint(pointId);
+    const film =
+      flagInput && cleanUi ? cleanUi.checkWindow(flagInput, pointId) : null;
+    if (film) {
+      seek(toFilmTime(film.start, p.clock));
+      checkStopRef.current = toFilmTime(film.stop, p.clock);
+    }
+    if (film || resume) {
+      void videoRef.current?.play().catch(() => onPlayRejected());
+    }
   };
   const nextToCheck = () => {
     if (!guide || !flagInput) return;
@@ -2195,6 +2213,17 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
         return;
       }
       loopStopRef.current = now?.stop ?? null;
+      // The ball a question is about has been seen: hold there for the answer.
+      const checkStop = checkStopRef.current;
+      if (checkStop !== null && t >= checkStop && !looping) {
+        checkStopRef.current = null;
+        const film = videoRef.current;
+        if (film && !film.paused) {
+          film.pause();
+          stoppedForCheckRef.current = true;
+        }
+        return;
+      }
       // Over the cut, as the report player: only the listed points play.
       // Only while playing — a paused scrub into the dead time stays put;
       // the element's `paused`, since a pause and a scrub in one tick reach
@@ -3072,6 +3101,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
                 matchScore={cleanScore}
                 onCheckedOn={onCheckedOn}
                 onSelectPoint={selectCleanPoint}
+                onGoToPoint={goToCheck}
                 onSelectShot={selectCleanShot}
                 onToggleTarget={toggleCleanTarget}
                 onLetGo={held ? letGoOfCleanShot : null}

@@ -30,6 +30,7 @@ import {
   pointEndedEarly,
   placementMissing,
   approachPlacementMissing,
+  returnInLandingOut,
   groundstrokeAtNet,
   pointRowMarkList,
   reviewChip,
@@ -378,6 +379,7 @@ export function pointHints(
     serveLandingHint(point, ghosts, marks.contactSlips),
     placementMissing(point, ghosts),
     approachPlacementMissing(point, ghosts),
+    returnInLandingOut(point, ghosts),
     groundstrokeAtNet(point, ghosts),
   ];
   const { hints: own, count } = pointRowMarkList(point, marks);
@@ -504,7 +506,7 @@ function hintShotId(
 }
 
 /** The hints that ask about the last ball's call. */
-const LAST_BALL_QUESTIONS: ReadonlySet<LabelMarkCode> = new Set([
+export const LAST_BALL_QUESTIONS: ReadonlySet<LabelMarkCode> = new Set([
   "last_call_overruled",
   "last_ball_against_game",
   "net_by_trajectory",

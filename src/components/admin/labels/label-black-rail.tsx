@@ -1680,17 +1680,18 @@ export function setScoreSlot({
   onVideoEndsEarly?: () => void;
 }) {
   const reached = mismatch.lastPointId !== null;
+  const set = mismatch.setShown ?? mismatch.setNumber;
   const label = SCORE_MISMATCH_ANSWERS.endsEarly.label;
   return gameSlot({
     icon: Scale,
     row: "set-score",
     anchor,
     title: reached
-      ? `Set ${mismatch.setNumber} ends ${mismatch.labelled}`
-      : `These points stop before set ${mismatch.setNumber}`,
+      ? `Set ${set} ends ${mismatch.labelled}`
+      : `These points stop before set ${set}`,
     reason: reached
       ? `The match record says ${mismatch.entered}. A game is missing or credited to the wrong player`
-      : `The match record says set ${mismatch.setNumber} was ${mismatch.entered}`,
+      : `The match record says set ${set} was ${mismatch.entered}`,
     action: onVideoEndsEarly ? (
       <BlackTextAction
         answer

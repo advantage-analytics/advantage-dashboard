@@ -1,3 +1,4 @@
+import type { checkWindow } from "./check-window";
 import type { CleanBar } from "./clean-bar";
 import type { CleanCourtOverlay } from "./clean-court-overlay";
 import type { cleanCallOf } from "./clean-edits";
@@ -26,6 +27,7 @@ export interface CleanUi {
   permissions: typeof cleanPermissions;
   guide: typeof cleanGuide;
   nextAfterCheck: typeof nextAfterCheck;
+  checkWindow: typeof checkWindow;
   callOf: typeof cleanCallOf;
   /** The points drawer's width while cleaning (`CLEAN_LIST_WIDTH`). */
   listWidth: number;

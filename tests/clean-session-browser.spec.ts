@@ -90,6 +90,8 @@ const otherServer = (points: MatchPoint[], id: string) =>
 type Harness = {
   __serve(next: ServedMatch): void;
   __check(id: string): void;
+  __undo(): void;
+  __servers(): (string | null)[];
   __saveStands(): boolean;
 };
 const inPage = {
@@ -190,4 +192,28 @@ test("a server fix read before the scoring changes is remembered", async ({
   expect(await inPage.stands(page)).toBe(false);
   await inPage.serve(page, fixed, false);
   expect(await inPage.stands(page)).toBe(false);
+});
+
+test("the last check of a game carries the server on, in one step of Undo", async ({
+  page,
+}) => {
+  const points = match(["1111", "2222"]).map((p) => ({
+    ...p,
+    serverIsPlayer1: true,
+    shots: p.shots!.map((s) => ({ ...s, isPlayer1: true })),
+  }));
+  await openWithWork(page, points);
+  const run = (name: "__servers" | "__undo") =>
+    page.evaluate((n) => (window as unknown as Harness)[n](), name);
+  const all = (first: string, second: string) =>
+    [first, second].flatMap((server) => Array<string>(4).fill(server));
+  expect(await run("__servers")).toEqual(all("p1", "p1"));
+  await page.evaluate(() => {
+    for (const id of ["p1", "p3", "p4"]) {
+      (window as unknown as Harness).__check(id);
+    }
+  });
+  expect(await run("__servers")).toEqual(all("p1", "p2"));
+  await run("__undo");
+  expect(await run("__servers")).toEqual(all("p1", "p1"));
 });

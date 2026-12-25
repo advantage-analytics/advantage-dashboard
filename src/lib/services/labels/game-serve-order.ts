@@ -54,7 +54,7 @@ import {
 } from "./game-operations";
 import type { LabelGame } from "./operations";
 import { servingShot } from "./player-swap";
-import { gameKey } from "./score";
+import { gameKey, type LabelGameBand } from "./score";
 import { opponent, type LabelPoint, type LabelSide } from "./session";
 import type { TiebreakFold } from "./tiebreak-fold";
 
@@ -226,12 +226,23 @@ export function askedServeRepeats(
   return repeats.filter((repeat) => repeat.reached);
 }
 
+/** The games whose points finish them, by `gameKey`. */
+export function decidedGames(
+  games: readonly LabelGameBand[],
+): ReadonlySet<string> {
+  return new Set(
+    games.filter((band) => band.outcome.kind === "decided").map(gameKey),
+  );
+}
+
 /**
  * The repeat the console puts right itself, from the game before: servers
  * take turns, so once that game stands the one after is the other player's.
  * Never a game with a checked point, nor one whose server the labeller picked
  * (`picked`, by `gameKey`); those are asked about. The games after a picked
- * one follow from it.
+ * one follow from it. And only from a game its points finish (`decided`): one
+ * the analysis cut in two has its server in both halves, rightly, and to
+ * follow from the first would switch every correct game after it.
  *
  * Replayed over 64 finished sessions (2026-12-24), a repeat was the later
  * game's mistake 50 times in 59 once the labeller had finished the game
@@ -240,12 +251,14 @@ export function askedServeRepeats(
 export function serveRepeatToSettle(
   repeats: readonly GameServeRepeat[],
   points: readonly RepeatPoint[],
+  decided: ReadonlySet<string>,
   picked: ReadonlySet<string> = NO_POINT_IDS,
 ): GameServeRepeat | null {
   const repeat =
     repeats.find(
       (repeat) =>
         (repeat.reached || picked.has(gameKey(repeat.other.game))) &&
+        decided.has(gameKey(repeat.other.game)) &&
         !picked.has(gameKey(repeat.game)) &&
         !points.some(
           (point) =>
