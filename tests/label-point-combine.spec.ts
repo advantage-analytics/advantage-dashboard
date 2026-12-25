@@ -1362,7 +1362,6 @@ test("a render of the console with a combined point writes nothing and draws the
       session,
       video: null,
       marks: null,
-      initialLayoutMode: "black",
       initialExpandedPointId: P1,
       operations,
       ...saves,

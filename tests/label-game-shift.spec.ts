@@ -1136,7 +1136,6 @@ type ConsoleProps = {
   session: LabelSession;
   video: null;
   marks?: null;
-  initialLayoutMode?: "black";
   initialExpandedPointId?: string | null;
   operations?: Record<string, unknown>;
   onSaveShot?: () => Promise<unknown>;
@@ -1202,7 +1201,6 @@ function black(
     session,
     video: null,
     marks: null,
-    initialLayoutMode: "black",
     initialExpandedPointId: null,
     operations,
     ...SAVES,

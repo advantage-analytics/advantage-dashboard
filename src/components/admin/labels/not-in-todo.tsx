@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { addToLabelTodoAction } from "@/app/admin/labels/actions";
-import { Hours, LaneEmpty } from "@/components/label/label-board";
+import { Hours, LaneEmpty } from "@/components/label/board-parts";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
 import { shortDate } from "@/lib/data/match-utils";

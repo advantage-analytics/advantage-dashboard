@@ -15,7 +15,7 @@ import {
   type ApplyContext,
   type LabelApplyBackup,
 } from "@/lib/services/labels/apply-session";
-import { buildAppliedRows, expectedStats } from "@/lib/services/labels/apply";
+import { expectedStats } from "@/lib/services/labels/apply";
 import { writeLabelSessionComplete } from "@/lib/services/labels/session-status-session";
 import type { AdminClient } from "@/lib/supabase/admin";
 import type { LabelPoint } from "@/lib/services/labels/session";
@@ -625,7 +625,7 @@ function partlyMarkedContext(kind: LabelPoint["errorKind"]): ApplyContext {
 const at = (calls: Recorded[], table: string, op = "rpc") =>
   calls.findIndex((c) => c.table === table && c.op === op);
 
-test("planApply: a partly marked session plans only Unforced strings, and the overview keeps the labeller's forced count", () => {
+test("planApply: a partly marked session plans only Unforced strings, and the mark stays beside its row", () => {
   const context = partlyMarkedContext("forced");
   const plan = planApply(context);
   expect(plan.errorsJudged).toBe(false);
@@ -639,18 +639,8 @@ test("planApply: a partly marked session plans only Unforced strings, and the ov
   // What the publish will count, as the script's preview prints it.
   expect(plan.stats.p1.forcedErrors).toBe(0);
   expect(plan.stats.p1.unforcedErrors).toBe(2);
-  // The mark stays beside the row, and the overview's reading counts it.
+  // The labeller's mark is kept on the row.
   expect(errors.find((p) => p.pointIndex === 0)?.errorKind).toBe("forced");
-  const overview = expectedStats(
-    buildAppliedRows({
-      points: context.session.points,
-      adScoring: context.session.adScoring,
-      bestOf: 3,
-    }).points,
-    { labellerMarks: true },
-  );
-  expect(overview.p1.forcedErrors).toBe(1);
-  expect(overview.p1.unforcedErrors).toBe(1);
 });
 
 test("a partly marked publish writes only Unforced strings and clears a stale marker before the stats run", async () => {

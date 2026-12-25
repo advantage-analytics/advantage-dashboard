@@ -70,73 +70,6 @@ test.describe("the walk", () => {
   });
 });
 
-test.describe("what it promises", () => {
-  const { errorsCheck } = createLoader().load(
-    "src/components/admin/labels/label-dashboard.tsx",
-  ) as {
-    errorsCheck: (
-      points: LabelPoint[],
-      ready: boolean,
-      onMarkErrors?: () => void,
-    ) => {
-      state: string;
-      detail: string;
-      link?: { label: string };
-      button?: { label: string };
-    };
-  };
-  const marked = (index: number, errorKind: "forced" | "unforced") =>
-    errorPoint(index, { errorKind });
-  const noShots = (index: number) => errorPoint(index, { shots: [] });
-  const noop = () => {};
-
-  test("every error marked: done, with the two counts", () => {
-    expect(
-      errorsCheck([marked(0, "forced"), marked(1, "unforced")], true),
-    ).toMatchObject({ state: "done", detail: "1 forced, 1 unforced." });
-  });
-
-  test("an error with no shots stays open and says the split is held back", () => {
-    expect(errorsCheck([marked(0, "forced"), noShots(1)], true)).toMatchObject({
-      state: "open",
-      detail:
-        "1 forced, 0 unforced. 1 error has no shots to mark, so this match shows Errors only.",
-    });
-    expect(errorsCheck([noShots(0), noShots(1)], true)).toMatchObject({
-      state: "open",
-      detail:
-        "2 errors have no shots to mark, so this match shows Errors only.",
-    });
-  });
-
-  test("no errors at all: done", () => {
-    expect(errorsCheck([], true)).toMatchObject({
-      state: "done",
-      detail: "No error to mark.",
-    });
-  });
-
-  test("it waits for the amber flags, then asks; never blocking", () => {
-    const waiting = errorsCheck([errorPoint(0)], false, noop);
-    expect(waiting).toMatchObject({
-      state: "open",
-      detail: "1 to mark, once the amber flags are fixed.",
-    });
-    expect(waiting.link).toBeUndefined();
-    expect(waiting.button).toBeUndefined();
-    const asking = errorsCheck(
-      [errorPoint(0), marked(1, "forced")],
-      true,
-      noop,
-    );
-    expect(asking).toMatchObject({
-      state: "open",
-      button: { label: "Mark 1 error" },
-    });
-    expect(asking.detail).toContain("reports plain Errors");
-  });
-});
-
 test.describe("while it asks", () => {
   const consoleSource = readFileSync(
     "src/components/admin/labels/label-console.tsx",
@@ -180,12 +113,6 @@ test.describe("while it asks", () => {
     );
     expect(consoleSource).toContain(
       "if (confirm || document.querySelector(OPEN_LAYER_SELECTOR)) return;",
-    );
-  });
-
-  test("an open that never jumped does not leave marking armed", () => {
-    expect(consoleSource).toMatch(
-      /window\.clearTimeout\(timer\);[\s\S]{0,120}openToMarkError\.current = false;/,
     );
   });
 });

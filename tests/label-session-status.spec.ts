@@ -1319,8 +1319,6 @@ function renderConsole(
       session,
       video: null,
       marks: null,
-      // The page's header, with Mark complete and Reopen, is the overview's.
-      initialLayoutMode: "overview",
       operations,
       onSaveShot: async () => ({ ok: true, status: "edited" }),
       onSavePoint: async () => ({ ok: true, status: "edited" }),
@@ -1344,11 +1342,11 @@ function counting(names: readonly string[]) {
   return { called, operations };
 }
 
-/** The docked header: from its marker to the console's view. */
+/** The rail's header: from its marker to the rows. */
 function headerOf(html: string): string {
-  const at = html.indexOf("data-console-header");
+  const at = html.indexOf("data-label-rail-header");
   expect(at).toBeGreaterThan(-1);
-  return html.slice(at, at + 4000);
+  return html.slice(at, html.indexOf("data-label-rail-scroller", at));
 }
 
 test.describe("the console header", () => {
@@ -1365,14 +1363,13 @@ test.describe("the console header", () => {
     expect(head).toContain(">Publish<");
     expect(head).not.toContain("Mark complete");
     expect(head).not.toContain("data-reopen-session");
-    expect(head).not.toContain("data-session-complete");
   });
 
-  test("a complete session reads Complete and offers Reopen, outside the editable gate", () => {
+  test("a complete session is read only and offers Reopen, outside the editable gate", () => {
     const { operations } = counting(BOTH);
     const complete = { ...labelSessionFixture(), status: "complete" as const };
     const head = headerOf(renderConsole(complete, operations).html);
-    expect(head).toContain("data-session-complete");
+    expect(head).toContain("Read only");
     expect(head).toContain(">Reopen<");
     expect(head).not.toContain("data-mark-complete");
   });

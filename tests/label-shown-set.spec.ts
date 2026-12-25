@@ -5,9 +5,11 @@ import { scoreStopLabel } from "@/lib/services/labels/flag-nav";
 import { pointPlace } from "@/lib/services/labels/point-place";
 import { labelScores } from "@/lib/services/labels/score";
 import { completeWarnings } from "@/lib/services/labels/session-status";
+import { labelMatchSummary } from "@/lib/services/labels/match-summary";
 import { sessionScoreMismatch } from "@/lib/services/labels/set-scores";
 import type {
   LabelPoint,
+  LabelSession,
   LabelStartScore,
 } from "@/lib/services/labels/session";
 import { labelPoint } from "./fixtures/label-session";
@@ -38,6 +40,21 @@ const start = (p1: number, p2: number): LabelStartScore => ({
   points: [0, 0],
   server: "p1",
 });
+const summaryOf = (points: LabelPoint[], from: LabelStartScore | null) =>
+  labelMatchSummary(
+    {
+      points,
+      adScoring: true,
+      startScore: from,
+      finalScore: null,
+      matchScore: { player1: [6], player2: [3] },
+      bestOf: 3,
+      videoEndsEarly: null,
+      player1Name: "Lee",
+      player2Name: "Ruiz",
+    } as unknown as LabelSession,
+    null,
+  );
 const labels = (rows: LabelPoint[], from: LabelStartScore | null) =>
   labelScores(rows, true, from).games.map(
     (band) => gameBandModel(band, rows).setLabel,
@@ -96,4 +113,18 @@ test("the readout, the flags and the publish list name the same set", () => {
       startScore: from,
     }).filter((line) => line.startsWith("Set ")),
   ).toEqual(["Set 2 labelled 2–0, the match record says 6–3"]);
+});
+
+test("the match dialog names the same set", () => {
+  expect(summaryOf(rowsOf([1, 1]), start(1, 0)).scoreOff).toBe(
+    "Set 2 is labelled 2–0, entered 6–3.",
+  );
+});
+
+test("a deleted point is not one of the points changed by hand", () => {
+  const rows = rowsOf([1]).map((point, i) => ({
+    ...point,
+    status: i === 0 ? ("deleted" as const) : ("edited" as const),
+  }));
+  expect(summaryOf(rows, null).live).toMatchObject({ points: 3, changed: 3 });
 });

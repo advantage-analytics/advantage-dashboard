@@ -73,7 +73,7 @@ export const GUIDE_STEPS: readonly { title: string; body: string }[] = [
   },
   {
     title: "Publish",
-    body: "Publish shows at the top of the point list once every flag is resolved. It is always on the match overview too: use the exit button to get there. The player sees the match straight away, and you can’t edit it after that unless an admin sends it back.",
+    body: "Publish is at the top of the point list. The player sees the match straight away, and you can’t edit it after that unless an admin sends it back.",
   },
 ];
 

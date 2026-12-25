@@ -9,7 +9,7 @@ import {
 import type { AutoTodoPanel as AutoTodoPanelData } from "@/lib/data/label-queue-server";
 import { actionRejected } from "@/lib/ui/action-rejected";
 import { AdvSwitch } from "@/components/ui/adv-switch";
-import { LaneEmpty } from "@/components/label/label-board";
+import { LaneEmpty } from "@/components/label/board-parts";
 import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
 
 /**

@@ -1,11 +1,5 @@
-import Link from "next/link";
 import { markTourDone } from "@/app/dashboard/onboarding-actions";
 import { getLabelFirstRun } from "@/lib/data/label-first-run-server";
-import {
-  getLabelUploadInfo,
-  labellerUploadInfo,
-  uploadInfoDefaults,
-} from "@/lib/data/label-overview-server";
 import { notFound } from "next/navigation";
 import { AdminPage } from "@/components/admin/admin-page";
 import { LabelSessionConsole } from "@/components/admin/labels/label-session-console";
@@ -50,9 +44,7 @@ import {
   switchLabelPointPlayersAction,
   setLabelPointsUnseenAction,
   readLabelPlayersSwitchedAction,
-  saveLabelUploadEditsAction,
   switchLabelPointsPlayersAction,
-  switchLabelSessionPlayersAction,
   undoLabelOpAction,
   updateLabelPoint,
   updateLabelSessionFieldsAction,
@@ -76,13 +68,10 @@ import {
  * The loader runs with `requireAdmin` answered by that reader's actor, and
  * what reaches the client is `labellerSession(...)`: no player names, match
  * id, job id or derivation version in the RSC payload — hiding them in the
- * markup alone would still ship them. `upload` is null for the same reason
- * (it names the program and the uploader). The signed video URL is expected.
+ * markup alone would still ship them. The signed video URL is expected.
  *
- * Opens on the work itself — the rail and the film (`"black"`), not the
- * overview an admin starts from — at the first amber stop
- * (`firstAmberStop`), else the console's own default. The page does not scroll: as on the admin page, the rail is the one
- * thing that does.
+ * Opens at the first amber stop (`firstAmberStop`), else the console's own
+ * default. The console covers the window; its rail is what scrolls.
  */
 export const dynamic = "force-dynamic";
 
@@ -104,16 +93,11 @@ export default async function LabelSessionPage({
   const actor = await requireLabelReader(sessionId);
   if (!actor) notFound();
 
-  const [result, upload, firstRun] = await Promise.all([
+  const [result, firstRun] = await Promise.all([
     getLabelSession(sessionId, {
       ...sessionDefaults,
       requireAdmin: async () => actor,
     }),
-    // Allowed to fail: the overview says the inputs could not be read.
-    getLabelUploadInfo(sessionId, {
-      ...uploadInfoDefaults,
-      requireAdmin: async () => actor,
-    }).catch(() => null),
     getLabelFirstRun(),
   ]);
   if (!result.ok) {
@@ -131,70 +115,57 @@ export default async function LabelSessionPage({
   const firstStop = firstAmberStop(session, marks);
 
   return (
-    <AdminPage className="h-[calc(100dvh-var(--header-h))] overflow-hidden pb-6">
-      <LabelSessionConsole
-        readPlayersSwitched={readLabelPlayersSwitchedAction}
-        session={session}
-        viewerKind="labeller"
-        firstRun={firstRun}
-        onFirstRunSeen={markTourDone}
-        initialLayoutMode="black"
-        upload={labellerUploadInfo(upload, session.kind)}
-        video={video}
-        marks={marks}
-        {...(firstStop ? { initialExpandedPointId: firstStop } : {})}
-        onSaveShot={updateLabelShot}
-        onSaveShots={updateLabelShots}
-        onSavePoint={updateLabelPoint}
-        operations={{
-          deleteShot: deleteLabelShotAction,
-          restoreShot: restoreLabelShotAction,
-          removeShotsAfter: removeLabelShotsAfterAction,
-          restoreShots: restoreLabelShotsAction,
-          deletePoint: deleteLabelPointAction,
-          restorePoint: restoreLabelPointAction,
-          addShot: addLabelShotAction,
-          movePoint: moveLabelPointAction,
-          movePoints: moveLabelPointsAction,
-          setChecked: setLabelPointCheckedAction,
-          resetShot: resetLabelShotAction,
-          resetPoint: resetLabelPointAction,
-          setGameServer: setLabelGameServerAction,
-          setGameServers: setLabelGameServersAction,
-          setGameType: setLabelGameTypeAction,
-          restoreSiteRemoval: restoreLabelSiteRemovalAction,
-          dismissSuggestion: dismissLabelSuggestionAction,
-          insertPoint: insertLabelPointAction,
-          shiftGameOverflow: shiftLabelGameOverflowAction,
-          splitGame: splitLabelGameAction,
-          pullGamePoints: pullLabelGamePointsAction,
-          combineGames: combineLabelGamesAction,
-          foldTiebreak: foldLabelTiebreakAction,
-          cutSet: cutLabelSetAction,
-          splitPoint: splitLabelPointAction,
-          combinePoints: combineLabelPointsAction,
-          switchPlayers: switchLabelPointPlayersAction,
-          setPointsUnseen: setLabelPointsUnseenAction,
-          switchPlayersByEnd: switchLabelPointsPlayersAction,
-          updateSessionFields: updateLabelSessionFieldsAction,
-          switchSessionPlayers: switchLabelSessionPlayersAction,
-          saveUploadEdits: saveLabelUploadEditsAction,
-          submitSession: submitLabelSessionAction,
-          undo: undoLabelOpAction,
-          redo: redoLabelOpAction,
-          addMissingShots: addMissingShotsAction,
-          recordOpenCounts: recordLabelOpenCountsAction,
-          recordWorkBeat: recordLabelWorkBeatAction,
-        }}
-        headerAction={
-          <Link
-            href="/label"
-            className="shrink-0 text-[13px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)]"
-          >
-            Back to my matches
-          </Link>
-        }
-      />
-    </AdminPage>
+    <LabelSessionConsole
+      readPlayersSwitched={readLabelPlayersSwitchedAction}
+      session={session}
+      viewerKind="labeller"
+      firstRun={firstRun}
+      onFirstRunSeen={markTourDone}
+      video={video}
+      marks={marks}
+      {...(firstStop ? { initialExpandedPointId: firstStop } : {})}
+      onSaveShot={updateLabelShot}
+      onSaveShots={updateLabelShots}
+      onSavePoint={updateLabelPoint}
+      operations={{
+        deleteShot: deleteLabelShotAction,
+        restoreShot: restoreLabelShotAction,
+        removeShotsAfter: removeLabelShotsAfterAction,
+        restoreShots: restoreLabelShotsAction,
+        deletePoint: deleteLabelPointAction,
+        restorePoint: restoreLabelPointAction,
+        addShot: addLabelShotAction,
+        movePoint: moveLabelPointAction,
+        movePoints: moveLabelPointsAction,
+        setChecked: setLabelPointCheckedAction,
+        resetShot: resetLabelShotAction,
+        resetPoint: resetLabelPointAction,
+        setGameServer: setLabelGameServerAction,
+        setGameServers: setLabelGameServersAction,
+        setGameType: setLabelGameTypeAction,
+        restoreSiteRemoval: restoreLabelSiteRemovalAction,
+        dismissSuggestion: dismissLabelSuggestionAction,
+        insertPoint: insertLabelPointAction,
+        shiftGameOverflow: shiftLabelGameOverflowAction,
+        splitGame: splitLabelGameAction,
+        pullGamePoints: pullLabelGamePointsAction,
+        combineGames: combineLabelGamesAction,
+        foldTiebreak: foldLabelTiebreakAction,
+        cutSet: cutLabelSetAction,
+        splitPoint: splitLabelPointAction,
+        combinePoints: combineLabelPointsAction,
+        switchPlayers: switchLabelPointPlayersAction,
+        setPointsUnseen: setLabelPointsUnseenAction,
+        switchPlayersByEnd: switchLabelPointsPlayersAction,
+        updateSessionFields: updateLabelSessionFieldsAction,
+        submitSession: submitLabelSessionAction,
+        undo: undoLabelOpAction,
+        redo: redoLabelOpAction,
+        addMissingShots: addMissingShotsAction,
+        recordOpenCounts: recordLabelOpenCountsAction,
+        recordWorkBeat: recordLabelWorkBeatAction,
+      }}
+      exit={{ href: "/label", label: "Back to my matches" }}
+    />
   );
 }

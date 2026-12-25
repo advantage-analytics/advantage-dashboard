@@ -1,0 +1,18 @@
+$kind: http-request
+description: One labelled match for the label boards' dialog, what is left on it and its details. `as=admin` reads any match and needs an admin; without it the caller must be the labeller it is assigned to, and the players come back as Player 1 and Player 2. A refusal, a match that is not there and a failed read all answer 404 with `match_unreadable`. Writes nothing.
+url: "{{baseUrl}}/api/label-matches/:sessionId"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  - key: as
+    value: admin
+    disabled: false
+    description: (Optional) `admin` for an admin's reading; anything else reads as the labeller.
+pathVariables:
+  - key: sessionId
+    value: <uuid>
+    disabled: false
+    description: (Required) The label session's id.
+settings: {}
+order: 7000

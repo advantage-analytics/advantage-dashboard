@@ -14,6 +14,7 @@ export function LabelConfirmDialog({
   onCancel,
   onConfirm,
   onAlternative,
+  pending = false,
 }: {
   confirm: LabelConfirm | null;
   onCancel: () => void;
@@ -21,6 +22,8 @@ export function LabelConfirmDialog({
   onConfirm: (confirm: LabelConfirm) => void;
   /** The second answer, on the confirms that have one (`alternativeLabel`). */
   onAlternative?: (confirm: LabelConfirm) => void;
+  /** The action is running and the dialog stays open for it (the boards). */
+  pending?: boolean;
 }) {
   if (!confirm) return null;
   const copy = labelConfirmCopy(confirm);
@@ -38,11 +41,13 @@ export function LabelConfirmDialog({
       confirmLabel={copy.confirmLabel}
       pendingLabel={copy.pendingLabel}
       tone={copy.tone}
+      pending={pending}
       footerLeft={
         copy.alternativeLabel && onAlternative ? (
           <button
             type="button"
             data-confirm-alternative=""
+            disabled={pending}
             onClick={() => onAlternative(confirm)}
             className={TEXT_ACTION}
           >

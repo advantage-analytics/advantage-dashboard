@@ -42,10 +42,9 @@ type ConsoleProps = {
   initialVideoTime?: number | null;
   initialPointFocus?:
     { mode: "follow" } | { mode: "held"; pointId: string | null };
-  initialLayoutMode?: "overview" | "black";
   initialReviewMode?: boolean;
   marks?: LabelMarks | null;
-  upload?: unknown;
+  exit?: { href: string; label: string };
   initialRailWidth?: number;
   onSaveShot?: (...args: unknown[]) => Promise<unknown>;
   onSavePoint?: (...args: unknown[]) => Promise<unknown>;
@@ -84,137 +83,6 @@ function shotPanel(html: string, pointId: string): string {
   const ends = [next, deleted].filter((i) => i > -1);
   return html.slice(start, ends.length ? Math.min(...ends) : undefined);
 }
-
-test("the overview is the match's data, read: no film, no court, no rail, one way in", () => {
-  const html = render({
-    session: labelSessionFixture(),
-    video: null,
-    initialLayoutMode: "overview",
-    ...SAVES,
-  });
-  expect(html).toContain('data-label-layout-mode="overview"');
-  expect(html).toContain("data-label-dashboard");
-  // Nothing to label with: the film, the court and the points rail are not
-  // mounted, and neither is the Layout menu that used to offer them.
-  expect(html).not.toContain("<video");
-  expect(html).not.toContain("data-label-rail-header");
-  expect(html).not.toContain('data-row="point"');
-  expect(html).not.toContain("data-label-layout=");
-  expect(html).not.toContain("data-undo-last");
-  // One primary, which opens full screen.
-  expect(html.match(/data-open-labelling=""/g)).toHaveLength(1);
-  // No upload was handed in, and the page says so rather than leaving the
-  // card out.
-  expect(text(html)).toContain("The upload’s inputs could not be read.");
-});
-
-test("the admin's overview is one column: flags left, the upload's inputs, the publish checklist", () => {
-  const upload = {
-    playedAt: "2026-08-27T19:10:00Z",
-    event: "vs Columbia University",
-    round: null,
-    matchType: "singles",
-    courtType: "Indoor Hard Court",
-    bestOf: 3,
-    adScoring: false,
-    playOnLets: true,
-    enteredScore: "4–6, 6–0, 5–2",
-    score: { player1: [4, 6, 5], player2: [6, 0, 2] },
-    gamesTo: null,
-    onScheduledLine: false,
-    verified: false,
-    player1: { hand: "right", backhand: "two-handed" },
-    player2: { hand: null, backhand: null },
-    fixedCamera: true,
-    topPlayerIsPlayer1: false,
-    playersSwitched: false,
-    switchedBy: null,
-    nextAnalysis: {},
-    trim: { start: 26.3, end: 7044.2 },
-    submittedAt: "2026-08-29T19:02:36Z",
-    analysedAt: "2026-08-29T20:14:18Z",
-    uploadedBy: "Sam Uploader",
-    program: "Dartmouth College · Women’s",
-    programCrestUrl: null,
-    confidence: "low",
-  };
-  const html = render({
-    session: labelSessionFixture(),
-    video: null,
-    initialLayoutMode: "overview",
-    upload,
-    ...SAVES,
-  } as ConsoleProps);
-  // One full-width column: the flags left, the checklist as the body, and the
-  // upload's inputs. No Left to check, no statistics and no Score card.
-  expect(
-    [...html.matchAll(/data-dashboard-card="([^"]*)"/g)].map((m) => m[1]),
-  ).toEqual(["Progress", "Entered at upload", "Before you publish"]);
-  // Full width, like Matches and Teams: no centred max-width column.
-  expect(html).toMatch(
-    /data-label-dashboard=""[^>]*>\s*<div class="flex w-full flex-col gap-7">/,
-  );
-  expect(html).not.toContain("max-w-[880px]");
-  // No design switch any more: one layout.
-  expect(html).not.toContain("data-dashboard-design");
-  // The inputs, as entered: the side that decides who every stroke is by,
-  // the raw style values in words, and what was left blank said so.
-  const out = text(html);
-  expect(out).toContain("Far Elena Vargas Not entered Not entered");
-  expect(out).toContain("Near Jordan Lee Right Two-handed");
-  expect(out).toContain("Score 4–6, 6–0, 5–2");
-  expect(out).toContain("Format Best of 3");
-  expect(out).toContain("Let serves Play on");
-  expect(out).toContain("Court Hard · Indoor");
-  // Read-only here (no operations): values as words, and no switch.
-  expect(out).toContain("Scoring Ad");
-  expect(out).toContain("Analysed 0:26 to 1:57:24");
-  expect(html).not.toContain("data-switch-session-players");
-  // The header names the program beside both players.
-  expect(
-    html.slice(
-      html.indexOf("data-console-header"),
-      html.indexOf("data-label-dashboard"),
-    ),
-  ).toContain("Dartmouth College · Women’s");
-  // The checklist: six things, each done, open or blocking, in words. The
-  // admin works until the flags are resolved, not every point.
-  const states = [...html.matchAll(/data-publish-check="([^"]*)"/g)].map(
-    (m) => m[1],
-  );
-  expect(states).toHaveLength(6);
-  for (const state of states) {
-    expect(["done", "open", "blocking"]).toContain(state);
-  }
-  expect(
-    [...html.matchAll(/data-check-title="([^"]*)"/g)].map((m) => m[1]),
-  ).toEqual([
-    "Score adds up",
-    "Every point can be written",
-    "Nothing left to fix first",
-    "Nothing left worth a look",
-    "Every game finished",
-    "Every error marked",
-  ]);
-  expect(out).not.toContain("Every point checked");
-  expect(out).not.toContain("still to check");
-  // Nothing on the page counts points checked; the header does that.
-  const dashboard = html.slice(html.indexOf("data-label-dashboard"));
-  expect(text(dashboard)).not.toContain("points checked");
-  expect(dashboard).not.toContain('role="img" aria-label="1 of 3');
-});
-
-test("a video that ends early holds no set to the record", () => {
-  const html = render({
-    session: { ...labelSessionFixture(), videoEndsEarly: true },
-    video: null,
-    initialLayoutMode: "overview",
-    ...SAVES,
-  } as ConsoleProps);
-  const out = text(html);
-  expect(out).toContain("The video ends before the match does");
-  expect(out).not.toContain("against a record of");
-});
 
 test("one row per live point, and a marker for the deleted one", () => {
   const html = render({
@@ -477,39 +345,6 @@ test.describe("editing (T6)", () => {
       ...SAVES,
     });
     expect(count(html, EDITORS)).toBe(0);
-    // The page's own header is the overview's.
-    const overview = render({
-      session: { ...labelSessionFixture(), status: "complete" },
-      video: null,
-      initialLayoutMode: "overview",
-      ...SAVES,
-    });
-    expect(text(overview)).toContain("Complete · derivation 0.3.2");
-  });
-
-  test("the header carries the match and the save line, and no Save button", () => {
-    const html = render({
-      session: labelSessionFixture(),
-      video: null,
-      initialLayoutMode: "overview",
-      ...SAVES,
-    });
-    const out = text(html);
-    expect(out).toContain("Jordan Lee vs Elena Vargas");
-    // The body counts the work in flags left; the admin's header no longer
-    // counts points checked beside it.
-    const header = html.slice(
-      html.indexOf("data-console-header"),
-      html.indexOf("data-label-dashboard"),
-    );
-    expect(text(header)).not.toContain("points checked");
-    // The header runs full width with the body, sharing its edges.
-    expect(header).toMatch(
-      /^data-console-header="" class="flex shrink-0 items-end justify-between gap-8">/,
-    );
-    expect(out).toContain("derivation 0.3.2");
-    expect(html).toContain('data-save-status="idle"');
-    expect(html).not.toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*\bSave\b/);
   });
 
   test("the save line reads Saved · just now, or the error", () => {
@@ -742,7 +577,6 @@ test.describe("the two layouts", () => {
         const html = render({
           session: { ...labelSessionFixture(), adScoring, playOnLets },
           video: VIDEO,
-          initialLayoutMode: "black",
         });
         // Off the header's face, full screen being for the data alone: the
         // format is the progress count's tooltip, and an attribute here.
@@ -762,13 +596,9 @@ test.describe("the two layouts", () => {
       const html = render({
         session: labelSessionFixture(),
         video: VIDEO,
-        initialLayoutMode: "black",
         initialRailWidth: 700,
         initialExpandedPointId: FIXTURE_POINT_IDS.P1,
       });
-      expect(tagOf(html, "data-label-console")).toContain(
-        'data-label-layout-mode="black"',
-      );
       // The film room's own mechanism, inside the console's root — not a
       // portal — so `--film-t` reaches the rows.
       expect(html.indexOf('data-label-black=""')).toBeGreaterThan(
@@ -825,8 +655,8 @@ test.describe("the two layouts", () => {
       const html = render({
         session: labelSessionFixture(),
         video: VIDEO,
-        initialLayoutMode: "black",
         initialExpandedPointId: FIXTURE_POINT_IDS.P1,
+        exit: { href: "/admin/labels", label: "Back to Labels" },
       });
       const rail = railOf(html);
       const header = railHeader(html);
@@ -839,13 +669,11 @@ test.describe("the two layouts", () => {
       expect(text(header)).toContain("Read only");
       expect(header).toContain("data-save-status");
       expect(count(html, /data-save-status=/g)).toBe(1);
-      expect(header).toContain('aria-label="Exit full screen"');
-      expect(tagOf(header, "data-label-black-exit")).toContain(
-        '<button type="button"',
-      );
+      // The way out is a link to the board: there is no page underneath.
+      const exit = tagOf(header, "data-label-black-exit");
+      expect(exit).toContain('aria-label="Back to Labels"');
+      expect(exit).toContain('href="/admin/labels"');
       expect(count(html, /data-label-black-exit/g)).toBe(1);
-      // Already full screen: no way in.
-      expect(html).not.toContain("data-label-rail-full-screen");
       // The rows: one per live point, the tombstone's marker, the bands,
       // and the well under the open point only.
       expect(count(rail, /data-row="point"/g)).toBe(3);
@@ -1014,10 +842,6 @@ test.describe("a flag jump lands on the point's review step", () => {
       /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true, list \}\);/,
     );
     expect(consoleSource).toContain("onGoToPoint={railHandlers.goToFlag}");
-    // The overview's open-on-point and a clicked row do not.
-    expect(consoleSource).toMatch(
-      /jumpAfterOpen\.current = \(pointId\) => \{[\s\S]{0,160}findGap\(pointId\);/,
-    );
     // And the walk those two start (`walkOnFrom`), on from a finished point.
     // Undo and Redo arm only inside a walk, back on the point they change.
     expect(consoleSource).toContain(
@@ -1331,7 +1155,7 @@ test.describe("review mode: the step asked inline in the rail", () => {
       "const [reviewMode, setReviewMode] = useState(initialReviewMode);",
     );
     // `findGap` with `arm` (] [ ' ; and the header's flag rows) enters;
-    // without it ("Find the gap", the overview's open) leaves.
+    // without it ("Find the gap") leaves.
     const findGap = between(
       "  function findGap(",
       "const pointId = jumpToPointId.current;",
@@ -1964,245 +1788,4 @@ test("a point with nothing left to ask shows the whole court; a spin key at a mi
   expect(source).toContain("? findShot(points, armedSlot.afterShotId)");
   expect(source).toContain("const spin = strokeKeyChange(key, before);");
   expect(source).toContain("if (spin) requestPatchShot(before.id, spin);");
-});
-
-test.describe("the admin's overview, read off the design fixture", () => {
-  type Dashboard = React.ComponentType<Record<string, unknown>>;
-  const { LabelDashboard, CheckTarget } = createLoader().load(
-    "src/components/admin/labels/label-dashboard.tsx",
-  ) as {
-    LabelDashboard: Dashboard;
-    CheckTarget: (props: {
-      children: React.ReactNode;
-      target: { label: string; pointId: string };
-      onOpen: (pointId?: string) => void;
-    }) => React.ReactElement<{ onClick: () => void }>;
-  };
-  const { fixtureMatch, NAMES, UPLOAD, MATCH_SCORE } = createLoader().load(
-    "src/app/design/labels/fixture.ts",
-  ) as {
-    fixtureMatch: () => { points: LabelPoint[]; marks: LabelMarks };
-    NAMES: unknown;
-    UPLOAD: unknown;
-    MATCH_SCORE: unknown;
-  };
-  const { labelScores } = createLoader().load(
-    "src/lib/services/labels/score.ts",
-  ) as {
-    labelScores: (points: LabelPoint[], ad: boolean) => { games: unknown };
-  };
-
-  /**
-   * The fixture with game 3's last point deleted: game 3 is left unfinished
-   * and set 1 no longer matches the record. Its own marks hold a flag that
-   * can move the score on point 39 and wrong data from point 35.
-   */
-  const page = (
-    audience?: "admin" | "labeller",
-    complete = false,
-    extra: Record<string, unknown> = {},
-  ) => {
-    const { points: all, marks } = fixtureMatch();
-    const game3 = all.filter((p) => p.gameNumber === 3);
-    const cut = game3[game3.length - 1];
-    const points = all.map((p) =>
-      p.id === cut.id ? { ...p, status: "deleted" as const } : p,
-    );
-    return {
-      firstOfGame3: game3[0].id,
-      html: renderToStaticMarkup(
-        React.createElement(LabelDashboard, {
-          points,
-          marks,
-          games: labelScores(points, false).games,
-          adScoring: false,
-          names: NAMES,
-          audience,
-          finalScore: null,
-          matchScore: MATCH_SCORE,
-          videoEndsEarly: null,
-          warnings: [
-            "Point 12 has no strokes and no winner, so it is left out",
-          ],
-          complete,
-          upload: UPLOAD,
-          onOpen: () => {},
-          ...extra,
-        }),
-      ),
-    };
-  };
-
-  test("every open check names the set, point or game it opens on", () => {
-    const { html, firstOfGame3 } = page();
-    const targets = [
-      ...html.matchAll(
-        /data-check-title="([^"]*)"[\s\S]*?(?:data-check-target="([^"]*)" data-check-point="([^"]*)"|<\/li>)/g,
-      ),
-    ].map((m) => [m[1], m[2] ?? null, m[3] ?? null]);
-    expect(targets).toEqual([
-      ["Score adds up", "Set 2", "p-98"],
-      ["Every point can be written", "Point 12", "p-12"],
-      ["Nothing left to fix first", "Point 39", "p-39"],
-      ["Nothing left worth a look", "Point 35", "p-35"],
-      ["Every game finished", "Set 1 · Game 3", firstOfGame3],
-      ["Every error marked", null, null],
-    ]);
-    const out = text(html);
-    expect(out).toContain(
-      "Nothing left worth a look 61 flags open on 61 points.",
-    );
-    expect(out).not.toContain("Every point checked");
-  });
-
-  test("a target opens full screen on its point", () => {
-    const opened: (string | undefined)[] = [];
-    const button = CheckTarget({
-      children: "Game 9",
-      target: { label: "Game 9", pointId: "p-57" },
-      onOpen: (pointId) => opened.push(pointId),
-    });
-    button.props.onClick();
-    expect(opened).toEqual(["p-57"]);
-  });
-
-  /** The admin's progress line, up to the checklist. */
-  const progressLine = (html: string) =>
-    html.slice(
-      html.indexOf('data-dashboard-card="Progress"'),
-      html.indexOf('data-dashboard-card="Entered at upload"'),
-    );
-
-  test("the progress line counts flags left, with no bar", () => {
-    // No starting count, given as null or not given at all: today's line.
-    for (const extra of [{}, { startOpenCounts: null }]) {
-      const { html } = page("admin", false, extra);
-      const line = progressLine(html);
-      expect(text(line)).toContain("64 flags left: 3 to fix, 61 worth a look");
-      expect(text(line)).not.toContain("resolved");
-      expect(line).not.toContain('role="img"');
-      expect(line).not.toContain('role="progressbar"');
-      expect(text(html)).not.toContain("points checked");
-    }
-  });
-
-  test("with no starting count, the line takes the console's open count, as the boards do", () => {
-    // openFlags here is 3 + 61; the console's count also holds the set that
-    // doesn't add up, one more amber. The boards read that saved pair.
-    const { html } = page("admin", false, {
-      startOpenCounts: null,
-      openCounts: { amber: 4, grey: 64 },
-    });
-    const line = progressLine(html);
-    expect(text(line)).toContain(
-      "68 flags left: 3 to fix, the score doesn't add up, 64 worth a look",
-    );
-    expect(line).not.toContain('role="progressbar"');
-  });
-
-  test("with nothing open and no starting count, the line reads No flags left", () => {
-    // No points, so nothing for the marks to flag.
-    const { html } = page("admin", false, {
-      points: [],
-      games: [],
-      marks: { points: {}, shots: {}, suggestions: [], serveSides: {} },
-      startOpenCounts: null,
-    });
-    const line = progressLine(html);
-    expect(text(line)).toContain("No flags left");
-    expect(line).not.toContain('role="progressbar"');
-  });
-
-  test("with a starting count the line reads X of Y flags resolved, over a bar", () => {
-    // Y = 8 + 70 = 78 at the start; 64 open now (openFlags: 3 + 61), so 14.
-    const { html } = page("admin", false, {
-      startOpenCounts: { amber: 8, grey: 70 },
-    });
-    const line = progressLine(html);
-    expect(text(line)).toContain(
-      "14 of 78 flags resolved 64 left: 3 to fix, 61 worth a look",
-    );
-    expect(text(line)).not.toContain("flags left:");
-    expect(count(line, /role="progressbar"/g)).toBe(1);
-    expect(line).toContain('aria-valuenow="14"');
-    expect(line).toContain('aria-valuemax="78"');
-    expect(line).toContain('aria-valuemin="0"');
-  });
-
-  test("X counts the console's open pair, the same source as Y, and floors at 0", () => {
-    // The console's amber counts the set that doesn't add up, which openFlags
-    // leaves out: 4 + 64 = 68 open of 78, so 10. The split names that one
-    // apart, so "to fix" says 3, as the checklist's row does.
-    const counted = progressLine(
-      page("admin", false, {
-        startOpenCounts: { amber: 8, grey: 70 },
-        openCounts: { amber: 4, grey: 64 },
-      }).html,
-    );
-    expect(text(counted)).toContain(
-      "10 of 78 flags resolved 68 left: 3 to fix, the score doesn't add up, 64 worth a look",
-    );
-    expect(counted).toContain('aria-valuenow="10"');
-    expect(counted).toContain('aria-valuemax="78"');
-
-    // More open now than at the start: nothing resolved, never below zero.
-    const raised = progressLine(
-      page("admin", false, { startOpenCounts: { amber: 1, grey: 1 } }).html,
-    );
-    expect(text(raised)).toContain("0 of 2 flags resolved");
-    expect(raised).toContain('aria-valuenow="0"');
-    expect(raised).toContain('aria-valuemax="2"');
-  });
-
-  test("a complete session reads Published, with no flags-left line above it", () => {
-    const { html } = page("admin", true);
-    expect(html).not.toContain("data-flags-left");
-    expect(html).not.toContain('data-dashboard-card="Progress"');
-    const out = text(html);
-    expect(out).not.toMatch(/flags? left/);
-    expect(out).toContain("Published");
-  });
-
-  test("the labeller's overview is the admin's, with what it must not show left out", () => {
-    const cards = (html: string) =>
-      [...html.matchAll(/data-dashboard-card="([^"]*)"/g)].map((m) => m[1]);
-    const admin = page("admin").html;
-    const labeller = page("labeller").html;
-    expect(cards(labeller)).toEqual(cards(admin));
-    expect(cards(labeller)).toEqual([
-      "Progress",
-      "Entered at upload",
-      "Before you publish",
-    ]);
-    expect(text(labeller)).not.toContain("Every point checked");
-    expect(labeller).toContain("data-check-target");
-    const fields = (html: string) =>
-      [...html.matchAll(/data-upload-field="([^"]*)"/g)].map((m) => m[1]);
-    expect(fields(admin)).toEqual([
-      "Score",
-      "Event",
-      "Round",
-      "Played",
-      "Type",
-      "Court",
-      "Format",
-      "Scoring",
-      "Let serves",
-      "Video starts",
-      "Video ends",
-      "Camera",
-      "Analysed",
-    ]);
-    expect(fields(labeller)).toEqual([
-      "Score",
-      "Court",
-      "Format",
-      "Scoring",
-      "Let serves",
-      "Video starts",
-      "Video ends",
-      "Camera",
-      "Analysed",
-    ]);
-  });
 });

@@ -11,7 +11,7 @@ import {
   listAssignedLabelSessions,
   type AssignedLabelSession,
 } from "@/lib/data/label-assignments-server";
-import { createLoader, marker } from "./fixtures/vm-modules";
+import { createLoader } from "./fixtures/vm-modules";
 
 /**
  * The `/label` area (T5): its gate over fake clients, the assigned-sessions
@@ -217,7 +217,6 @@ test.describe("AssignedSessionsList", () => {
           href: string;
           children: React.ReactNode;
         }) => React.createElement("a", { href, ...rest }, children),
-        "lucide-react": { ChevronRight: marker("ChevronRight") },
       },
     });
     const { AssignedSessionsList } = loader.load(
@@ -253,29 +252,34 @@ test.describe("AssignedSessionsList", () => {
     },
   ];
 
-  test("draws an In progress row and a Submitted row linking to /label/[id]", () => {
+  test("each row says how far it has got, and links to /label/[id]", () => {
     const html = render(SESSIONS);
     expect(html).toContain(`href="/label/${SESSION_A}"`);
     expect(html).toContain(`href="/label/${SESSION_B}"`);
-    expect(html).toContain("In progress");
-    expect(html).toContain("Submitted");
     expect(html).toContain("Assigned Nov 2");
     expect(html).toContain("Assigned Oct 30");
-    expect(html).toContain("12 of 87");
-    expect(html).not.toContain("No matches are assigned to you yet.");
+    expect(html).toContain("12 of 87 points checked");
+    expect(html).toContain(">Continue</a>");
+    expect(html).toContain("Handed in");
+    expect(html).toContain(">View</a>");
     expect(html).not.toContain("/admin");
+  });
+
+  test("a session nobody has opened reads 'Not started' and Start", () => {
+    const html = render([{ ...SESSIONS[0], checked: 0, openCounts: null }]);
+    expect(html).toContain("Not started");
+    expect(html).toContain(">Start</a>");
   });
 
   test("a practice copy reads 'Practice set' and nothing about the match", () => {
     const html = render([{ ...SESSIONS[0], practice: true }]);
-    expect(html).toContain("Practice set · Assigned Nov 2");
+    expect(html).toContain(">Practice set</span>");
+    expect(html).not.toContain("Assigned");
     expect(html).not.toMatch(/Set \d/);
   });
 
-  test("shows the empty state with no sessions", () => {
+  test("draws nothing with no sessions", () => {
     const html = render([]);
-    expect(html).toContain("No matches are assigned to you yet.");
-    expect(html).not.toContain("<a ");
-    expect(html).not.toContain("/admin");
+    expect(html).toBe("");
   });
 });

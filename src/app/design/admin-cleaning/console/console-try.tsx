@@ -564,7 +564,6 @@ export function ConsoleTry({
       session={session}
       marks={marks}
       video={{ url: FILM_URL, startTimeSeconds: 605 }}
-      initialLayoutMode="black"
       firstRun={firstRun}
       {...saves}
     />

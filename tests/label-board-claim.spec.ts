@@ -119,7 +119,7 @@ test("a refused claim is recorded with its code, not its sentence", async ({
   await claim(page);
 
   await expect(
-    page.getByText("Someone claimed that match first."),
+    page.getByText("Someone claimed this one first. Take the next one."),
   ).toBeVisible();
   expect(await claimEvents(page)).toEqual([
     {

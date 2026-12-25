@@ -952,14 +952,11 @@ function emptySide(): SideStats {
  * An approximation of `calculate_match_stats`, not a copy of it — the write
  * prints the real before/after.
  *
- * Errors split as the rows will publish, off `result_type`. `labellerMarks`
- * splits them by the labeller's own marks instead, for the console's overview:
- * a partly marked session publishes no forced string, and the labeller still
- * sees the forced errors marked so far.
+ * Errors split as the rows will publish, off `result_type`: a partly marked
+ * session publishes no forced string.
  */
 export function expectedStats(
   points: readonly AppliedPointRow[],
-  options: { labellerMarks?: boolean } = {},
 ): ExpectedStats {
   const stats = { p1: emptySide(), p2: emptySide() };
   const servedGames = new Set<string>();
@@ -1000,9 +997,7 @@ export function expectedStats(
         else if (point.result_type?.endsWith("Error")) {
           // As calculate_match_stats splits them: "…Forced Error" (not
           // "…Unforced") is forced, every other error string unforced.
-          const forced = options.labellerMarks
-            ? point.errorKind === "forced"
-            : !point.result_type.endsWith("Unforced Error");
+          const forced = !point.result_type.endsWith("Unforced Error");
           if (forced) stats[striker].forcedErrors += 1;
           else stats[striker].unforcedErrors += 1;
         }
