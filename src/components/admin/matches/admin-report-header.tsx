@@ -11,10 +11,6 @@ import { usePublishHeaderSlot } from "@/components/dashboard/header-slot";
 import { surnameLabels } from "@/lib/data/match-utils";
 import { copyFeedback, copyText, type CopyResult } from "./admin-report-copy";
 
-/** The page's bounded box, under the admin header, which carries the way back. */
-export const ADMIN_REPORT_BOX =
-  "flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-[var(--surface-card)]";
-
 /** The way back from a match's report: the Matches list, row highlighted. */
 export function reportBackHref(matchId: string): string {
   return `/admin/matches?id=${encodeURIComponent(matchId)}`;

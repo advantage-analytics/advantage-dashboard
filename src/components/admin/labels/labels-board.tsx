@@ -28,7 +28,6 @@ import {
   LaneEmpty,
   ROW_GRID,
   TODO_VISIBLE,
-  hours,
   laneCount,
 } from "@/components/label/board-parts";
 import {
@@ -39,7 +38,6 @@ import {
   fetchLabelMatch,
   matchKey,
   useMatchReads,
-  type MatchKey,
   type MatchReads,
 } from "@/components/label/match-reads";
 import {
@@ -55,6 +53,7 @@ import type {
 import type { LabelJobRow } from "@/lib/data/labels-server";
 import type { Labeller } from "@/lib/services/labels/assign-session";
 import {
+  hours,
   labellerLoads,
   noWorkText,
   type LabellerLoad,
@@ -78,8 +77,8 @@ import { cn } from "@/lib/utils";
  *
  * Every card opens its match in a dialog (`MatchDialog`): what is left on it,
  * its details, and the way into the console. The board holds which one is open
- * by its job, so a card that changes lanes under it stays the same match. `RequestedReviews`, above the lanes on the
- * page, is the list of matches a player has reported, which are usually
+ * by its job, so a card that changes lanes under it stays the same match.
+ * `RequestedReviews`, above the lanes on the page, is the list of matches a player has reported, which are usually
  * published and so off the queue.
  *
  * The page owns the heading, the lede and the Pay report link
@@ -326,17 +325,12 @@ export function LabelsBoard({
     players: string;
   } | null>(null);
   const loads = labellerLoads(board, now);
-  // Every started match, the ones waiting on an admin first.
-  const reads = useMatchReads(
-    operations.read,
-    [board.toCheck, board.inProgress, board.submitted, board.todo]
-      .flat()
-      .map(matchKey)
-      .filter((key): key is MatchKey => key !== null),
-  );
+  // Read once the pointer rests on a card, not all on arrival: one match is
+  // about twenty database requests.
+  const reads = useMatchReads(operations.read);
   const near = (row: AdminLabelBoardRow) => {
     const key = matchKey(row);
-    if (key && !reads.peek(key)) void reads.read(key);
+    if (key && !reads.fresh(key)) void reads.read(key);
   };
   // Read off the board each time: a match that left it closes its dialog.
   const openRow = openJobId

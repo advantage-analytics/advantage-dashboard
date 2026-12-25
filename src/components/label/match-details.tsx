@@ -224,6 +224,7 @@ export function MatchDetails({
   operations,
   container,
   onSaved,
+  onSaving,
 }: {
   match: LabelMatch;
   audience: "admin" | "labeller";
@@ -232,6 +233,8 @@ export function MatchDetails({
   container: HTMLElement | null;
   /** Reads the match again, so every line shows what was saved. */
   onSaved: () => Promise<void>;
+  /** A save began, or it and the read after it ended: Publish waits. */
+  onSaving: (running: boolean) => void;
 }) {
   const { sessionId, names, upload } = match;
   const [saving, startSaving] = useTransition();
@@ -239,8 +242,8 @@ export function MatchDetails({
   const [asking, setAsking] = useState(false);
   const [courtOpen, setCourtOpen] = useState(false);
   const labeller = audience === "labeller";
-  const open =
-    match.status === "labelling" || (!labeller && match.status === "submitted");
+  // As the console: a handed-in match is reopened before it is changed.
+  const open = match.status === "labelling";
 
   if (!upload) {
     return (
@@ -252,14 +255,19 @@ export function MatchDetails({
 
   function save(run: () => Promise<object>, after?: () => void) {
     setError(null);
+    onSaving(true);
     startSaving(async () => {
-      const result = await run().catch(actionRejected);
-      if ("error" in result && typeof result.error === "string") {
-        setError(result.error);
-        return;
+      try {
+        const result = await run().catch(actionRejected);
+        if ("error" in result && typeof result.error === "string") {
+          setError(result.error);
+          return;
+        }
+        await onSaved();
+        after?.();
+      } finally {
+        onSaving(false);
       }
-      await onSaved();
-      after?.();
     });
   }
   const saveFields = (patch: LabelSessionFieldsPatch) =>

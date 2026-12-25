@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import nextDynamic from "next/dynamic";
+import { ADMIN_REPORT_BOX } from "@/components/admin/matches/admin-report-box";
 import {
-  ADMIN_REPORT_BOX,
   AdminReportActions,
   AdminReportCrumb,
   ReadOnlyRailNote,

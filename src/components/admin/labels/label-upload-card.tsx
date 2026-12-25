@@ -1289,7 +1289,7 @@ function Counter({
   );
 }
 
-function StartEditor({
+export function StartEditor({
   start,
   gameType,
   names,
@@ -1496,5 +1496,3 @@ export function WindowEditor({
     </EditorValue>
   );
 }
-
-export { StartEditor };

@@ -12,6 +12,15 @@ import type {
 import type { FlagCounts } from "./job-groups";
 import { agoText, DAY_MS, isOverdue } from "./queue";
 
+/** Video length in hours, as both boards print it: "1.30". */
+export function hours(seconds: number): string {
+  return (seconds / 3600).toFixed(2);
+}
+
+export function matchesWord(n: number): string {
+  return n === 1 ? "1 match" : `${n} matches`;
+}
+
 /** A card's state first, then its detail: "Published" · "6 h ago". */
 export interface CardWords {
   state: string;
@@ -209,7 +218,7 @@ export function labellerLoads(
         id,
         {
           matches: rows.length,
-          text: `${rows.length === 1 ? "1 match" : `${rows.length} matches`} · ${quiet ?? `${(seconds / 3600).toFixed(2)} h`}`,
+          text: `${matchesWord(rows.length)} · ${quiet ?? `${hours(seconds)} h`}`,
         },
       ];
     }),

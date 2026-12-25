@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+import { INTENT_DWELL_MS } from "@/components/dashboard/shared/intent-link";
+import { hours, matchesWord } from "@/lib/services/labels/board-words";
 import { isOverdue, labelDueText } from "@/lib/services/labels/queue";
 import { controlName } from "@/lib/ui/control-name";
 import { cn } from "@/lib/utils";
@@ -16,14 +19,6 @@ export const TODO_VISIBLE = 8;
 /** Video | Urgency | (due or labeller) | trailing slot. */
 export const ROW_GRID =
   "grid grid-cols-[56px_96px_minmax(0,1fr)_auto] items-center gap-x-2";
-
-export function hours(seconds: number): string {
-  return (seconds / 3600).toFixed(2);
-}
-
-export function matchesWord(n: number): string {
-  return n === 1 ? "1 match" : `${n} matches`;
-}
 
 export function laneCount(rows: readonly { videoSeconds: number }[]): string {
   const seconds = rows.reduce((sum, row) => sum + row.videoSeconds, 0);
@@ -149,9 +144,16 @@ export function OpenCard({
 }: {
   label: string;
   onOpen: () => void;
-  /** The pointer or the keyboard is on the card: a press may follow. */
+  /** The pointer rests or the keyboard is on the card: a press may follow. */
   onNear?: () => void;
 }) {
+  // A pointer crossing the board passes each card in less than this.
+  const dwell = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancel = () => {
+    if (dwell.current) clearTimeout(dwell.current);
+    dwell.current = null;
+  };
+  useEffect(() => cancel, []);
   return (
     <button
       type="button"
@@ -159,7 +161,11 @@ export function OpenCard({
       aria-label={label}
       aria-haspopup="dialog"
       onClick={onOpen}
-      onPointerEnter={onNear}
+      onPointerEnter={() => {
+        cancel();
+        if (onNear) dwell.current = setTimeout(onNear, INTENT_DWELL_MS);
+      }}
+      onPointerLeave={cancel}
       onFocus={onNear}
       className="absolute inset-0 cursor-pointer rounded-[var(--radius-element)] outline-none after:absolute after:inset-x-0 after:top-full after:h-0.5 focus-visible:shadow-[var(--focus-ring)] motion-safe:group-hover:after:content-['']"
     />

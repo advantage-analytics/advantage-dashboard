@@ -3,8 +3,9 @@ import type { LabelMatchResult } from "@/lib/data/label-match-server";
 import { actionRejectedWith } from "@/lib/ui/action-rejected";
 
 /**
- * The boards read their matches before a card is pressed, so a dialog opens
- * with its match already in it. One of these lives as long as its board: a
+ * The boards read a match before its card is pressed, so a dialog opens with
+ * its match already in it: a labeller's own once the page has settled, an
+ * admin's when the pointer rests on its card. One of these lives as long as its board: a
  * board opened again starts over, and never shows an older visit's reading.
  */
 
@@ -104,13 +105,16 @@ export function createMatchReads(
   };
 }
 
-/** A board's reads, with `matches` read once the page has settled. */
+/**
+ * A board's reads, with `matches` read once the page has settled. A null is a
+ * card nobody has started (`matchKey`), with nothing to read.
+ */
 export function useMatchReads(
   ask: (sessionId: string) => Promise<LabelMatchResult>,
-  matches: readonly MatchKey[],
+  matches: readonly (MatchKey | null)[] = [],
 ): MatchReads {
   const [reads] = useState(() => createMatchReads(ask));
-  const wanted = JSON.stringify(matches);
+  const wanted = JSON.stringify(matches.filter((match) => match !== null));
   useEffect(() => {
     const warm = () => reads.warm(JSON.parse(wanted) as MatchKey[]);
     // After the board has painted and settled.

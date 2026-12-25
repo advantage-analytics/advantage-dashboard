@@ -51,6 +51,15 @@ const refuse = (page: Page, name: string, sentence: string) =>
 const openCard = (page: Page, job: string) =>
   press(page, `[data-labels-job="${job}"] [data-open-card]`);
 
+/** The pointer rests on a card, which reads its match. */
+const hoverCard = async (page: Page, job: string, sessionId: string) => {
+  await page
+    .locator(`[data-labels-job="${job}"] [data-open-card]`)
+    .dispatchEvent("pointerover");
+  await expect.poll(() => readsOf(page, sessionId)).toBe(1);
+  await page.waitForTimeout(300);
+};
+
 const dialog = (page: Page) => page.locator("[data-match-dialog]");
 
 test("a card opens what is left, each line a link to its first point", async ({
@@ -75,7 +84,7 @@ test("a card opens what is left, each line a link to its first point", async ({
   await expect(
     dialog(page).getByRole("link", { name: "Player report" }),
   ).toHaveAttribute("href", "/admin/matches/board-m4");
-  // Reading is all it did, once: the press joined the board's own read.
+  // Reading is all it did, once.
   expect(await writes(page)).toEqual([]);
   expect(await readsOf(page, "board-s4")).toBe(1);
   expect(errors).toEqual([]);
@@ -86,8 +95,7 @@ test("a match the board has already read is there the moment it opens", async ({
   page,
 }) => {
   await openHarness(page, harness.origin, []);
-  await expect.poll(() => readsOf(page, "board-s4")).toBe(1);
-  await page.waitForTimeout(300);
+  await hoverCard(page, "board-4", "board-s4");
   // Pressed and looked at in one go, so nothing can load in between.
   const seen = await page.evaluate(async () => {
     document
@@ -107,6 +115,22 @@ test("a match the board has already read is there the moment it opens", async ({
   expect(await readsOf(page, "board-s4")).toBe(1);
 });
 
+test("an admin's board reads no match until the pointer rests on a card", async ({
+  page,
+}) => {
+  await openHarness(page, harness.origin, []);
+  await page.waitForTimeout(500);
+  expect(await calls(page)).toEqual([]);
+  // Only crossed: gone before it counts as resting.
+  await page.evaluate(() => {
+    const card = document.querySelector("[data-open-card]")!;
+    card.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    card.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+  });
+  await page.waitForTimeout(300);
+  expect(await calls(page)).toEqual([]);
+});
+
 test("an older reading shows at once, and Publish waits for the new one", async ({
   page,
 }) => {
@@ -116,8 +140,7 @@ test("an older reading shows at once, and Publish waits for the new one", async 
       real() + ((window as unknown as { __later?: number }).__later ?? 0);
   });
   await openHarness(page, harness.origin, []);
-  await expect.poll(() => readsOf(page, "board-s4")).toBe(1);
-  await page.waitForTimeout(300);
+  await hoverCard(page, "board-4", "board-s4");
   const seen = await page.evaluate(async () => {
     (window as unknown as { __later: number }).__later = 60_000;
     // The dialog as it first lands in the page, before anything can answer.
@@ -183,6 +206,40 @@ test("details save one field, then read the match again", async ({ page }) => {
   const [[name, sessionId, fields]] = await writes(page);
   expect([name, sessionId]).toEqual(["saveMatch", "board-s4"]);
   expect(Object.keys(fields as object)).toEqual(["court_type"]);
+});
+
+test("Publish waits while a detail saves, whether or not it is refused", async ({
+  page,
+}) => {
+  await openHarness(page, harness.origin, []);
+  for (const refusal of ["", "Could not save the match."]) {
+    await page.reload();
+    await openCard(page, "board-4");
+    await press(page, "[data-match-details-toggle]");
+    if (refusal) await refuse(page, "saveMatch", refusal);
+    await expect(page.locator("[data-match-publish]")).toBeEnabled();
+    await press(page, '[data-match-detail="court"] button');
+    await page.evaluate(() => {
+      const publish = document.querySelector("[data-match-publish]")!;
+      new MutationObserver(() => {
+        document.body.dataset.publishWaited = "true";
+      }).observe(publish, { attributeFilter: ["disabled"] });
+    });
+    await page
+      .getByRole("menuitemradio", { name: "Clay" })
+      .first()
+      .dispatchEvent("click");
+    await expect(page.locator("body[data-publish-waited]")).toBeAttached();
+    await expect(page.locator("[data-match-publish]")).toBeEnabled();
+  }
+});
+
+test("a handed-in match reads only, as its console does", async ({ page }) => {
+  await openHarness(page, harness.origin, []);
+  await openCard(page, "board-6");
+  await press(page, "[data-match-details-toggle]");
+  await expect(dialog(page)).toContainText("Reopen the match to change these.");
+  await expect(page.locator("[data-match-details] button")).toHaveCount(0);
 });
 
 test("a refused save says why in the dialog", async ({ page }) => {

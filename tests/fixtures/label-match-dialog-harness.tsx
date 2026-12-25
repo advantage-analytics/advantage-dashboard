@@ -38,7 +38,12 @@ const operations = {
         sessionId,
         labeller,
         clean: sessionId === "board-s5",
-        status: sessionId === "board-s8" ? "complete" : "labelling",
+        status:
+          sessionId === "board-s8"
+            ? "complete"
+            : sessionId === "board-s6"
+              ? "submitted"
+              : "labelling",
       }),
     };
   },

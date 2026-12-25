@@ -36,7 +36,9 @@ const OPERATIONS = (labeller: boolean): MatchDialogOperations => ({
       labeller,
       status: ["board-s8", "board-s9"].includes(sessionId)
         ? "complete"
-        : "labelling",
+        : sessionId === "board-s6"
+          ? "submitted"
+          : "labelling",
       clean: sessionId === "board-s5",
     }),
   }),

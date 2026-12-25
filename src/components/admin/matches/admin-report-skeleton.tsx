@@ -7,10 +7,8 @@ import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
-import {
-  ADMIN_REPORT_BOX,
-  ReadOnlyRailNote,
-} from "@/components/admin/matches/admin-report-header";
+import { ADMIN_REPORT_BOX } from "@/components/admin/matches/admin-report-box";
+import { ReadOnlyRailNote } from "@/components/admin/matches/admin-report-header";
 import { parseReportView } from "@/components/dashboard/matches/match-detail/report-view";
 
 /** The names' place in the header; "Matches" beside it works already. */

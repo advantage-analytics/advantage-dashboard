@@ -13,7 +13,10 @@ import {
 } from "@/app/label/actions";
 import { AdminAvatar } from "@/components/admin/admin-cells";
 import { AdminPage } from "@/components/admin/admin-page";
-import { UrgencyMark } from "@/components/admin/labels/urgency-mark";
+import {
+  UrgencyMark,
+  urgencyWord,
+} from "@/components/admin/labels/urgency-mark";
 import { PendingBar } from "@/components/dashboard/loading/pending";
 import {
   CARD_RAISE,
@@ -25,9 +28,7 @@ import {
   OpenCard,
   ROW_GRID,
   TODO_VISIBLE,
-  hours,
   laneCount,
-  matchesWord,
 } from "@/components/label/board-parts";
 import {
   MatchDialog,
@@ -37,7 +38,6 @@ import {
   fetchLabelMatch,
   matchKey,
   useMatchReads,
-  type MatchKey,
   type MatchReads,
 } from "@/components/label/match-reads";
 import { YouPill } from "@/components/ui/you-pill";
@@ -47,7 +47,12 @@ import type {
   LabellerSessionRow,
   LabellerTodoRow,
 } from "@/lib/data/label-queue-server";
-import { labellerLede, mineWords } from "@/lib/services/labels/board-words";
+import {
+  hours,
+  labellerLede,
+  matchesWord,
+  mineWords,
+} from "@/lib/services/labels/board-words";
 import { labelJobClaimedProperties } from "@/lib/services/labels/job-claimed";
 import { agoText, labelDueText } from "@/lib/services/labels/queue";
 import {
@@ -363,11 +368,6 @@ function SessionRow({ row }: { row: LabellerSessionRow }) {
   );
 }
 
-const URGENCY_WORD: Record<LabellerSessionRow["urgency"], string> = {
-  express: "Express",
-  standard: "Standard",
-};
-
 /* -------------------------------------------------------------------------
  * The board
  * ---------------------------------------------------------------------- */
@@ -416,7 +416,7 @@ function MineDialog({
       name="Your match"
       about={[
         `${hours(row.videoSeconds)} h`,
-        URGENCY_WORD[row.urgency],
+        urgencyWord(row.urgency),
         labelDueText(row.dueAt, now),
       ].join(" · ")}
       openLabel={
@@ -498,10 +498,7 @@ export function LabelBoard({
   const mine = board.inProgress
     .filter((row) => row.mine)
     .sort((a, b) => Number(Boolean(b.sentBack)) - Number(Boolean(a.sentBack)));
-  const reads = useMatchReads(
-    operations.read,
-    mine.map(matchKey).filter((key): key is MatchKey => key !== null),
-  );
+  const reads = useMatchReads(operations.read, mine.map(matchKey));
   const others = board.inProgress.filter((row) => !row.mine);
   // A sent-back match is held like any other: no claim until it is published.
   const holding = board.holding || mine.some((row) => row.sentBack);

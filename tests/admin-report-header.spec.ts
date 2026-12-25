@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -63,4 +64,14 @@ test("every other admin page says Admin", () => {
     expect(html).not.toContain("Breadcrumb");
     expect(html).toContain("Admin</span>");
   }
+});
+
+test("the report's box is a plain string the server page can join", () => {
+  const read = (path: string) => readFileSync(path, "utf8");
+  expect(read("src/components/admin/matches/admin-report-box.ts")).not.toMatch(
+    /^"use client"/m,
+  );
+  expect(read("src/app/admin/matches/[matchId]/page.tsx")).toContain(
+    'import { ADMIN_REPORT_BOX } from "@/components/admin/matches/admin-report-box";',
+  );
 });

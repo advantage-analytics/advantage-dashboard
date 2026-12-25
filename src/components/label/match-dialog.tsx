@@ -7,11 +7,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, X } from "lucide-react";
 import { LabelConfirmDialog } from "@/components/admin/labels/label-confirm-dialog";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { PendingBar } from "@/components/dashboard/loading/pending";
 import {
   MatchDetails,
@@ -208,7 +208,7 @@ function Rows({
     <ul data-match-left="" className="-mx-3 flex flex-col">
       {rows.map((row) => (
         <li key={`${row.tone}-${row.what}`}>
-          <Link
+          <IntentLink
             href={hrefFor(row.pointId)}
             data-match-left-row={row.tone}
             className={cn(
@@ -232,7 +232,7 @@ function Rows({
               strokeWidth={1.8}
               aria-hidden="true"
             />
-          </Link>
+          </IntentLink>
         </li>
       ))}
     </ul>
@@ -297,6 +297,12 @@ export function MatchDialog({
   const [asking, setAsking] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Detail saves still running, each with the read that follows it.
+  const [saves, setSaves] = useState(0);
+  const onSaving = useCallback(
+    (running: boolean) => setSaves((n) => n + (running ? 1 : -1)),
+    [],
+  );
   const { publish } = operations;
 
   // Only the newest read is kept: a save asks again while one may be running.
@@ -343,8 +349,9 @@ export function MatchDialog({
     <button
       type="button"
       data-match-publish=""
-      // An older reading shows, but Publish waits for the new one.
-      disabled={!match || !current || publishing}
+      // An older reading shows, but Publish waits for the new one, and for a
+      // detail still being saved.
+      disabled={!match || !current || saves > 0 || publishing}
       onClick={() => {
         setError(null);
         setAsking(true);
@@ -355,13 +362,13 @@ export function MatchDialog({
     </button>
   );
   const openButton = (
-    <Link
+    <IntentLink
       href={hrefFor()}
       data-match-open=""
       className={advButton(ready ? "outline" : "primary", "sm")}
     >
       {openLabel}
-    </Link>
+    </IntentLink>
   );
 
   return (
@@ -454,6 +461,7 @@ export function MatchDialog({
               operations={operations}
               container={surface}
               onSaved={reload}
+              onSaving={onSaving}
             />
           ) : (
             <>
@@ -483,14 +491,14 @@ export function MatchDialog({
         <div className="flex shrink-0 items-center justify-end gap-4 border-t border-[var(--border-card)] px-6 py-4">
           <div className="mr-auto flex items-center gap-5 text-[13px]">
             {published ? (
-              <Link href={hrefFor()} className={LINK}>
+              <IntentLink href={hrefFor()} className={LINK}>
                 {openLabel}
-              </Link>
+              </IntentLink>
             ) : null}
             {reportHref ? (
-              <Link href={reportHref} className={LINK}>
+              <IntentLink href={reportHref} className={LINK}>
                 Player report
-              </Link>
+              </IntentLink>
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
