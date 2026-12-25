@@ -394,8 +394,10 @@ export default function HelpCenterPage() {
                 </span>
                 <p className={proseClass}>
                   Your personal workspace is about your junior. A new match
-                  names them as the player, so when the wizard asks which end
-                  they started at, answer for them.
+                  names them as the player. When you trim the video, the wizard
+                  asks whether they are at the top or bottom of the frame:
+                  answer for the first frame you keep, not the start of the
+                  match.
                 </p>
               </div>
 
@@ -816,13 +818,13 @@ export default function HelpCenterPage() {
                       {personalPlan("player-pro").name}.{" "}
                     </>
                   )}
-                  We email you when the check is done; until then the statistics
-                  come from the automatic analysis and may change. A match
-                  marked Verified by Advantage has had every point checked by a
-                  person. If one still looks wrong, press the flag on that point
-                  in the Video tab to tell us. That is also how to report a
-                  point on a verified team match, which can&apos;t be edited
-                  here.
+                  We email whoever uploaded the match when the check is done;
+                  until then the statistics come from the automatic analysis and
+                  may change. A match marked Verified by Advantage has had every
+                  point checked by a person. If one still looks wrong, press the
+                  flag on that point in the Video tab to tell us. That is also
+                  how to report a point on a verified team match, which
+                  can&apos;t be edited here.
                 </p>
               </div>
             </section>
@@ -912,10 +914,10 @@ export default function HelpCenterPage() {
               <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
                 <span className={blockLabelClass}>Scouting film</span>
                 <p className={proseClass}>
-                  The owner, coaches and staff can upload a match between two
-                  players from other teams: choose Scouting under For when you
-                  start a new match. Players never see it, and it doesn&apos;t
-                  count in any record.
+                  The owner, and any coach or staff member your team lets
+                  upload, can add a match between two players from other teams:
+                  choose Scouting under For when you start a new match. Players
+                  never see it, and it doesn&apos;t count in any record.
                 </p>
               </div>
 
@@ -993,10 +995,11 @@ export default function HelpCenterPage() {
               <div className="flex flex-col gap-2.5">
                 <span className={blockLabelClass}>Changing plan</span>
                 <p className={proseClass}>
-                  A bigger plan and its hours start the same day, with credit
-                  for the unused part of your old plan. A smaller plan, or a
-                  move from yearly to monthly, starts when the period you paid
-                  for ends.
+                  A bigger plan, or a move to yearly, starts the same day. You
+                  get credit for your old plan, based on the days or the hours
+                  you have left, whichever is less. A smaller plan, or a move
+                  from yearly to monthly, starts when the period you paid for
+                  ends. Settings › Plan shows the changes open to you.
                 </p>
               </div>
 
@@ -1016,11 +1019,12 @@ export default function HelpCenterPage() {
                   A code from a coach, a creator or a friend takes{" "}
                   {CODE_DISCOUNT_PERCENT}% off your first plan for{" "}
                   {CODE_DISCOUNT_MONTHS} months, and off your first verified
-                  match. Press Have a code? at checkout. Your own invite link is
-                  on Settings › Plan: you get {INVITE_REWARD_HOURS} verified
-                  hours when a friend&apos;s first subscription payment goes
-                  through, for up to {INVITE_REWARDS_PER_YEAR} friends in any 12
-                  months.
+                  match if the code is already on your account. An invite link
+                  adds it when you sign up; otherwise press Have a code? when
+                  you choose a plan. Your own invite link is on Settings › Plan:
+                  you get {INVITE_REWARD_HOURS} verified hours when a
+                  friend&apos;s first subscription payment goes through, for up
+                  to {INVITE_REWARDS_PER_YEAR} friends in any 12 months.
                 </p>
               </div>
             </section>
@@ -1148,9 +1152,9 @@ export default function HelpCenterPage() {
               <div className="flex flex-col gap-2.5">
                 <span className={blockLabelClass}>A match</span>
                 <p className={proseClass}>
-                  Choose Delete match from its ⋯ menu. The statistics, every
-                  point and the video go for good, and the hours it used
-                  aren&apos;t returned.
+                  If you uploaded it, choose Delete match from its ⋯ menu. The
+                  statistics, every point and the video go for good, and the
+                  hours it used aren&apos;t returned.
                 </p>
               </div>
 
