@@ -200,6 +200,23 @@ export const ZONE_NAME: Record<ZoneKey, string> = {
   "ad-wide": "Ad wide",
 };
 
+/** The service court a zone is in, added up: what a serve zone is read
+ *  against, on a card and on the opened court alike. */
+export function serveSideTotals(
+  zone: ZoneKey,
+  zones: Record<ZoneKey, ZoneStats>,
+): { label: "Ad court" | "Deuce court"; count: number; won: number } {
+  const side = zone.startsWith("ad-") ? "ad" : "deuce";
+  const court = ZONES.filter((z) => z.key.startsWith(`${side}-`)).map(
+    (z) => zones[z.key],
+  );
+  return {
+    label: side === "ad" ? "Ad court" : "Deuce court",
+    count: court.reduce((n, z) => n + z.count, 0),
+    won: court.reduce((n, z) => n + z.won + z.ace, 0),
+  };
+}
+
 export function classifyZone(x: number): ZoneKey {
   // Six equal thirds in normalized singles width. Snap floating-point noise
   // at exact third boundaries before flooring; keep near-line faults in the

@@ -1,9 +1,21 @@
 import { expect, test } from "@playwright/test";
 import {
   depthWords,
-  placementWords,
-  positionWords,
+  directionWords,
+  unplacedWords,
 } from "../src/components/admin/labels/shot-position-words";
+
+const spots = (
+  contactY: number | null,
+  landingY: number | null,
+  stroke: "forehand" | "first_serve" = "forehand",
+) => ({
+  stroke,
+  contactX: contactY === null ? null : 1,
+  contactY,
+  landingX: landingY === null ? null : -2,
+  landingY,
+});
 
 test("depth reads against the nearer baseline, the service box or the net", () => {
   expect(depthWords(-0.65)).toBe("0.65 m behind the near baseline");
@@ -13,59 +25,43 @@ test("depth reads against the nearer baseline, the service box or the net", () =
   expect(depthWords(3)).toBe("3.00 m inside the near baseline");
 });
 
-test("a set position names the spot, how far off centre, and what a click does", () => {
-  expect(positionWords("hit", 1.42, -0.65, true)).toEqual({
-    label: "Hit 0.65 m behind the near baseline",
-    detail: ["1.42 m right of centre", "Click to move it on the court"],
-  });
-  expect(positionWords("landed", 4.91, 4.86, false)).toEqual({
-    label: "Landed 4.86 m inside the near baseline",
-    detail: ["4.91 m right of centre, outside the singles line"],
-  });
-});
-
-test("an unset position says so and how to place it", () => {
-  expect(positionWords("landed", null, null, true)).toEqual({
-    label: "No landing yet",
-    detail: ["Click, then click the court where it bounced"],
-  });
-  expect(positionWords("hit", null, 3, false)).toEqual({
-    label: "No contact point yet",
-    detail: [],
-  });
-});
-
-test("placement gives the bucket and the rule that chose it", () => {
-  expect(
-    placementWords("Wide", {
-      stroke: "first_serve",
-      contactX: -0.26,
-      landingX: 4.91,
-    }),
-  ).toEqual({
-    label: "Wide serve",
-    detail: ["Bounced 4.91 m from the centre line. Wide is past 2.74 m"],
-  });
-  expect(
-    placementWords("Crosscourt", {
-      stroke: "forehand",
-      contactX: -3,
-      landingX: 6.83,
-    }),
-  ).toEqual({
+test("a direction's tooltip says where the ball was hit and landed", () => {
+  expect(directionWords("Crosscourt", spots(-1.6, 19.6))).toEqual({
     label: "Crosscourt",
     detail: [
-      "Hit left of centre, landed right",
-      "The ball crossed the centre line",
+      "Hit 1.60 m behind the near baseline",
+      "Landed 4.17 m inside the far baseline",
     ],
   });
+  expect(directionWords("Wide", spots(-0.2, 14.1, "first_serve")).label).toBe(
+    "Wide serve",
+  );
+});
+
+test("a landing read from the next air stroke, and one that disagrees with it", () => {
   expect(
-    placementWords("Middle", {
-      stroke: "forehand",
-      contactX: 1.42,
-      landingX: 0.4,
-    }).detail,
+    directionWords("Middle", spots(20, 6), { filledFrom: 5 }).detail,
   ).toEqual([
-    "Bounced 0.40 m from the centre line. Anything within 1 m is middle",
+    "Hit 3.77 m inside the far baseline",
+    "No bounce: shot 5 met the ball in the near service box, 5.88 m from the net",
   ]);
+  expect(
+    directionWords("Middle", spots(20, 6), {
+      apart: { shot: 5, metres: 1.24 },
+    }).detail.at(-1),
+  ).toBe("1.2 m from where shot 5 met the ball");
+});
+
+test("an end not placed yet: what is missing, then the click that places it", () => {
+  expect(unplacedWords("hit", spots(null, null))).toEqual({
+    label: "Hit and landing aren’t placed yet",
+    detail: ["Click where the ball was hit on the court"],
+  });
+  expect(unplacedWords("hit", spots(null, 6)).label).toBe(
+    "Hit isn’t placed yet",
+  );
+  expect(unplacedWords("landing", spots(3, null))).toEqual({
+    label: "Landing isn’t placed yet",
+    detail: ["Click where the ball landed on the court"],
+  });
 });

@@ -6,8 +6,9 @@ import { useWorkBeat } from "@/components/admin/labels/use-work-beat";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 
 import { FilmRoom, type FilmRoomProps } from "../film-tab";
+import { checkWindow } from "./check-window";
 import { CleanBar } from "./clean-bar";
-import type { VendorCalls } from "./clean-checks";
+import type { VendorBalls } from "./clean-checks";
 import { CleanCourtOverlay } from "./clean-court-overlay";
 import { cleanCallOf } from "./clean-edits";
 import { cleanGuide, nextAfterCheck } from "./clean-flags";
@@ -26,6 +27,7 @@ const CLEAN_UI: CleanUi = {
   permissions: cleanPermissions,
   guide: cleanGuide,
   nextAfterCheck,
+  checkWindow,
   callOf: cleanCallOf,
   listWidth: CLEAN_LIST_WIDTH,
 };
@@ -49,13 +51,13 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
   // The vendor's own ball calls, read once the room opens: cleaning's checks
   // on how a point ended ask for them.
   const [roomIsOpen, setRoomIsOpen] = useState(false);
-  const [vendorCalls, setVendorCalls] = useState<VendorCalls>();
+  const [vendorBalls, setVendorBalls] = useState<VendorBalls>();
   useEffect(() => {
-    if (!roomIsOpen || !loadCalls || vendorCalls) return;
+    if (!roomIsOpen || !loadCalls || vendorBalls) return;
     let gone = false;
     loadCalls(match.id).then(
-      (calls) => {
-        if (!gone) setVendorCalls(calls);
+      (balls) => {
+        if (!gone) setVendorBalls(balls);
       },
       // Offline or refused: the other checks still run.
       () => {},
@@ -63,7 +65,7 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
     return () => {
       gone = true;
     };
-  }, [roomIsOpen, loadCalls, vendorCalls, match.id]);
+  }, [roomIsOpen, loadCalls, vendorBalls, match.id]);
   const matchScore = useMemo(
     () => enteredMatchScore(match.score.sets),
     [match.score.sets],
@@ -72,9 +74,10 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
     points,
     match.adScoring ?? null,
     match.id,
-    vendorCalls,
+    vendorBalls?.calls,
     Boolean(match.verification),
     matchScore,
+    vendorBalls?.netHeights,
   );
   // One beat a minute while someone is at it, as the labelling console counts
   // its own. Not in compare mode, which checks nothing.

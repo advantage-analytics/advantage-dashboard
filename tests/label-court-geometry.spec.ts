@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  COURT_DRAWN_RATIO,
   COURT_LENGTH,
   DOUBLES_HALF_WIDTH,
   HALF_HEIGHT,
@@ -21,6 +22,7 @@ import {
   toCourtInHalf,
   toCourtInWindow,
 } from "@/components/admin/labels/court-geometry";
+import { CLEAN_COURT } from "@/components/dashboard/matches/match-detail/film/film-court";
 
 test("fixed points land where the board draws them", () => {
   const close = (
@@ -34,29 +36,37 @@ test("fixed points land where the board draws them", () => {
 
   // Net centre: dead centre of the box.
   close(fromCourt({ x: 0, y: NET_Y }), 50, 50);
-  // Near baseline corners, at the bottom: 4.5 m of apron below them.
+  // Near baseline corners, at the bottom: 5.5 m of apron below them.
   close(
     fromCourt({ x: -DOUBLES_HALF_WIDTH, y: 0 }),
-    (1.78 / 14.53) * 100,
-    (28.27 / 32.77) * 100,
+    (5.5 / 21.97) * 100,
+    (29.27 / 34.77) * 100,
   );
   close(
     fromCourt({ x: DOUBLES_HALF_WIDTH, y: 0 }),
-    100 - (1.78 / 14.53) * 100,
-    (28.27 / 32.77) * 100,
+    100 - (5.5 / 21.97) * 100,
+    (29.27 / 34.77) * 100,
   );
   // Far baseline centre, at the top.
-  close(fromCourt({ x: 0, y: COURT_LENGTH }), 50, (4.5 / 32.77) * 100);
+  close(fromCourt({ x: 0, y: COURT_LENGTH }), 50, (5.5 / 34.77) * 100);
   // The box's own corners.
-  close(fromCourt({ x: -7.265, y: 28.27 }), 0, 0);
-  close(fromCourt({ x: 7.265, y: -4.5 }), 100, 100);
+  close(fromCourt({ x: -10.985, y: 29.27 }), 0, 0);
+  close(fromCourt({ x: 10.985, y: -5.5 }), 100, 100);
   // A hit 3.65 m behind the near baseline — the depth that used to clip —
   // is inside the box.
   expect(fromCourt({ x: 0, y: -3.65 }).sy).toBeLessThan(100);
-  // A serve hit at (-0.80, -0.32) sits at 44.49% / 87.24%.
+  // A serve hit at (-0.80, -0.32) sits at 46.36% / 85.10%.
   const serve = fromCourt({ x: -0.8, y: -0.32 });
-  expect(serve.sx).toBeCloseTo(44.49, 2);
-  expect(serve.sy).toBeCloseTo(87.24, 2);
+  expect(serve.sx).toBeCloseTo(46.36, 2);
+  expect(serve.sy).toBeCloseTo(85.1, 2);
+});
+
+test("the whole court is drawn in Check match's proportions", () => {
+  // The doubles court there is 134 × 213 px, wider than its metres.
+  const { width, height } = CLEAN_COURT;
+  const perX = width / (10.97 + 4);
+  const perY = height / (23.77 + 11);
+  expect(COURT_DRAWN_RATIO).toBeCloseTo((21.97 * perX) / (34.77 * perY), 6);
 });
 
 test("toCourt inverts fromCourt, both ways", () => {
@@ -64,7 +74,7 @@ test("toCourt inverts fromCourt, both ways", () => {
     { x: 0, y: 0 },
     { x: -5.485, y: 23.77 },
     { x: 3.2, y: 17.79 },
-    { x: -7.265, y: -4.5 },
+    { x: -10.985, y: -5.5 },
     { x: 1.234, y: 11.885 },
   ];
   for (const point of metres) {

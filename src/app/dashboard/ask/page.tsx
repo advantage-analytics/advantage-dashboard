@@ -102,7 +102,7 @@ async function AskContent({ searchParams }: AskRouteProps) {
       conversation={conversation}
       sentMatchId={hasStats ? null : sentId}
       // `?match=` / `?opponent=`: "Ask about this match" from a match page
-      // or an opponent's drawer. Checked against the menu's own options, so
+      // or an opponent's profile. Checked against the menu's own options, so
       // an id that names nothing taggable is simply not a tag.
       initialTags={askTagsFromQuery(params, tagOptions, PERSONAL_ASK_SCOPE)}
       // `?q=`: a question to put in the composer ("Why this" on a report),

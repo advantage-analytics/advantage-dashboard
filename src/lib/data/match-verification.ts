@@ -193,6 +193,21 @@ export function cleaningOffered({
 }
 
 /**
+ * What the report says is left to check. Nothing once Advantage has verified
+ * the match, whatever `matches.to_check` still holds: that number is written
+ * by an analysis and by the player's own checks, not by an analyst's publish,
+ * so on a verified match it is what was open before the review. The Check
+ * room and the Matches list already show no count there.
+ */
+export function leftToCheck(row: {
+  verified?: boolean | null;
+  verified_at?: string | null;
+  to_check?: number | null;
+}): number | null {
+  return verificationFor(row) ? 0 : (row.to_check ?? null);
+}
+
+/**
  * The note above an unverified video match's statistics (`StatisticsView`,
  * the dashboard report and the share link alike). The pending popover's
  * "may change", lifted onto the page beside the numbers a coach would show —

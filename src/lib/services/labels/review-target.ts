@@ -17,6 +17,7 @@ import {
 } from "./marks-state";
 import type { LabelMarkCode, LabelMarks } from "./marks";
 import type { ReviewFlag, ReviewItem, ReviewMember } from "./marks-state";
+import { planAddedShot } from "./operations";
 import { liveShotsInOrder, type LabelPoint, type LabelShot } from "./session";
 import { suggestionState } from "./suggestions";
 
@@ -53,6 +54,27 @@ export function openMissingShot(point: LabelPoint, marks: LabelMarks) {
 }
 
 /**
+ * The "Missing shot?" row Y fills and N dismisses: the open suggestion after
+ * the selected stroke, else the point's first, whichever stroke is selected.
+ * A slot no shot can be planned in is passed over, since the well draws no row
+ * there. Null with none.
+ */
+export function missingShotAt(
+  point: LabelPoint,
+  marks: LabelMarks,
+  selectedShotId: string | null,
+) {
+  const open = marks.suggestions.filter(
+    (s): s is Extract<typeof s, { kind: "missing_shot" }> =>
+      s.kind === "missing_shot" &&
+      s.pointId === point.id &&
+      suggestionState(s, point) === "open" &&
+      !("error" in planAddedShot(point, s.afterShotId)),
+  );
+  return open.find((s) => s.afterShotId === selectedShotId) ?? open[0] ?? null;
+}
+
+/**
  * The stroke an open member's inline suggestion row sits under in the well,
  * if it has one: "Missing shot?" at its first open slot, "Did the point end
  * here?" at the ball called out, "Second serve?", "Serve after a serve in play"
@@ -68,6 +90,7 @@ export function memberShotId(
   switch (mark.code) {
     case "same_player_consecutive":
       return openMissingShot(point, marks)?.afterShotId ?? null;
+    case "let_or_fault":
     case "shot_after_point_end":
     case "second_serve_as_first":
     case "first_serve_after_let":
@@ -170,6 +193,7 @@ function memberTarget(
   const last = live.at(-1)?.id ?? null;
   switch (mark.code) {
     case "same_player_consecutive":
+    case "let_or_fault":
     case "shot_after_point_end":
     case "serve_after_serve_in":
     case "serves_from_both_sides":

@@ -69,6 +69,7 @@ const { TeamOpponentsTable } = loader.load(
 ) as {
   TeamOpponentsTable: React.ComponentType<{
     opponents: readonly TeamOpponent[];
+    scoutedCount?: number;
     onOpen: (href: string, newTab: boolean) => void;
     empty?: React.ReactNode;
   }>;
@@ -216,6 +217,20 @@ test.describe("the scouted group", () => {
       const flags = visible.map((o) => o.scoutingOnly);
       expect(flags).toEqual([false, false, true, true]);
     }
+  });
+
+  test("a page of them alone keeps the divider, with the whole group's count", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(TeamOpponentsTable, {
+        opponents: LISTED.filter((o) => o.scoutingOnly),
+        scoutedCount: 55,
+        onOpen: () => {},
+      }),
+    );
+    expect(html).toContain("Scouted, not yet faced · 55");
+    expect(html.indexOf("data-scouted-divider")).toBeLessThan(
+      html.indexOf('id="opponent-row-'),
+    );
   });
 
   test("they render below a divider whose count is the rows under it", () => {

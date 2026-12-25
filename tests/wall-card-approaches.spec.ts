@@ -52,12 +52,13 @@ function renderApproachesCard(
     stubs: {
       "next/link": { __esModule: true, default: LinkStub },
       "./court-art": { APRON_FILL: "#eee", CourtArt: marker("CourtArt") },
-      "./court-geometry": { SERVE_COURT: { viewBox: { w: 334, h: 216 } } },
+      "./court-geometry": { CARD_ART: { w: 388, h: 270 } },
       "./use-viz-state": { useVizState: () => ({ setState: () => {} }) },
       "./viz-url": { viewIdentityKey: () => null },
       "./viz-court-transition": { courtTileDomId: (k: string) => k },
       "@/components/dashboard/matches/match-detail/chart-readout": {
         ChartReadout: marker("ChartReadout"),
+        readoutAlign: () => "center",
       },
     },
   });

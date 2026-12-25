@@ -93,12 +93,18 @@ export interface TourPopoverProps {
    * point without the spotlight — the film player's Skip dead time hint.
    */
   dim?: boolean;
+  /** Black, over a black surface (the label console); absent, the light card. */
+  dark?: boolean;
 }
 
 /** Breathing room between the anchor's edge and the spotlight's. */
 const SPOTLIGHT_PAD = 6;
 /** The Dialog scrim (`reference/chrome.md` → Dialog (v3)). */
 const SCRIM = "rgba(13, 13, 13, 0.4)";
+/** On black the light scrim barely shows: a deeper one, and a hairline round
+ * the hole. Above the console's own `z-50` layer. */
+const DARK_SHADOW =
+  "0 0 0 1px rgba(255, 255, 255, 0.24), 0 0 0 200vmax rgba(0, 0, 0, 0.6)";
 /** Anchor to anchor: `--duration-enter` on `--ease-primary`. */
 const GLIDE =
   "top 300ms var(--ease-primary), left 300ms var(--ease-primary), width 300ms var(--ease-primary), height 300ms var(--ease-primary)";
@@ -116,6 +122,7 @@ export function TourPopover({
   side = "bottom",
   align = "start",
   dim = true,
+  dark = false,
 }: TourPopoverProps) {
   const titleId = React.useId();
   const bodyId = React.useId();
@@ -147,7 +154,7 @@ export function TourPopover({
 
   return (
     <>
-      {open && dim && <TourSpotlight anchor={anchor} />}
+      {open && dim && <TourSpotlight anchor={anchor} dark={dark} />}
       <Popover
         open={open}
         onOpenChange={(next) => {
@@ -183,7 +190,10 @@ export function TourPopover({
               if (target?.isConnected) target.focus();
             }}
             onInteractOutside={(event) => event.preventDefault()}
-            className="pointer-events-auto z-50 w-[288px] rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] px-4 pt-4 pb-3.5 shadow-[var(--shadow-dropdown)] outline-none"
+            className={cn(
+              "pointer-events-auto z-50 w-[288px] rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] px-4 pt-4 pb-3.5 shadow-[var(--shadow-dropdown)] outline-none",
+              dark && "dark focus-on-dark z-[60] border-white/10",
+            )}
           >
             {total > 1 && <TourStepBar index={index} total={total} />}
 
@@ -206,7 +216,7 @@ export function TourPopover({
                   type="button"
                   onClick={onSkip}
                   aria-label={closeLabel}
-                  className="-mr-1.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[#888888] transition-colors duration-[var(--duration-hover)] hover:bg-[#F5F5F5] hover:text-[#0D0D0D]"
+                  className="-mr-1.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-500)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]"
                 >
                   <X className="size-3.5" strokeWidth={1.5} aria-hidden />
                 </button>
@@ -294,7 +304,13 @@ type Box = { top: number; left: number; width: number; height: number };
  * resize, a change to the page — at most once a frame, and state only
  * changes when it moved.
  */
-function TourSpotlight({ anchor }: { anchor: HTMLElement }) {
+function TourSpotlight({
+  anchor,
+  dark,
+}: {
+  anchor: HTMLElement;
+  dark: boolean;
+}) {
   const [box, setBox] = React.useState<Box | null>(null);
   const spotRef = React.useRef<HTMLDivElement>(null);
   const firstAnchorRef = React.useRef<HTMLElement | null>(null);
@@ -369,11 +385,11 @@ function TourSpotlight({ anchor }: { anchor: HTMLElement }) {
       // Geometry inline: it is what the spotlight is, not styling.
       style={{
         position: "fixed",
-        zIndex: 45,
+        zIndex: dark ? 55 : 45,
         borderRadius: 12,
         pointerEvents: "none",
         ...(box
-          ? { ...box, boxShadow: `0 0 0 200vmax ${SCRIM}` }
+          ? { ...box, boxShadow: dark ? DARK_SHADOW : `0 0 0 200vmax ${SCRIM}` }
           : { visibility: "hidden" }),
       }}
     />,

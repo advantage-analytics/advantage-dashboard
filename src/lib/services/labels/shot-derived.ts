@@ -153,6 +153,16 @@ export function landedOnOwnSide(shot: ShotEnds): boolean {
 }
 
 /**
+ * The miss a ball reads as when a question offers to call it one: `"net"`
+ * where it came down before the net (`landedOnOwnSide`), else `"out"`. A ball
+ * that never crossed cannot have gone long or wide, so no question may offer
+ * Out on one, whatever the vendor or a rule called it.
+ */
+export function missCall(shot: ShotEnds): "out" | "net" {
+  return landedOnOwnSide(shot) ? "net" : "out";
+}
+
+/**
  * How far PAST the net a ball came down, in metres: positive on the far side
  * from where it was hit. Null while either end is missing, and for a ball
  * that did not clear (`landedOnOwnSide`).

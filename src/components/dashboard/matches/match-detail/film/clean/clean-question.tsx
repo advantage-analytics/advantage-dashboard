@@ -8,6 +8,7 @@ import {
   ACCEPT_KEY,
   AMBER_SUGGESTION_INK,
   RAIL_PRESS,
+  QUESTION_GROUND,
   REFUSE_KEY,
 } from "@/components/admin/labels/label-black-parts";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
@@ -17,8 +18,8 @@ import { cn } from "@/lib/utils";
 /**
  * Check match's questions, each a row of the shot table on a faint yellow
  * ground: the question under the player's name, its answers together on the
- * right, the last one under the call. The label console draws the same hints its own way
- * (`BlackEndedSuggestion`), in its own words.
+ * right, the last one under the call. The label console draws its hints the same
+ * way (`BlackEndedSuggestion`), in its own words.
  */
 
 /* ── The words ─────────────────────────────────────────────────────────── */
@@ -35,7 +36,6 @@ const WORDS: Readonly<Record<string, string>> = {
   "No ending yet": "How did it end?",
   "How did the last ball end?": "How did it end?",
   "Who won?": "Who won this point?",
-  "Game & serve order": "Right game and server?",
 };
 
 /**
@@ -158,7 +158,10 @@ export function CleanQuestion({
       aria-label={question}
       data-row="question"
       data-point-hint={hint.code}
-      className="flex h-[34px] min-w-0 items-center bg-[rgb(252,211,77)]/[0.08] pr-2 pl-[14px] text-[10px] leading-[13px] font-medium"
+      className={cn(
+        "flex h-[34px] min-w-0 items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
+        QUESTION_GROUND,
+      )}
     >
       <ChromeTooltip label={question} detail={hint.detail} side="top" wrap>
         <span

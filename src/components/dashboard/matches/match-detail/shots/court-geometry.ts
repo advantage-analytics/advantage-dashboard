@@ -60,15 +60,14 @@ export const SERVE_COURT = {
 export const SERVE_BACKGROUND_PATH =
   "M103,9 H417 A10,10 0 0 1 427,19 V225 H93 V19 A10,10 0 0 1 103,9 Z";
 
-/* ── Serve court through the net (the wall card) ───────────────────────────
+/* ── The wall card's window ────────────────────────────────────────────────
  *
- * The wall's serve card is the same 334:216 box as every other card, framed
- * on the half a serve lands in: from just behind the far baseline, through
- * the two service boxes, past the net and into a strip of the near service
- * boxes, cropped at the card's edges. That window is the half court's own
- * size (334 wide), so a serve mark draws at the half court's scale. The
- * court carries on out of frame below and at the sides; it is never the
- * whole court.
+ * Every wall card's art is one box, and every half court in it is drawn at one
+ * depth with its net and baseline level, so four cards side by side read as
+ * one row of courts. The half courts beside it set the size; Serve gets the
+ * window that matches: from well behind the far baseline, through the two
+ * service boxes, to just past the net, where the net line and a net ball's
+ * mark still fit.
  *
  * Coordinates: the near half is the far half reflected across the net, as
  * `VIEWER_COURT` draws it: `nearServiceLineY = netY + (netY − serviceLineY)`
@@ -76,9 +75,10 @@ export const SERVE_BACKGROUND_PATH =
  * (post-transform) window; `cropY` is how far down, in group units, the court
  * surface is drawn (past the window, so the frame edge cuts it).
  *
- * Every other serve consumer (saved-view tiles, the focused/labelled views)
- * keeps `SERVE_COURT`.
+ * Every other serve consumer keeps `SERVE_COURT`.
  */
+export const CARD_ART = { w: 388, h: 270 } as const;
+
 // The serve group transform's own numbers — `translate(260,117) scale(0.85)
 // translate(-260,-125)` — named so the inverse below reads off the same
 // numbers `court-art.tsx` renders with (`SERVE_COURT.groupTransform`)
@@ -94,22 +94,18 @@ const serveOuterToGroupY = (y: number) =>
   SERVE_GROUP_ORIGIN_Y + (y - SERVE_GROUP_TRANSLATE_Y) / SERVE_GROUP_SCALE;
 const SERVE_NEAR_SERVICE_Y =
   SERVE_COURT.netY + (SERVE_COURT.netY - SERVE_COURT.serviceLineY); // 355.5
-// The window, in outer units: from behind the far baseline (≈22.65) —
-// about 17 units of apron, so the court sits lower in the card with air
-// above its far end (user ask, 2026-11-10; it was under 7) — down to a strip
-// past the net (211.35) wide enough for the net line and a net ball's mark. Its
-// width follows from the card's 334:216 aspect, centred on the court.
-const SERVE_THROUGH_NET_TOP = 6;
-const SERVE_THROUGH_NET_BOTTOM = 222;
+// The window, in outer units, sized so the court draws as deep as the half
+// courts beside it (`returnCardViewBox`) with its baseline and net level.
+const SERVE_THROUGH_NET_TOP = -27.9;
+const SERVE_THROUGH_NET_BOTTOM = 215.5;
 const SERVE_THROUGH_NET_H = SERVE_THROUGH_NET_BOTTOM - SERVE_THROUGH_NET_TOP;
-const SERVE_THROUGH_NET_W =
-  (SERVE_THROUGH_NET_H * SERVE_COURT.viewBox.w) / SERVE_COURT.viewBox.h;
+const SERVE_THROUGH_NET_W = (SERVE_THROUGH_NET_H * CARD_ART.w) / CARD_ART.h;
 
 export const SERVE_COURT_THROUGH_NET = {
   viewBox: {
     minX: SERVE_COURT.centerX - SERVE_THROUGH_NET_W / 2,
     minY: SERVE_THROUGH_NET_TOP,
-    w: SERVE_THROUGH_NET_W, // 334, the half court's own
+    w: SERVE_THROUGH_NET_W,
     h: SERVE_THROUGH_NET_H,
   },
   nearServiceLineY: SERVE_NEAR_SERVICE_Y,
@@ -352,18 +348,13 @@ export function projectReturnDot(
   return { cx, cy };
 }
 
-/* ── Heat filter bounds (G3a, Data; full-view rewrite P2j; density-blob
- *    rewrite superseding both) ─────────────────────────────────────────────
+/* ── Each frame's visible view ─────────────────────────────────────────────
  *
  * `heatBoundsFor(cut)` below is each frame's WHOLE VISIBLE VIEW — its own
  * `viewBox` — mapped back through that frame's group transform(s) into the
  * SAME pre-transform (dots') coordinate space `projectServeDot`/
- * `projectReturnDot` output, so the density heatmap's `<filter>`
- * (`court-art.tsx`'s `HeatFilterDef`, region from `heatFilterRegionFor`
- * below) covers the entire court rather than a sub-region. `returnPlacement`,
- * `returnContact` and `rallyPosition` all read the SAME `RETURN_HEAT_BOUNDS`
- * — they share one frame, so only which frame the dots are drawn on matters,
- * never which cut it is. `serve` gets its own `SERVE_HEAT_BOUNDS`.
+ * `projectReturnDot` output. The hexagons lay their grid over it and the
+ * zones run to its edge.
  */
 export interface HeatBounds {
   xMin: number;
@@ -538,211 +529,67 @@ export const RETURN_HEAT_BOUNDS: HeatBounds = {
   yMax: viewBoxXToLateralY(RETURN_COURT.viewBox.minX),
 };
 
-/**
- * A cut's heat FILTER region, in the SAME projected coordinate space the
- * dots (`court-art.tsx`'s per-dot `<circle>`s, since the density heatmap
- * rewrite below draws directly from `VizDot`s, not a binned grid) are
- * projected into. Still the single source `court-art.tsx` reads for the
- * `<filter>`'s `userSpaceOnUse` region (I2, unchanged by that rewrite):
- * `returnPlacement`, `returnContact` and `rallyPosition` share the same
- * return-frame view (`RETURN_HEAT_BOUNDS`) since they share one frame —
- * only `serve` differs, on its own frame (`SERVE_HEAT_BOUNDS`).
- */
+/** A cut's visible view on its own frame, in the units its dots are drawn in. */
 export function heatBoundsFor(cut: Cut): HeatBounds {
   return cut === "serve" ? SERVE_HEAT_BOUNDS : RETURN_HEAT_BOUNDS;
 }
 
-/* ── Density heatmap (blur+colourize) — replaces the P2i/P2j cell grid ────
- *
- * User decision: "the heatmap shouldn't be rectangles, just blobs/blurs like
- * a regular one" — `court-art.tsx` now draws one circle per dot (fill white,
- * fixed opacity) and colourizes the whole thing with a single SVG filter
- * (feGaussianBlur → feColorMatrix → feComponentTransfer) instead of binning
- * into a grid of `<rect>`s. The constants below are the pure, testable
- * numbers that filter needs: a blob radius per frame (so a blob reads the
- * same apparent size on both court shapes) and the colour/alpha ramp tables
- * `feComponentTransfer` walks.
- */
+// How far inside the visible edge a badly-out serve is pinned, in the serve
+// group's own units (`projectServeMetricDot`).
+const SERVE_EDGE_MARGIN = 8.61;
 
-// The blob radius, in the return frame's own pre-transform units — the
-// user's "more focused" pick (tightened from an earlier 1.1 m: "the heatmap
-// should be more focused for each point" — a distinct small hot spot per
-// shot, only merging on a real overlap), expressed as a real-world size
-// (0.55 m) via `UNITS_PER_METER` (the depth axis' own metres→units scale —
-// see that constant's own doc comment). ≈9.26 units.
-export const RETURN_HEAT_DOT_RADIUS = 0.55 * UNITS_PER_METER;
-
-// The serve frame's own design units aren't calibrated to real metres the
-// way the return frame's are (see `UNITS_PER_METER`'s doc comment), so
-// matching "the same 1.1 m" there isn't meaningful — matching the RETURN
-// radius' actual SCREEN size is. Both frames render into a box of
-// (approximately) the same aspect ratio: the wall/saved-view tile's art box
-// is CSS-locked to the SERVE frame's own aspect (`court-tile.tsx`'s
-// `aspectRatio: "334 / 216"` ≈ 1.5463). Fix round 4B's `RETURN_COURT.viewBox`
-// extension (net-line visibility, see that section's own comment) moved the
-// return frame's own viewBox aspect from 431/279 ≈ 1.5448 (differed from the
-// box by under 0.1%) to 431/292.27 ≈ 1.4746 (now ≈4.6% off) — `court-tile.tsx`
-// and `viz-focused.tsx`'s fixed-aspect wrappers were checked against this:
-// with `preserveAspectRatio="xMidYMid meet"`, the return frame is now
-// slightly HEIGHT-constrained inside that box (content proportionally
-// taller than the box), leaving ≈2.3% empty margin on each side rather than
-// effectively none — a thin, not "bad", letterbox; visual confirmation is
-// still worth a look before shipping, but no code change follows from this
-// alone. `preserveAspectRatio` scales each viewBox by very nearly
-// `boxWidthPx / viewBox.w` for both regardless, so the radius-matching maths
-// below is still directionally correct even though the two frames' own
-// aspects no longer agree as tightly. A dot's on-screen radius is therefore
-// (radius in this module's pre-transform units) × (that frame's own
-// group-transform scale) × (boxWidthPx / viewBox.w). Solving `radius_serve`
-// so the two screen radii match, for the SAME `boxWidthPx`:
-//   radius_serve = radius_return
-//     × (RETURN's own inner-group scale ÷ SERVE's own group scale)
-//     × (SERVE_COURT.viewBox.w ÷ RETURN_COURT.viewBox.w)
-// `tests/court-geometry.spec.ts` cross-checks this against an independent
-// re-implementation of both scale factors. ≈8.61 units.
-export const SERVE_HEAT_DOT_RADIUS =
-  RETURN_HEAT_DOT_RADIUS *
-  (RETURN_INNER_SCALE / SERVE_GROUP_SCALE) *
-  (SERVE_COURT.viewBox.w / RETURN_COURT.viewBox.w);
-
-/** A cut's blob radius, in the SAME projected coordinate space
- * `heatBoundsFor(cut)` and `projectServeDot`/`projectReturnDot` share. */
-export function heatDotRadiusFor(cut: Cut): number {
-  return cut === "serve" ? SERVE_HEAT_DOT_RADIUS : RETURN_HEAT_DOT_RADIUS;
-}
-
-// Margin around `heatBoundsFor(cut)` the `<filter>`'s own `userSpaceOnUse`
-// region pads by, as a multiple of that cut's blob radius — big enough that
-// `feGaussianBlur`'s kernel (effectively ~3×`stdDeviation`, itself half the
-// radius, so ~1.5×radius of real spread) settles well inside the filter
-// region's own edge instead of getting clipped there into a visible hard
-// line right at the boundary.
-const HEAT_FILTER_MARGIN_RATIO = 2;
-
-export interface HeatFilterRegion {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/**
- * The `<filter>` element's own `x`/`y`/`width`/`height` (with
- * `filterUnits="userSpaceOnUse"`) for a cut's heat chart — `heatBoundsFor(cut)`
- * (the frame's whole visible view) padded by `HEAT_FILTER_MARGIN_RATIO` blob
- * radii on every side. Every pixel inside this rectangle gets painted by
- * `feComponentTransfer`'s table lookups regardless of whether a dot circle
- * actually reached it (`court-art.tsx`'s `HeatFilterDef` doc comment has the
- * mechanism), which is what makes "the filter region" and "the whole tinted
- * view" the same rectangle — so this needing to fully cover `heatBoundsFor`
- * is exactly what "the tint fills the entire view" comes down to.
- */
-export function heatFilterRegionFor(cut: Cut): HeatFilterRegion {
-  const bounds = heatBoundsFor(cut);
-  const margin = heatDotRadiusFor(cut) * HEAT_FILTER_MARGIN_RATIO;
+/** The half courts' window on a wall card: `CARD_ART`'s shape, trimming only
+ *  empty ground — far behind the baseline for a landing, the net end for a
+ *  contact. */
+export function returnCardViewBox(kind: "placement" | "contact"): {
+  minX: number;
+  minY: number;
+  w: number;
+  h: number;
+} {
+  const box = RETURN_COURT.viewBox;
+  const scale = box.h / 300;
+  const w = CARD_ART.w * scale;
+  const h = CARD_ART.h * scale;
   return {
-    x: bounds.xMin - margin,
-    y: bounds.yMin - margin,
-    width: bounds.xMax - bounds.xMin + margin * 2,
-    height: bounds.yMax - bounds.yMin + margin * 2,
+    minX: box.minX + (box.w - w) / 2,
+    minY: kind === "placement" ? box.minY : box.minY + box.h - h,
+    w,
+    h,
   };
 }
 
-// The heat ramp's four colour stops — `--viz-heatmap-0..3`,
-// `src/styles/design-system/colors.css` (light mode only: an SVG filter
-// primitive's `tableValues` takes literal numbers, not a CSS custom
-// property, so this can't track the dark-mode variant the token also
-// carries there — consistent with DESIGN.md's dark-mode deferral).
-const HEAT_RAMP_HEX = ["#F2F2F2", "#B8D4F9", "#6AABFF", "#3B82F6"] as const;
-
-/**
- * One channel's `feFuncR`/`feFuncG`/`feFuncB` `tableValues` string — each
- * ramp colour's own byte for that channel, normalised to 0..1 the way SVG
- * filter primitives expect. Pure and exported so
- * `tests/court-geometry.spec.ts` can round-trip it back against
- * `HEAT_RAMP_HEX` without duplicating the parsing.
- */
-export function heatRampChannelTable(channel: "r" | "g" | "b"): string {
-  const start = channel === "r" ? 1 : channel === "g" ? 3 : 5;
-  return HEAT_RAMP_HEX.map((hex) => {
-    const byte = parseInt(hex.slice(start, start + 2), 16);
-    return (byte / 255).toFixed(3);
-  }).join(" ");
+/** That window's edges in the units the dots are drawn in: a mark past one is
+ *  pinned on it, never cut off the card. */
+export function returnCardBounds(kind: "placement" | "contact"): HeatBounds {
+  const box = returnCardViewBox(kind);
+  return {
+    xMin: viewBoxYToDepthX(box.minY),
+    xMax: viewBoxYToDepthX(box.minY + box.h),
+    yMin: viewBoxXToLateralY(box.minX + box.w),
+    yMax: viewBoxXToLateralY(box.minX),
+  };
 }
 
-export const HEAT_RAMP_R_TABLE = heatRampChannelTable("r");
-export const HEAT_RAMP_G_TABLE = heatRampChannelTable("g");
-export const HEAT_RAMP_B_TABLE = heatRampChannelTable("b");
+/* ── Zones ─────────────────────────────────────────────────────────────── */
 
-// The alpha ramp `feFuncA` walks: starts at 0 now (NOT a floor — "the tint is
-// not consistent on the view" traced to the filter itself painting a floor
-// across its whole region while the letterbox strips outside the svg's own
-// content box painted a SEPARATE, slightly different green; the fix moves
-// the floor tint out of the filter entirely, onto one uniform wash div over
-// the whole art box — see `heatFloorTintRgba` below) and climbs STEEPLY — the
-// "more sensitive" feedback — so a single dot's blob is already clearly
-// visible against that wash rather than reading as a flat, hard-to-see
-// minimum; a denser cluster still has headroom up to 0.82 (P2i's own
-// ceiling) before it flattens out.
-export const HEAT_ALPHA_TABLE = "0 0.5 0.68 0.77 0.82";
-
-// The uniform wash's own alpha — NOT the filter's floor any more (that's 0,
-// above). Same 0.1 the filter's floor used to be, kept as its own named
-// constant since the two are no longer the same number by construction, only
-// by coincidence of matching the old value.
-export const HEAT_WASH_ALPHA = 0.1;
+const ZONE_SHADE_MIN = 0.08;
+const ZONE_SHADE_RANGE = 0.5;
+/** Behind the baseline a zone lies on the green, which the same wash darkens
+ *  less than the blue; this evens the two out. */
+export const ZONE_APRON_LIFT = 0.16;
 
 /**
- * The uniform heat wash's colour (`HEAT_RAMP_HEX[0]` at `HEAT_WASH_ALPHA`) as
- * a CSS `rgba()` string, derived from the SAME ramp constant the filter's own
- * colour tables use rather than a second hand-picked literal. `viz-focused.tsx`/
- * `court-tile.tsx` paint this as ONE flat div covering the whole art box
- * (above the svg, not inside it) so the tint reads as a single consistent
- * colour across the entire box — including any sliver the svg's own
- * `preserveAspectRatio` letterboxes inside itself — rather than two
- * different-looking greens (the bug this replaces: the filter's old floor
- * tint painted only the svg's own content box, and a CSS gradient painted a
- * second, visibly different green underneath the letterbox strips).
+ * How strongly a zone is washed with `ZONE_WASH`: darker for more shots,
+ * scaled to the busiest zone drawn (`max`), so the full range is used even
+ * when every zone's share is small. Written as `!(max > 0)` so a `NaN` max (no
+ * serve landed in, `computeZoneStats` over nothing) reads as the lightest
+ * shade rather than reaching `fillOpacity`.
  */
-export function heatFloorTintRgba(): string {
-  const hex = HEAT_RAMP_HEX[0];
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return `rgba(${r}, ${g}, ${b}, ${HEAT_WASH_ALPHA})`;
-}
-
-/* ── Shared exports ────────────────────────────────────────────────────── */
-
-// Zone cell opacity (visual-fix-round-2, Defect B): the six zone cells sit on
-// top of the blue court fill, so a `var(--viz-you)` blue tint (the original
-// design) was unreadable — near-invisible blue-on-blue. Cells are now white,
-// shaded by each zone's share of serves *relative to the busiest zone drawn*
-// (`maxPct`), not an absolute 0–100 scale: an emptiest-drawn zone (pct=0)
-// reads at 0.06, the busiest zone actually drawn (pct=maxPct) at 0.42 — a
-// spread wide enough to read cell-to-cell against the blue court, without the
-// busiest cell going so opaque it fights the white count/winPct labels drawn
-// on top of it.
-export const ZONE_OPACITY_MIN = 0.06;
-export const ZONE_OPACITY_MAX = 0.42;
-
-/**
- * `maxPct` is the largest `pct` among the zones actually being drawn (not a
- * fixed 100) — so the shade spread always uses the full 0.06–0.42 range even
- * when every zone's share is small. A non-positive `maxPct` (no zones drawn,
- * or every zone tied at 0%) returns the minimum shade rather than dividing
- * by zero — written as `!(maxPct > 0)`, not `maxPct <= 0`, so it also catches
- * `NaN` (Task 2 fix round 1, F1): `serve-zones.ts`'s `computeZoneStats`
- * divides by `dots.length`, which is 0 (every `pct` becomes `NaN`) whenever
- * every serve reaching this chart is out/net — `count > 0` no longer implies
- * a non-empty `serveDots` the way it did before Task 2. `NaN <= 0` is
- * `false`, so the old guard let `NaN` through into `fillOpacity`; `NaN > 0`
- * is also `false`, so negating it still catches this case.
- */
-export function zoneOpacity(pct: number, maxPct: number): number {
-  if (!(maxPct > 0)) return ZONE_OPACITY_MIN;
-  const t = Math.min(1, Math.max(0, pct / maxPct));
-  return ZONE_OPACITY_MIN + t * (ZONE_OPACITY_MAX - ZONE_OPACITY_MIN);
+export function zoneShade(n: number, max: number): number {
+  if (!(max > 0)) return ZONE_SHADE_MIN;
+  const t = Math.min(1, Math.max(0, n / max));
+  return ZONE_SHADE_MIN + t * ZONE_SHADE_RANGE;
 }
 
 /* ── Triangle marks (G2) ───────────────────────────────────────────────────
@@ -885,7 +732,7 @@ export function projectServeMetricDot(m: ServeMetricDot): {
     SERVE_COURT.centerX + m.lateralM * SERVE_LATERAL_UNITS_PER_METER;
   const rawCy =
     SERVE_COURT.netY - m.depthPastNetM * SERVE_DEPTH_UNITS_PER_METER;
-  const margin = SERVE_HEAT_DOT_RADIUS;
+  const margin = SERVE_EDGE_MARGIN;
   const cx = Math.min(
     SERVE_HEAT_BOUNDS.xMax - margin,
     Math.max(SERVE_HEAT_BOUNDS.xMin + margin, rawCx),
@@ -1149,34 +996,6 @@ export function viewerBandDrawableFt(
 ): [number, number] {
   const [innerCap, outerCap] = viewerBandCaps(kind);
   return [viewerBandFtFromY(kind, innerCap), viewerBandFtFromY(kind, outerCap)];
-}
-
-/**
- * The heat blob radius in `VIEWER_COURT`'s own units (Phase 2A, Task 4).
- *
- * `SERVE_HEAT_DOT_RADIUS` is expressed in the serve frame's PRE-group-transform
- * units, so on screen it draws at `SERVE_GROUP_SCALE` × that. `VIEWER_COURT`
- * has no group transform at all and its far half IS the serve frame's box at
- * scale 1 in the same 334-wide viewBox — so multiplying the serve radius by
- * that same group scale gives a blob covering the identical patch of COURT
- * here that it covers in-shell. No second hand-picked number.
- */
-export const VIEWER_HEAT_DOT_RADIUS = SERVE_HEAT_DOT_RADIUS * SERVE_GROUP_SCALE;
-
-/**
- * The viewer heat `<filter>`'s `userSpaceOnUse` box: the whole
- * `VIEWER_COURT.viewBox`, padded by the same `HEAT_FILTER_MARGIN_RATIO` blob
- * radii `heatFilterRegionFor` uses, so a blob near the edge has room for its
- * blur kernel to settle instead of being clipped into a hard line.
- */
-export function viewerHeatFilterRegion(): HeatFilterRegion {
-  const margin = VIEWER_HEAT_DOT_RADIUS * HEAT_FILTER_MARGIN_RATIO;
-  return {
-    x: VIEWER_COURT.viewBox.minX - margin,
-    y: VIEWER_COURT.viewBox.minY - margin,
-    width: VIEWER_COURT.viewBox.w + margin * 2,
-    height: VIEWER_COURT.viewBox.h + margin * 2,
-  };
 }
 
 /**

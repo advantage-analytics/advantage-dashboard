@@ -168,7 +168,9 @@ export function FilmRoomDrawer({
           : "translate-x-full duration-[260ms] ease-[cubic-bezier(0.32,0,0.67,0)] motion-reduce:translate-x-0 motion-reduce:opacity-0",
       )}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
+      {/* Clipped sideways: the list and Advanced trade places with a short
+          slide, which must not run out over the film. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-x-clip">
         <PointList
           allPoints={allPoints}
           visiblePoints={visiblePoints}

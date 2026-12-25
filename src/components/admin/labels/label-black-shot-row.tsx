@@ -6,7 +6,6 @@ import {
   Check,
   CornerDownRight,
   EyeOff,
-  Link2,
   Plus,
   RotateCcw,
   Split,
@@ -15,29 +14,33 @@ import {
   X,
 } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { Kbd } from "@/components/ui/kbd";
 import { shotRowRevealDelay } from "@/components/dashboard/matches/match-detail/film/film-shots";
 import { cn } from "@/lib/utils";
+import { SHOT_GLIDER } from "./shot-row-motion";
 import {
   isLiveShot,
   isGhostShot,
+  isLetServe,
   isServeStroke,
   isWithdrawnAdd,
   liveShotsInOrder,
   type LabelErrorKind,
   type LabelPoint,
-  LABEL_SHOT_TAGS,
-  toggledShotTags,
   type LabelShot,
-  type LabelShotTag,
   type LabelSide,
+  isNonPointEnding,
 } from "@/lib/services/labels/session";
 import {
   labelShotValues,
   type LabelShotPatch,
 } from "@/lib/services/labels/edit";
 import type { LabelMarks, LabelSuggestion } from "@/lib/services/labels/marks";
-import { hoverLine, isStrokeDataCode } from "@/lib/services/labels/marks-state";
+import {
+  contactMissingOn,
+  hoverLine,
+  isStrokeDataCode,
+  landingMissingOn,
+} from "@/lib/services/labels/marks-state";
 import {
   ADD_SHOT_AT_START,
   isLabelDeleteReason,
@@ -49,7 +52,6 @@ import {
   deriveShotResult,
   landingMiss,
   playedOnResult,
-  shotPlacement,
 } from "@/lib/services/labels/shot-derived";
 import {
   landingGapMetres,
@@ -62,9 +64,12 @@ import {
   doubleFaultAt,
   suggestionState,
 } from "@/lib/services/labels/suggestions";
-import { courtPair } from "./label-black-format";
+import { missingShotAt } from "@/lib/services/labels/review-target";
 import {
   AcceptKeyChip,
+  ACCEPT_KEY,
+  REFUSE_KEY,
+  QUESTION_GROUND,
   AMBER_SUGGESTION_INK,
   RAIL_PRESS,
   BlackTextAction,
@@ -72,12 +77,19 @@ import {
 } from "./label-black-parts";
 import {
   PencilMark,
-  acceptedHint,
   firstHintAction,
+  hintTakesNo,
+  otherHintAction,
   pointHints,
+  shownHint,
   type PointHint,
 } from "./label-black-mark";
-import { directionWords, positionWords } from "./shot-position-words";
+import {
+  directionWords,
+  PLACE_LABEL,
+  type UnplacedEnd,
+  unplacedWords,
+} from "./shot-position-words";
 import {
   EditableCell,
   SelectEditor,
@@ -89,7 +101,6 @@ import {
   RESULT_LABEL,
   STROKE_LABEL,
   STROKE_OPTIONS,
-  formatCourtPoint,
   formatFileTime,
   isFault,
   parseFileTime,
@@ -106,26 +117,30 @@ import {
   type LabelRowOperations,
   type RailAction,
 } from "./label-row-parts";
-import { errorKindShotId, serveOffersLet } from "./stroke-keys";
+import {
+  ERROR_KIND_CHOICES,
+  errorKindShotId,
+  nextErrorKind,
+  serveOffersLet,
+} from "./stroke-keys";
 
 /**
  * The rail's strokes: the open point's shots in a recessed well, each edited in
- * place with a single-field write. No header row: a hollow ring is "hit at", a
- * filled dot "landed at". An ink set by style is `railInk(alpha)`
- * (label-rail-tone.ts), never a literal white.
+ * place with a single-field write. No header row. A row says the ball's
+ * direction, never its coordinates: those are the court panel's. An ink set by
+ * style is `railInk(alpha)` (label-rail-tone.ts), never a literal white.
  */
 
 /**
- * The well's one set of tracks: number · time · player · stroke · spin · hit at
- * · landed at · placement · kind · result. Every row kind (stroke, ghost, suggestion,
- * Add shot) is laid on `SHOT_TRACKS`, so columns line up by construction and
- * ghost or suggestion text spans tracks.
+ * The well's one set of tracks: number · time · player · stroke · spin ·
+ * direction · result. Every row kind (stroke, ghost, suggestion, Add shot) is
+ * laid on `SHOT_TRACKS`, so columns line up by construction and ghost or
+ * suggestion text spans tracks.
  *
  * The word tracks are fractions with floors, not `minmax(min, Npx)`: the rail
  * resizes 520–880 and fixed maxima left all the slack in the last track. Floors
- * + gaps + padding come to exactly 520 (`SHOT_FLOORS_PX` + `SHOT_GAPS_PX` +
- * `SHOT_PADDING_PX`), so nothing passes the edge at the narrowest; the two
- * positions stay 88px so decimal points align.
+ * + gaps + padding (`SHOT_FLOORS_PX` + `SHOT_GAPS_PX` + `SHOT_PADDING_PX`) fit
+ * in 520, so nothing passes the edge at the narrowest.
  *
  * The result's floor leaves room for the pencil tail (`SHOT_TAIL_PX`, set once
  * on the well as `--shot-tail`).
@@ -135,74 +150,56 @@ export const SHOT_TAIL_PX = 33;
 /** What the result track adds around the tail: the cell's 3px gap and 2px. */
 export const SHOT_TAIL_AIR_PX = 5;
 
-/**
- * The kind track's floor (`label_shots.tags`): "Approach" whole at 11px. It
- * leaves with placement on a narrow well, so the narrowest rail is unchanged.
- */
-export const SHOT_KIND_FLOOR_PX = 44;
-
-/** Each track's floor, left to right; the positions and the number are fixed. */
 // The time's floor holds a match past the hour whole: "1:02:03.4" is nine
 // 6px mono figures.
 export const SHOT_FLOORS_PX = [
   22,
   56,
-  32,
   48,
-  26,
-  88,
-  88,
-  30,
-  SHOT_KIND_FLOOR_PX,
+  80,
+  56,
+  104,
   SHOT_TAIL_PX + SHOT_TAIL_AIR_PX,
 ] as const;
-/** The 9 gaps between 10 tracks, at `gap-x-2`. */
-export const SHOT_GAPS_PX = 9 * 8;
+/** The 6 gaps between 7 tracks, at `gap-x-2`. */
+export const SHOT_GAPS_PX = 6 * 8;
 /** `px-[14px]`, both sides. */
 export const SHOT_PADDING_PX = 2 * 14;
 
 // A literal: Tailwind only emits a class it can read whole in the source, so
 // the two numbers (`SHOT_TAIL_PX`, `SHOT_TAIL_AIR_PX`) are written out here.
 export const SHOT_TRACKS =
-  "grid-cols-[22px_minmax(56px,0.3fr)_minmax(32px,0.55fr)_minmax(48px,0.8fr)_minmax(26px,0.5fr)_88px_88px_minmax(30px,0.8fr)_minmax(44px,0.6fr)_minmax(calc(var(--shot-tail,33px)_+_5px),0.35fr)]";
-
-/**
- * Below this well width the placement and kind tracks go: placement is derived from the
- * landing and not editable (the court panel still shows it), and dropping its
- * 30px floor + 8px gap lets the player, stroke and result words stop truncating
- * at the rail's narrow end.
- */
-export const SHOT_PLACEMENT_MIN_RAIL_PX = 640;
-
-// `SHOT_TRACKS` without the placement and kind tracks, under a well (`@container/shots`)
-// narrower than `SHOT_PLACEMENT_MIN_RAIL_PX`. Written out whole for the same
-// reason as `SHOT_TRACKS`: Tailwind cannot see a class assembled at runtime.
-export const SHOT_TRACKS_NARROW =
-  "@max-[640px]/shots:grid-cols-[22px_minmax(56px,0.3fr)_minmax(32px,0.55fr)_minmax(48px,0.8fr)_minmax(26px,0.5fr)_88px_88px_minmax(calc(var(--shot-tail,33px)_+_5px),0.35fr)]";
-
-/** On a cell that leaves with the placement and kind tracks. */
-const NARROW_HIDDEN = "@max-[640px]/shots:hidden";
-
-/**
- * `SHOT_TRACKS` without the kind track: the well a labeller sees, practice
- * copies included (`EditContext.shotKinds` off) — the tracks it had before
- * kinds existed. Written out whole for the reason above.
- */
-export const SHOT_TRACKS_NO_KIND =
-  "grid-cols-[22px_minmax(56px,0.3fr)_minmax(32px,0.55fr)_minmax(48px,0.8fr)_minmax(26px,0.5fr)_88px_88px_minmax(30px,0.8fr)_minmax(calc(var(--shot-tail,33px)_+_5px),0.35fr)]";
+  "grid-cols-[22px_minmax(56px,0.3fr)_minmax(48px,0.6fr)_minmax(80px,0.8fr)_minmax(56px,0.6fr)_minmax(104px,1fr)_minmax(calc(var(--shot-tail,33px)_+_5px),0.35fr)]";
 
 // `text-[11px] leading-[14px]`: every cell's own line box is the size of its
 // text, so a value centres on the row instead of hanging from a 16px strut.
-const ROW_BOX = `relative grid ${SHOT_TRACKS_NARROW} items-center gap-x-2 h-[34px] px-[14px] text-[11px] leading-[14px]`;
+const ROW_BOX =
+  "relative grid items-center gap-x-2 h-[34px] px-[14px] text-[11px] leading-[14px]";
 
-/** A well row's grid: with the kind track where shot kinds are on. */
-function rowGrid(edit: Pick<EditContext, "shotKinds">): string {
-  return `${edit.shotKinds ? SHOT_TRACKS : SHOT_TRACKS_NO_KIND} ${ROW_BOX}`;
-}
+/** A well row's grid. */
+const ROW_GRID = `${SHOT_TRACKS} ${ROW_BOX}`;
+
+/** A stroke before the two an error is judged on, while it is asked about. */
+const EARLIER_SHOT =
+  "[&>*:not([data-select-quiet])]:opacity-40 [&>[data-select-quiet]>*]:opacity-40 [&>*]:transition-opacity [&>[data-select-quiet]>*]:transition-opacity [&:focus-within>*:not([data-select-quiet])]:opacity-100 [&:focus-within>[data-select-quiet]>*]:opacity-100 [&:hover>*:not([data-select-quiet])]:opacity-100 [&:hover>[data-select-quiet]>*]:opacity-100";
+
+/** Adds a stroke. */
+const ADD_KEY = "A";
 
 const WELL_STYLE = {
   "--shot-tail": `${SHOT_TAIL_PX}px`,
 } as React.CSSProperties;
+
+/**
+ * The end of a stroke the labeller still has to place, the hit first, as the
+ * court opens on it. Null when both are placed or called unclear, and for a
+ * landing a missed or let serve can go without.
+ */
+export function unplacedEnd(shot: LabelShot): UnplacedEnd | null {
+  if (contactMissingOn(shot)) return "hit";
+  if (isFault(shot) || isLetServe(shot)) return null;
+  return landingMissingOn(shot) ? "landing" : null;
+}
 
 // ── The rally arriving ───────────────────────────────────────────────────
 
@@ -272,7 +269,7 @@ export function drawsGhosts(marks: LabelMarks | null | undefined): boolean {
  * nor does a ghost while it is drawn as one (`drawsGhosts`). The hint line
  * (`PointHintLine`) is the first row, but for a hint about one stroke
  * ("Point ended here"), which sits under that stroke; a suggested stroke
- * (`openShotSuggestions`) is a dashed row after the stroke it would follow,
+ * (`openShotSuggestions`) is a yellow row after the stroke it would follow,
  * with no number.
  */
 export function BlackShotsWell({
@@ -281,7 +278,7 @@ export function BlackShotsWell({
   marks = null,
   playingShotId = null,
   animate = true,
-  inline = null,
+  inline: inlineBlock = null,
 }: {
   point: LabelPoint;
   edit: EditContext;
@@ -290,7 +287,12 @@ export function BlackShotsWell({
    * row of `afterShotId` — after that stroke's hint and suggestion rows — or
    * at the well's end when null or not one of this point's strokes.
    */
-  inline?: { afterShotId: string | null; node: React.ReactNode } | null;
+  inline?: {
+    afterShotId: string | null;
+    node: React.ReactNode;
+    /** A note and not a question: drawn only when the well asks nothing. */
+    note?: boolean;
+  } | null;
   /** Animate the well's opening. Off for the point open on page load. */
   animate?: boolean;
   /** The session's marks; null draws no hint line, slot or ghost. */
@@ -307,7 +309,7 @@ export function BlackShotsWell({
   // The next row's place in the well, for the stagger; none when the well
   // does not animate.
   const arrive = () => (animate ? rows.length + 1 : undefined);
-  // The point's hints. One about a stroke is a dashed amber row under it;
+  // The point's hints. One about a stroke is a yellow row under it;
   // the rest are asked one at a time in the court panel. Nothing leads
   // the well: a line above the first stroke read as part of the point's
   // header, and its answers as words rather than buttons. Their answers write
@@ -321,28 +323,55 @@ export function BlackShotsWell({
   const live = new Set(
     point.shots.filter((s) => s.status !== "deleted").map((s) => s.id),
   );
-  // The row Y answers, marked with the key (`acceptedHint`).
-  const accepted = edit.editable
-    ? acceptedHint(hints, point, edit.selectedShotId)
-    : null;
+  // One thing asked at a time (`shownHint`), wearing the keys that answer it.
+  // The slot a flag jump armed is that one thing while it is armed.
+  const armed = suggested.some(
+    (s) => s.afterShotId === edit.armedSlotAfterShotId,
+  );
+  const shown = armed
+    ? null
+    : shownHint(hints, point, edit.selectedShotId, suggested.length > 0);
+  // Where A adds, so the button it presses wears it (label-console.tsx
+  // `addShotKey`): after the selected stroke; with none, in the first "Missing
+  // shot?" gap; else at the end.
+  const picked =
+    edit.selectedShotId !== null && live.has(edit.selectedShotId)
+      ? edit.selectedShotId
+      : null;
+  const gap = suggested[0];
+  const addsAfter =
+    picked ??
+    (gap && !("error" in planAddedShot(point, gap.afterShotId))
+      ? gap.afterShotId
+      : null);
+  // The one gap Y fills and N dismisses while no other question takes them:
+  // the slot a flag jump armed, else the console's own pick.
+  const asked = armed
+    ? edit.armedSlotAfterShotId
+    : marks
+      ? (missingShotAt(point, marks, edit.selectedShotId)?.afterShotId ?? null)
+      : null;
   const hintLineAfter = (shotId: string) => {
-    for (const hint of hints) {
-      if (hint.afterShotId !== shotId) continue;
-      rows.push(
-        <BlackEndedSuggestion
-          key={`hint-${hint.code}-${shotId}`}
-          hint={hint}
-          point={point}
-          edit={edit}
-          arrive={arrive()}
-          accepted={hint === accepted}
-        />,
-      );
-    }
+    if (!shown || shown.afterShotId !== shotId) return;
+    rows.push(
+      <BlackEndedSuggestion
+        key={`hint-${shown.code}-${shotId}`}
+        hint={shown}
+        point={point}
+        edit={edit}
+        arrive={arrive()}
+        accepted={edit.editable}
+        asks={hintTakesNo(shown)}
+        refuseKey
+        otherKey
+      />,
+    );
   };
   // The strokes that went as dead balls after the point, at the end of the
   // rally: from each of them, Undo puts back every one to the end at once.
   const runStart = deadBallRunStart(point.shots);
+  const inline =
+    inlineBlock?.note && (armed || shown !== null) ? null : inlineBlock;
   // The review block's row: the stroke it is about, else the well's end.
   const inlineAfter =
     inline && point.shots.some((shot) => shot.id === inline.afterShotId)
@@ -370,6 +399,15 @@ export function BlackShotsWell({
       .map((shot, i) => [shot.id, i + 1]),
   );
   let overDrawn = false;
+  // While the errors are being stepped through, the rally before the last two
+  // strokes steps back, like the other points: the shot before the miss is
+  // what decides it, and the ones before stay there to look up at.
+  const askedAt = edit.errorWalking
+    ? inOrder.findIndex((shot) => shot.id === edit.errorAskedShotId)
+    : -1;
+  const earlier = new Set(
+    inOrder.slice(0, Math.max(0, askedAt - 1)).map((shot) => shot.id),
+  );
   for (const [i, shot] of point.shots.entries()) {
     // A stroke the labeller added and then deleted leaves no row.
     if (isWithdrawnAdd(shot)) continue;
@@ -417,6 +455,7 @@ export function BlackShotsWell({
           edit={edit}
           playing={shot.id === playingShotId}
           pastEnd={pastEnd.has(shot.id)}
+          earlier={earlier.has(shot.id)}
           arrive={arrive()}
         />,
       );
@@ -434,15 +473,27 @@ export function BlackShotsWell({
           point={point}
           edit={edit}
           arrive={arrive()}
+          addKey={
+            suggestion.afterShotId === asked &&
+            !(shown && firstHintAction(shown))
+              ? ACCEPT_KEY
+              : suggestion.afterShotId === addsAfter
+                ? ADD_KEY
+                : null
+          }
+          refuseKey={suggestion.afterShotId === asked && !shown?.dismissKey}
         />,
       );
     }
     if (inlineAfter !== null && inlineAfter === shot.id && inline) {
       // Right under the selected stroke and its tray, with no hint or
       // suggestion row between: the note takes the row's wash, so the three
-      // read as one block. Anything between, and a wash would only band.
+      // read as one block. Anything between, and a wash would only band. A
+      // question has its own ground.
       rows.push(
-        shot.id === edit.selectedShotId && rows.length === afterRow ? (
+        inline.note &&
+          shot.id === edit.selectedShotId &&
+          rows.length === afterRow ? (
           <div
             key="review-inline"
             data-review-inline-wash=""
@@ -468,20 +519,30 @@ export function BlackShotsWell({
       onPointerDownCapture={animate ? settleWellOnReach : undefined}
       onKeyDownCapture={animate ? settleWellOnReach : undefined}
     >
-      <div className="@container/shots flex min-h-0 flex-col overflow-hidden bg-white/[0.035] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent),inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]">
+      <div className="relative isolate flex min-h-0 flex-col overflow-hidden bg-white/[0.035] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent),inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]">
+        {/* The selected row's wash while it travels (shot-row-motion.ts). */}
+        <span
+          {...{ [SHOT_GLIDER]: "" }}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-px origin-top bg-white/[0.12] opacity-0"
+        />
         {rows}
-        {edit.editable && operations && allows(edit, "addShot") ? (
+        {/* Only a point with no shots needs a button here: any other shot is
+            added from a row's tray, or with A (the user, 2026-12-24). */}
+        {live.size === 0 &&
+        edit.editable &&
+        operations &&
+        allows(edit, "addShot") ? (
           <button
             type="button"
             data-add-shot=""
-            // No `aria-keyshortcuts`: this adds at the end of the rally,
-            // while A with nothing selected fills the open "Missing shot?" slot.
+            aria-keyshortcuts={ADD_KEY}
             onClick={() => operations.onAddShot(point.id, null)}
             style={addArrival.style}
             // The row's own tracks, so the plus sits under the numbers and
             // the words under the times, at any rail width.
             className={cn(
-              rowGrid(edit),
+              ROW_GRID,
               addArrival.className,
               "w-full cursor-pointer text-left text-[11px] font-medium text-white/70 transition-colors duration-200 hover:bg-white/[0.06] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
             )}
@@ -492,7 +553,10 @@ export function BlackShotsWell({
               strokeWidth={2}
               aria-hidden="true"
             />
-            <span className="col-[2/-1] min-w-0 truncate">Add shot</span>
+            <span className="col-[2/-1] flex min-w-0 items-center">
+              Add shot
+              <AcceptKeyChip letter={ADD_KEY} />
+            </span>
           </button>
         ) : null}
       </div>
@@ -532,18 +596,18 @@ function PointOverLine({ arrive }: { arrive?: number }) {
 let pressedShotId: string | null = null;
 
 /**
- * One stroke: number · time · hitter · stroke · spin · hit at (ring) · landed
- * at (dot) · derived placement and result · blue pencil when changed or added.
+ * One stroke: number · time · hitter · stroke · spin · derived direction and
+ * result · blue pencil when changed or added.
  *
- * Time, Player, Stroke, Spin and both positions are `EditableCell`s. A typed
- * position sends its derived result in the same patch (`positionPatch`), as a
- * court click does. The row carries no hover actions: its requests (Split
+ * Time, Player, Stroke and Spin are `EditableCell`s. Where the ball was hit and
+ * landed is placed on the court panel; until it is, the direction's cell names
+ * the end to place, which is the one the court opens on (`unplacedEnd`). The row carries no hover actions: its requests (Split
  * point here, Add shot after, Reset, Delete) sit in a tray (`ShotTray`)
  * drawn right under the row while it is selected, where the console can
- * write. Reset and Delete only ask the console to confirm; Split and Add run
- * at once. On the point's last live stroke, while the point ended in an
- * error (`errorKindShotId`), the tray also carries the Forced | Unforced
- * pair, which writes the point's `error_kind` at once.
+ * write, and each runs at once. On the point's last live stroke, while the point ended in an
+ * error (`errorKindShotId`), the tray also carries the error toggle, which
+ * writes the point's `error_kind` at once. While the rail asks about that
+ * stroke (`errorAskedShotId`) the question stands in the tray's place.
  *
  * LIT (selected, or the stroke the film is on) washes the row; a FAULT is a
  * step quieter.
@@ -558,6 +622,7 @@ export function BlackShotRow({
   edit,
   playing = false,
   pastEnd = false,
+  earlier = false,
   arrive,
   resultMenuOpen = false,
 }: {
@@ -573,6 +638,8 @@ export function BlackShotRow({
   arrive?: number;
   /** After a double fault (`PointOverLine`): the row a step quieter. */
   pastEnd?: boolean;
+  /** Before the two strokes the rail asks forced or unforced about. */
+  earlier?: boolean;
   /**
    * The Result menu's state when the row first draws: false but for a
    * spec, which cannot reach a menu's open state any other way.
@@ -580,14 +647,14 @@ export function BlackShotRow({
   resultMenuOpen?: boolean;
   /**
    * The stroke's point, for "Split point here", its ending (nothing on a double
-   * fault is filled In) and the Forced | Unforced pair. Absent, neither the
-   * split nor the pair is offered.
+   * fault is filled In) and the error toggle. Absent, neither the split nor
+   * the toggle is offered.
    */
   point?: Pick<
     LabelPoint,
     "id" | "status" | "shots" | "winner" | "ending" | "endedBy" | "errorKind"
   >;
-  /** The point's number, for the confirm the console opens. */
+  /** The point's number, for the labels its controls are read by. */
   pointNumber: number;
   edit: EditContext;
   playing?: boolean;
@@ -596,7 +663,9 @@ export function BlackShotRow({
   const tone = edit.tone ?? "dark";
   const operations = editable ? edit.operations : undefined;
   const selected = shot.id === edit.selectedShotId;
-  const lit = selected || playing;
+  // One lit row: the film plays into a stroke from just before it, so picking
+  // one while paused lit the row above it as well.
+  const lit = selected || (playing && edit.selectedShotId === null);
   const fault = isFault(shot);
   const changed = shot.status === "edited" || shot.status === "added";
   // A click on the row already selected (the one a flag jump landed on) is
@@ -625,11 +694,6 @@ export function BlackShotRow({
     pressedShotId = null;
     select(pressed);
   };
-  // A position cell selects the row on its own end, even when already selected.
-  const pick = (target: "contact" | "landing") => {
-    pressedShotId = null;
-    onSelectShot?.(shot.id, target);
-  };
   const patch = (value: LabelShotPatch) => onPatchShot?.(shot.id, value);
   const cell = { editable, rowSelected: selected };
   /** A value cell, editable only where the rail allows that field. */
@@ -652,9 +716,9 @@ export function BlackShotRow({
   const link = landingLink(shot, next);
   const linkedNumber = nextNumber ?? number + 1;
   const gap = link === "apart" && next ? landingGapMetres(shot, next) : null;
-  const placement = shotPlacement(labelShotValues(landed));
   // Inside Out / Inside In when the stroke came from its other wing's half.
   const direction = placementLabel(landed, edit.hands);
+  const unplaced = field("positions").editable ? unplacedEnd(landed) : null;
   const resultMenu = shotResultMenu(
     shot,
     edit.playOnLets,
@@ -666,8 +730,9 @@ export function BlackShotRow({
   const words = fault ? "text-white/35" : "text-white/50";
   const arrival = rowArrival(arrive);
   // The tray: only under the selected row, and only where the console writes.
+  // The question takes its place while it is asked; the keys go on working.
   const trayActions =
-    selected && operations
+    selected && operations && edit.errorAskedShotId !== shot.id
       ? shotTrayActions({
           shot,
           number,
@@ -676,22 +741,20 @@ export function BlackShotRow({
           operations,
         }).filter((action) => allows(edit, TRAY_ACTION_PERMISSION[action.key]))
       : null;
-  // Forced | Unforced: on the stroke that ended the point in an error alone.
+  // Forced or unforced: on the stroke that ended the point in an error alone.
   const onPatchPoint = edit.onPatchPoint;
   const errorKind: ShotTrayErrorKind | null =
     trayActions &&
     point &&
     onPatchPoint &&
     allows(edit, "errorKind") &&
-    errorKindShotId(point) === shot.id &&
-    edit.errorAskedShotId !== shot.id
+    errorKindShotId(point) === shot.id
       ? {
           kind: point.errorKind,
-          pick: (kind) => {
-            if (kind !== point.errorKind) {
-              onPatchPoint(point.id, { error_kind: kind });
-            }
-          },
+          toggle: () =>
+            onPatchPoint(point.id, {
+              error_kind: nextErrorKind(point.errorKind),
+            }),
         }
       : null;
   return (
@@ -706,6 +769,7 @@ export function BlackShotRow({
         data-playing={playing ? "true" : undefined}
         data-fault={fault ? "" : undefined}
         data-past-end={pastEnd ? "" : undefined}
+        data-earlier={earlier ? "" : undefined}
         onPointerDown={(event?: { target: EventTarget | null }) => {
           // A press on the time cell is not a seeking press (`clickTime`).
           const quiet = (event?.target as Element | null)?.closest?.(
@@ -717,7 +781,7 @@ export function BlackShotRow({
         onFocus={focusRow}
         style={arrival.style}
         className={cn(
-          rowGrid(edit),
+          ROW_GRID,
           arrival.className,
           "group/row @container transition-colors duration-200",
           lit
@@ -726,6 +790,17 @@ export function BlackShotRow({
           // Dimmed on its cells, not the row, so the arrival and the focus
           // ring keep their own opacity; lit, it reads at full strength.
           pastEnd && !lit && "*:opacity-45",
+          // As far back as the other points, and up again on reach. The time
+          // sits in a `contents` span, which takes no opacity of its own.
+          earlier && !lit && EARLIER_SHOT,
+          // A let or a non-point counts for nothing, so its shots step back
+          // with its row. The one in use reads in full.
+          point &&
+            isNonPointEnding(point.ending) &&
+            !lit &&
+            !pastEnd &&
+            !earlier &&
+            "[&:focus-within>*]:opacity-100 [&:hover>*]:opacity-100 [&>*]:opacity-50 [&>*]:transition-opacity",
         )}
       >
         <span data-shot-number="" className="flex h-[22px] items-center">
@@ -801,67 +876,36 @@ export function BlackShotRow({
           className={cn("text-[11px]", words)}
           onChange={(value) => patch({ spin: value as LabelShotPatch["spin"] })}
         />
-        <BlackPositionCell
-          {...field("positions")}
-          end="hit"
-          label={`Shot ${number} hit at`}
-          x={shot.contactX}
-          y={shot.contactY}
-          muted={fault}
-          onPick={() => pick("contact")}
-        />
-        <BlackPositionCell
-          {...field("positions")}
-          end="landed"
-          label={`Shot ${number} landed at`}
-          x={landed.landingX}
-          y={landed.landingY}
-          muted={fault}
-          filledFrom={link === "filled" ? linkedNumber : null}
-          apart={gap === null ? null : { shot: linkedNumber, metres: gap }}
-          onPick={() => pick("landing")}
-        />
-        {placement ? (
-          // The one word here nobody can open an editor on, in a track that
-          // narrows with the rail: whole in the tooltip when it is cut.
-          <ChromeTooltip
-            {...directionWords(placement, direction, landed)}
-            side="top"
-            wrap
-          >
-            <span
-              data-calculated="placement"
-              className={cn(
-                "min-w-0 truncate text-[11px]",
-                NARROW_HIDDEN,
-                words,
-              )}
+        <span
+          data-calculated="placement"
+          className="flex min-w-0 text-[11px]"
+          style={{ color: fault ? QUIET_INK : VALUE_INK }}
+        >
+          {unplaced ? (
+            <ChromeTooltip {...unplacedWords(unplaced, landed)} side="top" wrap>
+              <span
+                data-unplaced={unplaced}
+                className="min-w-0 truncate text-[var(--rail-amber)]"
+              >
+                {PLACE_LABEL[unplaced]}
+              </span>
+            </ChromeTooltip>
+          ) : direction ? (
+            <ChromeTooltip
+              {...directionWords(direction, landed, {
+                filledFrom: link === "filled" ? linkedNumber : null,
+                apart:
+                  gap === null ? null : { shot: linkedNumber, metres: gap },
+              })}
+              side="top"
+              wrap
             >
-              {direction}
-            </span>
-          </ChromeTooltip>
-        ) : (
-          <span
-            data-calculated="placement"
-            className={cn("min-w-0 truncate text-[11px]", NARROW_HIDDEN, words)}
-          >
-            <Dash label="No placement" />
-          </span>
-        )}
-        {edit.shotKinds ? (
-          <span
-            data-shot-kind=""
-            className={cn("min-w-0 truncate text-[11px]", NARROW_HIDDEN, words)}
-          >
-            {/* A serve takes no kind (the strip and keys refuse it), so its
-              cell stays empty rather than drawing a dash that reads as a gap. */}
-            {shot.tags.length > 0 ? (
-              shot.tags.map((tag) => SHOT_TAG_LABEL[tag]).join(" · ")
-            ) : isServeStroke(shot.stroke) ? null : (
-              <Dash label="No kind" />
-            )}
-          </span>
-        ) : null}
+              <span className="min-w-0 truncate">{direction}</span>
+            </ChromeTooltip>
+          ) : (
+            <Dash label="No direction" />
+          )}
+        </span>
         {/* The word, then a fixed right-aligned slot for the pencil: the word
           truncates before the pencil is touched. The gap between them is
           3px; at 4 the pencil's last pixel was clipped. Any typed stroke's
@@ -918,22 +962,7 @@ export function BlackShotRow({
         </span>
       </div>
       {trayActions && (trayActions.length > 0 || errorKind) ? (
-        <>
-          <ShotTray
-            number={number}
-            actions={trayActions}
-            errorKind={errorKind}
-          />
-          {edit.shotKinds &&
-          shot.stroke !== null &&
-          !isServeStroke(shot.stroke) ? (
-            <ShotKindStrip
-              number={number}
-              tags={shot.tags}
-              toggle={(tag) => patch({ tags: toggledShotTags(shot.tags, tag) })}
-            />
-          ) : null}
-        </>
+        <ShotTray number={number} actions={trayActions} errorKind={errorKind} />
       ) : null}
     </>
   );
@@ -1033,17 +1062,14 @@ export function BlackDeletedShot({
 }
 
 /**
- * A ghost row's reason and Restore span the placement and result tracks. At its
- * narrowest the span (`GHOST_TAIL_MIN_PX`) holds Restore whole, so the reason's
- * words truncate first. On a narrow well (`SHOT_TRACKS_NARROW`) there is no
- * placement track, so the struck landed-at cell steps aside and the tail starts
- * one track earlier: landed at + result, never narrower than it is here.
+ * A ghost row's reason and Restore span the direction and result tracks. At
+ * its narrowest the span (`GHOST_TAIL_MIN_PX`) holds Restore whole, so the
+ * reason's words truncate first.
  */
-const GHOST_TAIL = "col-[8/-1] @max-[640px]/shots:col-[7/-1]";
+const GHOST_TAIL = "col-[6/-1]";
 
 /** The ghost tail at its narrowest: Restore whole, plus the gap. */
-export const GHOST_TAIL_MIN_PX =
-  SHOT_FLOORS_PX[7] + 8 + SHOT_FLOORS_PX[8] + 8 + SHOT_FLOORS_PX[9];
+export const GHOST_TAIL_MIN_PX = SHOT_FLOORS_PX[5] + 8 + SHOT_FLOORS_PX[6];
 
 /**
  * The affordance on an editable cell's text while it is text: a cursor, and
@@ -1057,7 +1083,7 @@ const TEXT_AFFORDANCE =
  * A ghost: a stroke the site removed before the transcript was built, neither
  * restored nor deleted by the labeller. At rest it is one quiet line with Show;
  * it takes no shot number and the rally count skips it. Shown (`openGhostIds`),
- * the stroke comes back struck through with its reason and Restore, which
+ * the stroke comes back faint with its reason and Restore, which
  * writes `site_removal_restored_at`.
  */
 export function BlackGhostShot({
@@ -1121,7 +1147,7 @@ export function BlackGhostShot({
           data-row="ghost-shot-row"
           data-shot-ghost-row={shot.id}
           style={arrival.style}
-          className={cn(rowGrid(edit), arrival.className, "bg-white/[0.03]")}
+          className={cn(ROW_GRID, arrival.className, "bg-white/[0.03]")}
         >
           <span
             aria-hidden="true"
@@ -1130,25 +1156,18 @@ export function BlackGhostShot({
           >
             –
           </span>
-          <Struck label="Not set" className="mono tabular text-[10px]">
+          <Gone label="Not set" className="mono tabular text-[10px]">
             {time}
-          </Struck>
-          <Struck label="Not set" className="text-[11px]">
+          </Gone>
+          <Gone label="Not set" className="text-[11px]">
             {hitter}
-          </Struck>
-          <Struck label="Not set" className="text-[11px] font-medium">
+          </Gone>
+          <Gone label="Not set" className="text-[11px] font-medium">
             {shot.stroke ? STROKE_LABEL[shot.stroke] : null}
-          </Struck>
-          <Struck label="Not set" className="text-[11px]">
+          </Gone>
+          <Gone label="Not set" className="text-[11px]">
             {spinLabel(shot.stroke, shot.spin)}
-          </Struck>
-          <GhostPosition end="hit" x={shot.contactX} y={shot.contactY} />
-          <GhostPosition
-            end="landed"
-            x={shot.landingX}
-            y={shot.landingY}
-            className={NARROW_HIDDEN}
-          />
+          </Gone>
           <span
             data-ghost-reason=""
             className={cn(
@@ -1207,21 +1226,28 @@ function openShotSuggestions(
 
 /**
  * A suggested stroke: two strokes in a row by one player, so the other's is
- * probably missing between them. A dashed amber row on the stroke row's tracks
- * (`rowGrid`); the sentence is what truncates. Its time and player are what
- * "Add shot" will write (`planAddedShot`); when that rule refuses there is no
- * row.
+ * probably missing between them. Asked as the table's other questions are
+ * (`BlackEndedSuggestion`): the arrow, the words, then its answers, on the
+ * same faint yellow ground, and a step shorter than a shot: nothing is there
+ * yet. Its time and player are what "Add" will write (`planAddedShot`); when
+ * that rule refuses there is no row.
  */
 function BlackSuggestedShot({
   suggestion,
   point,
   edit,
   arrive,
+  addKey,
+  refuseKey,
 }: {
   suggestion: ShotSuggestion;
   point: LabelPoint;
   edit: EditContext;
   arrive?: number;
+  /** The key that adds the shot here (Y, or A), which the button wears. */
+  addKey: string | null;
+  /** N dismisses this one: its No wears it. */
+  refuseKey: boolean;
 }) {
   const arrival = rowArrival(arrive);
   const plan = planAddedShot(point, suggestion.afterShotId);
@@ -1235,8 +1261,7 @@ function BlackSuggestedShot({
     ? `A shot by ${name} is probably missing here`
     : "A shot is probably missing here";
   const where = time ? ` at ${time}` : "";
-  // A flag jump landed on this slot: the court panel is asking for its "Add
-  // shot", and the row says so with a solid line in place of the dashes.
+  // A flag jump landed on this slot: Y adds it.
   const armed = edit.armedSlotAfterShotId === suggestion.afterShotId;
   return (
     <div
@@ -1245,46 +1270,35 @@ function BlackSuggestedShot({
       data-slot-armed={armed ? "" : undefined}
       style={arrival.style}
       className={cn(
-        rowGrid(edit),
+        "flex h-[28px] min-w-0 cursor-default items-center pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
+        QUESTION_GROUND,
         arrival.className,
-        "cursor-default rounded-lg bg-[var(--rail-amber-wash-faint)] outline-1 -outline-offset-4 outline-[color:var(--rail-amber-line)]",
-        armed ? "outline-solid" : "outline-dashed",
       )}
     >
-      <Plus
-        className="size-2.5"
+      <CornerDownRight
+        className="mr-5 size-[10px] shrink-0"
         style={{ color: AMBER_SUGGESTION_INK }}
-        strokeWidth={2}
+        strokeWidth={1.6}
         aria-hidden="true"
       />
-      <span
-        className="mono tabular min-w-0 truncate text-[10px]"
-        style={{ color: AMBER_SUGGESTION_INK }}
-      >
-        {time ?? <Dash label="No time" />}
-      </span>
-      <span
-        className="min-w-0 truncate text-[11px]"
-        style={{ color: AMBER_SUGGESTION_INK }}
-      >
-        {name ?? <Dash label="No player" />}
-      </span>
       <ChromeTooltip label={words} side="top" wrap>
         <span
           data-suggestion-text=""
-          className="col-[4/7] min-w-0 truncate text-[11px]"
-          style={{ color: VALUE_INK }}
+          className="mr-auto min-w-0 truncate pr-3"
+          style={{ color: AMBER_SUGGESTION_INK }}
         >
-          {words}
+          {name ? `Missing shot by ${name}?` : "Missing shot?"}
         </span>
       </ChromeTooltip>
       {operations ? (
         <span
           data-suggestion-actions=""
-          className="col-[7/-1] flex min-w-0 items-center justify-end gap-[14px]"
+          className="flex shrink-0 items-center gap-1"
         >
           <BlackTextAction
-            ink="amber"
+            answer
+            small
+            ink="plain"
             data-suggestion-add=""
             aria-label={
               name
@@ -1296,18 +1310,22 @@ function BlackSuggestedShot({
               operations.onAddShot(point.id, suggestion.afterShotId);
             }}
           >
-            Add shot
+            Add
+            {addKey ? <AcceptKeyChip letter={addKey} /> : null}
           </BlackTextAction>
           <BlackTextAction
-            ink="quiet"
+            answer
+            small
+            ink="muted"
             data-suggestion-dismiss=""
-            aria-label={`Dismiss the suggested shot${where}`}
+            aria-label={`No missing shot${where}`}
             onClick={(event) => {
               event.stopPropagation();
               operations.onDismissSuggestion(point.id, suggestion.key);
             }}
           >
-            Dismiss
+            No
+            {refuseKey ? <AcceptKeyChip letter={REFUSE_KEY} /> : null}
           </BlackTextAction>
         </span>
       ) : null}
@@ -1319,10 +1337,10 @@ function BlackSuggestedShot({
  * A hint with a stroke of its own or an answer to click — "Point ended here"
  * under the stroke that ended the point, "Was the last ball in?" under the
  * last ball, "Different ending?" under the rally: a suggestion, so
- * it wears the suggested shot's dashed amber frame, and its answers are laid
- * out as the selected row's tray lays out its own — the same inset, gap, 10px
- * type and icons (Split here takes Split's, Remove N takes Delete's), with
- * Dismiss held at the right edge as Delete is. Dismiss stores the hint's key
+ * it is a row of the shot table on Check match's faint yellow ground
+ * (`CleanQuestion`) — grey for one about a stroke's data — the arrow under the
+ * numbers, the question under the times, and its answers together at the
+ * right, Dismiss last. Dismiss stores the hint's key
  * on the point (`pointEndedKey`), so it stays gone.
  */
 export function BlackEndedSuggestion({
@@ -1331,6 +1349,9 @@ export function BlackEndedSuggestion({
   edit,
   arrive,
   accepted = false,
+  asks = false,
+  refuseKey = false,
+  otherKey = false,
 }: {
   hint: PointHint;
   point: LabelPoint;
@@ -1338,10 +1359,17 @@ export function BlackEndedSuggestion({
   arrive?: number;
   /** The row the accept key answers: its first answer wears the key. */
   accepted?: boolean;
+  /** A yes-or-no question: waving it away is its "No". */
+  asks?: boolean;
+  /** N dismisses it here, though it reads "Dismiss". */
+  refuseKey?: boolean;
+  /** ⇧Y gives its other answer here (`otherHintAction`). */
+  otherKey?: boolean;
 }) {
   const arrival = rowArrival(arrive);
   const operations = edit.editable ? edit.operations : undefined;
   const first = accepted ? firstHintAction(hint) : null;
+  const other = accepted && otherKey ? otherHintAction(hint) : null;
   // "Shot placement" and "Volley?" can't move the score: never the amber.
   const grey = isStrokeDataCode(hint.code);
   return (
@@ -1351,79 +1379,88 @@ export function BlackEndedSuggestion({
       style={arrival.style}
       className={cn(
         arrival.className,
-        "flex h-[32px] min-w-0 cursor-default items-center gap-3 rounded-lg pr-[14px] text-[10px] leading-[13px] font-medium outline-1 -outline-offset-4 outline-dashed",
-        "pl-[44px]",
-        grey
-          ? "bg-white/[0.04] text-white/70 outline-white/20"
-          : "bg-[var(--rail-amber-wash-faint)] outline-[color:var(--rail-amber-line)]",
+        "flex h-[34px] min-w-0 cursor-default items-center gap-1 pr-2 pl-[14px] text-[10px] leading-[13px] font-medium",
+        grey ? "bg-white/[0.06] text-white/75" : QUESTION_GROUND,
       )}
     >
       <ChromeTooltip label={hint.label} detail={hint.detail} side="top" wrap>
         <span
           data-suggestion-text=""
           aria-label={hoverLine({ name: hint.label, detail: hint.detail })}
-          className="inline-flex min-w-0 shrink items-center gap-[5px] px-1"
+          className="mr-auto inline-flex min-w-0 shrink items-center pr-3"
           style={grey ? undefined : { color: AMBER_SUGGESTION_INK }}
         >
           <CornerDownRight
-            className="size-[10px] shrink-0"
+            className="mr-5 size-[10px] shrink-0"
             strokeWidth={1.6}
             aria-hidden="true"
           />
           <span className="min-w-0 truncate">{hint.label}</span>
+          {hint.note ? (
+            <span className="ml-2 hidden min-w-0 shrink-[99] truncate font-normal text-white/50 @min-[420px]:inline">
+              {hint.note}
+            </span>
+          ) : null}
         </span>
       </ChromeTooltip>
       {/* As the hint lists them: its yes first (`firstHintAction`), then the split. */}
-      {hint.actions.map((action) => (
-        <BlackTextAction
-          key={action.label}
-          ink="plain"
-          icon={
-            isSplit(action.label) ? Split : isRemoval(action.label) ? X : Check
-          }
-          shrinks
-          small
-          data-point-hint-action={hint.code}
-          aria-label={`${action.label}: ${hint.detail}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            action.run();
-          }}
-        >
-          {action.label}
-          {action === first ? <AcceptKeyChip /> : null}
-        </BlackTextAction>
-      ))}
-      {operations && hint.dismissKey ? (
-        <>
-          <span aria-hidden="true" className="min-w-0 flex-1" />
+      {hint.actions.map((action) => {
+        const button = (
           <BlackTextAction
-            ink="muted"
-            icon={EyeOff}
+            key={action.label}
+            answer
+            ink="plain"
+            shrinks={!asks}
             small
-            data-suggestion-dismiss=""
-            aria-label={`Dismiss: ${hint.label}`}
+            data-point-hint-action={hint.code}
+            aria-label={`${action.label}: ${action.says ?? hint.detail}`}
             onClick={(event) => {
               event.stopPropagation();
-              operations.onDismissSuggestion(point.id, hint.dismissKey!);
+              action.run();
             }}
           >
-            Dismiss
+            {action.label}
+            {action.shortcut && accepted ? (
+              <AcceptKeyChip letter={action.shortcut} />
+            ) : action === first ? (
+              <AcceptKeyChip />
+            ) : action === other ? (
+              <AcceptKeyChip letter={`⇧${ACCEPT_KEY}`} />
+            ) : null}
           </BlackTextAction>
-        </>
+        );
+        return action.says ? (
+          <ChromeTooltip key={action.label} label={action.says} side="top" wrap>
+            {button}
+          </ChromeTooltip>
+        ) : (
+          button
+        );
+      })}
+      {operations && hint.dismissKey ? (
+        <BlackTextAction
+          answer
+          ink="muted"
+          small
+          data-suggestion-dismiss=""
+          aria-label={`Dismiss: ${hint.label}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            operations.onDismissSuggestion(point.id, hint.dismissKey!);
+          }}
+        >
+          {asks ? "No" : "Dismiss"}
+          {accepted && (asks || refuseKey) ? (
+            <AcceptKeyChip letter={REFUSE_KEY} />
+          ) : null}
+        </BlackTextAction>
       ) : null}
     </div>
   );
 }
 
-/** Whether a hint's answer is its split ("Split here"). */
-const isSplit = (label: string) => label.startsWith("Split");
-
-/** Whether a hint's answer only takes strokes away ("Remove 3"). */
-const isRemoval = (label: string) => label.startsWith("Remove");
-
-/** A ghost row's value: struck through, or an unstruck em dash for none. */
-function Struck({
+/** A ghost row's value in the gone ink, or an em dash for none. */
+function Gone({
   children,
   className,
   label,
@@ -1435,68 +1472,10 @@ function Struck({
 }) {
   return (
     <span
-      className={cn("min-w-0 truncate", className, children && "line-through")}
+      className={cn("min-w-0 truncate", className)}
       style={children ? { color: GONE_INK } : undefined}
     >
       {children ?? <Dash label={label} />}
-    </span>
-  );
-}
-
-/** A ghost row's position: the ring or dot, then x and y struck through. */
-function GhostPosition({
-  end,
-  x,
-  y,
-  className,
-}: {
-  end: "hit" | "landed";
-  x: number | null;
-  y: number | null;
-  className?: string;
-}) {
-  const pair = courtPair(x, y);
-  return (
-    <span
-      data-xy={end}
-      className={cn("flex min-w-0 items-center gap-1.5", className)}
-    >
-      {end === "hit" ? (
-        <i
-          role="img"
-          aria-label="Hit at"
-          className="size-[7px] flex-none rounded-full border border-white/50"
-        />
-      ) : (
-        <i
-          role="img"
-          aria-label="Landed at"
-          className="mx-px size-[5px] flex-none rounded-full bg-white/50"
-        />
-      )}
-      {pair ? (
-        <>
-          <b
-            className={cn(NUM, "font-normal line-through")}
-            style={{ color: GONE_INK }}
-          >
-            {pair[0]}
-          </b>
-          <b
-            className={cn(NUM, "font-normal line-through")}
-            style={{ color: GONE_INK }}
-          >
-            {pair[1]}
-          </b>
-        </>
-      ) : (
-        <>
-          <b className={cn(NUM, "font-normal")}>
-            <Dash label="Not set" />
-          </b>
-          <b className={cn(NUM, "font-normal")} aria-hidden="true" />
-        </>
-      )}
     </span>
   );
 }
@@ -1522,8 +1501,8 @@ export type ShotTrayAction = {
  * split at this stroke), Add shot after (whenever the row knows its point —
  * the well's own Add shot row, placed right after this stroke), Reset shot
  * (when there is a seed to go back to), and Delete shot, always and last.
- * Reset and Delete only ask the console to confirm; Split and Add run at
- * once.
+ * Each carries its key, in Check match's words (`CleanShotTray`).
+ * Every one runs at once.
  */
 export function shotTrayActions({
   shot,
@@ -1542,7 +1521,8 @@ export function shotTrayActions({
   if (point?.shots.find((s) => s.status !== "deleted")?.id === shot.id) {
     actions.push({
       key: "before",
-      label: "Add shot before",
+      label: "Add before",
+      shortcut: "⇧A",
       ariaLabel: `Add shot before shot ${number}`,
       run: () => operations.onAddShot(point.id, ADD_SHOT_AT_START),
     });
@@ -1550,7 +1530,8 @@ export function shotTrayActions({
   if (point && canSplitAtShot(point, shot.id)) {
     actions.push({
       key: "split",
-      label: "Split point here",
+      label: "Split here",
+      shortcut: "X",
       ariaLabel: `Split point at shot ${number}`,
       description: `Shot ${number} and those after it become a new point`,
       run: () => operations.onSplitPoint(point.id, shot.id),
@@ -1559,7 +1540,9 @@ export function shotTrayActions({
   if (point) {
     actions.push({
       key: "add",
-      label: "Add shot after",
+      // Two adds on a point's first shot, so each says which side.
+      label: actions.some((a) => a.key === "before") ? "Add after" : "Add shot",
+      shortcut: ADD_KEY,
       ariaLabel: `Add shot after shot ${number}`,
       run: () => operations.onAddShot(point.id, shot.id),
     });
@@ -1568,13 +1551,15 @@ export function shotTrayActions({
     actions.push({
       key: "reset",
       label: "Reset shot",
+      shortcut: "R",
       ariaLabel: `Reset shot ${number}`,
       run: () => operations.onAskResetShot(shot.id, number, pointNumber),
     });
   }
   actions.push({
     key: "delete",
-    label: "Delete shot",
+    label: "Delete",
+    shortcut: "⌫",
     ariaLabel: `Delete shot ${number}`,
     run: () => operations.onAskDeleteShot(shot.id, number, pointNumber),
   });
@@ -1591,6 +1576,15 @@ export const TRAY_ACTION_PERMISSION: Record<ShotTrayAction["key"], RailAction> =
     delete: "deleteShot",
   };
 
+/** The tray's keycaps as `aria-keyshortcuts` spells them. */
+const ARIA_KEY: Record<string, string> = {
+  "⇧A": "Shift+A",
+  X: "X",
+  A: "A",
+  R: "R",
+  "⌫": "Backspace",
+};
+
 const SHOT_TRAY_ICON = {
   before: ArrowUpToLine,
   split: Split,
@@ -1600,23 +1594,13 @@ const SHOT_TRAY_ICON = {
 } as const;
 
 /**
- * The tray's Forced | Unforced pair: the point's stored kind (null unmarked)
- * and the write a pick makes. A pick of the kind already stored writes
- * nothing.
+ * The tray's error toggle: the point's stored kind (null unmarked) and the
+ * write that moves it on.
  */
 export type ShotTrayErrorKind = {
   kind: LabelErrorKind | null;
-  pick: (kind: LabelErrorKind) => void;
+  toggle: () => void;
 };
-
-/** The pair's two buttons, in order, with their words. */
-export const ERROR_KIND_CHOICES: readonly {
-  kind: LabelErrorKind;
-  label: string;
-}[] = [
-  { kind: "forced", label: "Forced" },
-  { kind: "unforced", label: "Unforced" },
-];
 
 /** The three calls the Result menu offers every stroke; a let is a serve's. */
 export const SHOT_CALLS = ["in", "out", "net"] as const;
@@ -1629,20 +1613,16 @@ export const SHOT_CALLS = ["in", "out", "net"] as const;
  * too narrow, the labels truncate before Delete moves. A click here never
  * reaches the row or the point under it.
  *
- * On a point that ended in an error the Forced | Unforced pair follows Reset
- * shot, ahead of the spacer and Delete, with its key E as a 16px chip after
- * it. The pressed one takes the court panel's pressed wash; nothing in it is
- * a new colour. The pair never gives way: its words stay whole.
+ * On a point that ended in an error one toggle follows Reset shot, ahead of
+ * the spacer and Delete: "Error type", then Forced, then Unforced, on E. It is
+ * the quick way in while there are amber flags to fix; the question itself
+ * (`LabelErrorQuestion`) comes after them and takes the tray's place.
  *
- * Width (the rail's 640px default, `RAIL_DEFAULT_PX`): the tray's fullest
- * run on a missed last stroke is Split point here · Add shot after · Reset
- * shot · Forced | Unforced E · Delete shot. At 10px Inter that is about 44 +
- * 14 inset, 100 + 92 + 70 for the three actions, 112 for the pair and its
- * chip, 76 for Delete and 5 × 12 gap — some 570px, with the spacer taking
- * the rest. Hence 12px gaps and the bare words "Forced" / "Unforced" (no
- * "error"); every label is `whitespace-nowrap`, and the tray is one
- * unwrapping flex line, so a narrower rail truncates the first three before
- * anything wraps.
+ * Width: the words are short because each carries its key, and the fullest
+ * run (a missed last stroke: Split, Add, Reset, Unforced, Delete)
+ * has to fit the rail's 640px default. Every label is `whitespace-nowrap` on
+ * one unwrapping flex line, so a narrower rail truncates the first three
+ * before anything wraps.
  *
  * No hooks: a spec calls it and reads its buttons off the tree.
  */
@@ -1668,7 +1648,7 @@ export function ShotTray({
       {actions.map((action) => (
         <Fragment key={action.key}>
           {action.key === "delete" && errorKind ? (
-            <ErrorKindPair number={number} errorKind={errorKind} />
+            <ErrorKindToggle number={number} errorKind={errorKind} />
           ) : null}
           {action.key === "delete" ? (
             <span
@@ -1700,7 +1680,7 @@ export function ShotTray({
               shrinks={action.key !== "delete"}
               small
               data-shot-action={action.key}
-              aria-keyshortcuts={action.key === "reset" ? "R" : undefined}
+              aria-keyshortcuts={action.shortcut && ARIA_KEY[action.shortcut]}
               aria-label={action.ariaLabel}
               onClick={(event) => {
                 event.stopPropagation();
@@ -1719,137 +1699,50 @@ export function ShotTray({
           )}
         </Fragment>
       ))}
-      {/* With no Delete to sit before (a reviewer's tray), the pair goes last. */}
+      {/* With no Delete to sit before (a reviewer's tray), the toggle goes last. */}
       {errorKind && !actions.some((action) => action.key === "delete") ? (
         <>
           <span aria-hidden="true" className="min-w-0 flex-1" />
-          <ErrorKindPair number={number} errorKind={errorKind} />
+          <ErrorKindToggle number={number} errorKind={errorKind} />
         </>
       ) : null}
     </div>
   );
 }
 
-/** Each shot kind's word, and the key that toggles it on the selected stroke. */
-export const SHOT_TAG_LABEL: Record<LabelShotTag, string> = {
-  approach: "Approach",
-  lob: "Lob",
-  drop_shot: "Drop shot",
-  passing: "Passing",
-};
-export const SHOT_TAG_KEY: Record<LabelShotTag, string> = {
-  approach: "G",
-  lob: "L",
-  drop_shot: "D",
-  passing: "P",
-};
-
 /**
- * The selected rally stroke's kinds, on a second 32px strip under the tray
- * (the tray's one line is full at the default rail): "Kind", then the four
- * toggles on the Forced | Unforced pair's segmented ground, each with its key.
- * Several may be pressed — a lob can pass the net player. Not on a serve.
- * The words are the stored list (`label_shots.tags`); a toggle never moves
- * the stroke's kept / edited status (edit.ts).
+ * The error's kind as one toggle: "Error type" until it is said, then the
+ * stored kind in full ink. A click, like E, moves it on (`nextErrorKind`).
  */
-function ShotKindStrip({
-  number,
-  tags,
-  toggle,
-}: {
-  number: number;
-  tags: readonly LabelShotTag[];
-  toggle: (tag: LabelShotTag) => void;
-}) {
-  return (
-    <div
-      data-shot-kind-strip=""
-      role="group"
-      aria-label={`Shot ${number} kind`}
-      onClick={(event) => event.stopPropagation()}
-      className="flex h-[32px] min-w-0 flex-nowrap items-center gap-3 bg-white/[0.12] pr-[14px] pl-[44px] text-[10px] leading-[13px] font-medium shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]"
-    >
-      <span className="shrink-0 text-white/55">Kind</span>
-      <span className="inline-flex min-w-0 items-center gap-0.5 overflow-hidden rounded-[var(--radius-button)] bg-white/[0.08] p-0.5">
-        {LABEL_SHOT_TAGS.map((tag) => (
-          <BlackTextAction
-            key={tag}
-            ink="plain"
-            small
-            pressed={tags.includes(tag)}
-            data-shot-tag={tag}
-            aria-pressed={tags.includes(tag)}
-            aria-keyshortcuts={SHOT_TAG_KEY[tag]}
-            aria-label={`Shot ${number}: ${SHOT_TAG_LABEL[tag]}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggle(tag);
-            }}
-          >
-            {SHOT_TAG_LABEL[tag]}
-            <Kbd
-              size="sm"
-              variant="flat"
-              mono
-              className="ml-1.5 bg-white/[0.08] text-white/60 shadow-none"
-            >
-              {SHOT_TAG_KEY[tag]}
-            </Kbd>
-          </BlackTextAction>
-        ))}
-      </span>
-    </div>
-  );
-}
-
-/**
- * Forced | Unforced: two tray buttons on the court panel's segmented ground,
- * the stored kind pressed, then the key E. Each says which point it marks.
- */
-function ErrorKindPair({
+function ErrorKindToggle({
   number,
   errorKind,
 }: {
   number: number;
   errorKind: ShotTrayErrorKind;
 }) {
+  const said = ERROR_KIND_CHOICES.find(({ kind }) => kind === errorKind.kind);
   return (
-    <span
-      data-error-kind-pair=""
-      className="inline-flex shrink-0 items-center gap-1.5"
+    <BlackTextAction
+      ink={said ? "plain" : "quiet"}
+      small
+      data-error-kind={errorKind.kind ?? ""}
+      aria-keyshortcuts="E"
+      aria-label={
+        said
+          ? `Shot ${number}: ${said.label.toLowerCase()} error. Switch it`
+          : `Shot ${number}: mark the error forced`
+      }
+      onClick={(event) => {
+        event.stopPropagation();
+        errorKind.toggle();
+      }}
     >
-      <span
-        role="group"
-        aria-label={`Shot ${number}: forced or unforced error`}
-        className="inline-flex shrink-0 items-center gap-0.5 rounded-[var(--radius-button)] bg-white/[0.08] p-0.5"
-      >
-        {ERROR_KIND_CHOICES.map(({ kind, label }) => (
-          <BlackTextAction
-            key={kind}
-            ink="plain"
-            small
-            pressed={errorKind.kind === kind}
-            data-error-kind={kind}
-            aria-keyshortcuts="E"
-            aria-label={`${label} error`}
-            onClick={(event) => {
-              event.stopPropagation();
-              errorKind.pick(kind);
-            }}
-          >
-            {label}
-          </BlackTextAction>
-        ))}
+      <span className={said ? "text-white" : undefined}>
+        {said?.label ?? "Error type"}
       </span>
-      <Kbd
-        size="sm"
-        variant="flat"
-        mono
-        className="bg-white/[0.08] text-white/60 shadow-none"
-      >
-        E
-      </Kbd>
-    </span>
+      <AcceptKeyChip letter="E" />
+    </BlackTextAction>
   );
 }
 
@@ -2121,141 +2014,5 @@ function BlackSelectCell({
         />
       }
     />
-  );
-}
-
-/** One right-aligned number in a slot of its own. */
-const NUM = "mono tabular w-8 flex-none text-right text-[10px]";
-
-/**
- * A position. The mark stands for the column's name: a ring is where the stroke
- * was hit, a dot where it landed. Then x and y, each right-aligned in a 32px
- * slot so the decimal points line up. Never typed: a click selects the row on
- * this end, and the court panel takes the position.
- */
-function BlackPositionCell({
-  editable,
-  end,
-  label,
-  x,
-  y,
-  muted,
-  filledFrom = null,
-  apart = null,
-  rowSelected = false,
-  onPick,
-}: {
-  editable: boolean;
-  end: "hit" | "landed";
-  label: string;
-  x: number | null;
-  y: number | null;
-  /** A fault row: the numbers a step quieter. */
-  muted: boolean;
-  /** The stroke whose contact fills this landing: a link glyph, a step quieter. */
-  filledFrom?: number | null;
-  /** A stored landing away from the next air stroke's contact: said in the tooltip. */
-  apart?: { shot: number; metres: number } | null;
-  rowSelected?: boolean;
-  /** Select the row with the court on this end. */
-  onPick: () => void;
-}) {
-  const pair = courtPair(x, y);
-  const text = formatCourtPoint(x, y);
-  const placed = positionWords(end, x, y, editable);
-  const words =
-    filledFrom !== null
-      ? {
-          label: `Filled from shot ${filledFrom}`,
-          detail: [
-            `No bounce, so this is where shot ${filledFrom} met the ball`,
-            ...(editable ? ["Click to move it on the court"] : []),
-          ],
-        }
-      : apart
-        ? {
-            ...placed,
-            detail: [
-              `${apart.metres.toFixed(1)} m from where shot ${apart.shot} met the ball`,
-              ...placed.detail,
-            ],
-          }
-        : placed;
-  const ink = (filledFrom !== null ? !rowSelected : muted)
-    ? QUIET_INK
-    : VALUE_INK;
-  const numbers = (
-    <span className="inline-flex items-center gap-1.5 align-middle">
-      {pair ? (
-        <>
-          <b className={cn(NUM, "font-normal")} style={{ color: ink }}>
-            {pair[0]}
-          </b>
-          <b className={cn(NUM, "font-normal")} style={{ color: ink }}>
-            {pair[1]}
-          </b>
-        </>
-      ) : (
-        <>
-          <b className={cn(NUM, "font-normal")}>
-            <Dash label="Not set" />
-          </b>
-          <b className={cn(NUM, "font-normal")} aria-hidden="true" />
-        </>
-      )}
-    </span>
-  );
-  return (
-    <span data-xy={end} className="flex min-w-0 items-center gap-1.5">
-      {end === "hit" ? (
-        <i
-          role="img"
-          aria-label="Hit at"
-          className="size-[7px] flex-none rounded-full border border-white/50"
-        />
-      ) : filledFrom !== null ? (
-        // The dot's 7px slot, the glyph spilling over it, so the numbers stay
-        // under their neighbours'.
-        <span className="flex w-[7px] flex-none justify-center">
-          <Link2
-            role="img"
-            aria-label={`Filled from shot ${filledFrom}`}
-            data-landing-filled=""
-            className={cn(
-              "size-[11px] flex-none",
-              rowSelected ? "text-white/85" : "text-white/60",
-            )}
-            strokeWidth={2}
-          />
-        </span>
-      ) : (
-        <i
-          role="img"
-          aria-label="Landed at"
-          className="mx-px size-[5px] flex-none rounded-full bg-white/50"
-        />
-      )}
-      <ChromeTooltip {...words} side="top" wrap>
-        {editable ? (
-          <button
-            type="button"
-            data-cell={label}
-            data-position-pick={end}
-            aria-label={`${label}: ${text ?? "Not set"} — place on the court`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onPick();
-            }}
-            className="tabular -ml-[4px] flex min-w-0 flex-1 cursor-pointer items-center rounded-[var(--radius-button)] py-[3px] pl-[4px] transition-colors duration-150 hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
-          >
-            {numbers}
-          </button>
-        ) : (
-          <span data-cell={label} className="tabular flex min-w-0 flex-1">
-            {numbers}
-          </span>
-        )}
-      </ChromeTooltip>
-    </span>
   );
 }

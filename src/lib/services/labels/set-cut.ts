@@ -37,6 +37,15 @@
  * game still to split, and the mismatch slot says so. A cut needs more
  * games than the score and a join fewer, so the two never undo each other.
  *
+ * Before either comes the opening set's own number (`setRenumber`). The rows
+ * count sets from the video's first, so a video that starts with sets already
+ * won stores the match's second set as set 1. Where the entered score lists
+ * those earlier sets, every set moves up by them, so the rows, the score they
+ * are held to and the publish all name the same set. Where it does not (the
+ * score is the video's own sets alone), the rows keep their numbers and only
+ * the words change (score.ts `shownSetNumber`). A start corrected afterwards
+ * moves them back, never below the set they were seeded with.
+ *
  * Pure: the console plans it on its rows and game-shift-session.ts on the
  * rows as read.
  */
@@ -56,6 +65,8 @@ export interface SetCut {
   gameKeys: string[];
   /** A join: `gameKeys` move INTO `setNumber` from the set after it. */
   join?: true;
+  /** A renumber: every set moves by this many, `setNumber` the opening one. */
+  by?: number;
 }
 
 /**
@@ -191,8 +202,64 @@ function lostSeededGame(
   );
 }
 
+/**
+ * How far the rows' sets sit from the match's own numbers, or null when they
+ * are right or the entered score cannot say (see the file comment).
+ */
+export function setRenumber(
+  points: readonly ShiftPoint[],
+  entered: readonly (readonly number[])[] | null,
+  start: LabelStartScore | null,
+): SetCut | null {
+  if (!entered || !start) return null;
+  const live = points.filter(
+    (p) =>
+      p.status !== "deleted" && p.setNumber !== null && p.gameNumber !== null,
+  );
+  const setNumber = live[0]?.setNumber;
+  if (typeof setNumber !== "number") return null;
+  const by = start.sets[0] + start.sets[1] + 1 - setNumber;
+  if (by === 0) return null;
+  if (by < 0) {
+    const seeded = live[0].seed?.set_number ?? null;
+    if (seeded === null || seeded > setNumber + by) return null;
+  } else {
+    const last = Math.max(...live.map((p) => p.setNumber ?? 0));
+    if (last + by > entered.length) return null;
+  }
+  return { setNumber, gameKeys: [], by };
+}
+
+/** The renumber's writes: every live point's set, and nothing else. */
+export function planSetRenumber(
+  points: readonly ShiftPoint[],
+  entered: readonly (readonly number[])[] | null,
+  start: LabelStartScore | null,
+): PlannedSetCut {
+  const cut = setRenumber(points, entered, start);
+  if (!cut?.by) return { error: NO_SET_CUT };
+  const { by } = cut;
+  const writes = points.flatMap((point) =>
+    point.status === "deleted" ||
+    point.setNumber === null ||
+    point.gameNumber === null
+      ? []
+      : [
+          shiftWrite(point, {
+            setNumber: point.setNumber + by,
+            gameNumber: point.gameNumber,
+            gameType: point.gameType ?? "game",
+            server: point.server,
+            opened: false,
+          }).write,
+        ],
+  );
+  return { ok: true, cut, writes, shots: [] };
+}
+
 /** What identifies a cut, so the console never runs the same one twice. */
 export function setCutKey(cut: SetCut): string {
+  if (cut.by) return `${cut.setNumber}:by:${cut.by}`;
   return `${cut.setNumber}:${cut.join ? "join:" : ""}${cut.gameKeys[0]}`;
 }
 

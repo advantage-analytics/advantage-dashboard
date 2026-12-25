@@ -325,14 +325,6 @@
   }
 }
 
-/* The Opponents tables' tracks follow their rail (`LIST_TRACK_TRANSITION`).
-   With reduced motion they take their end state at once. */
-@media (prefers-reduced-motion: reduce) {
-  .matches-track-shift {
-    transition: none;
-  }
-}
-
 /* Upload modal animations */
 @keyframes fadeIn {
   from {
@@ -699,6 +691,60 @@
   }
   .inline-reveal[data-open] {
     transition: opacity var(--duration-fast) var(--ease-out-expo);
+  }
+}
+
+/* A playlist just made, arriving in the rail (report-playlist-rows.tsx): the
+   row unfolds in its place while the rows below move over for it. The
+   negative margin is the list's 2px gap, so nothing jumps on the first frame.
+   Reduced motion keeps the fade only. ASCII only. */
+@keyframes playlist-row-in {
+  from {
+    height: 0;
+    margin-top: -2px;
+    opacity: 0;
+    overflow: clip;
+  }
+  to {
+    overflow: clip;
+  }
+}
+.playlist-row-in {
+  animation: playlist-row-in 260ms var(--ease-out-expo);
+}
+/* Deleted, the row folds shut the same way, quicker, once the confirm dialog
+   has begun to clear. It holds its shut state until React drops the row. */
+@keyframes playlist-row-out {
+  from {
+    overflow: clip;
+  }
+  to {
+    height: 0;
+    margin-top: -2px;
+    opacity: 0;
+    overflow: clip;
+  }
+}
+.playlist-row-out {
+  animation: playlist-row-out 200ms 100ms var(--ease-out-expo) both;
+}
+/* Points added: the row's count rises into place. */
+@keyframes playlist-count-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.playlist-count-in {
+  animation: playlist-count-in 260ms var(--ease-out-expo);
+}
+@media (prefers-reduced-motion: reduce) {
+  .playlist-row-in,
+  .playlist-count-in {
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
+  }
+  .playlist-row-out {
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo) reverse both;
   }
 }
 
@@ -1154,15 +1200,13 @@
   }
 }
 
-/* Opacity-only fade for a view the labeller changed (court whole/half, layout
-   switch), never on first render. Kept under reduced motion, capped short. */
-.label-court-view-in,
-.label-layer-in-full {
+/* Opacity-only fade for a view the labeller changed (court whole/half), never
+   on first render. Kept under reduced motion, capped short. */
+.label-court-view-in {
   animation: film-mark-in var(--duration-hover) var(--ease-primary) both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .label-court-view-in,
-  .label-layer-in-full {
+  .label-court-view-in {
     animation-duration: var(--duration-fast);
   }
 }

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { applyGameShift } from "@/lib/services/labels/game-shift";
 import {
   planSetCut,
+  planSetRenumber,
   setCut,
   setCutKey,
   setJoin,
@@ -223,7 +224,9 @@ test.describe("the console and the server", () => {
   test("the console runs the cut by itself, once per cut, on settled rows", () => {
     expect(consoleSource).toContain("const cutPending = useOncePerKey(");
     expect(consoleSource).toContain("return runGameShift(setCutPlan, () =>");
-    expect(consoleSource).toContain("cutSetAction(session.id, setNumber),");
+    expect(consoleSource).toContain(
+      "cutSetAction(session.id, setNumber, joins),",
+    );
     // Once per key, kept across a reload.
     expect(consoleSource).toContain(
       "const pending = key !== null && !tried.has(key);",
@@ -246,9 +249,10 @@ test.describe("the console and the server", () => {
     // Not on a practice copy, nor on a session labelled without marks.
     // Nor by anyone on a session assigned to another labeller.
     for (const gate of [
-      'session.kind !== "practice" &&',
-      "liveMarks !== null &&",
-      "!session.assignedToOther;",
+      'settlesEnds && !session.assignedToOther && session.kind !== "practice";',
+      // Whole switched games do go back there, once the viewer has made a
+      // change of their own (`worked`).
+      "editable && liveMarks !== null && (!session.assignedToOther || worked);",
     ]) {
       expect(consoleSource).toContain(gate);
     }
@@ -432,5 +436,120 @@ test.describe("setJoin", () => {
     // Set 2 is still a game short, but none it was seeded with is gone
     // from it: no join without that.
     expect(setJoin(after, true, entered, null, null)).toBeNull();
+  });
+});
+
+// A video that starts with sets already won stores its first set as set 1.
+// Where the entered score lists the earlier sets, the rows take the match's
+// own number, and with them the score they are held to and the publish.
+test.describe("planSetRenumber", () => {
+  const from = (p1: number, p2: number): LabelStartScore => ({
+    sets: [p1, p2],
+    games: [0, 0],
+    points: [0, 0],
+    server: "p1",
+  });
+  const setsOf = (
+    points: LabelPoint[],
+    entered: number[][] | null,
+    start: LabelStartScore | null,
+  ) => {
+    const plan = planSetRenumber(points, entered, start);
+    return "error" in plan
+      ? null
+      : [
+          ...new Set(
+            applyGameShift(points, plan.writes).map((p) => p.setNumber),
+          ),
+        ];
+  };
+
+  test("every set moves up by the sets already won, when the score has them", () => {
+    const one = match(won(1, "111111"));
+    expect(
+      setsOf(
+        one,
+        [
+          [4, 6],
+          [6, 0],
+        ],
+        from(0, 1),
+      ),
+    ).toEqual([2]);
+    const two = match([...won(1, "111111"), ...won(2, "11")]);
+    expect(
+      setsOf(
+        two,
+        [
+          [4, 6],
+          [6, 0],
+          [6, 2],
+        ],
+        from(0, 1),
+      ),
+    ).toEqual([2, 3]);
+    // Nobody changes hands and no game is renumbered.
+    const plan = planSetRenumber(
+      one,
+      [
+        [4, 6],
+        [6, 0],
+      ],
+      from(0, 1),
+    );
+    if ("error" in plan) throw new Error(plan.error);
+    const after = applyGameShift(one, plan.writes);
+    expect(after.map((p) => [p.gameNumber, p.server, p.winner])).toEqual(
+      one.map((p) => [p.gameNumber, p.server, p.winner]),
+    );
+    // Done once: the rows it leaves ask for nothing more.
+    expect(
+      setsOf(
+        after,
+        [
+          [4, 6],
+          [6, 0],
+        ],
+        from(0, 1),
+      ),
+    ).toBeNull();
+  });
+
+  test("a score of the video's own sets alone keeps their numbers", () => {
+    const one = match(won(1, "111222111"));
+    expect(setsOf(one, [[6, 3]], from(1, 0))).toBeNull();
+    expect(setsOf(one, null, from(1, 0))).toBeNull();
+    expect(
+      setsOf(
+        one,
+        [
+          [6, 3],
+          [6, 2],
+        ],
+        null,
+      ),
+    ).toBeNull();
+    expect(
+      setsOf(
+        one,
+        [
+          [6, 3],
+          [6, 2],
+        ],
+        from(0, 0),
+      ),
+    ).toBeNull();
+  });
+
+  test("a start corrected afterwards moves them back, never below the seed", () => {
+    const entered = [
+      [4, 6],
+      [6, 0],
+    ];
+    const plan = planSetRenumber(match(won(1, "111111")), entered, from(0, 1));
+    if ("error" in plan) throw new Error(plan.error);
+    const moved = applyGameShift(match(won(1, "111111")), plan.writes);
+    expect(setsOf(moved, entered, from(0, 0))).toEqual([1]);
+    expect(setsOf(match(won(2, "111111")), entered, from(0, 0))).toBeNull();
   });
 });

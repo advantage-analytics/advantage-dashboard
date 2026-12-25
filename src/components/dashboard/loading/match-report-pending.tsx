@@ -133,11 +133,11 @@ function SwitcherPending({ active }: { active: ReportView }) {
  */
 function TitleRowPending({
   view,
-  action = true,
+  actions = <PendingBar className="size-7 rounded-[var(--radius-element)]" />,
 }: {
   view: ReportView;
-  /** False on the read-only report, which draws no ⋯ menu. */
-  action?: boolean;
+  /** The admin's read-only report has two of its own. */
+  actions?: ReactNode;
 }) {
   const label =
     REPORT_VIEWS.find((v) => v.value === view)?.label ?? REPORT_VIEWS[0].label;
@@ -156,11 +156,7 @@ function TitleRowPending({
           <PendingBar className="w-32" />
         </div>
       </div>
-      {action ? (
-        <MatchReportTitleActions>
-          <PendingBar className="size-7 rounded-[var(--radius-element)]" />
-        </MatchReportTitleActions>
-      ) : null}
+      <MatchReportTitleActions>{actions}</MatchReportTitleActions>
     </MatchReportTitleRow>
   );
 }
@@ -675,9 +671,9 @@ export function StatisticsPanePending() {
 /**
  * One wall card (`wall-card.tsx`): the court to the card's edges, then the
  * footer — a 16px title with its count, the 6px split bar and its key. Every
- * card's court, Serve included, is a 334:216 box capped at 300px.
+ * card's court, Serve included, is one box (`CARD_ART`) capped at 300px.
  */
-export const WALL_ART_PENDING = { aspectRatio: "334 / 216", maxHeight: 300 };
+export const WALL_ART_PENDING = { aspectRatio: "388 / 270", maxHeight: 300 };
 function WallCardPending() {
   return (
     <div className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
@@ -690,7 +686,7 @@ function WallCardPending() {
           <PendingBar className="h-2.5 w-14" />
         </div>
         <PendingBar className="mt-[10px] h-1.5 rounded-[3px]" />
-        <div className="mt-[6px] flex h-4 items-center gap-3.5">
+        <div className="mt-2 flex h-4 items-center justify-between gap-3">
           <PendingBar className="h-2.5 w-12" />
           <PendingBar className="h-2.5 w-10" />
           <PendingBar className="h-2.5 w-14" />
@@ -834,16 +830,16 @@ export function FilmPanePending() {
 
 /**
  * The report's frame, pending: the rail and the pane for `view`, with no box
- * around it — the caller bounds it. `readOnlyFooter` is the read-only
- * report's (the admin's, `admin/matches/[matchId]`): its rail closes on that
- * line instead of the Share/Ask action, and its title row has no ⋯ menu.
+ * around it — the caller bounds it. `readOnly` is the admin's report
+ * (`admin/matches/[matchId]`): its rail closes on that line instead of the
+ * Share/Ask action, and its title row draws the admin's actions.
  */
 export function MatchReportPendingFrame({
   view,
-  readOnlyFooter,
+  readOnly,
 }: {
   view: ReportView;
-  readOnlyFooter?: ReactNode;
+  readOnly?: { footer: ReactNode; actions: ReactNode };
 }) {
   return (
     <MatchReportFrame>
@@ -853,14 +849,14 @@ export function MatchReportPendingFrame({
         </PendingRegion>
         <SwitcherPending active={view} />
         <MatchReportSpacer />
-        {readOnlyFooter ?? (
+        {readOnly?.footer ?? (
           <MatchReportRailFooter>
             <PendingBar className="h-8 rounded-[var(--radius-element)]" />
           </MatchReportRailFooter>
         )}
       </MatchReportRail>
       <MatchReportPane>
-        <TitleRowPending view={view} action={readOnlyFooter === undefined} />
+        <TitleRowPending view={view} actions={readOnly?.actions} />
         {view === "statistics" ? (
           <StatisticsPanePending />
         ) : view === "shots" ? (

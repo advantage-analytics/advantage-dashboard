@@ -107,9 +107,9 @@ export function MatchReportAskLink() {
 
 /**
  * Clean match (prototype, Match Cleaning canvas board FlagCta option D): a
- * grey flag beside Ask with a small dark-amber count of the games whose
- * points don't add up (`gamesNeedingLook`). Clicking it opens the Video view
- * with the film room in clean mode. Admins and internal accounts only
+ * grey flag beside Ask with a small blue count of what is left to check there
+ * (`match.toCheck`): a circle for one digit, an oval for two. Clicking it opens the Video
+ * view with the film room in clean mode. Admins and internal accounts only
  * (`meta.canClean`), and absent at 0 — the ⋯ menu's "Clean match" row is
  * always there for them. A count of 0 never means the match is clean: the
  * rule catches about a quarter of the wrong games.
@@ -154,7 +154,7 @@ export function MatchReportCleanFlag() {
         {count > 0 && (
           <span
             aria-hidden="true"
-            className="absolute top-0.5 right-0.5 inline-flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-[var(--warning-text)] px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums"
+            className="absolute top-0.5 right-0.5 inline-flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-[var(--blue)] px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums"
           >
             {count}
           </span>

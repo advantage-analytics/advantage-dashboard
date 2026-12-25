@@ -17,6 +17,12 @@ import {
   getOpponentSeason,
   getOpponentSeasonCourts,
 } from "@/lib/data/opponent-profile-server";
+import {
+  getPersonalOpponentProfile,
+  getPersonalOpponentRows,
+  getPersonalOpponentSeason,
+  getPersonalOpponentSeasonCourts,
+} from "@/lib/data/personal-opponent-profile-server";
 import { scopePlayerSeason } from "@/lib/data/player-season-server";
 import {
   buildSeasonEvidence,
@@ -37,6 +43,7 @@ import { streamSeason } from "@/lib/data/season-viz-stream";
 import { getPreferences } from "@/lib/data/preferences-server";
 import { SCOUTING_UPLOAD_HREF } from "@/lib/matches/new-match-visit";
 import { askEntryHref } from "@/lib/services/ask/entry";
+import { PERSONAL_ASK_SCOPE } from "@/lib/services/ask/scope";
 // The report frame's parts by their named exports: this is a Server
 // Component, and dotting into a `"use client"` module's object throws on the
 // server — see `match-report.tsx`.
@@ -48,6 +55,7 @@ import {
   MatchReportTitleActions,
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
+import { groupScoutedLast } from "@/components/dashboard/opponents/opponents-views";
 import { seasonPlayerChipLabels } from "@/components/dashboard/matches/match-detail/shots/player-chip-labels";
 import type { SeasonFilters } from "@/components/dashboard/matches/match-detail/shots/viz-url";
 import { ProfileHeaderSlot } from "@/components/dashboard/team/player-profile/profile-header-slot";
@@ -106,6 +114,12 @@ const OPPONENTS_ROOT = { href: OPPONENTS_PATH, label: "Opponents" };
  * Lineup is dated, the rail's foot is "Upload scouting film", and a player the
  * team has only on film wears `ScoutingBadge`.
  *
+ * ── In a personal workspace ─────────────────────────────────────────────────
+ * The same page over the viewer's own matches against them
+ * (`personal-opponent-profile-server.ts`), less what a personal workspace does
+ * not have: a school, a lineup, scouting film and anything to edit. The foot
+ * is New match, and every match's other side is the viewer.
+ *
  * One body per request, as on the roster profile (its `page.tsx` has the whole
  * argument): the Statistics body on the default URL, the Visualizations body
  * on `?tab=visualizations`, each over its own season loader so the points are
@@ -119,14 +133,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { playerId } = await params;
   const workspace = await getWorkspaceContext();
-  if (!workspace || workspace.active.kind !== "team")
-    return { title: "Opponent" };
+  if (!workspace) return { title: "Opponent" };
   // The active program's opponent or nobody's, as the page decides it: a name
   // in the tab title is the same disclosure as the page.
-  const profile = await getOpponentProfile(
-    workspace.active.id,
-    workspace.viewer.id,
-    playerId,
+  const profile = await (
+    workspace.active.kind === "team"
+      ? getOpponentProfile(workspace.active.id, workspace.viewer.id, playerId)
+      : getPersonalOpponentProfile(workspace.viewer.id, playerId)
   ).catch(() => null);
   return { title: profile?.name ?? "Opponent" };
 }
@@ -144,9 +157,13 @@ export default async function OpponentProfilePage({
   if (!workspace) redirect(await loginRedirectPath("/dashboard"));
 
   const { active, viewer } = workspace;
-  // A personal opponent has no page: their row opens the drawer.
-  if (active.kind !== "team") redirect(OPPONENTS_PATH);
+  const team = active.kind === "team";
 
+  const target: OpponentTarget = {
+    programId: team ? active.id : null,
+    viewerId: viewer.id,
+    profileId: playerId,
+  };
   const courtsOnly =
     parseProfileView(query[PROFILE_VIEW_PARAM]) === "visualizations";
 
@@ -155,30 +172,34 @@ export default async function OpponentProfilePage({
   // handled (the body still sees, and throws, any failure).
   for (const early of courtsOnly
     ? [
-        getOpponentSeasonCourts(active.id, viewer.id, playerId),
+        readSeasonCourts(target),
         getBandSettings(active.id),
         requestPreferences(),
         getSavedViews(active.id),
       ]
-    : [getOpponentSeason(active.id, viewer.id, playerId)])
+    : [readSeason(target)])
     early.catch(() => {});
 
-  const [profile, { opponents }] = await Promise.all([
-    getOpponentProfile(active.id, viewer.id, playerId),
-    // The header's walk: the list this page was reached from (`cache()`d, the
-    // same read the profile starts from).
-    getOpponentRows(active.id, viewer.id),
-  ]);
+  // The second read is the header's walk: the list this page was reached from
+  // (`cache()`d, the same read the profile starts from), in its resting order.
+  // On a team that is faced, then film alone.
+  const [profile, listed] = team
+    ? await Promise.all([
+        getOpponentProfile(active.id, viewer.id, playerId),
+        getOpponentRows(active.id, viewer.id).then(({ opponents }) =>
+          groupScoutedLast(opponents),
+        ),
+      ])
+    : await Promise.all([
+        getPersonalOpponentProfile(viewer.id, playerId),
+        getPersonalOpponentRows(viewer.id).then(({ opponents }) => opponents),
+      ]);
 
   // Nobody this workspace may see. The id comes from a URL, so it is
   // untrusted, and a 404 is the honest answer.
   if (!profile) notFound();
 
-  // The Opponents page's resting order: faced, then film alone.
-  const walk = [
-    ...opponents.filter((o) => !o.scoutingOnly),
-    ...opponents.filter((o) => o.scoutingOnly),
-  ].map((o) => ({
+  const walk = listed.map((o) => ({
     id: opponentProfileId(o),
     name: o.name,
     lineupSpot: null,
@@ -187,19 +208,19 @@ export default async function OpponentProfilePage({
 
   // The wizard's own question, asked for a scouting subject: absent rather
   // than disabled, so this never opens a door the next page closes.
-  const canUploadScouting = uploadEligibility({
-    workspace: active,
-    viewerId: viewer.id,
-    athlete: { kind: "scouting" },
-    roster: null,
-  }).ok;
+  const canUploadScouting =
+    isProgramStaff(active) &&
+    uploadEligibility({
+      workspace: active,
+      viewerId: viewer.id,
+      athlete: { kind: "scouting" },
+      roster: null,
+    }).ok;
 
   const matchScope = parseSeasonMatchScope(query);
   const matchesPlayed = profile.sides.length;
   const bodyProps = {
-    programId: active.id,
-    viewerId: viewer.id,
-    profileId: playerId,
+    ...target,
     matchScope,
   };
 
@@ -220,10 +241,13 @@ export default async function OpponentProfilePage({
         <OpponentProfileRail
           profile={profile}
           matchesHref={opponentProfileMatchesHref(playerId)}
+          personal={!team}
           uploadHref={
-            isProgramStaff(active) && canUploadScouting
-              ? SCOUTING_UPLOAD_HREF
-              : null
+            !team
+              ? "/dashboard/matches/new"
+              : canUploadScouting
+                ? SCOUTING_UPLOAD_HREF
+                : null
           }
         />
 
@@ -265,11 +289,13 @@ export default async function OpponentProfilePage({
                 name={profile.name}
                 firstName={profile.firstName}
                 askHref={askEntryHref(
-                  {
-                    kind: "team",
-                    programId: active.id,
-                    programName: active.name,
-                  },
+                  team
+                    ? {
+                        kind: "team",
+                        programId: active.id,
+                        programName: active.name,
+                      }
+                    : PERSONAL_ASK_SCOPE,
                   { kind: "opponent", name: profile.name },
                 )}
                 matchScope={
@@ -337,6 +363,7 @@ export default async function OpponentProfilePage({
                       {...bodyProps}
                       playerName={profile.name}
                       firstName={profile.firstName}
+                      workspaceId={active.id}
                       workspaceName={active.name}
                       workspaceRole={active.role}
                       query={query}
@@ -352,25 +379,37 @@ export default async function OpponentProfilePage({
   );
 }
 
-interface BodyProps {
-  programId: string;
+/** Whose profile, and in which workspace. */
+interface OpponentTarget {
+  /** The active program, or null in a personal workspace. */
+  programId: string | null;
   viewerId: string;
   profileId: string;
+}
+
+function readSeason({ programId, viewerId, profileId }: OpponentTarget) {
+  return programId
+    ? getOpponentSeason(programId, viewerId, profileId)
+    : getPersonalOpponentSeason(viewerId, profileId);
+}
+
+function readSeasonCourts({ programId, viewerId, profileId }: OpponentTarget) {
+  return programId
+    ? getOpponentSeasonCourts(programId, viewerId, profileId)
+    : getPersonalOpponentSeasonCourts(viewerId, profileId);
+}
+
+interface BodyProps extends OpponentTarget {
   /** The page's match scope; undefined is the whole season. */
   matchScope: SeasonFilters | undefined;
 }
 
 /** The season this request's body reads, so the facts line and the picker
  *  share its one read; null when the read fails — the body reports that. */
-function requestSeason(
-  { programId, viewerId, profileId }: BodyProps,
-  courtsOnly: boolean,
-) {
-  return (
-    courtsOnly
-      ? getOpponentSeasonCourts(programId, viewerId, profileId)
-      : getOpponentSeason(programId, viewerId, profileId)
-  ).catch(() => null);
+function requestSeason(target: OpponentTarget, courtsOnly: boolean) {
+  return (courtsOnly ? readSeasonCourts(target) : readSeason(target)).catch(
+    () => null,
+  );
 }
 
 /** The facts line's "· N analyzed", once the season has landed. */
@@ -407,20 +446,18 @@ async function MatchScopePicker({
  * page's own id.
  */
 async function OpponentStatisticsBody({
-  programId,
-  viewerId,
-  profileId,
   matchScope,
   playerName,
   firstName,
+  ...target
 }: BodyProps & { playerName: string; firstName: string }) {
-  const whole = await getOpponentSeason(programId, viewerId, profileId);
+  const whole = await readSeason(target);
   if (!whole) return null;
   const season = scopePlayerSeason(whole, matchScope);
   return (
     <ProfileViewWhen view="statistics">
       <ProfileStatisticsView
-        playerId={profileId}
+        playerId={target.profileId}
         insightSubject="opponent"
         playerName={playerName}
         firstName={firstName}
@@ -447,27 +484,28 @@ async function OpponentStatisticsBody({
  * already, as on any of these match reports.
  */
 async function OpponentVisualizationsBody({
-  programId,
-  viewerId,
-  profileId,
   matchScope,
   playerName,
   firstName,
+  workspaceId,
   workspaceName,
   workspaceRole,
   query,
+  ...target
 }: BodyProps & {
   playerName: string;
   firstName: string;
+  /** Keys the bands and the saved views, as on a match report. */
+  workspaceId: string;
   workspaceName: string;
   workspaceRole: ProgramRole;
   query: Record<string, string | string[] | undefined>;
 }) {
   const [season, bandSettings, preferences, savedViews] = await Promise.all([
-    getOpponentSeasonCourts(programId, viewerId, profileId),
-    getBandSettings(programId),
+    readSeasonCourts(target),
+    getBandSettings(workspaceId),
     requestPreferences(),
-    getSavedViews(programId),
+    getSavedViews(workspaceId),
   ]);
   if (!season) return null;
   const bands = { bands: bandSettings, unit: preferences.unit };

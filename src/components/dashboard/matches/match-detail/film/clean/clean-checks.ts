@@ -28,7 +28,9 @@ import {
   type LabelSide,
 } from "@/lib/services/labels/session";
 import { groundstrokeAtNet } from "@/lib/services/labels/marks-state";
+import { landedOnOwnSide, missCall } from "@/lib/services/labels/shot-derived";
 import { hintDismissKey, volleyKey } from "@/lib/services/labels/suggestions";
+import { lastPlayed, playedOffVideo } from "@/lib/services/labels/unseen";
 import { SINGLES_HALF_WIDTH_M } from "@/lib/services/splitstep/derivation/court";
 import { COURT_LENGTH_M } from "../film-court";
 
@@ -36,6 +38,13 @@ import { COURT_LENGTH_M } from "../film-court";
 export type VendorCall = "in" | "out" | "net";
 /** By shot id; a shot with none was never called, or is not the vendor's. */
 export type VendorCalls = Readonly<Record<string, VendorCall>>;
+
+/** What the vendor's file says of each ball of a match, by shot id. */
+export interface VendorBalls {
+  calls: VendorCalls;
+  /** Metres over the net, where the file has it. */
+  netHeights: Readonly<Record<string, number>>;
+}
 
 export type EndingCheck =
   | { kind: "double_fault"; shotId: string; call: "out" | "net" }
@@ -45,6 +54,8 @@ export type EndingCheck =
       call: "out" | "net";
       /** How far out it landed (m), when it landed well out. */
       by: number | null;
+      /** It came down before the net: a net, whatever it was called. */
+      short: boolean;
     }
   | { kind: "missed_but_won"; shotId: string; missedBy: LabelSide }
   /** No ending, and the last ball does not settle one (`settledEnding`). */
@@ -75,25 +86,8 @@ function beyond(shot: LabelShot): number | null {
 
 type EndedPoint = Pick<LabelPoint, "shots" | "ending" | "winner">;
 
-/** The stroke a point's ending is read off: its last, lets aside. */
-export const lastPlayed = (
-  point: Pick<LabelPoint, "shots">,
-): LabelShot | null =>
-  liveShotsInOrder(point, false)
-    .filter((s) => !isLetServe(s))
-    .at(-1) ?? null;
-
-/**
- * A point the score says was played, with no stroke on the video. There is
- * nothing to read an ending off, so none is asked for: it is checked, and
- * saved, with its winner alone, as a label publish writes it
- * (`publishEnding`'s `off_video`).
- */
-export function playedOffVideo(point: EndedPoint): boolean {
-  return (
-    point.ending === null && point.winner !== null && lastPlayed(point) === null
-  );
-}
+// The rule for a point nobody saw is shared with the label console.
+export { lastPlayed, playedOffVideo };
 
 /**
  * How a point with no ending ended, where its strokes are enough to say so;
@@ -136,7 +130,7 @@ export function endingCheck(
       return {
         kind: "double_fault",
         shotId: serve.id,
-        call: call === "net" ? "net" : "out",
+        call: call === "net" ? "net" : missCall(serve),
       };
     }
   }
@@ -161,11 +155,13 @@ export function endingCheck(
     const by = beyond(last);
     const wellOut = by !== null && by >= WELL_OUT_M;
     if (missed(call) || wellOut) {
+      const short = landedOnOwnSide(last);
       return {
         kind: "last_ball",
         shotId: last.id,
-        call: call === "net" ? "net" : "out",
+        call: call === "net" ? "net" : missCall(last),
         by: wellOut ? by : null,
+        short,
       };
     }
   }

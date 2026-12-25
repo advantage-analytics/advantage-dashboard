@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { nextHistoryStep } from "@/lib/services/labels/undo-queue";
 import { expect, test } from "@playwright/test";
 import { readLabelPointsByIds } from "@/lib/data/labels-server";
 import {
@@ -6,6 +8,7 @@ import {
   undoLabelOp,
 } from "@/lib/services/labels/undo-session";
 import type { AdminClient } from "@/lib/supabase/admin";
+import { newestLabelOp } from "@/lib/services/labels/joined-op";
 import { opHeaders, withLabelOp } from "@/lib/supabase/op-context";
 import { writeLabelPointEdit } from "@/lib/services/labels/edit-session";
 import { applyLabelPointPatch } from "@/lib/services/labels/edit";
@@ -15,7 +18,12 @@ import {
   type LabelPointRow,
 } from "@/lib/services/labels/rows";
 import type { LabelPoint } from "@/lib/services/labels/session";
-import { applyUndoDiff } from "@/lib/services/labels/undo-diff";
+import {
+  applyUndoDiff,
+  editedShotId,
+  shotToLandOn,
+  undoLanding,
+} from "@/lib/services/labels/undo-diff";
 import {
   fakeLabelClient,
   labelPoint,
@@ -346,6 +354,75 @@ test("an action's requests carry one op id and its name; outside one, nothing", 
   expect(opHeaders()).toBeUndefined();
 });
 
+test("a fix of the console's own is filed under the edit it follows from", async () => {
+  const session = "11111111-1111-4111-8111-111111111111";
+  const asked: string[] = [];
+  const client = (data: unknown, error: unknown = null) =>
+    (() => {
+      const query = {
+        select: () => query,
+        eq: (_column: string, id: string) => (asked.push(id), query),
+        order: () => query,
+        limit: () => query,
+        maybeSingle: async () => ({ data, error }),
+      };
+      return { from: () => query };
+    }) as unknown as () => AdminClient;
+  const step = await newestLabelOp(
+    session,
+    { sessionId: session },
+    client({ op_id: "op-1", action: "Edit shot" }),
+  );
+  expect(asked).toEqual([session]);
+  await withLabelOp(
+    "Set server",
+    async () => {
+      expect(opHeaders()).toEqual({
+        "x-label-op": "op-1",
+        "x-label-action": "Edit shot",
+      });
+    },
+    step,
+  );
+  // Nothing to join, or nothing readable: a step of its own.
+  expect(
+    await newestLabelOp(session, { sessionId: session }, client(null)),
+  ).toBeNull();
+  expect(
+    await newestLabelOp(session, { sessionId: session }, client(null, {})),
+  ).toBeNull();
+  expect(
+    await newestLabelOp("nope", { sessionId: session }, client({})),
+  ).toBeNull();
+  expect(
+    await newestLabelOp(undefined, { sessionId: session }, client({})),
+  ).toBeNull();
+  // Another session's id, or a shot of another session, joins nothing.
+  const other = "22222222-2222-4222-8222-222222222222";
+  const step1 = client({ op_id: "op-1", action: "Edit shot" });
+  expect(await newestLabelOp(session, { sessionId: other }, step1)).toBeNull();
+  const shotIn = (owner: string) => () =>
+    ({
+      from: (table: string) =>
+        table === "label_shots"
+          ? {
+              select: () => ({
+                in: async () => ({
+                  data: [{ session_id: owner }],
+                  error: null,
+                }),
+              }),
+            }
+          : (step1() as unknown as { from: () => unknown }).from(),
+    }) as unknown as AdminClient;
+  const shot = { shotId: "33333333-3333-4333-8333-333333333333" };
+  expect(await newestLabelOp(session, shot, shotIn(other))).toBeNull();
+  expect(await newestLabelOp(session, shot, shotIn(session))).toEqual({
+    id: "op-1",
+    action: "Edit shot",
+  });
+});
+
 // ── error_kind round trip: patch, undo, redo ───────────────────────────────
 
 const ERROR_POINT = "e0000000-0000-4000-8000-000000000001";
@@ -517,5 +594,93 @@ test("the point read-back carries error_kind, null when the column is unset", ()
   expect(toLabelPoint({ ...base, error_kind: null }).errorKind).toBeNull();
   expect(toLabelPoint({ ...base, error_kind: "forced" }).errorKind).toBe(
     "forced",
+  );
+});
+
+test("an undo lands on the point the action was made on, not one its fixes touched", () => {
+  const row = (id: string, pointIndex: number, checkedAt: string | null) =>
+    ({ id, pointIndex, checkedAt, status: "unchanged" }) as LabelPoint;
+  const before = [row("a", 0, "x"), row("b", 1, null), row("c", 2, null)];
+  const undone = [row("b", 1, null), row("a", 0, null)];
+  // Edited b, then a; a's tick switched b's server and moved on to c.
+  const b = { pointId: "b", shotId: "b2" };
+  const a = { pointId: "a", shotId: "a3" };
+  expect(undoLanding([b, a], before, undone, "c")).toEqual({
+    ...a,
+    trail: [b],
+  });
+  // After a reload: the point whose tick moved, even with b open.
+  expect(undoLanding([], before, undone, "b").pointId).toBe("a");
+  // No tick moved: the open point where it was touched, else the first.
+  const plain = [row("c", 2, null), row("b", 1, null)];
+  expect(undoLanding([], before, plain, "c").pointId).toBe("c");
+  expect(undoLanding([], before, plain, "a").pointId).toBe("b");
+  // Nothing left to go to: stay, and keep the trail.
+  expect(undoLanding([{ pointId: "z" }], before, [], "a")).toEqual({
+    pointId: null,
+    trail: [{ pointId: "z" }],
+  });
+});
+
+test("an undo lands on the shot that was edited, or the one before it", () => {
+  const shot = (id: string, videoTime: number, over = {}) =>
+    ({ id, videoTime, eventId: null, status: "unchanged", ...over }) as never;
+  const point = (shots: never[], server = "p1") =>
+    ({ id: "a", server, shots }) as unknown as LabelPoint;
+  const plain = point([shot("s1", 1), shot("s2", 2), shot("s3", 3)]);
+  // Shot 2 marked out took shot 3 with it: the first one changed.
+  const out = point([
+    shot("s1", 1),
+    shot("s2", 2, { result: "out" }),
+    shot("s3", 3, { status: "deleted" }),
+  ]);
+  expect(editedShotId(out, plain)).toBe("s2");
+  // A volley's hit moves the landing before it: the selected one is the edit.
+  const linked = point([
+    shot("s1", 1),
+    shot("s2", 2, { landingY: 1 }),
+    shot("s3", 3, { contactY: 1 }),
+  ]);
+  expect(editedShotId(linked, plain, "s3")).toBe("s3");
+  // A selected shot the edit left alone is not it; nor is any with the server.
+  expect(editedShotId(out, plain, "s1")).toBe("s2");
+  expect(editedShotId(plain, plain, "s1")).toBeNull();
+  const served = point([shot("s1", 1, { hitter: "p2" })], "p2");
+  expect(editedShotId(plain, served)).toBeNull();
+
+  expect(shotToLandOn(out, plain, "s2")).toBe("s2");
+  // An added shot taken back, or a delete brought back: the one before it.
+  const added = point([shot("s1", 1), shot("new", 1.5), shot("s2", 2)]);
+  expect(shotToLandOn(added, plain, editedShotId(added, plain))).toBe("s1");
+  expect(shotToLandOn(plain, out, "s3")).toBe("s2");
+  expect(shotToLandOn(plain, plain, null)).toBeNull();
+});
+
+test.describe("an undo pressed while a change is still saving", () => {
+  const now = { allowed: true, failed: false, undoEmpty: false, redoable: 0 };
+
+  test("runs once the save lands, in the order pressed", () => {
+    expect(nextHistoryStep(["undo", "redo"], now)).toBe("undo");
+    expect(nextHistoryStep(["redo"], { ...now, redoable: 1 })).toBe("redo");
+  });
+
+  test("is dropped when the change was refused, or nothing is left", () => {
+    expect(nextHistoryStep([], now)).toBeNull();
+    // The refused change is already put back: this would undo the one before.
+    expect(nextHistoryStep(["undo"], { ...now, failed: true })).toBeNull();
+    expect(nextHistoryStep(["undo"], { ...now, undoEmpty: true })).toBeNull();
+    expect(nextHistoryStep(["redo"], now)).toBeNull();
+    expect(nextHistoryStep(["undo"], { ...now, allowed: false })).toBeNull();
+  });
+});
+
+test("the shots a placed hit turns leave no trail: Undo goes back to the hit's own point", () => {
+  const source = readFileSync("src/components/admin/labels/label-console.tsx", {
+    encoding: "utf8",
+  });
+  expect(source).toContain("if (!follows) noteEdit(pointOfShot(rows, shotId)");
+  const turned = source.slice(source.indexOf("...turned.map((turn, i) =>"));
+  expect(turned.slice(0, turned.indexOf("]);"))).toMatch(
+    /\?\? all\[0\]\),\s+true,/,
   );
 });

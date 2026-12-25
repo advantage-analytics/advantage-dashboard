@@ -8,6 +8,7 @@ import {
   acceptedHint,
   firstHintAction,
   pointHints,
+  volleyKeyAction,
 } from "@/components/admin/labels/label-black-mark";
 import {
   ACCEPT_KEY,
@@ -44,6 +45,7 @@ import {
 } from "@/lib/services/labels/flag-nav";
 import { sessionScoreMismatch } from "@/lib/services/labels/set-scores";
 import { drawsGhosts } from "@/lib/services/labels/marks-state";
+import { shotToLandOn, type EditPlace } from "@/lib/services/labels/undo-diff";
 import {
   nextLiveStroke,
   withFilledLanding,
@@ -67,7 +69,6 @@ import {
   cleanHints,
   CleanListContext,
   useCleanTools,
-  volleyKeyAction,
 } from "./clean-point-list";
 import {
   directionOptions,
@@ -78,7 +79,63 @@ import { serveHitterPatch } from "./clean-edits";
 import { cleaningExport, downloadCleaning } from "./clean-export";
 import type { CleanGuide } from "./clean-flags";
 import { cleanShortcutGroups } from "./clean-shortcuts";
+import { nextCall } from "./next-call";
 import type { CleanSession } from "./use-clean-session";
+
+/**
+ * The session, with Undo and Redo that also go to the shot the edit was made
+ * on: ⌘↩ moves on to the next, so what an undo gave back was off the screen.
+ * An edit of no shot (a check, a server) goes to its point; on that one
+ * already, the film stays where it is.
+ */
+function useUndoInPlace(
+  session: CleanSession,
+  openPointId: string | null,
+  selectedShotId: string | null,
+  onGoToPoint: (pointId: string) => void,
+  onSelectShot: (shotId: string) => void,
+  onChecked: (pointId: string, checked: boolean) => void,
+): CleanSession {
+  const { undo, redo, undoAt, redoAt, rows, setOpen } = session;
+  const goingTo = useRef<{
+    place: EditPlace | null;
+    was: readonly LabelPoint[];
+  } | null>(null);
+  useEffect(() => {
+    setOpen(openPointId, selectedShotId);
+  }, [setOpen, openPointId, selectedShotId]);
+  // Once the rows are the ones before the edit: a point it had taken out is
+  // only then back in the list.
+  useEffect(() => {
+    const to = goingTo.current;
+    goingTo.current = null;
+    const id = to?.place?.pointId;
+    const point = rows.find((p) => p.id === id);
+    if (!to || !point || point.status === "deleted") return;
+    if (point.id !== openPointId) onGoToPoint(point.id);
+    // Folded as it was ticked: open again, still to check.
+    else if (point.checkedAt === null) onChecked(point.id, false);
+    const was = to.was.find((p) => p.id === id);
+    const shotId = shotToLandOn(was, point, to.place?.shotId);
+    if (shotId !== null) onSelectShot(shotId);
+    // Only new rows: the film moving on is not an undo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+  return useMemo(
+    () => ({
+      ...session,
+      undo: () => {
+        goingTo.current = { place: undoAt, was: rows };
+        undo();
+      },
+      redo: () => {
+        goingTo.current = { place: redoAt, was: rows };
+        redo();
+      },
+    }),
+    [session, undo, redo, undoAt, redoAt, rows],
+  );
+}
 
 /**
  * Clean match (prototype), around the film room's drawer in both states: the
@@ -99,7 +156,7 @@ import type { CleanSession } from "./use-clean-session";
 export function CleanRail({
   on,
   keys,
-  session,
+  session: given,
   openPointId,
   playingPointId,
   playingShotId,
@@ -108,6 +165,7 @@ export function CleanRail({
   matchScore = null,
   onCheckedOn,
   onSelectPoint,
+  onGoToPoint,
   onSelectShot,
   onChecked,
   onToggleTarget,
@@ -132,6 +190,8 @@ export function CleanRail({
   /** ⌘↩ checked this point: go on to the next. */
   onCheckedOn: (pointId: string) => void;
   onSelectPoint: (pointId: string) => void;
+  /** As `onSelectPoint`, and a filter that hides the point gives way. */
+  onGoToPoint: (pointId: string) => void;
   onSelectShot: (
     shotId: string,
     target?: "contact" | "landing",
@@ -153,6 +213,14 @@ export function CleanRail({
   /** The room's drawer, in both states: its list takes the tools. */
   children: (tools: PointListTools) => React.ReactNode;
 }) {
+  const session = useUndoInPlace(
+    given,
+    openPointId,
+    selectedShotId,
+    onGoToPoint,
+    onSelectShot,
+    onChecked,
+  );
   const { match } = useMatchData();
   const verified = Boolean(match.verification) && session.compare === null;
   const permissions = cleanPermissions(verified);
@@ -269,7 +337,7 @@ export function CleanRail({
     openPointId,
     playingPointId,
     selectedShotId,
-    onSelectPoint,
+    onGoToPoint,
     onSelectShot,
     onToggleTarget,
     onLetGo,
@@ -288,7 +356,7 @@ export function CleanRail({
       openPointId,
       playingPointId,
       selectedShotId,
-      onSelectPoint,
+      onGoToPoint,
       onSelectShot,
       onToggleTarget,
       onLetGo,
@@ -426,7 +494,7 @@ export function CleanRail({
         const flags: readonly FlagStop[] = latest.current.guide?.walk ?? [];
         take();
         const next = stepFlag(flags, s.rows, openId, direction);
-        if (next) latest.current.onSelectPoint(next.pointId);
+        if (next) latest.current.onGoToPoint(next.pointId);
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -651,11 +719,6 @@ export function CleanRail({
       {children(tools)}
     </CleanListContext>
   );
-}
-
-/** C's round: a let, or no call yet, starts from in. */
-export function nextCall(call: LabelShot["result"]): "in" | "out" | "net" {
-  return call === "in" ? "out" : call === "out" ? "net" : "in";
 }
 
 const NOTHING: ReadonlySet<RailAction> = new Set();

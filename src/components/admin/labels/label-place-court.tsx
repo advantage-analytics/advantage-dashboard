@@ -1,0 +1,321 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { Link2 } from "lucide-react";
+import { CleanCourtOverlay } from "@/components/dashboard/matches/match-detail/film/clean/clean-court-overlay";
+import {
+  COURT_BODY,
+  COURT_FRAME,
+  COURT_HEAD,
+  COURT_TITLE,
+} from "./court-frame";
+import { hitterFarAt } from "@/components/dashboard/matches/match-detail/film/clean/clean-ends";
+import { Checkbox } from "@/components/ui/checkbox";
+import type { MatchShot } from "@/lib/data/match-points-server";
+import {
+  isLetServe,
+  liveShotsInOrder,
+  type LabelPoint,
+  type LabelShot,
+  type LabelStartScore,
+} from "@/lib/services/labels/session";
+import {
+  landingLink,
+  nextLiveStroke,
+  withFilledLandings,
+} from "@/lib/services/labels/volley-link";
+import { cn } from "@/lib/utils";
+import {
+  COURT_DRAWN_RATIO,
+  COURT_HEIGHT,
+  COURT_LENGTH,
+  COURT_WIDTH,
+  DOUBLES_HALF_WIDTH,
+  type CourtPoint,
+} from "./court-geometry";
+import {
+  estimateEnd,
+  estimateLabel,
+  isEstimate,
+  type PlacedEnd,
+  type PlacementState,
+  type PlacementTarget,
+} from "./court-placement";
+import { LabelCourt, MAX_ZOOM } from "./label-court";
+import { RESULT_LABEL, STROKE_LABEL, type SideNames } from "./label-format";
+import { RAIL_TONE_CLASS } from "./label-rail-tone";
+
+/** A labelled stroke as the shared court overlay reads it. */
+function courtShot(shot: LabelShot, number: number): MatchShot {
+  return {
+    id: shot.id,
+    shotNumber: number,
+    isPlayer1: shot.hitter === "p1",
+    shotType: shot.stroke ? STROKE_LABEL[shot.stroke] : null,
+    spinType: null,
+    zone: null,
+    result: shot.result ? RESULT_LABEL[shot.result] : null,
+    videoTime: shot.videoTime,
+    bounceVideoTime: null,
+    contactX: shot.contactX,
+    contactY: shot.contactY,
+    landingX: shot.landingX,
+    landingY: shot.landingY,
+  };
+}
+
+/** Where the lines sit in the console's whole-court drawing, percent. */
+const SIDE = (50 * (COURT_WIDTH - 2 * DOUBLES_HALF_WIDTH)) / COURT_WIDTH;
+const BACK = (50 * (COURT_HEIGHT - COURT_LENGTH)) / COURT_HEIGHT;
+const BOX = { left: SIDE, right: 100 - SIDE, top: BACK, bottom: 100 - BACK };
+const NONE: ReadonlyMap<string, MatchShot> = new Map();
+const NO_STROKES: [] = [];
+/**
+ * The court panel while a stroke is selected and the console may write: Check
+ * match's court (`CleanCourtOverlay`) over the console's drawing. The whole
+ * court stays on screen; the half a click is on says hit or landing, both
+ * marks drag, and the net takes a click. Only the selected stroke is drawn, as
+ * in Check match. With nothing selected the console draws
+ * `LabelCourtPanel` instead, whose marks follow the film.
+ *
+ * One row of words above it: which stroke, then only what applies to it. The
+ * pointer says hit or landing, so nothing else explains the court.
+ */
+export function LabelPlaceCourt({
+  points,
+  point,
+  names,
+  placement,
+  startScore = null,
+  ghosts = true,
+  placedEnd = null,
+  notice = null,
+  landingOnly = false,
+  onLandingLink,
+  onEstimate,
+  onPlace,
+  onNet,
+}: {
+  /** Every row: where each player stands is read off the game so far. */
+  points: readonly LabelPoint[];
+  point: LabelPoint;
+  names: SideNames;
+  placement: PlacementState;
+  startScore?: LabelStartScore | null;
+  /** Whether the site's removed strokes are drawn as ghosts, unnumbered. */
+  ghosts?: boolean;
+  /** The end the last click placed, which the estimate box speaks for. */
+  placedEnd?: PlacedEnd | null;
+  /** "Landing placed · next: shot 4 contact", for a screen reader. */
+  notice?: string | null;
+  /** The next landing moves alone, not the volley hit from it. */
+  landingOnly?: boolean;
+  onLandingLink?: () => void;
+  onEstimate?: (estimate: boolean) => void;
+  /** `dragged`: a mark moved, not a place clicked. */
+  onPlace: (end: PlacementTarget, at: CourtPoint, dragged: boolean) => void;
+  onNet: (x: number) => void;
+}) {
+  const live = useMemo(() => {
+    const byId = new Map(
+      withFilledLandings(point, ghosts).map((shot) => [shot.id, shot]),
+    );
+    return liveShotsInOrder(point, ghosts).map((s) => byId.get(s.id) ?? s);
+  }, [point, ghosts]);
+  const at = live.findIndex((s) => s.id === placement.shotId);
+  const shot = at === -1 ? null : live[at];
+  const shotId = shot?.id ?? null;
+  const far = useMemo(
+    () => (shotId ? hitterFarAt(points, shotId, startScore) : null),
+    [points, shotId, startScore],
+  );
+  const { scroller, zoom } = useCourtScroll();
+
+  // The overlay does not say whether a mark was dragged or a place clicked,
+  // and only a click goes on to the next shot.
+  const press = useRef<{ x: number; y: number } | null>(null);
+  const dragged = useRef(false);
+  const watch = {
+    onPointerDownCapture: (e: PointerEvent) => {
+      press.current = { x: e.clientX, y: e.clientY };
+      dragged.current = false;
+    },
+    onPointerUpCapture: (e: PointerEvent) => {
+      const from = press.current;
+      dragged.current =
+        from !== null && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 3;
+    },
+  };
+
+  const end = onEstimate
+    ? estimateEnd(
+        placement,
+        placedEnd,
+        live.map((s) => s.id),
+      )
+    : null;
+  const endAt = end ? live.findIndex((s) => s.id === end.shotId) : -1;
+  const estimated =
+    end !== null && endAt !== -1 && isEstimate(live[endAt].unclear, end.target);
+  // Only about something: an end just placed, or one already an estimate.
+  const estimateShown =
+    end !== null && endAt !== -1 && (end.placed || estimated);
+
+  const stored = point.shots.find((s) => s.id === shotId);
+  const following = shotId ? nextLiveStroke(point, shotId, ghosts) : null;
+  const link = stored ? landingLink(stored, following) : null;
+  const linkOn = link !== null && link !== "apart" && !landingOnly;
+  const nextNumber = at + 2;
+
+  return (
+    <div data-court-panel="" className={cn(COURT_FRAME, RAIL_TONE_CLASS.dark)}>
+      <div className={COURT_HEAD}>
+        <span data-court-title="" className={cn(COURT_TITLE, "mr-auto")}>
+          {[
+            `Shot ${at + 1}`,
+            shot?.stroke ? STROKE_LABEL[shot.stroke] : null,
+            shot?.hitter ? names[shot.hitter] : null,
+            shot && isLetServe(shot) ? "let" : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+        <span data-court-subtitle="" aria-live="polite" className="sr-only">
+          {notice ?? (landingOnly ? "Next click moves the landing only" : null)}
+        </span>
+        {estimateShown && onEstimate ? (
+          <label
+            data-court-estimate-box=""
+            data-court-estimate-placed={end.placed ? "" : undefined}
+            className="flex shrink-0 cursor-pointer items-center gap-[7px] text-[11px] leading-4 whitespace-nowrap text-white/75"
+          >
+            <Checkbox checked={estimated} onChange={onEstimate} />
+            {estimateLabel(end, endAt === at ? null : endAt + 1)}
+          </label>
+        ) : null}
+        {link !== null && onLandingLink ? (
+          <button
+            type="button"
+            aria-pressed={linkOn}
+            data-court-link=""
+            onClick={onLandingLink}
+            className={cn(
+              "inline-flex h-6 shrink-0 cursor-pointer items-center gap-[5px] rounded-[6px] px-2 text-[11px] transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+              linkOn
+                ? "bg-white/[0.16] text-white"
+                : "text-white/70 hover:bg-white/[0.08] hover:text-white",
+            )}
+          >
+            <Link2
+              className="size-[13px]"
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+            {`${linkOn ? "Linked" : "Link"} to shot ${nextNumber}`}
+          </button>
+        ) : null}
+      </div>
+      <div className={cn("relative", COURT_BODY)}>
+        <div
+          ref={scroller}
+          data-place-court=""
+          className="[container-type:size] absolute inset-0 flex [scrollbar-width:none] overflow-auto"
+        >
+          <div
+            {...watch}
+            className="relative m-auto shrink-0"
+            style={{
+              // As tall as the panel, unless its width runs out first.
+              width: `calc(min(100cqw, 100cqh * ${COURT_DRAWN_RATIO.toFixed(4)}) * ${zoom})`,
+              aspectRatio: COURT_DRAWN_RATIO.toFixed(4),
+            }}
+          >
+            <div className="[container-type:size] pointer-events-none absolute inset-0">
+              <LabelCourt strokes={NO_STROKES} view="whole" />
+            </div>
+            <CleanCourtOverlay
+              shots={shot ? [courtShot(shot, at + 1)] : []}
+              hitterFar={far}
+              target={placement.target}
+              originals={NONE}
+              selectedId={shotId}
+              youIsPlayer1
+              youLow
+              box={BOX}
+              onPlace={(_id, which, where) =>
+                onPlace(which, where, dragged.current)
+              }
+              onNet={(_id, x) => onNet(x)}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Zoom by drawing the court bigger in a scroller: a pinch or ⌃ scroll zooms
+ * about the pointer, a plain scroll pans, and the marks keep their size.
+ */
+function useCourtScroll() {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
+  const now = useRef(1);
+  const keep = useRef<{
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+  } | null>(null);
+  const zoomTo = (next: number, client?: { x: number; y: number }) => {
+    const el = scroller.current;
+    if (!el) return;
+    const to = Math.min(
+      MAX_ZOOM,
+      Math.max(1, Math.abs(next - 1) < 0.02 ? 1 : next),
+    );
+    const rect = el.getBoundingClientRect();
+    const x = client ? client.x - rect.left : rect.width / 2;
+    const y = client ? client.y - rect.top : rect.height / 2;
+    // The spot under the pointer, as a share of the drawing, not of the
+    // scroller: until the drawing fills it there is ground on both sides.
+    const drawn = el.firstElementChild!.getBoundingClientRect();
+    keep.current = {
+      x,
+      y,
+      left: (rect.left + x - drawn.left) / drawn.width,
+      top: (rect.top + y - drawn.top) / drawn.height,
+    };
+    now.current = to;
+    setZoom(to);
+  };
+  const latest = useRef(zoomTo);
+  useEffect(() => {
+    latest.current = zoomTo;
+    const el = scroller.current;
+    if (!el || !keep.current) return;
+    const { x, y, left, top } = keep.current;
+    const rect = el.getBoundingClientRect();
+    const drawn = el.firstElementChild!.getBoundingClientRect();
+    el.scrollLeft += drawn.left + left * drawn.width - (rect.left + x);
+    el.scrollTop += drawn.top + top * drawn.height - (rect.top + y);
+    keep.current = null;
+  });
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      const by = Math.max(-20, Math.min(20, e.deltaY));
+      latest.current(now.current * Math.exp(-by / 60), {
+        x: e.clientX,
+        y: e.clientY,
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  return { scroller, zoom };
+}

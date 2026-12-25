@@ -1136,7 +1136,6 @@ type ConsoleProps = {
   session: LabelSession;
   video: null;
   marks?: null;
-  initialLayoutMode?: "black";
   initialExpandedPointId?: string | null;
   operations?: Record<string, unknown>;
   onSaveShot?: () => Promise<unknown>;
@@ -1202,7 +1201,6 @@ function black(
     session,
     video: null,
     marks: null,
-    initialLayoutMode: "black",
     initialExpandedPointId: null,
     operations,
     ...SAVES,
@@ -1313,41 +1311,8 @@ test.describe("the slot on the black rail", () => {
 // ── The light menu ─────────────────────────────────────────────────────────
 
 test.describe("the ⋯ menu", () => {
-  test("offers the move only on a leftover point, from that point", () => {
-    const { pointMenuActions } = createLoader().load(MENU) as {
-      pointMenuActions: (
-        point: LabelPoint,
-        context: unknown,
-        operations: unknown,
-      ) => { shiftOverflow: (() => void) | null };
-    };
-    const calls: unknown[][] = [];
-    const operations = {
-      onShiftGameOverflow: (...args: unknown[]) => calls.push(args),
-      onInsertPoint: () => {},
-      onMovePoint: () => {},
-      onAskResetPoint: () => {},
-      onAskDeletePoint: () => {},
-    };
-    const points = usersCase();
-    const context = { points, names: NAMES, adScoring: true };
-    expect(
-      pointMenuActions(points[5], context, operations).shiftOverflow,
-    ).toBeNull();
-    expect(
-      pointMenuActions(points[8], context, operations).shiftOverflow,
-    ).toBeNull();
-    for (const leftover of [points[6], points[7]]) {
-      const actions = pointMenuActions(leftover, context, operations);
-      expect(actions.shiftOverflow).not.toBeNull();
-      actions.shiftOverflow?.();
-    }
-    expect(calls).toEqual([[UUID(7)], [UUID(8)]]);
-    // Without a scoring in the context, ad scoring is assumed.
-    expect(
-      pointMenuActions(points[6], { points, names: NAMES }, operations)
-        .shiftOverflow,
-    ).not.toBeNull();
+  test("leaves the leftovers to the row that asks about them", () => {
+    expect(readFileSync(MENU, "utf8")).not.toMatch(/leftover/i);
   });
 });
 
@@ -2283,10 +2248,9 @@ test.describe("a locked game on the rail", () => {
     const row = imbalanceSlot(html);
     expect(row).toContain('data-game-imbalance="1·1"');
     expect(row).toContain(`data-game-imbalance-count="${n}"`);
-    expect(row).toContain("border-dashed");
-    expect(row).toContain("bg-[var(--rail-amber-wash-faint)]");
+    expect(row).toContain("bg-[rgb(252,211,77)]/[0.08]");
     expect(inner(row, "data-game-imbalance-title")).toBe(
-      "Game 1 doesn’t add up: an ending is probably wrong",
+      "Game 1 doesn’t add up",
     );
     expect(inner(row, "data-game-imbalance-detail")).toBe(
       "Vargas serves and wins its last point, but the points give Lee the game 2 points before it. Check the points Vargas lost.",
@@ -2295,11 +2259,11 @@ test.describe("a locked game on the rail", () => {
       `Check ${n} points`,
     );
     expect(tag(row, 'data-game-imbalance-action="check"')).toContain(
-      "text-[var(--rail-amber)]",
+      "text-white/85",
     );
     expect(inner(row, 'data-game-imbalance-action="add"')).toBe("Add point");
     expect(tag(row, 'data-game-imbalance-action="add"')).toContain(
-      "text-white/50",
+      "text-white/60",
     );
 
     // At the top of the game: under its band, above its first row.
@@ -2308,7 +2272,6 @@ test.describe("a locked game on the rail", () => {
     expect(at).toBeLessThan(html.indexOf(`data-point-id="${UUID(1)}"`));
     // The band says who set the start.
     expect(tag(html, "data-game-locked=")).toContain("data-game-locked");
-    expect(text(html)).toContain("set by you");
   });
 
   test("the unlocked fixture still gets the old slots and no lock; an unfinished locked game reads its call", () => {
@@ -2316,7 +2279,6 @@ test.describe("a locked game on the rail", () => {
     expect(html).toContain("data-game-overflow=");
     expect(html).not.toContain("data-game-imbalance");
     expect(html).not.toContain("data-game-locked");
-    expect(html).not.toContain("set by you");
 
     const short = black(sessionWith(shortCase(), { adScoring: false }));
     expect(short).toContain("data-game-underflow=");
@@ -2443,7 +2405,7 @@ test.describe("a locked game on the rail", () => {
     expect(rail.match(/onAddPoint=\{onAddPoint\}/g)).toHaveLength(2);
     const consoleSource = readFileSync(CONSOLE, "utf8");
     expect(consoleSource).toMatch(
-      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*findGap\(pointId, \{ arm: true, list \}\);/,
+      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true, list \}\);/,
     );
     expect(consoleSource).toContain("onGoToPoint={railHandlers.goToFlag}");
     expect(consoleSource).toContain(
@@ -2480,7 +2442,6 @@ test.describe("a locked game on the rail", () => {
       dragged.indexOf(`data-point-id="${UUID(7)}"`),
     );
     expect(band2).toContain("data-game-locked");
-    expect(text(`<p ${band2}`)).toContain("set by you");
 
     // `undoLast` merges the undo's answer into the console's rows
     // (undo-diff.ts): the moved rows as they were read before the drag,
@@ -2491,12 +2452,11 @@ test.describe("a locked game on the rail", () => {
       consoleSource.indexOf("  async function addAllMissingShots()"),
     );
     expect(undoSource).toContain(
-      "applyUndoDiff(rows, result.changed, result.removedPointIds)",
+      "applyUndoDiff(rows, changed, removedPointIds)",
     );
     const changed = before.filter((p) => plan.write.pointIds.includes(p.id));
     const undone = black(sessionWith(applyUndoDiff(moved, changed, [])));
     expect(undone).not.toContain("data-game-locked");
-    expect(undone).not.toContain("set by you");
   });
 });
 

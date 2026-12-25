@@ -555,15 +555,15 @@ test.describe("the black game band", () => {
     );
   }
 
-  test("the game, the set's score before it and who serves, with both menus", () => {
+  test("the game, the set's score before it and who serves, with one menu on the name", () => {
     const html = renderBand(true);
     expect(tag(html, "data-game-band")).toContain('data-game-band="1-1"');
     expect(text(html)).toBe("Set 1 · Game 1 0–0 · Lee serves");
 
-    const type = tag(html, 'data-game-menu="type"');
-    expect(type).toContain('aria-label="Game type: Game 1"');
-    const server = tag(html, 'data-game-menu="server"');
-    expect(server).toContain('aria-label="Server: Lee"');
+    expect(html.match(/data-game-menu/g)).toHaveLength(1);
+    expect(tag(html, "data-game-menu")).toContain(
+      'aria-label="Set 1 · Game 1 actions"',
+    );
 
     // The second game is Vargas's serve; the first stopped at 15–15, and Lee
     // won its last point, so the running count gives it to Lee.
@@ -588,7 +588,11 @@ type WellProps = {
   point: LabelPoint;
   edit: Record<string, unknown>;
   playingShotId?: string | null;
-  inline?: { afterShotId: string | null; node: React.ReactNode } | null;
+  inline?: {
+    afterShotId: string | null;
+    node: React.ReactNode;
+    note?: boolean;
+  } | null;
 };
 
 function well() {
@@ -741,17 +745,8 @@ function shotRow(html: string, shotId: string): string {
   return html.slice(start, Math.min(html.length, ...candidates));
 }
 
-/** The markup of one coordinate cell of a row. */
-function xy(row: string, end: "hit" | "landed"): string {
-  const at = row.indexOf(`data-xy="${end}"`);
-  expect(at, end).toBeGreaterThan(-1);
-  const next = row.indexOf("data-xy=", at + 1);
-  const stop = row.indexOf("data-calculated", at);
-  return row.slice(at, row.lastIndexOf("<", next > -1 ? next : stop));
-}
-
 test.describe("the black shots well", () => {
-  test("one row a live stroke, the tombstone between them, and Add shot", () => {
+  test("one row a live stroke and the tombstone between them, with no Add shot after", () => {
     const html = renderWell();
     expect(tag(html, "data-shots-well")).toContain('data-shots-well="p-well"');
 
@@ -772,19 +767,69 @@ test.describe("the black shots well", () => {
       html.indexOf('data-shot-id="w-lit"'),
     );
 
-    expect(html.indexOf("data-add-shot")).toBeGreaterThan(
-      html.indexOf('data-shot-id="w-lit"'),
-    );
-    expect(text(html.slice(html.indexOf("data-add-shot")))).toContain(
-      "Add shot",
-    );
+    expect(html).not.toContain("data-add-shot");
   });
 
-  test("Add shot appends to the rally, and only a writable session has it", () => {
+  test("the gap's answers wear Y and N, whichever stroke is selected, unless the point's own question takes them", () => {
+    const { BlackShotsWell } = well();
+    const html = (selectedShotId: string | null, gap: boolean) =>
+      renderToStaticMarkup(
+        React.createElement(BlackShotsWell, {
+          point: rally(),
+          edit: wellEdit({ selectedShotId }),
+          marks: {
+            points: {},
+            shots: {},
+            serveSides: {},
+            suggestions: gap
+              ? [
+                  {
+                    kind: "missing_shot",
+                    key: "missing_shot:1",
+                    pointId: "p-well",
+                    afterShotId: "w-serve",
+                    beforeShotId: "w-return",
+                    hitter: "p2",
+                    videoTime: null,
+                  },
+                ]
+              : [],
+          },
+        } as never),
+      );
+    const wears = (markup: string, attr: string, key = "A") => {
+      const at = markup.indexOf(attr);
+      expect(at, attr).toBeGreaterThan(-1);
+      return new RegExp(`<kbd[^>]*>${key}<`).test(
+        markup.slice(at, markup.indexOf("</button>", at)),
+      );
+    };
+    // Y and N are one row's at a time: the point's own question before the
+    // gap's, whose Add then wears A where A would fill it.
+    const gapKeys = (selected: string | null) => {
+      const markup = html(selected, true);
+      const row = markup.slice(markup.indexOf("data-shot-suggestion="));
+      const own = /data-point-hint/.test(markup);
+      return {
+        own,
+        y: wears(row, "data-suggestion-add", "Y"),
+        a: wears(row, "data-suggestion-add"),
+        n: wears(row, "data-suggestion-dismiss", "N"),
+      };
+    };
+    for (const selected of [null, "w-serve", "w-return"]) {
+      const { own, y, a, n } = gapKeys(selected);
+      expect(y, String(selected)).toBe(!own);
+      expect(n, String(selected)).toBe(!own);
+      expect(a, String(selected)).toBe(own && selected !== "w-return");
+    }
+  });
+
+  test("a point with no shots keeps its Add shot, in a writable session alone", () => {
     const added: [string, string | null][] = [];
     const { BlackShotsWell } = well();
     const tree = BlackShotsWell({
-      point: rally(),
+      point: { ...rally(), shots: [] },
       edit: wellEdit({
         operations: {
           ...OPERATIONS,
@@ -817,7 +862,7 @@ test.describe("the black shots well", () => {
 
     // The tracks: the well's one set (`SHOT_TRACKS`), the word columns
     // fractions with floors so the row reads edge to edge at every rail
-    // width, the number and the two positions fixed.
+    // width, and the floors still fitting the rail's narrowest.
     const { SHOT_TRACKS, SHOT_FLOORS_PX, SHOT_GAPS_PX, SHOT_PADDING_PX } =
       createLoader().load(WELL) as {
         SHOT_TRACKS: string;
@@ -827,28 +872,13 @@ test.describe("the black shots well", () => {
       };
     expect(open).toContain(SHOT_TRACKS);
     const tracks = shotTracks(SHOT_TRACKS, SHOT_FLOORS_PX);
-    expect(tracks).toHaveLength(10);
+    expect(tracks).toHaveLength(7);
     expect(tracks.map((t) => t.min)).toEqual([...SHOT_FLOORS_PX]);
-    // number · hit · landed never give: the numbers being checked.
     expect(tracks[0]).toEqual({ min: 22, fr: 0 });
-    expect(tracks[5]).toEqual({ min: 88, fr: 0 });
-    expect(tracks[6]).toEqual({ min: 88, fr: 0 });
-    // The kind track (`label_shots.tags`) sits between placement and result.
-    expect(tracks[8].min).toBe(44);
-    // The wide tracks are only drawn from 640px: their floors, gaps and
-    // padding fit there. Under it placement and kind leave, and the rest
-    // still fit the rail's narrowest: nothing passes its edge at 520.
+    expect(SHOT_GAPS_PX).toBe((tracks.length - 1) * 8);
     expect(
       tracks.reduce((sum, t) => sum + t.min, 0) +
         SHOT_GAPS_PX +
-        SHOT_PADDING_PX,
-    ).toBeLessThanOrEqual(640);
-    expect(
-      tracks
-        .filter((_, i) => i !== 7 && i !== 8)
-        .reduce((sum, t) => sum + t.min, 0) +
-        SHOT_GAPS_PX -
-        2 * 8 +
         SHOT_PADDING_PX,
     ).toBeLessThanOrEqual(RAIL_MIN_PX);
 
@@ -856,11 +886,9 @@ test.describe("the black shots well", () => {
     // figures.
     expect(SHOT_FLOORS_PX[1]).toBeGreaterThanOrEqual("1:02:03.4".length * 6);
 
-    // Number · time to the tenth · player · stroke · spin · … · placement ·
-    // result. (The positions are read on their own, below.)
-    expect(text(row)).toBe(
-      "3 15:58.9 Lee Forehand Backspin 1.76 23.34 0.77 3.90 Middle — No kind In",
-    );
+    // Number · time to the tenth · player · stroke · spin · direction ·
+    // result, and no coordinates.
+    expect(text(row)).toBe("3 15:58.9 Lee Forehand Backspin Middle In");
     // Edited, with a seed: the pencil closes the row, and is its Reset.
     const result = row.slice(row.indexOf("data-result-menu"));
     const pencil = tag(result, "data-reset-pencil");
@@ -870,11 +898,11 @@ test.describe("the black shots well", () => {
     // A kept stroke has none.
     expect(shotRow(html, "w-lit")).not.toContain("data-pencil");
 
-    // A serve's topspin is a Kick; with no landing it has no placement.
+    // A serve's topspin is a Kick; with no landing the row says to place it.
     const serve = shotRow(html, "w-serve");
     expect(text(serve)).toContain("Vargas Second serve Kick");
     expect(serve.slice(serve.indexOf('data-calculated="placement"'))).toContain(
-      "No placement",
+      "Place landing",
     );
 
     // The faulted first serve is marked as one.
@@ -883,76 +911,43 @@ test.describe("the black shots well", () => {
     expect(serve).not.toContain("data-fault");
   });
 
-  test("a narrow well drops the placement track, and the result takes its place", () => {
-    const html = renderWell();
-    const {
-      SHOT_TRACKS,
-      SHOT_TRACKS_NARROW,
-      SHOT_FLOORS_PX,
-      SHOT_PLACEMENT_MIN_RAIL_PX,
-    } = createLoader().load(WELL) as {
-      SHOT_TRACKS: string;
-      SHOT_TRACKS_NARROW: string;
-      SHOT_FLOORS_PX: readonly number[];
-      SHOT_PLACEMENT_MIN_RAIL_PX: number;
+  test("an end not placed: the row names it in the direction's place, the hit first", () => {
+    const { unplacedEnd } = createLoader().load(WELL) as {
+      unplacedEnd: (shot: LabelShot) => "hit" | "landing" | null;
     };
-    const variant = `@max-[${SHOT_PLACEMENT_MIN_RAIL_PX}px]/shots:`;
+    const base: LabelShot = {
+      ...labelSessionFixture().points[0].shots[1],
+      stroke: "forehand",
+      result: "in",
+      unclear: [],
+      contactX: 1,
+      contactY: 0,
+      landingX: 1,
+      landingY: 20,
+    };
+    const noHit = { contactX: null, contactY: null };
+    const noLanding = { landingX: null, landingY: null };
+    expect(unplacedEnd(base)).toBeNull();
+    expect(unplacedEnd({ ...base, ...noHit })).toBe("hit");
+    expect(unplacedEnd({ ...base, ...noLanding })).toBe("landing");
+    expect(unplacedEnd({ ...base, ...noHit, ...noLanding })).toBe("hit");
+    // The video cannot say: nothing to place.
+    expect(
+      unplacedEnd({
+        ...base,
+        ...noLanding,
+        unclear: ["landing_x", "landing_y"],
+      }),
+    ).toBeNull();
+    // A let and a fault go without a landing.
+    const serve = { ...base, ...noLanding, stroke: "first_serve" as const };
+    expect(unplacedEnd({ ...serve, result: "let" })).toBeNull();
+    expect(unplacedEnd({ ...serve, result: "net" })).toBeNull();
+    expect(unplacedEnd({ ...serve, result: "in" })).toBe("landing");
 
-    // The well's column of rows is the container the rows ask.
-    const column = html.slice(html.indexOf("data-shots-well"));
-    expect(tag(column, "<div")).toContain("@container/shots");
-
-    // Under the breakpoint: the same tracks less placement, written whole.
-    expect(SHOT_TRACKS_NARROW.startsWith(`${variant}grid-cols-[`)).toBe(true);
-    const wide = shotTracks(SHOT_TRACKS, SHOT_FLOORS_PX);
-    const narrowFloors = SHOT_FLOORS_PX.filter((_, i) => i !== 7 && i !== 8);
-    const narrow = shotTracks(SHOT_TRACKS_NARROW, narrowFloors);
-    expect(narrow).toHaveLength(8);
-    expect(narrow).toEqual(wide.filter((_, i) => i !== 7 && i !== 8));
-    const inner = (spec: string) => /grid-cols-\[(.+)\]$/.exec(spec)![1];
-    expect(inner(SHOT_TRACKS_NARROW)).toBe(
-      inner(SHOT_TRACKS)
-        .replace("_minmax(30px,0.8fr)", "")
-        .replace("_minmax(44px,0.6fr)", ""),
-    );
-
-    // Every stroke row carries both; its placement cell leaves.
-    const ids = [...html.matchAll(/data-shot-id="([^"]+)"/g)].map((m) => m[1]);
-    expect(ids.length).toBeGreaterThan(0);
-    for (const id of ids) {
-      const row = shotRow(html, id);
-      expect(tag(row, 'data-row="shot"')).toContain(SHOT_TRACKS_NARROW);
-      expect(tag(row, 'data-calculated="placement"')).toContain(
-        `${variant}hidden`,
-      );
-    }
-    // Add shot spans to the last track either way (`col-[2/-1]`).
-    expect(tag(html, "data-add-shot")).toContain(SHOT_TRACKS_NARROW);
-  });
-
-  test("a coordinate: x and y in slots of their own, so the columns align", () => {
-    const html = renderWell();
-    const lit = shotRow(html, "w-lit");
-
-    const hit = xy(lit, "hit");
-    expect(hit).toContain('aria-label="Hit at"');
-    // Two elements, x then y, each right-aligned in a fixed 32px slot.
-    const numbers = [...hit.matchAll(/<b class="([^"]*)"[^>]*>([^<]*)<\/b>/g)];
-    expect(numbers.map((m) => m[2])).toEqual(["-0.31", "-1.82"]);
-    for (const [, cls] of numbers) {
-      for (const want of ["tabular", "w-8", "text-right"]) {
-        expect(cls.split(" ")).toContain(want);
-      }
-    }
-
-    const landed = xy(lit, "landed");
-    expect(landed).toContain('aria-label="Landed at"');
-    expect(text(landed.slice(landed.indexOf(">") + 1))).toBe("-1.23 19.59");
-
-    // No landing: one em dash under the dot, and an empty second slot.
-    const none = xy(shotRow(html, "w-serve"), "landed");
-    expect(text(none.slice(none.indexOf(">") + 1))).toBe("— Not set");
-    expect(none).toMatch(/<b class="[^"]*w-8[^"]*" aria-hidden="true"><\/b>/);
+    // Read-only, there is nobody to place it: a dash.
+    expect(renderWell()).toContain('data-unplaced="landing"');
+    expect(renderWell({}, false)).not.toContain("data-unplaced");
   });
 
   test("the selected row is lit and carries its editors; no other row does", () => {
@@ -960,14 +955,9 @@ test.describe("the black shots well", () => {
     const lit = shotRow(html, "w-lit");
     const open = tag(lit, 'data-row="shot"');
     expect(open).toContain("data-selected");
-    // Player, Stroke, Spin and Result are menus; Time is an input. The two
-    // positions are never typed: each is a button that hands the court its end.
+    // Player, Stroke, Spin and Result are menus; Time is an input.
     expect(lit.match(/data-select-editor/g)).toHaveLength(4);
     expect(lit.match(/<input/g)).toHaveLength(1);
-    expect(lit).toContain(
-      'aria-label="Shot 4 hit at: -0.31, -1.82 — place on the court"',
-    );
-    expect(lit.match(/data-position-pick="(hit|landed)"/g)).toHaveLength(2);
 
     for (const id of ["w-fault", "w-serve", "w-return"]) {
       const row = shotRow(html, id);
@@ -987,7 +977,6 @@ test.describe("the black shots well", () => {
     expect(frozen).not.toContain("data-select-editor");
     expect(frozen).not.toContain("<input");
     expect(frozen).not.toContain('role="button"');
-    expect(frozen).not.toContain("data-position-pick");
   });
 
   test("quiet selection: the selected row's fields read as text, a box only where reached for", () => {
@@ -1061,8 +1050,7 @@ test.describe("the black shots well", () => {
       expect(inputClasses, label).not.toContain("text-white");
     }
 
-    // Placement is derived, not an editor: it keeps the row's words ink.
-    expect(tag(lit, 'data-calculated="placement"')).toContain("text-white/50");
+    // The direction is derived, not an editor: no editor's ink.
     expect(tag(lit, 'data-calculated="placement"')).not.toContain(
       "text-white/90",
     );
@@ -1178,23 +1166,6 @@ test.describe("the black shots well", () => {
     const row = all.find((el) => el.props["data-shot-id"] === "w-return");
     (row!.props.onClick as () => void)();
     expect(selected).toEqual(["w-return"]);
-
-    // A position cell selects the stroke with the court on its end; it never
-    // writes a position itself.
-    const position = (end: string) =>
-      all.find(
-        (el) =>
-          el.props["data-position-pick"] === end &&
-          String(el.props["aria-label"]).startsWith("Shot 3 "),
-      );
-    const stop = { stopPropagation() {} };
-    (position("landed")!.props.onClick as (e: unknown) => void)(stop);
-    (position("hit")!.props.onClick as (e: unknown) => void)(stop);
-    expect(selected).toEqual([
-      "w-return",
-      "w-return:landing",
-      "w-return:contact",
-    ]);
 
     const commit = (label: string, value: unknown) => {
       const input = all.find(
@@ -1376,8 +1347,15 @@ test.describe("the black shots well", () => {
     expect(tag(edited, 'data-shot-action="reset"')).toContain(
       'aria-keyshortcuts="R"',
     );
-    expect(tag(edited, 'data-shot-action="delete"')).not.toContain(
-      "aria-keyshortcuts",
+    // The keys the console already takes, on the buttons as in Check match.
+    expect(tag(edited, 'data-shot-action="split"')).toContain(
+      'aria-keyshortcuts="X"',
+    );
+    expect(tag(edited, 'data-shot-action="add"')).toContain(
+      'aria-keyshortcuts="A"',
+    );
+    expect(tag(edited, 'data-shot-action="delete"')).toContain(
+      'aria-keyshortcuts="Backspace"',
     );
     // Delete a step quieter than the others, and the one that never gives way.
     expect(tag(edited, 'data-shot-action="delete"')).toContain("text-white/55");
@@ -1390,9 +1368,7 @@ test.describe("the black shots well", () => {
           edited.lastIndexOf("<div", edited.indexOf("data-shot-tray")),
         ),
       ),
-    ).toBe(
-      "Split point here Add shot after Reset shot Delete shot Kind Approach G Lob L Drop shot D Passing P",
-    );
+    ).toBe("Split here X Add shot A Reset shot R Delete delete");
     // No In · Out · Net toggle: the call is the Result cell's menu now.
     expect(edited).not.toContain("data-shot-call");
 
@@ -1579,9 +1555,9 @@ test.describe("the black shots well", () => {
     });
     const buttons = trayButtons(litRow);
     expect(buttons.map((b) => [b.key, b.label, b.ariaLabel])).toEqual([
-      ["split", "Split point here", "Split point at shot 4"],
-      ["add", "Add shot after", "Add shot after shot 4"],
-      ["delete", "Delete shot", "Delete shot 4"],
+      ["split", "Split here", "Split point at shot 4"],
+      ["add", "Add shot", "Add shot after shot 4"],
+      ["delete", "Delete", "Delete shot 4"],
     ]);
     buttons.find((b) => b.key === "add")!.click({ stopPropagation: () => {} });
     // The well's own Add shot, placed after this stroke rather than at the end.
@@ -1622,7 +1598,7 @@ test.describe("the black shots well", () => {
       expect(html).not.toContain("data-add-shot");
     }
   });
-  test("the Forced | Unforced pair: on a missed last stroke alone, after Reset and before Delete, the stored kind pressed", () => {
+  test("the error toggle: on a missed last stroke alone, after Reset and before Delete, saying the stored kind", () => {
     /** The frame's rally, its last stroke (edited, so it can reset) missed. */
     const errorRally = (fields: Partial<LabelPoint> = {}): LabelPoint => {
       const base = rally();
@@ -1669,68 +1645,42 @@ test.describe("the black shots well", () => {
 
     const html = render(errorRally(), { selectedShotId: "w-lit" });
     const row = shotRow(html, "w-lit");
-    expect(count(html, /data-error-kind-pair=""/g)).toBe(1);
-    // Reset shot, the pair, the spacer, then Delete shot.
-    const reset = row.indexOf('data-shot-action="reset"');
-    const pair = row.indexOf("data-error-kind-pair");
-    expect(reset).toBeGreaterThan(-1);
-    expect(pair).toBeGreaterThan(reset);
-    expect(row.indexOf("data-shot-tray-spacer")).toBeGreaterThan(pair);
-    expect(row.indexOf('data-shot-action="delete"')).toBeGreaterThan(
-      row.indexOf("data-shot-tray-spacer"),
-    );
-    expect(
-      text(
-        row.slice(
-          row.lastIndexOf("<", pair),
-          row.lastIndexOf("<", row.indexOf("data-shot-tray-spacer")),
-        ),
-      ),
-    ).toBe("Forced Unforced E");
+    expect(count(html, /data-error-kind=/g)).toBe(1);
+    // Reset shot, the toggle, the spacer, then Delete shot.
+    const toggle = row.indexOf("data-error-kind=");
+    expect(row.indexOf('data-shot-action="reset"')).toBeGreaterThan(-1);
+    expect(toggle).toBeGreaterThan(row.indexOf('data-shot-action="reset"'));
+    expect(row.indexOf("data-shot-tray-spacer")).toBeGreaterThan(toggle);
     expect(
       text(row.slice(row.lastIndexOf("<div", row.indexOf("data-shot-tray")))),
-    ).toBe(
-      "Split point here Add shot after Reset shot Forced Unforced E Delete shot Kind Approach G Lob L Drop shot D Passing P",
-    );
-    // Two real buttons, neither pressed while unmarked, both naming E.
-    for (const [kind, label] of [
-      ["forced", "Forced error"],
-      ["unforced", "Unforced error"],
-    ]) {
-      const button = tag(row, `data-error-kind="${kind}"`);
-      expect(button).toMatch(/^<button type="button"/);
-      expect(button).toContain(`aria-label="${label}"`);
-      expect(button).toContain('aria-pressed="false"');
-      expect(button).toContain('aria-keyshortcuts="E"');
-      expect(button).toContain("whitespace-nowrap");
-      expect(button).toContain("shrink-0");
-    }
-    // The key hint: the flag menu's dark chip, no new colour.
+    ).toBe("Split here X Add shot A Reset shot R Error type E Delete delete");
+    const button = tag(row, 'data-error-kind=""');
+    expect(button).toMatch(/^<button type="button"/);
+    expect(button).toContain('aria-label="Shot 4: mark the error forced"');
+    expect(button).toContain('aria-keyshortcuts="E"');
+    // The key hint: the same keycap Check match draws.
     expect(row).toMatch(/<kbd[^>]*bg-white\/\[0\.08\][^>]*>E<\/kbd>/);
 
-    // The stored kind is the pressed one.
-    for (const kind of ["forced", "unforced"] as const) {
+    // Marked, it says the stored kind.
+    for (const [kind, word] of [
+      ["forced", "Forced"],
+      ["unforced", "Unforced"],
+    ] as const) {
       const marked = shotRow(
         render(errorRally({ errorKind: kind }), { selectedShotId: "w-lit" }),
         "w-lit",
       );
-      const other = kind === "forced" ? "unforced" : "forced";
+      expect(text(marked)).toContain(`Reset shot R ${word} E Delete`);
       expect(tag(marked, `data-error-kind="${kind}"`)).toContain(
-        'aria-pressed="true"',
-      );
-      expect(tag(marked, `data-error-kind="${kind}"`)).toContain(
-        "bg-white/[0.16]",
-      );
-      expect(tag(marked, `data-error-kind="${other}"`)).toContain(
-        'aria-pressed="false"',
+        `aria-label="Shot 4: ${kind} error. Switch it"`,
       );
     }
 
-    // Any other stroke of the same point: the tray, no pair.
+    // Any other stroke of the same point: the tray, no toggle.
     const earlier = render(errorRally(), { selectedShotId: "w-return" });
     expect(earlier).toContain("data-shot-tray");
     expect(earlier).not.toContain("data-error-kind");
-    // The same stroke on a point it won (a winner): no pair, even with a
+    // The same stroke on a point it won (a winner): no toggle, even with a
     // kind still stored from before.
     const won = rally();
     for (const point of [won, { ...won, errorKind: "forced" as const }]) {
@@ -1738,7 +1688,7 @@ test.describe("the black shots well", () => {
       expect(html).toContain("data-shot-tray");
       expect(html).not.toContain("data-error-kind");
     }
-    // Read-only, or nothing to write the point with: no pair.
+    // Read-only, or nothing to write the point with: no toggle.
     expect(
       render(errorRally(), { selectedShotId: "w-lit" }, false),
     ).not.toContain("data-error-kind");
@@ -1750,51 +1700,117 @@ test.describe("the black shots well", () => {
     ).not.toContain("data-error-kind");
   });
 
-  test("Forced or Unforced writes the point's error_kind; the pressed one writes nothing", () => {
-    const patched: [string, unknown][] = [];
+  test("the error toggle moves the kind on: forced, unforced, forced", () => {
     const { BlackShotRow } = createLoader().load(WELL) as {
       BlackShotRow: (props: Record<string, unknown>) => React.ReactElement;
     };
+    for (const [stored, next] of [
+      [null, "forced"],
+      ["forced", "unforced"],
+      ["unforced", "forced"],
+    ] as const) {
+      const patched: [string, unknown][] = [];
+      const base = rally();
+      const point = {
+        ...base,
+        winner: "p1" as const,
+        ending: "error" as const,
+        endedBy: "p2" as const,
+        errorKind: stored,
+        shots: base.shots.map((s) =>
+          s.id === "w-lit" ? { ...s, result: "out" as const } : s,
+        ),
+      };
+      const row = BlackShotRow({
+        shot: point.shots.find((s) => s.id === "w-lit"),
+        number: 4,
+        point,
+        pointNumber: 7,
+        edit: wellEdit({
+          selectedShotId: "w-lit",
+          onPatchPoint: (id: string, patch: unknown) =>
+            patched.push([id, patch]),
+        }),
+      });
+      const buttons = elements(row).filter(
+        (element) =>
+          typeof element.type === "function" &&
+          "data-error-kind" in element.props,
+      );
+      expect(buttons).toHaveLength(1);
+      let stopped = 0;
+      (
+        buttons[0].props.onClick as (e: { stopPropagation: () => void }) => void
+      )({ stopPropagation: () => (stopped += 1) });
+      expect(patched).toEqual([["p-well", { error_kind: next }]]);
+      // The click never reaches the row under it.
+      expect(stopped).toBe(1);
+    }
+  });
+
+  test("while the rail asks forced or unforced: no tray, the question, and the shots before the last two step back", () => {
+    const base = rally();
+    const live = base.shots.filter((s) => s.status !== "deleted");
+    const first = live[0];
+    // Three earlier strokes ahead of the miss and the one before it.
     const point = {
-      ...rally(),
+      ...base,
       winner: "p1" as const,
       ending: "error" as const,
       endedBy: "p2" as const,
-      errorKind: "forced" as const,
-    };
-    point.shots = point.shots.map((s) =>
-      s.id === "w-lit" ? { ...s, result: "out" as const } : s,
-    );
-    const row = BlackShotRow({
-      shot: point.shots.find((s) => s.id === "w-lit"),
-      number: 4,
-      point,
-      pointNumber: 7,
-      edit: wellEdit({
-        selectedShotId: "w-lit",
-        onPatchPoint: (id: string, patch: unknown) => patched.push([id, patch]),
-      }),
-    });
-    const buttons = elements(row).filter(
-      (element) =>
-        typeof element.type === "function" &&
-        "data-error-kind" in element.props,
-    );
-    expect(buttons.map((b) => b.props["data-error-kind"])).toEqual([
-      "forced",
-      "unforced",
-    ]);
-    let stopped = 0;
-    const click = (kind: string) =>
-      (
-        buttons.find((b) => b.props["data-error-kind"] === kind)!.props
-          .onClick as (e: { stopPropagation: () => void }) => void
-      )({ stopPropagation: () => (stopped += 1) });
-    click("unforced");
-    click("forced");
-    expect(patched).toEqual([["p-well", { error_kind: "unforced" }]]);
-    // Neither click reaches the row under it.
-    expect(stopped).toBe(2);
+      shots: [
+        first,
+        ...["x-1", "x-2", "x-3"].map((id, i) => ({
+          ...first,
+          id,
+          shotIndex: i + 1,
+          stroke: "forehand" as const,
+          hitter: i % 2 === 0 ? ("p2" as const) : ("p1" as const),
+          videoTime: (first.videoTime ?? 0) + (i + 1) / 10,
+        })),
+        {
+          ...live.at(-1)!,
+          id: "x-miss",
+          shotIndex: 9,
+          result: "out" as const,
+        },
+      ],
+    } as LabelPoint;
+    const draw = (errorAskedShotId: string | null, errorWalking = true) =>
+      renderToStaticMarkup(
+        React.createElement(well().BlackShotsWell, {
+          point,
+          edit: wellEdit({
+            selectedShotId: "x-miss",
+            errorAskedShotId,
+            errorWalking: errorWalking && errorAskedShotId !== null,
+          }),
+          inline: errorAskedShotId
+            ? {
+                afterShotId: "x-miss",
+                node: React.createElement("i", { "data-asked": "" }),
+              }
+            : null,
+        }),
+      );
+    const asked = draw("x-miss");
+    expect(asked).toContain('data-asked=""');
+    expect(asked).not.toContain("data-shot-tray");
+    expect(asked).not.toContain("data-review-inline-wash");
+    expect(count(asked, /data-shot-id="/g)).toBe(5);
+    // Every shot but the miss and the one before it.
+    expect(count(asked, /data-earlier=""/g)).toBe(3);
+    for (const id of ["x-3", "x-miss"]) {
+      expect(tag(asked, `data-shot-id="${id}"`)).not.toContain("data-earlier");
+    }
+    // Come back to by hand: still asked, nothing dimmed.
+    const byHand = draw("x-miss", false);
+    expect(byHand).toContain('data-asked=""');
+    expect(byHand).not.toContain("data-earlier");
+    const plain = draw(null);
+    expect(plain).toContain("data-shot-tray");
+    expect(plain).not.toContain("data-earlier");
+    expect(count(plain, /data-shot-id="/g)).toBe(5);
   });
 
   test("a stroke the labeller added and then deleted leaves no row", () => {
@@ -2416,7 +2432,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
     // Selected, the trigger takes quiet selection's white/90, as any value.
     const selected = render("let", true);
     const letTrigger = tag(selected, 'aria-label="Shot 1 result"');
-    expect(selected).not.toContain("rail-amber");
+    expect(shotRow(selected, "w-fault")).not.toContain("rail-amber");
     expect(letTrigger).toContain("text-white/90");
     expect(letTrigger).toContain("border-transparent");
     expect(tag(selected, 'aria-label="Shot 1 result"')).toBe(
@@ -2497,7 +2513,7 @@ test.describe("the inline review note in the well", () => {
         point: rally(),
         edit: wellEdit({ selectedShotId }),
         playingShotId: null,
-        inline: { afterShotId, node: note },
+        inline: { afterShotId, node: note, note: true },
       }),
     );
   };
@@ -2550,31 +2566,20 @@ test.describe("a landing filled from the next air stroke", () => {
     );
   };
 
-  test("draws the contact with the glyph, and a placement", () => {
-    const html = rowHtml({}, {});
-    expect(html).toContain("data-landing-filled");
-    expect(html).toContain('aria-label="Filled from shot 5"');
-    expect(html).toContain("-1.00");
-    expect(html).toContain(">Middle<");
-  });
-
-  test("a stored landing or a bounce next: no glyph", () => {
-    expect(rowHtml({ landingX: 1, landingY: 7 }, {})).not.toContain(
-      "data-landing-filled",
-    );
-    expect(rowHtml({}, { stroke: "forehand" })).not.toContain(
-      "data-landing-filled",
-    );
-    expect(rowHtml({}, null)).not.toContain("data-landing-filled");
+  test("the direction is read from it; without one the landing is still to place", () => {
+    expect(rowHtml({}, {})).toContain(">Middle<");
+    expect(rowHtml({}, {})).not.toContain("data-unplaced");
+    expect(rowHtml({}, { stroke: "forehand" })).toContain("Place landing");
+    expect(rowHtml({}, null)).toContain("Place landing");
   });
 
   test("the row after it in the rail names the stroke it reads", () => {
     const { BlackShotRow } = createLoader().load(WELL) as {
-      BlackShotRow: React.ComponentType<Record<string, unknown>>;
+      BlackShotRow: (props: Record<string, unknown>) => React.ReactElement;
     };
     const base = labelSessionFixture().points[0].shots[1];
-    const html = renderToStaticMarkup(
-      React.createElement(BlackShotRow, {
+    const all = elements(
+      BlackShotRow({
         shot: {
           ...base,
           hitter: "p2",
@@ -2598,7 +2603,10 @@ test.describe("a landing filled from the next air stroke", () => {
         edit: wellEdit({}),
       }),
     );
-    expect(html).toContain('aria-label="Filled from shot 9"');
+    const said = all.flatMap((el) =>
+      Array.isArray(el.props.detail) ? (el.props.detail as string[]) : [],
+    );
+    expect(said.join()).toContain("No bounce: shot 9 met the ball");
   });
 
   test("the Result menu says a landing met in the air calls nothing", () => {

@@ -9,22 +9,12 @@ import {
   projectServeDot,
   projectReturnDot,
   zoneCellX,
-  zoneOpacity,
-  ZONE_OPACITY_MIN,
-  ZONE_OPACITY_MAX,
+  zoneShade,
   trianglePointsFor,
   starPoints,
-  RETURN_HEAT_DOT_RADIUS,
-  SERVE_HEAT_DOT_RADIUS,
-  heatDotRadiusFor,
-  heatRampChannelTable,
-  HEAT_RAMP_R_TABLE,
-  HEAT_RAMP_G_TABLE,
-  HEAT_RAMP_B_TABLE,
-  HEAT_ALPHA_TABLE,
-  HEAT_WASH_ALPHA,
-  heatFilterRegionFor,
-  heatFloorTintRgba,
+  returnCardBounds,
+  returnCardViewBox,
+  SERVE_COURT_THROUGH_NET,
   projectServeMetricDot,
   netGutterFor,
   depthToViewBoxY,
@@ -208,45 +198,60 @@ test.describe("return frame — placement", () => {
   });
 });
 
-/**
- * Zone cell opacity (visual-fix round 2, Defect B): cells shade relative to
- * the busiest zone actually drawn (`maxPct`), not a fixed 0–100 scale.
- */
-test("zoneOpacity: pct=0 reads at the minimum shade", () => {
-  expect(zoneOpacity(0, 40)).toBe(ZONE_OPACITY_MIN);
+test.describe("zoneShade", () => {
+  test("lightest at none, darkest at the busiest zone, darker for more", () => {
+    const steps = [0, 5, 10, 20, 30, 40].map((n) => zoneShade(n, 40));
+    expect(steps[0]).toBeCloseTo(0.08, 6);
+    expect(steps.at(-1)).toBeCloseTo(0.58, 6);
+    for (let i = 1; i < steps.length; i++)
+      expect(steps[i]).toBeGreaterThan(steps[i - 1]);
+  });
+
+  test("a court with nothing in it is the lightest shade, never NaN", () => {
+    for (const [n, max] of [
+      [0, 0],
+      [5, 0],
+      [0, -5],
+      [NaN, NaN],
+    ])
+      expect(zoneShade(n, max)).toBeCloseTo(0.08, 6);
+  });
 });
 
-test("zoneOpacity: pct=maxPct reads at the maximum shade", () => {
-  expect(zoneOpacity(40, 40)).toBe(ZONE_OPACITY_MAX);
-});
+test.describe("the wall card's window", () => {
+  test("every court's baseline and net sit level, at one size", () => {
+    // Fractions of the card's height, from its top.
+    const serve = SERVE_COURT_THROUGH_NET;
+    const onServe = (y: number) => (y - serve.viewBox.minY) / serve.viewBox.h;
+    const land = returnCardViewBox("placement");
+    const strike = returnCardViewBox("contact");
+    const onReturn = (depthX: number, box: typeof land) =>
+      (depthToViewBoxY(depthX) - box.minY) / box.h;
+    const serveDepth = onServe(serve.netOuterY) - onServe(serve.baselineOuterY);
+    for (const box of [land, strike]) {
+      const depth =
+        onReturn(RETURN_COURT.nearBaselineX, box) -
+        onReturn(RETURN_COURT.netX, box);
+      expect(Math.abs(depth - serveDepth)).toBeLessThan(0.01);
+    }
+    // A landing court is turned over, so its net is at the card's foot too.
+    expect(
+      Math.abs(
+        1 - onReturn(RETURN_COURT.netX, land) - onServe(serve.netOuterY),
+      ),
+    ).toBeLessThan(0.02);
+    for (const box of [land, strike, serve.viewBox])
+      expect(box.w / box.h).toBeCloseTo(388 / 270, 3);
+  });
 
-test("zoneOpacity is monotonically increasing in pct", () => {
-  const steps = [0, 5, 10, 20, 30, 40].map((pct) => zoneOpacity(pct, 40));
-  for (let i = 1; i < steps.length; i++) {
-    expect(steps[i]).toBeGreaterThan(steps[i - 1]);
-  }
-});
-
-test("zoneOpacity: maxPct=0 reads at the minimum shade (no divide-by-zero)", () => {
-  expect(zoneOpacity(0, 0)).toBe(ZONE_OPACITY_MIN);
-  expect(zoneOpacity(5, 0)).toBe(ZONE_OPACITY_MIN);
-});
-
-/**
- * Fix round 1, F1: `serve-zones.ts`'s `computeZoneStats` divides `pct` by
- * `dots.length`, which is 0 (every `pct` becomes `NaN`) whenever every serve
- * reaching the zones chart is out/net — reachable since Task 2 made `count`
- * include out/net serves while `serveDots` (the zones population) can still
- * be empty. `maxPct <= 0` doesn't catch `NaN` (`NaN <= 0` is `false`), so a
- * `NaN` used to slip through into `fillOpacity`.
- */
-test("zoneOpacity: a NaN maxPct (every zone's pct is NaN, e.g. computeZoneStats over zero dots) reads at the minimum shade, not NaN", () => {
-  expect(zoneOpacity(NaN, NaN)).toBe(ZONE_OPACITY_MIN);
-  expect(Number.isNaN(zoneOpacity(NaN, NaN))).toBe(false);
-});
-
-test("zoneOpacity: a negative maxPct also reads at the minimum shade", () => {
-  expect(zoneOpacity(0, -5)).toBe(ZONE_OPACITY_MIN);
+  test("its bounds are the window itself, in the dots' own units", () => {
+    for (const kind of ["placement", "contact"] as const) {
+      const box = returnCardViewBox(kind);
+      const bounds = returnCardBounds(kind);
+      expect(depthToViewBoxY(bounds.xMin)).toBeCloseTo(box.minY, 6);
+      expect(depthToViewBoxY(bounds.xMax)).toBeCloseTo(box.minY + box.h, 6);
+    }
+  });
 });
 
 /**
@@ -441,141 +446,6 @@ function parseTrianglePointsLoose(
       return { x, y };
     });
 }
-
-/**
- * Density heatmap (blur+colourize) — replaces the old P2i/P2j cell grid.
- * `heatDotRadiusFor`/`heatRampChannelTable`/`heatFilterRegionFor`/
- * `heatFloorTintRgba` are the pure, testable numbers `court-art.tsx`'s
- * blur→colourize→ramp filter and the letterbox-strip composite fix both
- * read straight off.
- */
-test.describe("heatDotRadiusFor", () => {
-  test("RETURN_HEAT_DOT_RADIUS is 0.55 real metres on the return frame's own depth scale", () => {
-    expect(RETURN_HEAT_DOT_RADIUS).toBeCloseTo(0.55 * UNITS_PER_METER, 6);
-  });
-
-  test("serve and return radii read as the SAME apparent screen size", () => {
-    // Independent re-derivation of the equivalence court-geometry.ts's own
-    // doc comment claims: a dot's on-screen radius is (radius) × (that
-    // frame's own group-transform scale) ÷ (that frame's own viewBox
-    // width) — for the SAME box width, so cancelling the (unknown) box
-    // width leaves this ratio, which must be equal for both frames.
-    const serveScreenRatio =
-      (SERVE_HEAT_DOT_RADIUS * 0.85) / SERVE_COURT.viewBox.w;
-    const returnScreenRatio =
-      (RETURN_HEAT_DOT_RADIUS * 1.02) / RETURN_COURT.viewBox.w;
-    expect(serveScreenRatio).toBeCloseTo(returnScreenRatio, 6);
-  });
-
-  test("heatDotRadiusFor resolves serve vs. every return-frame cut", () => {
-    expect(heatDotRadiusFor("serve")).toBe(SERVE_HEAT_DOT_RADIUS);
-    for (const cut of [
-      "returnPlacement",
-      "returnContact",
-      "rallyPosition",
-    ] as const) {
-      expect(heatDotRadiusFor(cut)).toBe(RETURN_HEAT_DOT_RADIUS);
-    }
-  });
-});
-
-/**
- * `heatRampChannelTable` — each `feFuncR`/`feFuncG`/`feFuncB` `tableValues`
- * string, round-tripped back against the ramp hex colours
- * (`--viz-heatmap-0..3`) it's derived from.
- */
-test.describe("heatRampChannelTable", () => {
-  const RAMP_HEX = ["#F2F2F2", "#B8D4F9", "#6AABFF", "#3B82F6"];
-
-  test("each channel's table has one 0..1 value per ramp colour", () => {
-    for (const channel of ["r", "g", "b"] as const) {
-      const values = heatRampChannelTable(channel).split(" ").map(Number);
-      expect(values).toHaveLength(RAMP_HEX.length);
-      for (const v of values) {
-        expect(v).toBeGreaterThanOrEqual(0);
-        expect(v).toBeLessThanOrEqual(1);
-      }
-    }
-  });
-
-  test("round-trips back to the ramp's own hex bytes (±1 of 255, for toFixed(3) rounding)", () => {
-    const offsets = { r: 1, g: 3, b: 5 } as const;
-    for (const channel of ["r", "g", "b"] as const) {
-      const values = heatRampChannelTable(channel).split(" ").map(Number);
-      RAMP_HEX.forEach((hex, i) => {
-        const start = offsets[channel];
-        const byte = parseInt(hex.slice(start, start + 2), 16);
-        expect(Math.round(values[i] * 255)).toBeCloseTo(byte, 0);
-      });
-    }
-  });
-
-  test("matches the exported HEAT_RAMP_*_TABLE constants exactly", () => {
-    expect(heatRampChannelTable("r")).toBe(HEAT_RAMP_R_TABLE);
-    expect(heatRampChannelTable("g")).toBe(HEAT_RAMP_G_TABLE);
-    expect(heatRampChannelTable("b")).toBe(HEAT_RAMP_B_TABLE);
-  });
-});
-
-/**
- * `HEAT_ALPHA_TABLE` — the "more sensitive" feedback: a steep 0-to-ceiling
- * climb so a single dot's blob already reads, not a flat minimum. Starts at
- * 0 (NOT a floor — see `heatFloorTintRgba`'s own doc comment for why the
- * floor moved out of the filter entirely, onto a separate wash element).
- */
-test("HEAT_ALPHA_TABLE starts at 0 and climbs monotonically to the P2i ceiling", () => {
-  const values = HEAT_ALPHA_TABLE.split(" ").map(Number);
-  expect(values[0]).toBe(0);
-  expect(values[values.length - 1]).toBeCloseTo(0.82, 10);
-  for (let i = 1; i < values.length; i++) {
-    expect(values[i]).toBeGreaterThan(values[i - 1]);
-  }
-});
-
-/**
- * `heatFilterRegionFor` — `heatBoundsFor(cut)` padded by
- * `HEAT_FILTER_MARGIN_RATIO` blob radii on every side, so the blur's own
- * kernel settles before the filter region's edge.
- */
-test.describe("heatFilterRegionFor", () => {
-  test("pads SERVE_HEAT_BOUNDS by 2x the serve radius on every side", () => {
-    const region = heatFilterRegionFor("serve");
-    const margin = SERVE_HEAT_DOT_RADIUS * 2;
-    expect(region.x).toBeCloseTo(SERVE_HEAT_BOUNDS.xMin - margin, 6);
-    expect(region.y).toBeCloseTo(SERVE_HEAT_BOUNDS.yMin - margin, 6);
-    expect(region.width).toBeCloseTo(
-      SERVE_HEAT_BOUNDS.xMax - SERVE_HEAT_BOUNDS.xMin + margin * 2,
-      6,
-    );
-    expect(region.height).toBeCloseTo(
-      SERVE_HEAT_BOUNDS.yMax - SERVE_HEAT_BOUNDS.yMin + margin * 2,
-      6,
-    );
-  });
-
-  test("every return-frame cut shares the same padded region", () => {
-    const placement = heatFilterRegionFor("returnPlacement");
-    const contact = heatFilterRegionFor("returnContact");
-    const rally = heatFilterRegionFor("rallyPosition");
-    expect(placement).toEqual(contact);
-    expect(placement).toEqual(rally);
-    const margin = RETURN_HEAT_DOT_RADIUS * 2;
-    expect(placement.x).toBeCloseTo(RETURN_HEAT_BOUNDS.xMin - margin, 6);
-    expect(placement.y).toBeCloseTo(RETURN_HEAT_BOUNDS.yMin - margin, 6);
-  });
-});
-
-/**
- * `heatFloorTintRgba` — the "tint is not consistent on the view" fix (I3):
- * the floor tint moved OUT of the SVG filter (whose `HEAT_ALPHA_TABLE` now
- * starts at 0) and onto one uniform wash div covering the whole art box, so
- * there's a single colour to be consistent instead of two that could drift.
- * This is that colour, derived from the SAME ramp constant the filter's own
- * colour tables use rather than a second hand-picked literal.
- */
-test("heatFloorTintRgba derives from HEAT_RAMP_HEX[0] and HEAT_WASH_ALPHA", () => {
-  expect(heatFloorTintRgba()).toBe(`rgba(242, 242, 242, ${HEAT_WASH_ALPHA})`);
-});
 
 /**
  * P2j — `RETURN_HEAT_BOUNDS` is now the return frame's WHOLE visible view

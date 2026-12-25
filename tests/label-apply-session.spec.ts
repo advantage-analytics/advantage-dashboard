@@ -15,7 +15,7 @@ import {
   type ApplyContext,
   type LabelApplyBackup,
 } from "@/lib/services/labels/apply-session";
-import { buildAppliedRows, expectedStats } from "@/lib/services/labels/apply";
+import { expectedStats } from "@/lib/services/labels/apply";
 import { writeLabelSessionComplete } from "@/lib/services/labels/session-status-session";
 import type { AdminClient } from "@/lib/supabase/admin";
 import type { LabelPoint } from "@/lib/services/labels/session";
@@ -180,6 +180,36 @@ test("planApply: errorsJudged is T12's gate, and the error's result_type carries
   ).toBe("Forehand Unforced Error");
   expect(unmarked.stats.p1.forcedErrors).toBe(0);
   expect(unmarked.stats.p1.unforcedErrors).toBe(1);
+});
+
+test("planApply: a video that starts in set 2 publishes as set 2, when the score has set 1", () => {
+  const context = sessionContext("forced");
+  const start = {
+    sets: [1, 0] as [number, number],
+    games: [0, 0] as [number, number],
+    points: [0, 0] as [number, number],
+    server: "p1" as const,
+  };
+  const publish = (score: { player1: number[]; player2: number[] }) => {
+    const plan = planApply({
+      ...context,
+      session: { ...context.session, startScore: start, matchScore: score },
+    });
+    return {
+      sets: [...new Set(plan.built.points.map((p) => p.set_number))],
+      mismatch: plan.mismatch?.setNumber ?? null,
+    };
+  };
+  // Held to the record's second set, not its first.
+  expect(publish({ player1: [6, 6], player2: [4, 3] })).toEqual({
+    sets: [2],
+    mismatch: 2,
+  });
+  // The record holds the video's own set alone: the number stays.
+  expect(publish({ player1: [6], player2: [3] })).toEqual({
+    sets: [1],
+    mismatch: 1,
+  });
 });
 
 interface Recorded {
@@ -595,7 +625,7 @@ function partlyMarkedContext(kind: LabelPoint["errorKind"]): ApplyContext {
 const at = (calls: Recorded[], table: string, op = "rpc") =>
   calls.findIndex((c) => c.table === table && c.op === op);
 
-test("planApply: a partly marked session plans only Unforced strings, and the overview keeps the labeller's forced count", () => {
+test("planApply: a partly marked session plans only Unforced strings, and the mark stays beside its row", () => {
   const context = partlyMarkedContext("forced");
   const plan = planApply(context);
   expect(plan.errorsJudged).toBe(false);
@@ -609,18 +639,8 @@ test("planApply: a partly marked session plans only Unforced strings, and the ov
   // What the publish will count, as the script's preview prints it.
   expect(plan.stats.p1.forcedErrors).toBe(0);
   expect(plan.stats.p1.unforcedErrors).toBe(2);
-  // The mark stays beside the row, and the overview's reading counts it.
+  // The labeller's mark is kept on the row.
   expect(errors.find((p) => p.pointIndex === 0)?.errorKind).toBe("forced");
-  const overview = expectedStats(
-    buildAppliedRows({
-      points: context.session.points,
-      adScoring: context.session.adScoring,
-      bestOf: 3,
-    }).points,
-    { labellerMarks: true },
-  );
-  expect(overview.p1.forcedErrors).toBe(1);
-  expect(overview.p1.unforcedErrors).toBe(1);
 });
 
 test("a partly marked publish writes only Unforced strings and clears a stale marker before the stats run", async () => {

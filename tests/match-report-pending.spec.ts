@@ -109,7 +109,7 @@ test("statistics: the cards' eyebrows and the head-to-head groups are drawn", ()
 
 test("shots: the wall is four court-first cards, each with its split bar", () => {
   const wall = render("shots");
-  expect(wall.match(/aspect-ratio:334 \/ 216/g)?.length).toBe(4);
+  expect(wall.match(/aspect-ratio:388 \/ 270/g)?.length).toBe(4);
   expect(wall.match(/h-1\.5 rounded-\[3px\]/g)?.length).toBe(4);
 });
 

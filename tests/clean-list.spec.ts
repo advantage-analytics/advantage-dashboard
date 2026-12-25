@@ -631,7 +631,7 @@ test.describe("the point menu while cleaning", () => {
     }
     // The two game rows the pair stands for are not drawn a second time.
     expect(menu).toContain(".filter((m) => m.combines === undefined)");
-    expect(game).toMatch(/<PairRow[^>]*label="Combine with game"/);
+    expect(game).toMatch(/<MenuPairRow[^>]*label="Combine with game"/);
     // Its two ways are found by direction, never by a label's words.
     expect(menu).not.toMatch(/added\("Add a point/);
     expect(menu).not.toContain("m.label === COMBINE_GAME");

@@ -546,7 +546,6 @@ type ConsoleProps = {
   session: LabelSession;
   video: null;
   marks?: LabelMarks | null;
-  initialLayoutMode?: "black";
   initialExpandedPointId?: string | null;
   operations?: Record<string, unknown>;
   onSaveShot?: () => Promise<unknown>;
@@ -614,7 +613,6 @@ function black(
     session,
     video: null,
     marks,
-    initialLayoutMode: "black",
     initialExpandedPointId: null,
     operations: operations ?? undefined,
     ...SAVES,
@@ -628,53 +626,19 @@ function header(html: string): string {
   return html.slice(at, html.indexOf("data-label-rail-scroller"));
 }
 
-/** The flag list's chevron, which carries the score's dot when it doesn't add up. */
-const CHEVRON = (html: string) => tag(header(html), 'data-label-flag-list=""');
+/** The amber count, marked while a set's score doesn't add up. */
+const COUNT = (html: string) =>
+  tag(header(html), 'data-label-rail-to-check=""');
 
-test.describe("a score that doesn't add up, in the flag list", () => {
-  /**
-   * The fixture: game 1 of set 1 at 15–15 (two counted points, one each),
-   * a second game with no counted point, and a match record of 6–3 4–6.
-   * Neither game is settled, so the rows make 0–0 in set 1; the record says
-   * 6–3 — and the list says which games fall short.
-   */
-  const SENTENCE =
-    "Set 1: labelled 0–0, entered 6–3 · game 1 unfinished (15–15) · game 2 unfinished (0–0)";
-  const mismatch = {
-    setNumber: 1,
-    labelled: "0–0",
-    entered: "6–3",
-    firstPointId: "p-0001",
-    reasons: [
-      {
-        kind: "unfinished",
-        setNumber: 1,
-        gameNumber: 1,
-        gameInSet: 1,
-        score: "15–15",
-      },
-      {
-        kind: "unfinished",
-        setNumber: 1,
-        gameNumber: 2,
-        gameInSet: 2,
-        score: "0–0",
-      },
-    ],
-  };
-
-  test("no pill of its own: a dot on the list's chevron, named for a reader — and a render writes nothing", () => {
+test.describe("a score that doesn't add up, in the amber count", () => {
+  test("no pill and no list of its own: one more on the count — and a render writes nothing", () => {
     const { called, operations } = countingOperations();
     const html = black(labelSessionFixture(), EMPTY_MARKS, operations);
     expect(called).toEqual([]);
     expect(html).not.toContain("data-label-score-chip");
-    const chevron = CHEVRON(html);
-    expect(chevron).toContain("data-score-mismatch");
-    expect(chevron).toContain(
-      'aria-label="Every open flag, and the score that doesn’t add up"',
-    );
-    expect(chevron).toContain('aria-haspopup="menu"');
-    expect(chevron).toContain('aria-expanded="false"');
+    expect(COUNT(html)).toContain("data-score-mismatch");
+    expect(COUNT(html)).toContain('aria-label="1 point to fix"');
+    expect(COUNT(html)).not.toContain("aria-haspopup");
   });
 
   test("gone once the labeller has said the video ends early", () => {
@@ -688,9 +652,7 @@ test.describe("a score that doesn't add up, in the flag list", () => {
     // A stored reading that matches the rows does not hide a record that
     // does not: the record is the source of truth.
     const stored = { ...labelSessionFixture(), finalScore: [[1, 0]] };
-    expect(CHEVRON(black(stored, EMPTY_MARKS))).toContain(
-      "data-score-mismatch",
-    );
+    expect(COUNT(black(stored, EMPTY_MARKS))).toContain("data-score-mismatch");
     // Without a record, the stored reading is held against the rows.
     const agreed = {
       ...labelSessionFixture(),
@@ -719,112 +681,27 @@ test.describe("a score that doesn't add up, in the flag list", () => {
       matchScore: null,
       finalScore: [[4, 0]],
     };
-    expect(CHEVRON(black(differs, EMPTY_MARKS))).toContain(
-      "data-score-mismatch",
-    );
+    expect(COUNT(black(differs, EMPTY_MARKS))).toContain("data-score-mismatch");
   });
 
-  test("the menu: Go to game first, no answer rewrites the score, Use the match score again only with a score stored", () => {
-    const { ScoreChipMenu } = createLoader().load(RAIL) as {
-      ScoreChipMenu: (props: Record<string, unknown>) => React.ReactNode;
-    };
-    const one = { ...mismatch, reasons: [mismatch.reasons[0]] };
-    const calls: string[] = [];
-    const props = {
-      mismatch: one,
-      close: () => calls.push("close"),
-      onGoToGame: (key: string) => calls.push(`go ${key}`),
-      onVideoEndsEarly: () => calls.push("early"),
-      onFindGap: () => calls.push("gap"),
-    };
-    const rows = (tree: React.ReactNode) =>
-      elements(tree)
-        .filter((e) => typeof e.props.label === "string")
-        .map((e) => [e.props.label, e.props.description]);
-
-    const without = ScoreChipMenu(props);
-    expect(rows(without)).toEqual([
-      ["Go to game 1", "game 1 unfinished (15–15)"],
-      [
-        "Video ends early",
-        "The points stop before the match did; the score stands.",
-      ],
-      [
-        "Find the gap",
-        "Goes to the first point of set 1. The entered score is a set total, so the gap can’t be placed at a game.",
-      ],
-    ]);
-    // Each row closes the menu, then asks. Nothing is written by a render.
-    const go = elements(without).find((e) => e.props.label === "Go to game 1");
-    (go?.props.onSelect as () => void)();
-    expect(calls).toEqual(["close", "go 1·1"]);
-
-    const withStored = ScoreChipMenu({
-      ...props,
-      onClearEnteredScore: () => calls.push("clear"),
-    });
-    expect(rows(withStored).map(([label]) => label)).toEqual([
-      "Go to game 1",
-      "Video ends early",
-      "Find the gap",
-      "Use the match score again",
-    ]);
-    // No game named: no Go to row.
-    const noGame = ScoreChipMenu({
-      ...props,
-      mismatch: { ...one, reasons: [] },
-    });
-    expect(rows(noGame)[0][0]).toBe("Video ends early");
-  });
-
-  test("the band or slot carrying the game's key is where Go to game scrolls", () => {
-    // The rail's scroll reads `data-game-key`; the band carries it.
+  test("the band carries its game's key", () => {
     const html = black(labelSessionFixture(), EMPTY_MARKS);
     expect(tag(html, 'data-game-band="1-1"')).toContain('data-game-key="1·1"');
   });
 
-  test("never without marks: a session labelled blind shows no list and no total", () => {
+  test("never without marks: a session labelled blind shows no total", () => {
     for (const html of [
       black(labelSessionFixture(), null),
       black({ ...labelSessionFixture(), marksEnabled: false }, null),
     ]) {
-      expect(html).not.toContain("data-label-flag-list");
       expect(html).not.toContain("data-label-rail-to-check");
       expect(html).not.toContain("data-label-rail-fixes");
     }
   });
-
-  test("on a session that cannot be written: Go to the named game with the sentence — the sentence alone with none named", () => {
-    const { ScoreRows } = createLoader().load(RAIL) as {
-      ScoreRows: (
-        props: Record<string, unknown>,
-      ) => React.ReactElement<Record<string, unknown>>;
-    };
-    const calls: string[] = [];
-    const base = {
-      mismatch,
-      stored: "0–0",
-      close: () => calls.push("close"),
-      onGoToGame: (key: string) => calls.push(`go ${key}`),
-    };
-    const go = ScoreRows(base);
-    expect(go.props.label).toBe("Go to game 1");
-    expect(go.props.description).toBe(SENTENCE);
-    (go.props.onSelect as () => void)();
-    expect(calls).toEqual(["close", "go 1·1"]);
-
-    const words = ScoreRows({
-      ...base,
-      mismatch: { ...mismatch, reasons: [] },
-    });
-    expect(String(words.props.children)).toContain(
-      "These points make 0–0 in set 1. The score entered was 6–3.",
-    );
-  });
 });
 
 test.describe("the header's total", () => {
-  test("thin tracking says so once beside the grey count, not on an ordinary match", () => {
+  test("thin tracking says so once with the grey count, not on an ordinary match", () => {
     const session = { ...labelSessionFixture(), matchScore: null };
     const [point] = session.points;
     const [shot] = point.shots;
@@ -905,25 +782,19 @@ test.describe("the header's total", () => {
     expect(toCheck).toContain('aria-label="Nothing left to check"');
     // The grey list beside it is a control of its own.
     expect(tag(head, 'data-label-rail-data-count=""')).toMatch(
-      /aria-label="\d+ data points?: /,
+      /aria-label="\d+ points? worth a look"/,
     );
   });
 
-  test("a set that doesn't add up is a flag: counted, a chip that names it, and a slot after the set's last point", () => {
+  test("a set that doesn't add up is a flag: counted, and a slot after the set's last point", () => {
     // The fixture's points make 1–0 against a 6–3 record.
     const session = labelSessionFixture();
     const head = header(black(session, EMPTY_MARKS));
     expect(tag(head, 'data-label-rail-to-check=""')).toContain(
-      'aria-label="1 point to review"',
+      'aria-label="1 point to fix"',
     );
-    const chip = tag(head, 'data-label-score-stop=""');
-    expect(chip).toContain(
-      'aria-label="Score doesn’t add up: Set 1 ends 1–0, record 6–3"',
-    );
-    // The chip replaces the dot by the chevron.
-    expect(CHEVRON(black(session, EMPTY_MARKS))).not.toContain(
-      "rounded-full bg-[var(--rail-amber)]",
-    );
+    // Counted, and said at the set's end: not in the header.
+    expect(head).not.toContain("Set 1 ends");
     const html = black(session, EMPTY_MARKS);
     const last = session.points.at(-1)!;
     const slot = tag(html, 'data-row="set-score"');
@@ -932,9 +803,8 @@ test.describe("the header's total", () => {
     expect(html).toContain(
       "The match record says 6–3. A game is missing or credited to the wrong player",
     );
-    // Video ends early answers it: no chip, no slot, nothing counted.
+    // Video ends early answers it: no slot, nothing counted.
     const early = black({ ...session, videoEndsEarly: true }, EMPTY_MARKS);
-    expect(early).not.toContain("data-label-score-stop");
     expect(early).not.toContain('data-row="set-score"');
   });
 
@@ -967,7 +837,7 @@ test.describe("the header's total", () => {
     };
     const head = header(black(session, marks));
     const toCheck = tag(head, 'data-label-rail-to-check=""');
-    expect(toCheck).toContain('aria-label="1 point to review"');
+    expect(toCheck).toContain('aria-label="1 point to fix"');
 
     // Hints and hidden marks alone: nothing amber. The hints are the grey
     // count, and the control is named for them.
@@ -981,11 +851,11 @@ test.describe("the header's total", () => {
       header(black(session, quiet)),
       'data-label-rail-to-check=""',
     );
-    expect(quietCheck).not.toContain("to review");
+    expect(quietCheck).not.toContain("to fix");
     expect(quietCheck).not.toContain("rail-amber");
     expect(quietCheck).toContain('aria-label="Nothing left to check"');
     expect(
       tag(header(black(session, quiet)), 'data-label-rail-data-count=""'),
-    ).toMatch(/aria-label="\d+ data points?: /);
+    ).toMatch(/aria-label="\d+ points? worth a look"/);
   });
 });

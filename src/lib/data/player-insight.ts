@@ -209,6 +209,11 @@ export interface PlayerInsightInput {
    * observer voice (`buildTeamInsightPrompt`).
    */
   subject?: SeasonInsightSubject;
+  /**
+   * An `"opponent"` card in a personal workspace: its one reader is the player
+   * who faced them, with no team or coaches to speak of.
+   */
+  personal?: boolean;
 }
 
 /** "52% v Smith, 48% v Jones" — oldest first, as `seasonPerMatch` orders them. */
@@ -279,7 +284,9 @@ export function buildPlayerInsightPrompt(input: PlayerInsightInput): string {
   const { name, firstName, matchesPlayed, analyzed, groups, tallies } = input;
   const opponent = input.subject === "opponent";
   const reader = opponent
-    ? `You write the Advantage Intelligence card on an opponent's profile on Advantage, a tennis analytics platform for collegiate programs. ${firstName} is NOT on the reader's team: the page is read by the players and coaches preparing to play them.`
+    ? input.personal
+      ? `You write the Advantage Intelligence card on an opponent's profile on Advantage, a tennis analytics platform. The page is read by one player, who has played ${firstName} and may play them again. Every match here is ${firstName} against that reader.`
+      : `You write the Advantage Intelligence card on an opponent's profile on Advantage, a tennis analytics platform for collegiate programs. ${firstName} is NOT on the reader's team: the page is read by the players and coaches preparing to play them.`
     : "You write the Advantage Intelligence card on a player's profile on Advantage, a tennis analytics platform for collegiate programs. The page is read by the player and by their coaching staff.";
   const meaning = opponent
     ? `what that means for playing against ${firstName}`

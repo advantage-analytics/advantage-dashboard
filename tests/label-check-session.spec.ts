@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import type { AdminClient } from "@/lib/supabase/admin";
 import {
   checkLabelSession,
+  NOT_YOUR_CHECK,
+  uncheckLabelSession,
   NOT_WAITING_FOR_CHECK,
   SEND_BACK_NOTE_MAX,
   SEND_BACK_NOTE_REQUIRED,
@@ -408,4 +410,42 @@ test("neither write names verify_match, unverify_match or the match tables", () 
     .replace(/\/\*\*[\s\S]*?\*\//g, "");
   expect(source).not.toMatch(/verify_match|\.rpc\(/);
   expect(source).not.toMatch(/from\("(matches|points|shots)"\)/);
+});
+
+test.describe("uncheckLabelSession (the board's Undo)", () => {
+  test("clears the admin's own check, and nothing else", async () => {
+    const client = fakeClient();
+    expect(await uncheckLabelSession(SESSION_ID, deps(client))).toEqual({
+      ok: true,
+      status: "complete",
+    });
+    const update = client.calls.find((call) => call.op === "update");
+    expect(update?.table).toBe("label_sessions");
+    expect(update?.values).toEqual({ checked_at: null, checked_by: null });
+    // Never another admin's check, a reopened session, or a practice copy.
+    expect(update?.filters).toEqual({
+      id: SESSION_ID,
+      status: "complete",
+      kind: "analyst",
+      checked_by: ADMIN,
+    });
+    expectMatchUntouched(client.calls);
+  });
+
+  test("answers a sentence when the check is no longer theirs", async () => {
+    const client = fakeClient({ raced: true });
+    expect(await uncheckLabelSession(SESSION_ID, deps(client))).toEqual({
+      error: NOT_YOUR_CHECK,
+    });
+  });
+
+  test("is an admin's only", async () => {
+    for (const kind of ["labeller", null] as const) {
+      const client = fakeClient();
+      expect(await uncheckLabelSession(SESSION_ID, deps(client, kind))).toEqual(
+        { error: ADMIN_REQUIRED },
+      );
+      expect(client.calls).toEqual([]);
+    }
+  });
 });

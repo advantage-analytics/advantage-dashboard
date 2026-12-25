@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -22,9 +23,11 @@ import {
 import type { LabelPoint } from "@/lib/services/labels/session";
 import {
   FIXTURE_POINT_IDS,
-  labelSessionFixture,
-  editContext,
   ROW_OPERATIONS,
+  editContext,
+  labelPoint,
+  labelSessionFixture,
+  labelShot,
 } from "./fixtures/label-session";
 import { tag } from "./fixtures/html-probe";
 import { createLoader } from "./fixtures/vm-modules";
@@ -66,7 +69,7 @@ const DISPUTED = mark("winner_disputed", {
   lastStrokeWinner: "p1",
 });
 const DISPUTED_HOVER =
-  "The score says Vargas won, but the vendor’s last shot says Lee did. The ending is wrong more often than the winner.";
+  "The score says Vargas won, but the last shot says Lee. The ending is wrong more often than the winner.";
 
 /**
  * The fixture's second point — Lee's ace, one kept serve — as it was seeded:
@@ -304,7 +307,7 @@ test.describe("the chip on the point row", () => {
     expect(all[0].label).toContain(DISPUTED_HOVER);
   });
 
-  test("two open items are one chip: Review · 2, a line per item", () => {
+  test("two open amber items are one chip: the first asked, the others in its hover", () => {
     const point = fixturePoint();
     const html = renderRow(
       point,
@@ -313,12 +316,10 @@ test.describe("the chip on the point row", () => {
     const all = chips(tail(html));
     expect(all).toHaveLength(1);
     expect(all[0].state).toBe("open");
-    expect(all[0].text).toBe("Review · 2");
+    expect(all[0].text).toBe("How did the last ball end?");
     expect(all[0].tag).toContain('data-mark-count="2"');
     expect(all[0].tag).toContain("rail-amber");
-    expect(all[0].label).toBe(
-      "Review · 2. 4 · How did the last ball end? 5 · Who won?",
-    );
+    expect(all[0].label).toBe("How did the last ball end? Also: Who won?");
   });
 });
 
@@ -613,10 +614,10 @@ test.describe("the hints read off the rows, with their answers", () => {
       serves.indexOf('data-point-hint="second_serve_as_first"'),
     ).toBeGreaterThan(serves.indexOf('data-shot-id="s-second"'));
     expect(serves).toMatch(
-      /<button[^>]*data-point-hint-action="second_serve_as_first"[^>]*>.*?<span[^>]*>Make it a second serve</,
+      /<button[^>]*data-point-hint-action="second_serve_as_first"[^>]*>[^<]*Make it a second serve/,
     );
     const asked = review(retyped(), marksOf(retyped(), []))!;
-    expect([asked.id, asked.question]).toEqual([3, "Serves"]);
+    expect([asked.id, asked.question]).toEqual([3, "Are the serves right?"]);
     expect(answers(asked)).toEqual([
       "Make it a second serve",
       "Dismiss",
@@ -643,7 +644,7 @@ test.describe("the hints read off the rows, with their answers", () => {
     const [chip] = chips(renderRow(point, marks));
     const lines = [chip.label];
     expect(lines.join(" ")).toContain(
-      "The vendor called the last ball out, and its landing isn’t placed.",
+      "The last ball was called out, and its landing isn’t placed.",
     );
     expect(lines.join(" ")).toContain(
       "Place the last bounce to settle Out, Net or In.",
@@ -792,8 +793,23 @@ test.describe("the hints read off the rows, with their answers", () => {
     expect(volley.label).toBe("Volley?");
     expect(volley.afterShotId).toBe("s-net");
     expect(volley.dismissKey).toBe("volley:s-net");
-    expect(volley.actions.map((a) => a.label)).toEqual(["Make it a volley"]);
-    volley.actions[0].run();
+    // Each side named, in one order, with its own key; Y takes the read side.
+    expect(volley.actions.map((a) => a.label)).toEqual([
+      "Forehand volley",
+      "Backhand volley",
+    ]);
+    const { firstHintAction, volleyKeyAction } = createLoader().load(MARK) as {
+      firstHintAction: (h: unknown) => { label: string } | null;
+      volleyKeyAction: (
+        h: unknown,
+        key: string,
+        picked: string | null,
+      ) => { label: string } | null;
+    };
+    expect(firstHintAction(volley)?.label).toBe("Backhand volley");
+    expect(volleyKeyAction(volley, "f", null)?.label).toBe("Forehand volley");
+    expect(volleyKeyAction(volley, "f", "s-ret")).toBeNull();
+    volley.actions[1].run();
     expect(patched).toEqual([["shot", "s-net", { stroke: "backhand_volley" }]]);
     // With the console's operations, the answer is stored too: turning it
     // back into a groundstroke after the clip does not ask again.
@@ -805,13 +821,21 @@ test.describe("the hints read off the rows, with their answers", () => {
           patched.push(["dismiss", ...args]),
       },
     } as never).filter((h) => h.code === "groundstroke_at_net");
-    withOps.actions[0].run();
+    withOps.actions[1].run();
     expect(patched).toEqual([
-      ["shot", "s-net", { stroke: "backhand_volley" }],
       ["dismiss", point.id, "volley:s-net"],
+      ["shot", "s-net", { stroke: "backhand_volley" }],
     ]);
-    const html = renderWell(point, marksOf(point, []));
+    // The amber question under the same stroke first, then this one.
+    const settled = {
+      ...point,
+      dismissed: hints
+        .filter((h) => h !== volley && h.dismissKey)
+        .map((h) => h.dismissKey!),
+    };
+    const html = renderWell(settled, marksOf(settled, []));
     expect(html).toContain('data-point-hint="groundstroke_at_net"');
+    expect(html.match(/data-point-hint="/g)).toHaveLength(1);
   });
 
   test("Was the last ball in? answers with the vendor's call, until the result is changed", () => {
@@ -984,22 +1008,112 @@ test.describe("the hints read off the rows, with their answers", () => {
     const ended = at('data-point-hint="shot_after_point_end"');
     expect(ended).toBeGreaterThan(at('data-shot-id="s-long"'));
     expect(ended).toBeLessThan(at('data-shot-id="s-dead-1"'));
-    // The panel asks item 4 ("No landing on the last shot", about the
-    // point) first, then item 2 as its follow-up (review-step.ts
-    // `openReviewItems`); the well draws neither as a block.
+    // The panel asks the same thing, item 2: item 4 ("No landing on the last
+    // shot") is about a shot that may go, so it waits. No block in the well.
     expect(html).not.toContain("data-review");
     expect(
       reviewFlag(point, marksOf(point, []), [point])!.items.map((i) => i.id),
-    ).toEqual([2, 4]);
-    const item = review(point, marksOf(point, []))!;
-    expect(item.id).toBe(4);
-    expect(
-      reviewStep(point, marksOf(point, []), [point], NAMES, true)?.then,
-    ).toBe("Then: split or remove the shots after");
-    expect(tag(html, 'data-row="suggested-end"')).toContain("outline-dashed");
+    ).toEqual([2]);
+    expect(review(point, marksOf(point, []))!.id).toBe(2);
+    expect(tag(html, 'data-row="suggested-end"')).toContain(
+      "bg-[rgb(252,211,77)]/[0.08]",
+    );
   });
 
-  test("“No placement” is drawn grey, unlike the amber questions beside it", () => {
+  test("an untracked last shot asks to be deleted, before the last ball's call; Check match keeps its own check", () => {
+    const { pointHints, shownHint, hintTakesNo } = createLoader().load(
+      MARK,
+    ) as {
+      pointHints: Hints;
+      shownHint: (
+        hints: ReturnType<Hints>,
+        point: LabelPoint,
+        selected: string | null,
+      ) => ReturnType<Hints>[number] | null;
+      hintTakesNo: (hint: ReturnType<Hints>[number]) => boolean;
+    };
+    const calls: unknown[][] = [];
+    const edit = {
+      onPatchShot: () => {},
+      onRemoveShotsAfter: (...args: unknown[]) => calls.push(args),
+    };
+    const point = labelPoint("p-x", 0, {
+      shots: ["first_serve", "forehand", "backhand"].map((stroke, i) =>
+        labelShot(`x-${i}`, "p-x", {
+          stroke: stroke as "forehand",
+          hitter: i % 2 === 0 ? "p1" : "p2",
+          videoTime: i + 1,
+          eventId: i + 1,
+        }),
+      ),
+    });
+    const marks = marksOf(point, [
+      {
+        code: "last_shot_untracked",
+        tier: "count",
+        scope: "point",
+        params: { eventId: 3 },
+      },
+    ]);
+    const hint = shownHint(pointHints(point, marks, NAMES, edit), point, null)!;
+    expect(hint.code).toBe("last_shot_untracked");
+    expect(hint.label).toBe("Extra shot at the end?");
+    expect(hint.actions.map((a) => a.label)).toEqual(["Yes, delete it"]);
+    expect(hintTakesNo(hint)).toBe(true);
+    hint.actions[0].run();
+    // Everything after the shot before it: the last one alone.
+    expect(calls).toEqual([["p-x", "x-1"]]);
+    // Deleted, the question goes with it: a second Y never takes another.
+    const after = {
+      ...point,
+      shots: point.shots.map((s) =>
+        s.id === "x-2" ? { ...s, status: "deleted" as const } : s,
+      ),
+    };
+    expect(
+      pointHints(after, marks, NAMES, edit).map((h) => h.code),
+    ).not.toContain("last_shot_untracked");
+    expect(
+      readFileSync(
+        "src/components/dashboard/matches/match-detail/film/clean/clean-point-list.tsx",
+        "utf8",
+      ),
+    ).toContain('hint.code !== "last_shot_untracked"');
+  });
+
+  test("Let or fault? wears a key on every answer: Y the likely one, ⇧Y the other, N on No", () => {
+    const { BlackEndedSuggestion } = createLoader().load(WELL) as {
+      BlackEndedSuggestion: React.ComponentType<Record<string, unknown>>;
+    };
+    const row = (likely: "Let" | "Fault") =>
+      renderToStaticMarkup(
+        React.createElement(BlackEndedSuggestion, {
+          hint: {
+            code: "let_or_fault",
+            label: "Let or fault?",
+            detail: "",
+            dismissKey: "hint:let_or_fault",
+            actions: ["Let", "Fault"].map((label) => ({
+              label,
+              likely: label === likely,
+              run: () => {},
+            })),
+          },
+          point: fixturePoint(),
+          edit: { editable: true, operations: ROW_OPERATIONS },
+          accepted: true,
+          asks: true,
+          refuseKey: true,
+          otherKey: true,
+        }),
+      )
+        .replace(/<[^>]+>/g, "|")
+        .replace(/\|+/g, "|");
+    expect(row("Let")).toContain("|Let|Y|Fault|shift|Y|No|N|");
+    expect(row("Fault")).toContain("|Let|shift|Y|Fault|Y|No|N|");
+  });
+
+  test("“No placement” is grey, and waits for the amber question: the well asks one thing at a time", () => {
     const base = fixturePoint();
     const [serve] = base.shots;
     const point = {
@@ -1023,9 +1137,22 @@ test.describe("the hints read off the rows, with their answers", () => {
         },
       ],
     };
-    const html = renderWell(point, marksOf(point, []));
+    const { pointHints } = createLoader().load(MARK) as { pointHints: Hints };
+    const others = pointHints(point, marksOf(point, []), NAMES).filter(
+      (h) => h.code !== "placement_missing" && h.afterShotId,
+    );
+    expect(others.length).toBeGreaterThan(0);
+    const first = renderWell(point, marksOf(point, []));
+    expect(first.match(/data-point-hint="/g)).toHaveLength(1);
+    expect(first).not.toContain('data-point-hint="placement_missing"');
+    // Answered, the grey one takes its place, with N on its Dismiss.
+    const settled = { ...point, dismissed: others.map((h) => h.dismissKey!) };
+    const html = renderWell(settled, marksOf(settled, []), {
+      operations: ROW_OPERATIONS,
+    });
     const row = tag(html, 'data-point-hint="placement_missing"');
-    expect(row).toContain("outline-white/20");
+    expect(html).toMatch(/Dismiss<span[^>]*><kbd[^>]*>N<\/kbd>/);
+    expect(row).toContain("bg-white/[0.06]");
     expect(row).not.toContain("rail-amber");
   });
 
@@ -1190,8 +1317,9 @@ test.describe("the hints read off the rows, with their answers", () => {
     // Drawn: the words with the count, and a button for each answer. The
     // point's own hint leads the well; "Point ended here" follows its stroke.
     const html = renderWell(point, marksOf(point, []), edit);
-    // The panel asks how the point ended first; the follow-up comes after.
-    expect(answers(review(point, marksOf(point, [])))).toEqual([
+    // How the point ended is the panel's once this is answered.
+    const kept = { ...point, dismissed: ["point_ended:s-long"] };
+    expect(answers(review(kept, marksOf(kept, [])))).toEqual([
       "Winner by Vargas",
       "Out by Vargas",
       "Net by Vargas",

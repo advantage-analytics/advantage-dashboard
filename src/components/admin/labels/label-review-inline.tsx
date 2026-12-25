@@ -154,6 +154,11 @@ export function reviewNoteText(
       : "Place where it landed";
   }
   if (!step) return null;
+  // "Let or fault?" asks itself, with its answers, under the same stroke.
+  const open = step.item.members.filter((member) => member.state === "open");
+  if (open.length > 0 && open.every((m) => m.mark.code === "let_or_fault")) {
+    return null;
+  }
   const fix = reviewItemThenLabel(step.item);
   return fix.charAt(0).toUpperCase() + fix.slice(1);
 }

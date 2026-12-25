@@ -22,7 +22,7 @@ import {
 
 /**
  * A game that ends short (`game-shift.ts` `gameUnderflow`): 30–40, and then
- * the next game's rows. The same dashed amber slot as the one a game that runs
+ * the next game's rows. The same yellow row as the one a game that runs
  * over gets (`BlackGameOverflow`, label-black-point-row.tsx), drawn AFTER the
  * short game's last row rather than before a leftover, with one answer:
  * "Move here" pulls the next game's leading points in (`onPull`), or, when
@@ -124,6 +124,7 @@ export const BlackGameUnderflow = memo(function BlackGameUnderflow({
   const handler = words.answer === "pull" ? onPull : onAddPoint;
   const button = handler ? (
     <BlackTextAction
+      answer
       ink="amber"
       data-game-underflow-action={words.answer}
       aria-label={`${words.action}: ${words.reason}`}

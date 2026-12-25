@@ -30,6 +30,7 @@ import {
 import { readShotsOfPoints } from "./ending-session";
 import { LABEL_SIDES, parseLabelPointSeed } from "./edit";
 import {
+  MAX_SERVER_GAMES,
   planGameServer,
   planGameType,
   type GamePoint,
@@ -69,6 +70,13 @@ export type LabelGameWriteResult = LabelOpResult<{
   points: LabelGamePointResult[];
   /** The strokes flipped with their points' players (player-swap.ts); empty when none. */
   shots: ShotSwapWrite[];
+}>;
+
+/** Several games in one write; `stopped` is why the last ones were not made. */
+export type LabelGameServersResult = LabelOpResult<{
+  points: LabelGamePointResult[];
+  shots: ShotSwapWrite[];
+  stopped: string | null;
 }>;
 
 const BUSY = "This game changed while it was saving. Try again.";
@@ -134,14 +142,15 @@ async function readGame(
 /**
  * Plan the game as read, with its strokes only when they can matter: a dry
  * plan over strokeless points says whether any server moves, and only then
- * are the game's shots read and the plan run again over them. `pointOfShot`
+ * are the game's shots read and the plan run again over them ("always" reads
+ * them whatever the servers do). `pointOfShot`
  * says which point each stroke read belongs to; empty when none was read.
  */
 async function planGame(
   supabase: AdminClient,
   rows: readonly GameRow[],
   plan: (points: readonly GameServerPoint[]) => PlannedGameWrites,
-  readsShots: boolean,
+  readsShots: boolean | "always",
 ): Promise<{
   planned: PlannedGameWrites;
   pointOfShot: ReadonlyMap<string, string>;
@@ -157,7 +166,8 @@ async function planGame(
   const moves = dry.writes.some(
     (write) => write.server !== serverOf.get(write.id),
   );
-  if (!moves) return { planned: dry, pointOfShot: none };
+  if (!moves && readsShots !== "always")
+    return { planned: dry, pointOfShot: none };
 
   const owned = await readShotsOfPoints(
     supabase,
@@ -193,7 +203,7 @@ async function writeGame(
   plan: (points: readonly GameServerPoint[]) => PlannedGameWrites,
   what: string,
   /** Whether `plan` swaps players, and so needs the game's strokes. */
-  readsShots: boolean,
+  readsShots: boolean | "always",
 ): Promise<LabelGameWriteResult> {
   const closed = await checkSessionOpen(supabase, sessionId);
   if (closed) return { error: closed };
@@ -293,12 +303,14 @@ export async function writeLabelGameServer(params: {
   sessionId: unknown;
   game: unknown;
   server: unknown;
+  /** Switch back points that have the server already (`planGameServer`). */
+  restore?: boolean;
 }): Promise<LabelGameWriteResult> {
   const sessionId = normaliseId(params.sessionId);
   if (!sessionId) return { error: "Invalid session id." };
   if (!isLabelGame(params.game)) return { error: INVALID_GAME };
   if (!isLabelSide(params.server)) return { error: "Choose who serves." };
-  const { server } = params;
+  const { server, restore = false } = params;
   const game: LabelGame = {
     setNumber: params.game.setNumber,
     gameNumber: params.game.gameNumber,
@@ -307,10 +319,45 @@ export async function writeLabelGameServer(params: {
     params.supabase,
     sessionId,
     game,
-    (points) => planGameServer(points, game, server),
+    (points) => planGameServer(points, game, server, { restore }),
     "set the game's server",
-    true,
+    restore ? "always" : true,
   );
+}
+
+/**
+ * {@link writeLabelGameServer} on each game in turn, answered as one result.
+ * Stops at the first refusal; the games before it are written, inside the
+ * same undo step, and `stopped` says why the rest were not.
+ */
+export async function writeLabelGameServers(params: {
+  supabase: AdminClient;
+  sessionId: unknown;
+  games: unknown;
+}): Promise<LabelGameServersResult> {
+  const { supabase, sessionId } = params;
+  const games = Array.isArray(params.games) ? params.games : [];
+  if (games.length === 0 || games.length > MAX_SERVER_GAMES) {
+    return { error: INVALID_GAME };
+  }
+  const points: LabelGamePointResult[] = [];
+  const shots: ShotSwapWrite[] = [];
+  for (const one of games as { game?: unknown; server?: unknown }[]) {
+    const result = await writeLabelGameServer({
+      supabase,
+      sessionId,
+      game: one?.game,
+      server: one?.server,
+      restore: true,
+    });
+    if ("error" in result) {
+      if (points.length === 0) return result;
+      return { ok: true, points, shots, stopped: result.error };
+    }
+    points.push(...result.points);
+    shots.push(...result.shots);
+  }
+  return { ok: true, points, shots, stopped: null };
 }
 
 /** Make a game a `type`, and re-rotate its servers to match. */
@@ -355,6 +402,19 @@ export function setLabelGameServer(
     deps,
     (supabase) => writeLabelGameServer({ supabase, sessionId, game, server }),
     "set the game's server",
+    { sessionId: targetId(sessionId) },
+  );
+}
+
+export function setLabelGameServers(
+  sessionId: unknown,
+  games: unknown,
+  deps: LabelWriteDependencies = defaults,
+): Promise<LabelGameServersResult> {
+  return gated(
+    deps,
+    (supabase) => writeLabelGameServers({ supabase, sessionId, games }),
+    "put the players right",
     { sessionId: targetId(sessionId) },
   );
 }

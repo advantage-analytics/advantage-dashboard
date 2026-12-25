@@ -137,22 +137,20 @@ test.describe("the band's lock", () => {
     );
   }
 
-  test("a locked game's band draws a lock and set by you after its name, in the label's ink; an unlocked band neither", () => {
+  test("a locked game's band draws a lock after its name that says what it means; an unlocked band none", () => {
     for (const editable of [true, false]) {
       const html = renderLocked(true, editable);
       const mark = tag(html, "data-game-locked=");
-      expect(mark).toContain("text-white/45");
-      expect(mark).toContain("uppercase");
+      expect(mark).toContain('aria-label="You set where this game starts"');
       const at = html.indexOf("data-game-locked=");
       const markup = html.slice(at, html.indexOf("</span>", at));
       expect(markup).toContain("lucide-lock");
       expect(markup).toContain('aria-hidden="true"');
-      expect(text(html)).toBe("Set 1 · Game 1 set by you 0–0 · Lee serves");
+      expect(text(html)).toBe("Set 1 · Game 1 0–0 · Lee serves");
 
       const open = renderLocked(false, editable);
       expect(open).not.toContain("data-game-locked");
       expect(open).not.toContain("lucide-lock");
-      expect(text(open)).not.toContain("set by you");
     }
   });
 

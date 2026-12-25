@@ -46,8 +46,8 @@ export function MatchesSkeleton({
   } as React.CSSProperties;
   return (
     <PendingRegion label="matches" innerClassName="flex flex-col gap-[18px]">
-      {/* Toolbar skeleton — four view pills left, Filters and the sort right. */}
-      <MatchesToolbarPending />
+      {/* Toolbar skeleton — view pills left, Filters and the sort right. */}
+      <MatchesToolbarPending scope={scope} />
 
       {/* Table card skeleton — same surface-card frame as the real table. */}
       <div

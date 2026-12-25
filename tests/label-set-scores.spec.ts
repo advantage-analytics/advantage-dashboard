@@ -8,7 +8,6 @@ import {
   formatSets,
   labelSetScores,
   matchTiebreakSet,
-  mismatchGameKey,
   scoreMismatch,
   scoreMismatchSentence,
   scoreReasonText,
@@ -344,8 +343,6 @@ test.describe("the chip's sentence", () => {
       "game 3 has 1 extra point",
     );
     // The first reason's game is where the chip goes; none, nowhere.
-    expect(mismatchGameKey(mismatch([short, over]))).toBe("2·11");
-    expect(mismatchGameKey(mismatch([]))).toBeNull();
   });
 });
 

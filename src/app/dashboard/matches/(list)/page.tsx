@@ -9,6 +9,7 @@ import {
   loadVerificationPending,
   withVerificationPending,
 } from "@/lib/data/match-verification-server";
+import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
 import { loadOpenedReportIds } from "@/lib/data/report-views";
 import { WidgetBoundary } from "@/components/dashboard/loading/widget-boundary";
 import { Suspense } from "react";
@@ -33,6 +34,10 @@ import {
   type OpponentMatchesCut,
 } from "@/lib/data/opponent-profile";
 import { getOpponentRows } from "@/lib/data/opponent-profile-server";
+import {
+  getPersonalOpponentRows,
+  personalOpponentMatchesCut,
+} from "@/lib/data/personal-opponent-profile-server";
 import { listMatchDrafts } from "@/lib/wizard/actions";
 import { loginRedirectPath } from "@/lib/auth/request-path";
 
@@ -184,6 +189,8 @@ export default async function MatchesPage({
           workspace.active.id,
           enrichMatches(supabase, rows, user),
           rows,
+          // The All players pill draws each of them.
+          getMemberAvatarUrls(supabase, workspace.active.id),
         )
       : withViewerSide(rows, user.id, enrichMatches(supabase, rows, user)),
     pending,
@@ -192,14 +199,18 @@ export default async function MatchesPage({
   // the Opponents page's own answer, read only when the link asks. A read that
   // fails lists everything rather than failing the page.
   const opponentCut =
-    isTeam && typeof versus === "string"
-      ? getOpponentRows(workspace.active.id, user.id).then(
-          ({ opponents }) => opponentMatchesCut(opponents, versus),
-          (cause) => {
-            console.error("[matches] could not read the opponent cut", cause);
-            return null;
-          },
-        )
+    typeof versus === "string"
+      ? (isTeam
+          ? getOpponentRows(workspace.active.id, user.id).then(
+              ({ opponents }) => opponentMatchesCut(opponents, versus),
+            )
+          : getPersonalOpponentRows(user.id).then((opponentRows) =>
+              personalOpponentMatchesCut(opponentRows, versus),
+            )
+        ).catch((cause) => {
+          console.error("[matches] could not read the opponent cut", cause);
+          return null;
+        })
       : Promise.resolve(null);
   const scope = isTeam ? "team" : "personal";
   const canUpload = !isTeam || canUploadForProgram(workspace.active);

@@ -2,11 +2,12 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import nextDynamic from "next/dynamic";
+import { ADMIN_REPORT_BOX } from "@/components/admin/matches/admin-report-box";
 import {
-  ADMIN_REPORT_BOX,
-  AdminReportStrip,
+  AdminReportActions,
+  AdminReportCrumb,
   ReadOnlyRailNote,
-} from "@/components/admin/matches/admin-report-strip";
+} from "@/components/admin/matches/admin-report-header";
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
 import { AnalysisSteps } from "@/components/dashboard/matches/match-detail/analysis-steps-column";
 import {
@@ -22,6 +23,7 @@ import { MatchReportScoreboard } from "@/components/dashboard/matches/match-deta
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import {
   MatchReportTitle,
+  MatchReportTitleActions,
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
 import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/report-facts";
@@ -51,7 +53,9 @@ import { matchLineResult } from "@/components/dashboard/matches/match-line";
  *
  * Built from the same parts as `/dashboard/matches/[matchId]` under
  * `MatchReportProvider readOnly` — the public share page's recipe — so Share,
- * Ask and the ⋯ menu are not drawn. No `match_viewed` or
+ * Ask and the player's ⋯ menu are not drawn; the admin's own actions take
+ * their place beside the title (`AdminReportActions`), and the way back is in
+ * the admin header (`AdminReportCrumb`). No `match_viewed` or
  * `video_played` event is sent either (`recordView={false}`, and `FilmTab`
  * without its `readOnly` prop, which would mark the room a shared link):
  * PostHog sees this visit only as a page view under `/admin/matches/…`, a
@@ -124,11 +128,16 @@ export default async function AdminMatchReportPage({
   }
   const points = detail.points ?? [];
 
-  const strip = (
-    <AdminReportStrip
+  const crumb = (
+    <AdminReportCrumb
       matchId={match.id}
       player={sides.you.name}
       opponent={sides.opp.name}
+    />
+  );
+  const actions = (
+    <AdminReportActions
+      matchId={match.id}
       labelHref={labelHref}
       job={
         analysis.jobId ? { id: analysis.jobId, status: analysis.status } : null
@@ -139,8 +148,12 @@ export default async function AdminMatchReportPage({
   if (isAwaitingAnalysis) {
     const recovery = await getAdminUploadRecovery(match.id);
     return (
-      <div className={ADMIN_REPORT_BOX}>
-        {strip}
+      <div className={`relative ${ADMIN_REPORT_BOX}`}>
+        {crumb}
+        {/* No title row on this screen for them to sit in. */}
+        <div className="absolute top-4 right-6 z-10 flex items-center gap-2">
+          {actions}
+        </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <AnalysisSteps
             analysis={analysis}
@@ -198,7 +211,7 @@ export default async function AdminMatchReportPage({
 
   return (
     <div className={ADMIN_REPORT_BOX}>
-      {strip}
+      {crumb}
       <div className="flex min-h-0 flex-1 flex-col">
         <MatchDataProvider
           key={match.id}
@@ -250,6 +263,9 @@ export default async function AdminMatchReportPage({
                         <MatchReportTitle />
                         <MatchReportFacts />
                       </div>
+                      <MatchReportTitleActions>
+                        {actions}
+                      </MatchReportTitleActions>
                     </MatchReportTitleRow>
 
                     <MatchReportWhen view="statistics">

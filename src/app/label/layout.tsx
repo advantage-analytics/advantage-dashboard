@@ -23,8 +23,10 @@ export default async function LabelLayout({
 }) {
   await requireLabelViewerOrNotFound();
 
+  // Clip, not hidden: hidden makes this div the scroll container, and the header
+  // and the guide's contents list then scroll away instead of sticking.
   return (
-    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[var(--surface-card)]">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[var(--surface-card)]">
       {/* Phones get the dashboard's "bigger screen" gate, mounted only while
           shown: the label console's keys go quiet while any alertdialog is in
           the document. */}

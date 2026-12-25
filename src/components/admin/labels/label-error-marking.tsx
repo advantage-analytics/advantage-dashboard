@@ -2,19 +2,21 @@
 
 import { CornerDownRight, Flag } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { Kbd } from "@/components/ui/kbd";
 import { ERROR_STOP_LABEL } from "@/lib/services/labels/flag-nav";
 import type { LabelErrorKind } from "@/lib/services/labels/session";
 import { advButton } from "@/lib/ui/adv-button";
-import { ERROR_KIND_CHOICES } from "./label-black-shot-row";
+import { cn } from "@/lib/utils";
+import { AcceptKeyChip, BlackTextAction, KeyCaps } from "./label-black-parts";
+import { ERROR_KIND_CHOICES } from "./stroke-keys";
 
 /**
  * Forced or unforced, asked in the rail once nothing is left that can move the
- * score: a third count beside the amber and grey flags, a chip on each error
- * still to mark, one line under the missed stroke with the two answers, and a
- * strip that says when it starts and when it is done. Blue, because this is
- * neither amber (can move the score) nor grey (wrong data): it is the next
- * thing to do. Never required: a publish past it reports plain Errors.
+ * score: a third count beside the amber and grey flags (greyed out until then),
+ * one blue row under the missed stroke in place of its tray, and a strip that
+ * says when it starts and when it is done. Blue, because this is neither amber
+ * (to fix) nor grey (worth a look): it is the next thing to do. The count is
+ * its only flag: a chip on each error sat on nearly every row. Never required:
+ * a publish past it reports plain Errors.
  */
 
 /** The rail's flag glyph, as `MarkChip` and the header's counts draw it. */
@@ -22,21 +24,62 @@ function ErrorGlyph() {
   return <Flag className="size-2.5" strokeWidth={1.8} aria-hidden="true" />;
 }
 
-/** The header's count: a jump to the next error to mark. */
+/** Why the errors wait, under the greyed-out count. */
+export const ERRORS_WAIT_AMBER = "Fix the amber flags first";
+export const ERRORS_WAIT_POINTS = "Finish the points Publish lists first";
+
+const errorsLeft = (count: number) =>
+  `${count} ${count === 1 ? "error" : "errors"} left to mark`;
+
+/** Publish's word; a practice copy's is submitted. */
+export function publishButtonLabel(practice: boolean, pending: boolean) {
+  if (practice) return pending ? "Submitting…" : "Submit";
+  return pending ? "Publishing…" : "Publish";
+}
+
+/**
+ * The header's count: a jump to the next error to mark. With `waiting`, the
+ * same flag greyed out: it says how many are coming and what comes first, and
+ * a click does nothing.
+ */
 export function LabelErrorCount({
   count,
   nextPointNumber,
   onNext,
   keyed,
+  waiting = null,
 }: {
   count: number;
   nextPointNumber: number;
   onNext: () => void;
   /** Whether `]` walks this list now: only with no amber stop open. */
   keyed: boolean;
+  /** What has to be done before these can be marked; null once they can. */
+  waiting?: string | null;
 }) {
-  const label =
-    count === 1 ? "1 error left to mark" : `${count} errors left to mark`;
+  const label = errorsLeft(count);
+  const shape =
+    "mono tabular inline-flex h-6 shrink-0 items-center gap-1 rounded-[6px] px-[5px] text-[10px] whitespace-nowrap focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
+  if (waiting !== null) {
+    return (
+      <ChromeTooltip label={label} detail={waiting} side="bottom">
+        <button
+          type="button"
+          data-label-rail-errors=""
+          data-errors-waiting=""
+          aria-disabled="true"
+          aria-label={`${label}. ${waiting}`}
+          className={cn(shape, "cursor-default text-white/35")}
+        >
+          {/* The flag keeps a trace of its blue, so it is not the grey one. */}
+          <span className="text-[var(--rail-blue)] opacity-50">
+            <ErrorGlyph />
+          </span>
+          {count}
+        </button>
+      </ChromeTooltip>
+    );
+  }
   return (
     <ChromeTooltip
       label={`Next error · point ${nextPointNumber}`}
@@ -49,7 +92,10 @@ export function LabelErrorCount({
         data-label-rail-errors=""
         aria-label={label}
         onClick={onNext}
-        className="mono tabular inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] bg-[var(--rail-blue-wash)] px-[5px] text-[10px] whitespace-nowrap text-[var(--rail-blue)] transition-colors duration-150 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+        className={cn(
+          shape,
+          "cursor-pointer bg-[var(--rail-blue-wash)] text-[var(--rail-blue)]",
+        )}
       >
         <ErrorGlyph />
         {count}
@@ -58,26 +104,11 @@ export function LabelErrorCount({
   );
 }
 
-/** A point row's chip while its error is still to mark. */
-export function LabelErrorChip() {
-  return (
-    <ChromeTooltip label={ERROR_STOP_LABEL} side="top">
-      <span
-        role="img"
-        data-error-chip=""
-        aria-label={`Error to mark: ${ERROR_STOP_LABEL}`}
-        className="inline-flex h-[18px] shrink-0 items-center rounded-full bg-[var(--rail-blue-wash)] px-1.5 text-[var(--rail-blue)]"
-      >
-        <ErrorGlyph />
-      </span>
-    </ChromeTooltip>
-  );
-}
-
 /**
- * The question, under the missed stroke and its tray: the hook line
- * `ReviewNote` draws, with the two answers on it and the keys that say them.
- * The film has just played the point's last two strokes.
+ * The question, in the missed stroke's tray's place: one blue row, laid out as
+ * the amber questions are (the arrow under the numbers, the answers at the
+ * right, each with the key that says it). The film has just played the point's
+ * last two strokes, and the court still places both ends.
  */
 export function LabelErrorQuestion({
   index,
@@ -92,48 +123,43 @@ export function LabelErrorQuestion({
   return (
     <div
       data-error-question=""
-      className="flex h-[38px] min-w-0 items-center gap-2 pr-[14px] pl-[44px] text-[11px] font-medium text-[var(--rail-blue)]"
+      className="flex h-9 min-w-0 cursor-default items-center gap-1 bg-[var(--rail-blue-wash)] pr-2 pl-[14px] text-[11px] leading-[13px] font-medium"
     >
       <CornerDownRight
         aria-hidden="true"
-        strokeWidth={2}
-        className="size-3 shrink-0 opacity-60"
+        strokeWidth={1.6}
+        className="mr-5 size-[10px] shrink-0 text-[var(--rail-blue)]"
       />
-      <span className="shrink-0">{ERROR_STOP_LABEL}</span>
+      <span className="min-w-0 truncate text-[var(--rail-blue)]">
+        {ERROR_STOP_LABEL}
+      </span>
+      <span className="mono tabular mr-auto ml-2 shrink-0 text-[10px] font-normal text-white/45">
+        {index} of {total}
+      </span>
       <span
         role="group"
         aria-label={ERROR_STOP_LABEL}
-        className="ml-1 inline-flex shrink-0 items-center gap-1"
+        className="inline-flex shrink-0 items-center gap-1"
       >
         {ERROR_KIND_CHOICES.map(({ kind, label }) => {
           const key = kind === "forced" ? "E" : "U";
           return (
-            <button
+            <BlackTextAction
               key={kind}
-              type="button"
+              answer
+              ink="plain"
               data-error-answer={kind}
               aria-keyshortcuts={key}
               onClick={(event) => {
                 event.stopPropagation();
                 onAnswer(kind);
               }}
-              className="inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] bg-white/[0.10] px-2 text-[11px] font-medium whitespace-nowrap text-white transition-colors duration-150 hover:bg-white/[0.18] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
             >
               {label}
-              <Kbd
-                size="sm"
-                variant="flat"
-                mono
-                className="bg-white/[0.08] text-white/60 shadow-none"
-              >
-                {key}
-              </Kbd>
-            </button>
+              <AcceptKeyChip letter={key} />
+            </BlackTextAction>
           );
         })}
-      </span>
-      <span className="mono tabular ml-auto shrink-0 pl-3 font-normal text-white/45">
-        {index} of {total}
       </span>
     </div>
   );
@@ -172,7 +198,7 @@ function Strip({
 const STRIP_QUIET =
   "h-8 shrink-0 cursor-pointer rounded-[var(--radius-button)] px-2 text-[12px] font-medium whitespace-nowrap text-white/70 transition-colors duration-150 hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
 
-/** The moment it starts: nothing can move the score and errors are left. */
+/** The moment it starts: nothing amber and errors are left. */
 export function LabelErrorPrompt({
   count,
   onStart,
@@ -185,7 +211,7 @@ export function LabelErrorPrompt({
   return (
     <Strip
       data-error-prompt=""
-      title={`Nothing left can move the score. ${count} ${count === 1 ? "error" : "errors"} left to mark.`}
+      title={`Nothing left to fix first. ${errorsLeft(count)}.`}
       detail="Forced or unforced, one at a time. Skip it and the match reports plain Errors."
     >
       <button
@@ -204,14 +230,69 @@ export function LabelErrorPrompt({
         className={advButton("primary", "sm")}
       >
         Start
-        <Kbd
-          size="sm"
-          variant="flat"
-          mono
-          className="bg-white/20 text-white shadow-none"
-        >
-          ]
-        </Kbd>
+        <KeyCaps keys="]" tone="primary" />
+      </button>
+    </Strip>
+  );
+}
+
+/**
+ * Every flag resolved: the way to publish without leaving the point list. The
+ * button opens the same confirm as the header's Publish, which lists
+ * whatever is still open.
+ */
+export function LabelReadyToPublish({
+  unchecked,
+  total,
+  unmarked,
+  practice,
+  pending,
+  disabled,
+  onPublish,
+  onDismiss,
+}: {
+  /** Points not checked yet, of `total`. */
+  unchecked: number;
+  total: number;
+  /** Errors not marked forced or unforced. */
+  unmarked: number;
+  /** A practice copy is submitted, never published. */
+  practice: boolean;
+  /** The publish is on its way. */
+  pending: boolean;
+  /** An edit is still saving. */
+  disabled: boolean;
+  onPublish: () => void;
+  onDismiss: () => void;
+}) {
+  const left = [
+    unmarked > 0 ? errorsLeft(unmarked) : null,
+    unchecked > 0 ? `${unchecked} of ${total} points not checked` : null,
+  ].filter((part) => part !== null);
+  return (
+    <Strip
+      data-ready-to-publish=""
+      title="Every flag is resolved."
+      detail={
+        left.length > 0 ? `${left.join(", ")}.` : "Every point is checked."
+      }
+    >
+      <button
+        type="button"
+        data-ready-dismiss=""
+        onClick={onDismiss}
+        className={STRIP_QUIET}
+      >
+        Not now
+      </button>
+      <button
+        type="button"
+        data-ready-publish=""
+        disabled={disabled || pending}
+        onClick={onPublish}
+        className={advButton("primary", "sm")}
+      >
+        {publishButtonLabel(practice, pending)}
       </button>
     </Strip>
   );

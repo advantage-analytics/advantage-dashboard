@@ -996,12 +996,7 @@ test.describe("/api/player-insight — { self: true }", () => {
       calls,
       self,
     );
-    for (const body of [
-      { playerId: PLAYER },
-      { opponentId: "abc-123" },
-      { playerId: "maya" },
-      {},
-    ]) {
+    for (const body of [{ playerId: PLAYER }, { playerId: "maya" }, {}]) {
       const res = await POST(post(body));
       expect(res.status).toBe(404);
       expect(await res.json()).toMatchObject({
@@ -1010,6 +1005,51 @@ test.describe("/api/player-insight — { self: true }", () => {
       });
     }
     expect(self.season).toEqual([]);
+    expect(calls.llm).toEqual([]);
+  });
+});
+
+test.describe("/api/player-insight — an opponent in a personal workspace", () => {
+  const load = (calls: Calls, profile: unknown, asked: unknown[][]) =>
+    loadRoute({ workspace: PERSONAL_WORKSPACE }, calls, {
+      "@/lib/data/personal-opponent-profile-server": {
+        getPersonalOpponentProfile: async (...args: unknown[]) => {
+          asked.push(args);
+          return profile;
+        },
+      },
+      "@/lib/data/opponent-profile-server": {
+        getOpponentProfile: async () => {
+          throw new Error("no team list in a personal workspace");
+        },
+      },
+      "@/lib/data/scouted-player-server": {
+        loadSidesSeason: async () => SEASON,
+      },
+    });
+
+  test("is resolved among the viewer's own matches, and written for one reader", async () => {
+    const calls = newCalls();
+    const asked: unknown[][] = [];
+    const POST = load(
+      calls,
+      { name: "Maya Ortiz", firstName: "Maya", sides: [], opponentsCount: 1 },
+      asked,
+    );
+    const res = await POST(post({ opponentId: "o-abc123" }));
+    expect(res.status).toBe(200);
+    expect(asked).toEqual([["u-me", "o-abc123"]]);
+    const prompt = String((calls.llm[0] as unknown[])[0]);
+    expect(prompt).toContain("The page is read by one player");
+    expect(prompt).not.toContain("reader's team");
+    expect(calls.admin).toBe(0);
+  });
+
+  test("nobody by that id is a 404, with no model call", async () => {
+    const calls = newCalls();
+    const res = await load(calls, null, [])(post({ opponentId: "o-nobody" }));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: "player_not_found" });
     expect(calls.llm).toEqual([]);
   });
 });

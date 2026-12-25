@@ -11,6 +11,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Bookmark,
   ChevronDown,
@@ -696,23 +697,24 @@ export const PointList = memo(function PointList({
       // open point again and no other row.
       ref={rootRef}
       data-cleaning={cleaning ? "" : undefined}
-      className={cn(t.root, "group/list")}
+      className={cn(t.root, "group/list relative")}
       style={t.rootStyle}
     >
-      {advancedOpen ? (
-        // The room's drawer: Advanced takes the list's own column, in this
-        // same section and on this same tone (frame R4: never a modal over
-        // the film). "Show N points" commits the draft and returns to the
-        // list, the X returns without touching the cut. The report column
-        // opens the filters drawer instead (`onOpenFilters`).
-        <FilmAdvancedPanel
-          filmFilters={filmFilters}
-          onClose={() => onAdvancedOpenChange(false)}
-          tone={tone}
-        />
-      ) : (
-        <>
-          {/* The header (handoff P1/P2, frame E): one 28px trigger naming the
+      <ColumnSwap view={advancedOpen ? "advanced" : "list"}>
+        {advancedOpen ? (
+          // The room's drawer: Advanced takes the list's own column, in this
+          // same section and on this same tone (frame R4: never a modal over
+          // the film). "Show N points" commits the draft and returns to the
+          // list, the X returns without touching the cut. The report column
+          // opens the filters drawer instead (`onOpenFilters`).
+          <FilmAdvancedPanel
+            filmFilters={filmFilters}
+            onClose={() => onAdvancedOpenChange(false)}
+            tone={tone}
+          />
+        ) : (
+          <>
+            {/* The header (handoff P1/P2, frame E): one 28px trigger naming the
           cut and `matched / total` on the right. No chips under it — the
           design system bans accumulating filter chips (tables.md, Data
           Table rule 6): in the report the cut is stated in words by the
@@ -722,360 +724,365 @@ export const PointList = memo(function PointList({
           It sits OUTSIDE the scroller and outside the zero-state branch
           below, so the frame the column always has stays drawn while the
           rows are empty (P5: furniture, never a skeleton). */}
-          <div className={t.header}>
-            {/* The quick menu owns the trigger and already branches on tone —
+            <div className={t.header}>
+              {/* The quick menu owns the trigger and already branches on tone —
             `light` is the in-shell set of tokens, `dark` is the room's own
             menu. Its Advanced row opens the filters drawer where the host
             gives one, else swaps the panel into this column. */}
-            {/* Cleaning is of the whole match: no cut to choose, and none
+              {/* Cleaning is of the whole match: no cut to choose, and none
             applied (the room clears them as cleaning starts). */}
-            {cleaning ? (
-              tools.title ? (
-                <span
-                  className={cn(
-                    "inline-flex h-[26px] min-w-0 items-center gap-2.5 px-2 text-[12px]",
-                    tone === "dark"
-                      ? "mb-[7px] text-[var(--on-dark)]"
-                      : "text-[var(--ink-700)]",
-                  )}
-                >
-                  <span data-list-title="" className="shrink-0">
-                    {tools.title}
+              {cleaning ? (
+                tools.title ? (
+                  <span
+                    className={cn(
+                      "inline-flex h-[26px] min-w-0 items-center gap-2.5 px-2 text-[12px]",
+                      tone === "dark"
+                        ? "mb-[7px] text-[var(--on-dark)]"
+                        : "text-[var(--ink-700)]",
+                    )}
+                  >
+                    <span data-list-title="" className="shrink-0">
+                      {tools.title}
+                    </span>
+                    {tools.hint}
                   </span>
-                  {tools.hint}
-                </span>
-              ) : null
-            ) : (
-              <FilmQuickFilters
-                filmFilters={filmFilters}
-                sides={sides}
-                tone={tone}
-                triggerRef={filtersTriggerRef}
-                onOpenAdvanced={
-                  onOpenFilters ?? (() => onAdvancedOpenChange(true))
-                }
-              />
-            )}
+                ) : null
+              ) : (
+                <FilmQuickFilters
+                  filmFilters={filmFilters}
+                  sides={sides}
+                  tone={tone}
+                  triggerRef={filtersTriggerRef}
+                  onOpenAdvanced={
+                    onOpenFilters ?? (() => onAdvancedOpenChange(true))
+                  }
+                />
+              )}
 
-            {/* The room's drawer only: one control clears every axis at once,
+              {/* The room's drawer only: one control clears every axis at once,
             Advanced included, drawn only while something is applied. A text
             action, no glyph: an X beside a "Filters" trigger reads as "close
             the menu". White, where blue is progress. The report column has
             no clear here — the filter strip above it carries "Clear filter",
             and a second one a few inches away would be two answers. */}
-            {filtered && tone === "dark" && !cleaning && (
-              <button type="button" onClick={clearAll} className={t.clear}>
-                Clear all
-              </button>
-            )}
+              {filtered && tone === "dark" && !cleaning && (
+                <button type="button" onClick={clearAll} className={t.clear}>
+                  Clear all
+                </button>
+              )}
 
-            <div className="flex-1" />
+              <div className="flex-1" />
 
-            {cleaning && tools.header}
+              {cleaning && tools.header}
 
-            {/* Always both numbers. A count that dropped its denominator once the
+              {/* Always both numbers. A count that dropped its denominator once the
             cut emptied the list would leave the zero states saying nothing
             about how much film they are hiding. In the report, though, a cut
             is stated once: the filter strip above (film-tab.tsx, v3 Data
             Table rule 6) already says "N of M points" while anything is
             applied, so this count steps aside until the list is unfiltered.
             The room's drawer has no strip and keeps it. */}
-            {playlist ? (
-              // Inside a playlist the strip above already says "N of M
-              // points" against the match; the header counts within the
-              // playlist: the playing point's place, "2 / 9", or how many it
-              // lists when none of them is playing (board 3c's "0"). The
-              // room's drawer reads it the same way.
-              <PlaylistCount
-                className={t.count}
-                slashColor={t.countSlash}
-                {...playlistCount(
-                  visiblePoints.length,
-                  nowPlaying?.index ?? null,
-                )}
-              />
-            ) : (
-              !(filtered && tone === "light") && (
-                <span className={t.count}>
-                  {visiblePoints.length}{" "}
-                  <span style={{ color: t.countSlash }}>/</span>{" "}
-                  {allPoints.length}
-                </span>
-              )
-            )}
+              {playlist ? (
+                // Inside a playlist the strip above already says "N of M
+                // points" against the match; the header counts within the
+                // playlist: the playing point's place, "2 / 9", or how many it
+                // lists when none of them is playing (board 3c's "0"). The
+                // room's drawer reads it the same way.
+                <PlaylistCount
+                  className={t.count}
+                  slashColor={t.countSlash}
+                  {...playlistCount(
+                    visiblePoints.length,
+                    nowPlaying?.index ?? null,
+                  )}
+                />
+              ) : (
+                !(filtered && tone === "light") && (
+                  <span className={t.count}>
+                    {visiblePoints.length}{" "}
+                    <span style={{ color: t.countSlash }}>/</span>{" "}
+                    {allPoints.length}
+                  </span>
+                )
+              )}
 
-            {/* The drawer's own control (frame R3): a 26px collapse glyph on
+              {/* The drawer's own control (frame R3): a 26px collapse glyph on
             the count's right. It exists only where a host can be collapsed —
             the report column has nowhere to collapse to, so it passes no
             handler and the header ends at the count. */}
-            {onCollapse && (
-              <ChromeTooltip label="Collapse point list" shortcut="P">
-                <button
-                  type="button"
-                  onClick={onCollapse}
-                  aria-label="Collapse point list"
-                  className={t.collapse}
-                >
-                  <PanelRightClose
-                    className={t.collapseIcon}
-                    strokeWidth={1.6}
-                    aria-hidden="true"
-                  />
-                </button>
-              </ChromeTooltip>
-            )}
-          </div>
+              {onCollapse && (
+                <ChromeTooltip label="Collapse point list" shortcut="P">
+                  <button
+                    type="button"
+                    onClick={onCollapse}
+                    aria-label="Collapse point list"
+                    className={t.collapse}
+                  >
+                    <PanelRightClose
+                      className={t.collapseIcon}
+                      strokeWidth={1.6}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </ChromeTooltip>
+              )}
+            </div>
 
-          {cleaning && tools.strip}
+            {cleaning && tools.strip}
 
-          {groups.length === 0 ? (
-            <EmptyList
-              filmFilters={filmFilters}
-              sides={sides}
-              bandLabels={bandLabelsOf(labelContext)}
-              hasAnyPoints={allPoints.length > 0}
-              hasAnySaved={allPoints.some((p) => p.saved)}
-              playlistHasPoints={playlistHasPoints}
-              onClear={clearAll}
-              tone={tone}
-            />
-          ) : (
-            // The pill's positioning wrapper. It sits around the scroller, not
-            // on the drawer: the drawer has no padding, and Advanced replaces
-            // the scroller in this same section, so the pill goes with the
-            // scroller it belongs to — pinned to the list's bottom edge, and
-            // not inside the scroller, where it would scroll away.
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              {/* The one scroller in the card: the header stays put while the rows
+            {groups.length === 0 ? (
+              <EmptyList
+                filmFilters={filmFilters}
+                sides={sides}
+                bandLabels={bandLabelsOf(labelContext)}
+                hasAnyPoints={allPoints.length > 0}
+                hasAnySaved={allPoints.some((p) => p.saved)}
+                playlistHasPoints={playlistHasPoints}
+                onClear={clearAll}
+                tone={tone}
+              />
+            ) : (
+              // The pill's positioning wrapper. It sits around the scroller, not
+              // on the drawer: the drawer has no padding, and Advanced replaces
+              // the scroller in this same section, so the pill goes with the
+              // scroller it belongs to — pinned to the list's bottom edge, and
+              // not inside the scroller, where it would scroll away.
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                {/* The one scroller in the card: the header stays put while the rows
             scroll, the way the room's panel scrolls its list under a fixed
             header. It makes room under its last row for a pill no scroll can
             clear (`FollowPill`). */}
-              <div
-                ref={listRef}
-                className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [&:has(+[data-follow-pill-room])]:pb-12"
-                {...(cleaning ? tools.scroller : undefined)}
-              >
-                {groups.map((group) => {
-                  const unseenGame = cleaning
-                    ? tools.unseenGame(group.points[0].id)
-                    : null;
-                  return (
-                    <div key={group.key} className="flex flex-col">
-                      {cleaning && tools.bandAbove(group.points[0].id)}
-                      {/* The game header: "SET 1 · GAME 3" in tracked mono on the
+                <div
+                  ref={listRef}
+                  className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto [&:has(+[data-follow-pill-room])]:pb-12"
+                  {...(cleaning ? tools.scroller : undefined)}
+                >
+                  {groups.map((group) => {
+                    const unseenGame = cleaning
+                      ? tools.unseenGame(group.points[0].id)
+                      : null;
+                    return (
+                      <div key={group.key} className="flex flex-col">
+                        {cleaning && tools.bandAbove(group.points[0].id)}
+                        {/* The game header: "SET 1 · GAME 3" in tracked mono on the
                   left, the you-first game score and the server on the right.
                   No rule under it — the rows' own spacing separates the games.
                   The same header in both tones; only the inks are looked up. */}
-                      <div
-                        {...(cleaning
-                          ? tools.bandProps(group.points[0].id)
-                          : undefined)}
-                        className={cn(
-                          t.gameHeader,
-                          cleaning &&
-                            "group/band relative [&[data-dragging]]:opacity-40 [&[draggable=true]]:cursor-grab [&[draggable=true]]:active:cursor-grabbing",
-                        )}
-                      >
-                        {/* Cleaning, the header takes the rows' own columns:
+                        <div
+                          {...(cleaning
+                            ? tools.bandProps(group.points[0].id)
+                            : undefined)}
+                          className={cn(
+                            t.gameHeader,
+                            cleaning &&
+                              "group/band relative [&[data-dragging]]:opacity-40 [&[draggable=true]]:cursor-grab [&[draggable=true]]:active:cursor-grabbing",
+                          )}
+                        >
+                          {/* Cleaning, the header takes the rows' own columns:
                           the handle (greyed on the first game) under their
                           badges, 34px and the 12px gap, and the name under
                           their titles. */}
-                        {tools && (
-                          <span
-                            data-band-lead=""
-                            className="flex w-0 shrink-0 overflow-hidden transition-[width] duration-[420ms] ease-[var(--ease-out-expo)] group-data-[cleaning]/list:w-[46px] motion-reduce:transition-none"
-                          >
-                            <span className="flex w-[34px] shrink-0 items-center justify-center">
-                              {cleaning && tools.bandLead(group.points[0].id)}
+                          {tools && (
+                            <span
+                              data-band-lead=""
+                              className="flex w-0 shrink-0 overflow-hidden transition-[width] duration-[420ms] ease-[var(--ease-out-expo)] group-data-[cleaning]/list:w-[46px] motion-reduce:transition-none"
+                            >
+                              <span className="flex w-[34px] shrink-0 items-center justify-center">
+                                {cleaning && tools.bandLead(group.points[0].id)}
+                              </span>
                             </span>
-                          </span>
-                        )}
-                        {cleaning ? (
-                          tools.bandName(
-                            group.points[0].id,
-                            `Set ${group.setNumber} · Game ${group.gameNumber}`,
-                          )
-                        ) : (
-                          <span className={t.gameLabel}>
-                            Set {group.setNumber} · Game {group.gameNumber}
-                          </span>
-                        )}
-                        <div className="flex-1" />
-                        {/* A game's question is a flag beside the score at
-                          rest; who serves is read on every game. */}
-                        {cleaning && tools.bandEnd(group.points[0].id)}
-                        <span
-                          className={cn(
-                            t.gameMeta,
-                            // The game's question sits here while the pointer
-                            // is on the header (`data-game-question`), and
-                            // always where there is no pointer to hover with.
-                            cleaning &&
-                              "transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-has-[[data-game-question]]/band:group-focus-within/band:opacity-0 group-has-[[data-game-question]]/band:group-focus-within/band:delay-75 group-has-[[data-game-question]]/band:group-hover/band:opacity-0 group-has-[[data-game-question]]/band:group-hover/band:delay-75 group-has-[[data-game-question]]/band:touch:opacity-0",
                           )}
-                        >
-                          {group.gameScore ? `${group.gameScore} · ` : ""}
-                          {group.serverName} serves
-                          {group.tiebreak ? " first" : ""}
-                        </span>
-                      </div>
-
-                      {(unseenGame
-                        ? group.points.slice(0, 1)
-                        : group.points
-                      ).map((point) => {
-                        // Cleaning, a let is a row like any other: it can be
-                        // counted again.
-                        if (point.letReplayed && !cleaning) {
-                          return (
-                            <LetRow
-                              key={point.id}
-                              point={point}
-                              showPointScore={showPointScore}
-                              tone={tone}
-                            />
-                          );
-                        }
-                        const isYou = point.wonByPlayer1 === youIsPlayer1;
-                        // One row for the game stands for each of its points.
-                        const isActive = unseenGame
-                          ? group.points.some((p) => p.id === activePointId)
-                          : point.id === activePointId;
-                        const isOpen =
-                          point.id === displayedPointId &&
-                          (wellOpen || cleaning);
-                        const flag = cleaning
-                          ? (tools.flags.get(point.id) ?? null)
-                          : null;
-                        const unseen =
-                          unseenGame?.detail ??
-                          (point.offVideo
-                            ? `${isYou ? youLastName : oppLastName} won`
-                            : undefined);
-                        // Light: the open point is one card — the row and its
-                        // shots share a wrapper and its wash. Dark keeps the bare
-                        // fragment below.
-                        const openWrap = isOpen ? WELL_TONE[tone].wrap : null;
-                        const Group = openWrap ? "div" : Fragment;
-                        return (
-                          // A fragment, not a wrapper: the well is the row's
-                          // SIBLING in the game's own column, so it spans the
-                          // drawer edge to edge under the row rather than being
-                          // boxed beside it. With no well the DOM is the row alone.
-                          <Group
-                            key={point.id}
-                            {...(openWrap
-                              ? { className: openWrap, "data-open-point": "" }
-                              : {})}
+                          {cleaning ? (
+                            tools.bandName(
+                              group.points[0].id,
+                              `Set ${group.setNumber} · Game ${group.gameNumber}`,
+                            )
+                          ) : (
+                            <span className={t.gameLabel}>
+                              Set {group.setNumber} · Game {group.gameNumber}
+                            </span>
+                          )}
+                          <div className="flex-1" />
+                          {/* A game's question is a flag beside the score at
+                          rest; who serves is read on every game. */}
+                          {cleaning && tools.bandEnd(group.points[0].id)}
+                          <span
+                            className={cn(
+                              t.gameMeta,
+                              // The game's question sits here while the pointer
+                              // is on the header (`data-game-question`), and
+                              // always where there is no pointer to hover with.
+                              cleaning &&
+                                "transition-opacity duration-[var(--duration-hover)] ease-[var(--ease-primary)] group-has-[[data-game-question]]/band:group-focus-within/band:opacity-0 group-has-[[data-game-question]]/band:group-focus-within/band:delay-75 group-has-[[data-game-question]]/band:group-hover/band:opacity-0 group-has-[[data-game-question]]/band:group-hover/band:delay-75 group-has-[[data-game-question]]/band:touch:opacity-0",
+                            )}
                           >
-                            {cleaning && tools.gap(point.id)}
-                            <PointRow
-                              point={point}
-                              title={
-                                unseen !== undefined
-                                  ? CANT_SEE
-                                  : point.letReplayed
-                                    ? LET_ROW_TITLE
-                                    : pointResultLabel(point, labelContext)
-                              }
-                              detail={
-                                flag ??
-                                unseen ??
-                                pointDetail(point, labelContext.hands)
-                              }
-                              flagged={flag !== null}
-                              out={cleaning && isNotAPoint(point)}
-                              replayed={
-                                cleaning &&
-                                (point.letReplayed === true ||
-                                  // Saved before the save flagged its lets.
-                                  point.resultType === "Let")
-                              }
-                              pastScore={
-                                cleaning
-                                  ? tools.pastScores.get(point.id)
-                                  : undefined
-                              }
-                              unseen={unseen !== undefined}
-                              lead={tools?.RowLead}
-                              end={
-                                unseenGame
-                                  ? tools?.UnseenGameEnd
-                                  : tools?.RowEnd
-                              }
-                              open={isOpen}
-                              isYou={isYou}
-                              initials={
-                                isYou ? sides.you.initials : sides.opp.initials
-                              }
-                              crestUrl={
-                                (isYou ? sides.you : sides.opp).player
-                                  .crestUrl ?? null
-                              }
-                              workspace={workspace}
-                              showPointScore={showPointScore && !unseenGame}
-                              isActive={isActive || (cleaning && isOpen)}
-                              showProgress={isActive}
-                              activeStart={isActive ? activeStart : 0}
-                              activeEnd={isActive ? activeEnd : 0}
-                              onSelect={selectPoint}
-                              onToggleSaved={onToggleSaved}
-                              onOpenInRoom={onOpenInRoom}
-                              tone={tone}
-                              spaceIsPlayPause={spaceIsPlayPause}
-                            />
-                            {/* Under the DISPLAYED row, not the lit one: while
+                            {group.gameScore ? `${group.gameScore} · ` : ""}
+                            {group.serverName} serves
+                            {group.tiebreak ? " first" : ""}
+                          </span>
+                        </div>
+
+                        {(unseenGame
+                          ? group.points.slice(0, 1)
+                          : group.points
+                        ).map((point) => {
+                          // Cleaning, a let is a row like any other: it can be
+                          // counted again.
+                          if (point.letReplayed && !cleaning) {
+                            return (
+                              <LetRow
+                                key={point.id}
+                                point={point}
+                                showPointScore={showPointScore}
+                                tone={tone}
+                              />
+                            );
+                          }
+                          const isYou = point.wonByPlayer1 === youIsPlayer1;
+                          // One row for the game stands for each of its points.
+                          const isActive = unseenGame
+                            ? group.points.some((p) => p.id === activePointId)
+                            : point.id === activePointId;
+                          const isOpen =
+                            point.id === displayedPointId &&
+                            (wellOpen || cleaning);
+                          const flag = cleaning
+                            ? (tools.flags.get(point.id) ?? null)
+                            : null;
+                          const unseen =
+                            unseenGame?.detail ??
+                            (point.offVideo
+                              ? `${isYou ? youLastName : oppLastName} won`
+                              : undefined);
+                          // Light: the open point is one card — the row and its
+                          // shots share a wrapper and its wash. Dark keeps the bare
+                          // fragment below.
+                          const openWrap = isOpen ? WELL_TONE[tone].wrap : null;
+                          const Group = openWrap ? "div" : Fragment;
+                          return (
+                            // A fragment, not a wrapper: the well is the row's
+                            // SIBLING in the game's own column, so it spans the
+                            // drawer edge to edge under the row rather than being
+                            // boxed beside it. With no well the DOM is the row alone.
+                            <Group
+                              key={point.id}
+                              {...(openWrap
+                                ? { className: openWrap, "data-open-point": "" }
+                                : {})}
+                            >
+                              {cleaning && tools.gap(point.id)}
+                              <PointRow
+                                point={point}
+                                title={
+                                  unseen !== undefined
+                                    ? CANT_SEE
+                                    : point.letReplayed
+                                      ? LET_ROW_TITLE
+                                      : pointResultLabel(point, labelContext)
+                                }
+                                detail={
+                                  flag ??
+                                  unseen ??
+                                  pointDetail(point, labelContext.hands)
+                                }
+                                flagged={flag !== null}
+                                out={cleaning && isNotAPoint(point)}
+                                replayed={
+                                  cleaning &&
+                                  (point.letReplayed === true ||
+                                    // Saved before the save flagged its lets.
+                                    point.resultType === "Let")
+                                }
+                                pastScore={
+                                  cleaning
+                                    ? tools.pastScores.get(point.id)
+                                    : undefined
+                                }
+                                unseen={unseen !== undefined}
+                                lead={tools?.RowLead}
+                                end={
+                                  unseenGame
+                                    ? tools?.UnseenGameEnd
+                                    : tools?.RowEnd
+                                }
+                                open={isOpen}
+                                isYou={isYou}
+                                initials={
+                                  isYou
+                                    ? sides.you.initials
+                                    : sides.opp.initials
+                                }
+                                crestUrl={
+                                  (isYou ? sides.you : sides.opp).player
+                                    .crestUrl ?? null
+                                }
+                                workspace={workspace}
+                                showPointScore={showPointScore && !unseenGame}
+                                isActive={isActive || (cleaning && isOpen)}
+                                showProgress={isActive}
+                                activeStart={isActive ? activeStart : 0}
+                                activeEnd={isActive ? activeEnd : 0}
+                                onSelect={selectPoint}
+                                onToggleSaved={onToggleSaved}
+                                onOpenInRoom={onOpenInRoom}
+                                tone={tone}
+                                spaceIsPlayPause={spaceIsPlayPause}
+                              />
+                              {/* Under the DISPLAYED row, not the lit one: while
                             held the well stays here as `isActive` moves on.
                             The lit shot inside it is the playing shot, which
                             is in this well only when the displayed point is
                             the playing point. */}
-                            {unseen === undefined &&
-                              (isOpen || point.id === closing) && (
-                                <WellFold
-                                  on={tools !== undefined}
-                                  pointId={point.id}
-                                  folded={!isOpen || folded}
-                                >
-                                  {cleaning ? (
-                                    <tools.Shots
-                                      pointId={point.id}
-                                      still={turned.still === point.id}
-                                    />
-                                  ) : (
-                                    <ShotWell
-                                      still={turned.still === point.id}
-                                      cleanable={tools !== undefined}
-                                      stops={isOpen ? wellStops : closingStops}
-                                      activeShotId={activeShotId}
-                                      youIsPlayer1={youIsPlayer1}
-                                      youLastName={youLastName}
-                                      oppLastName={oppLastName}
-                                      onSelectShot={selectShot}
-                                      tone={tone}
-                                    />
-                                  )}
-                                </WellFold>
-                              )}
-                          </Group>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-              {/* After the scroller in DOM order, so Tab reaches it after the
+                              {unseen === undefined &&
+                                (isOpen || point.id === closing) && (
+                                  <WellFold
+                                    on={tools !== undefined}
+                                    pointId={point.id}
+                                    folded={!isOpen || folded}
+                                  >
+                                    {cleaning ? (
+                                      <tools.Shots
+                                        pointId={point.id}
+                                        still={turned.still === point.id}
+                                      />
+                                    ) : (
+                                      <ShotWell
+                                        still={turned.still === point.id}
+                                        cleanable={tools !== undefined}
+                                        stops={
+                                          isOpen ? wellStops : closingStops
+                                        }
+                                        activeShotId={activeShotId}
+                                        youIsPlayer1={youIsPlayer1}
+                                        youLastName={youLastName}
+                                        oppLastName={oppLastName}
+                                        onSelectShot={selectShot}
+                                        tone={tone}
+                                      />
+                                    )}
+                                  </WellFold>
+                                )}
+                            </Group>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+                {/* After the scroller in DOM order, so Tab reaches it after the
             last row and before the transport. */}
-              <FollowPill
-                affordance={affordance}
-                listRef={listRef}
-                nowPlaying={nowPlaying}
-                onFollow={onFollow}
-                tone={tone}
-              />
-            </div>
-          )}
-        </>
-      )}
+                <FollowPill
+                  affordance={affordance}
+                  listRef={listRef}
+                  nowPlaying={nowPlaying}
+                  onFollow={onFollow}
+                  tone={tone}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </ColumnSwap>
     </section>
   );
 });
@@ -1667,6 +1674,52 @@ export const PointRow = memo(function PointRow({
 
 /** A little longer than the 420ms the list takes to widen. */
 const WIDENING_MS = 480;
+
+/** `--ease-out-expo`, as the drawer around this column moves on. */
+const SWAP_EASE = [0.23, 1, 0.32, 1] as const;
+const SWAP_TRAVEL_PX = 24;
+
+/**
+ * The column's two views: the list, and Advanced one step to its right. Each
+ * comes from and leaves to its own side, so opening reads as going in and
+ * closing as coming back. The view leaving is out in under half the time the
+ * other takes to land, so the two are barely read through each other. The
+ * first view just stands there: the drawer's own arrival is its entrance.
+ * Reduced motion keeps the fade and drops the travel.
+ */
+function ColumnSwap({
+  view,
+  children,
+}: {
+  view: "list" | "advanced";
+  children: React.ReactNode;
+}) {
+  const still = useReducedMotion();
+  const away = still
+    ? 0
+    : view === "advanced"
+      ? SWAP_TRAVEL_PX
+      : -SWAP_TRAVEL_PX;
+  return (
+    <AnimatePresence initial={false} mode="popLayout">
+      <motion.div
+        key={view}
+        className="flex min-h-0 flex-1 flex-col"
+        initial={{ opacity: 0, x: away }}
+        animate={{ opacity: 1, x: 0, pointerEvents: "auto" }}
+        exit={{
+          opacity: 0,
+          x: away,
+          pointerEvents: "none",
+          transition: { duration: 0.09, ease: SWAP_EASE },
+        }}
+        transition={{ duration: 0.22, ease: SWAP_EASE }}
+      >
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  );
+}
 
 /**
  * Marks the list `data-widening` while it changes width, which is when

@@ -28,9 +28,9 @@ import { AgeRefusal, useJoinAge } from "@/components/join/age-gate";
  */
 export type OfferedInvite = PendingInvite & {
   /** The program's real monthly allowance, in hours. See `JoinQuotaNote`. */
-  programHours: number;
+  programHours: number | null;
   /** The personal allowance the same person already has. */
-  personalHours: number;
+  personalHours: number | null;
 };
 
 /**

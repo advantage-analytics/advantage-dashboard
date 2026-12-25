@@ -4,7 +4,7 @@
  * games pair per set) and `label_sessions.video_ends_early`, both from the
  * "Score doesn't add up" chip, and `label_sessions.start_score` (where the
  * video starts in the match, `LabelStartScore`) and `label_sessions.ad_scoring`
- * (ad or no-ad, from the overview, for a match uploaded with the wrong one).
+ * (ad or no-ad, from the match dialog, for a match uploaded with the wrong one).
  * `matches.score` is read, never written, by any labels code.
  *
  * Pure: the console runs `applyLabelSessionPatch` and

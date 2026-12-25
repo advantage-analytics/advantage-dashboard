@@ -55,7 +55,8 @@ type EndingPoint = Pick<LabelPoint, "winner" | "shots">;
  *   earlier live serve exists; a lone faulted first serve says nothing → `null`
  * - a serve otherwise (in, or no result yet) → `ace`: nothing came back
  * - any other stroke that missed → `service_winner` when it is the stroke
- *   right after the serve (the return), else `error`
+ *   right after the serve (the return), else `error`. The server's own miss
+ *   right after their serve is an `error`: the return between is missing
  * - any other stroke marked in → `winner`, by its hitter
  * - any other stroke with no result yet → `winner` when its hitter is the
  *   point's labelled `winner` or no winner is labelled, else `error`
@@ -86,7 +87,11 @@ export function deriveEnding(
     const previous = earlier.at(-1);
     return {
       ending:
-        previous && isServeStroke(previous.stroke) ? "service_winner" : "error",
+        previous &&
+        isServeStroke(previous.stroke) &&
+        (endedBy === null || previous.hitter !== endedBy)
+          ? "service_winner"
+          : "error",
       endedBy,
       winner: lostBy(endedBy),
     };
@@ -151,7 +156,7 @@ export function winnerVouched(
  * placing one hit turns the shots after it across the net (`settleEnds`), and
  * a landing carried along with them is nobody's word about that ball.
  */
-function landedElsewhere(
+export function landedElsewhere(
   shot: Pick<LabelShot, "landingX" | "landingY">,
   was: { x: number | null; y: number | null },
 ): boolean {
@@ -401,7 +406,7 @@ export function markableErrorStroke<T extends ErrorPoint>(
  * Whether a point can be marked forced or unforced
  * (`label_points.error_kind`): it publishes as an error (`publishesAsError`)
  * and has a stroke to put the mark on. The one reading behind the Mark
- * complete warning and the errors the rail asks for (`errorStops`), the tray's Forced | Unforced pair and the
+ * complete warning and the errors the rail asks for (`errorStops`), the tray's error toggle and the
  * E key (`errorKindShotId`), whichever way the console draws ghosts.
  */
 export function isMarkableError(point: ErrorPoint): boolean {

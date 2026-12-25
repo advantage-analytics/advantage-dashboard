@@ -15,27 +15,38 @@
  * changes hands, so its pieces repeat servers by nature, and the fold is
  * their fix.
  *
- * Of the two games, the one flagged is the one whose serving strokes
- * (player-swap.ts `servingShot`) argue more against its stored server — the
- * rows the labeller watched — and, level, the later. The fix is the game's
+ * The games are read in the order they were played: the earlier one's server
+ * stands, and the later one is flagged. Its strokes are no argument, since they
+ * switch along with a wrong server (2026-12-23: a question asked of the right
+ * game moved the clash one game down at every answer). The fix is the game's
  * server operation with the other player (`planGameServer`), the same as
  * picking them in the game band: it rewrites every `server` and switches the
  * players on each point whose serve contradicts the new one.
  *
- * A repeat is `autofix` when the strokes settle it on their own
+ * One answer carries on down the set (`run`): a wrong server ripples, so the
+ * game after the one put right now clashes with it in turn. Each such game is
+ * given the other player too, until one alternates by itself. It stops at a
+ * tiebreak, at a game missing from the video, and at a game with a checked
+ * point, which is asked about on its own.
+ *
+ * The analysis's own rows are read `byStrokes` instead, before anyone has
+ * changed them: there the flagged game is the one whose serving strokes
+ * (player-swap.ts `servingShot`) argue more against its stored server, level
+ * the later. A repeat is `autofix` when the strokes settle it on their own
  * (`AUTOFIX_MIN_SERVES`): at least two of the flagged game's serves, and at
  * least half its points, are the other player's, none is the stored server's,
  * and the game beside it has a serve by its own server and none against. The
  * fix then only puts `server` right and switches nobody. The seed applies
- * those when a session is set up (seed.ts `fixSettledServeRepeats`); the
- * console never writes one by itself, so a labeller's own server — set in the
- * band, or put back with ⌘Z — always stands. One that would switch players
- * stays a slot.
+ * those when a session is set up (seed.ts `fixSettledServeRepeats`). After
+ * that the console settles a repeat itself once the labeller has worked on the
+ * game before it (`serveRepeatToSettle`); a server they picked in the band, or
+ * put back with ⌘Z, stands and is asked about.
  *
  * Pure: the rail draws the slot, the console runs the fix.
  */
 
 import {
+  MAX_SERVER_GAMES,
   gameFirstServer,
   gameTypeOf,
   planGameServer,
@@ -43,8 +54,8 @@ import {
 } from "./game-operations";
 import type { LabelGame } from "./operations";
 import { servingShot } from "./player-swap";
-import { gameKey } from "./score";
-import { opponent, type LabelSide } from "./session";
+import { gameKey, type LabelGameBand } from "./score";
+import { opponent, type LabelPoint, type LabelSide } from "./session";
 import type { TiebreakFold } from "./tiebreak-fold";
 
 export interface GameServeRepeat {
@@ -62,8 +73,15 @@ export interface GameServeRepeat {
   pointId: string;
   /** As the rail numbers that point: `pointIndex + 1`. */
   pointNumber: number;
-  /** How many points switch players when the fix runs. */
+  /** `game`, then the games after it the same answer switches, in order. */
+  run: { game: LabelGame; server: LabelSide }[];
+  /** How many points switch players when the whole `run` is written. */
   switched: number;
+  /**
+   * The labeller has worked on the game before (`workedOn`), so its server is
+   * known and the flagged game follows from it.
+   */
+  reached: boolean;
   /** The strokes settle it and nobody switches: the console fixes it itself. */
   autofix: boolean;
 }
@@ -71,18 +89,23 @@ export interface GameServeRepeat {
 interface SetGame {
   game: LabelGame;
   gameInSet: number;
-  live: GameServerPoint[];
+  live: RepeatPoint[];
   server: LabelSide | null;
   ordinary: boolean;
 }
 
+type RepeatPoint = GameServerPoint &
+  Partial<Pick<LabelPoint, "checkedAt" | "gameStartLocked">>;
+
 /** Every repeat on the rows, in point order. */
 export function gameServeRepeats(
-  points: readonly GameServerPoint[],
+  points: readonly RepeatPoint[],
   /** A game with any of these points is not compared (`foldedPointIds`). */
   skipPointIds: ReadonlySet<string> = NO_POINT_IDS,
+  /** The setup's own fixes: blame the game its serving strokes argue against. */
+  { byStrokes = false }: { byStrokes?: boolean } = {},
 ): GameServeRepeat[] {
-  const sets = new Map<number, Map<number, GameServerPoint[]>>();
+  const sets = new Map<number, Map<number, RepeatPoint[]>>();
   for (const point of [...points].sort((a, b) => a.pointIndex - b.pointIndex)) {
     if (point.status === "deleted") continue;
     if (point.setNumber === null || point.gameNumber === null) continue;
@@ -120,34 +143,45 @@ export function gameServeRepeats(
     // A game flagged as the later of one pair is not flagged again as the
     // earlier of the next: its fix changes both pairs.
     const flagged = new Set<string>();
+    // Whether two games side by side must have different servers. A game
+    // missing between them (off the video, or deleted) keeps the turn: games
+    // an even number apart have the same server. Only a gap no game of the set
+    // fills is a missing game — a started game's number is past every other.
+    const compared = (before: SetGame, after: SetGame) =>
+      before.ordinary &&
+      after.ordinary &&
+      !before.live.some((p) => skipPointIds.has(p.id)) &&
+      !after.live.some((p) => skipPointIds.has(p.id)) &&
+      !missingBetween(before.game.gameNumber, after.game.gameNumber, numbers);
     for (let i = 1; i < games.length; i++) {
       const before = games[i - 1];
       const after = games[i];
-      if (!before.ordinary || !after.ordinary) continue;
-      if (before.live.some((p) => skipPointIds.has(p.id))) continue;
-      if (after.live.some((p) => skipPointIds.has(p.id))) continue;
       if (before.server === null || before.server !== after.server) continue;
-      // A game missing between them (off the video, or deleted) keeps the
-      // turn: games an even number apart have the same server. Only a gap no
-      // game of the set fills is a missing game — a started game's number is
-      // past every other.
-      if (
-        missingBetween(before.game.gameNumber, after.game.gameNumber, numbers)
-      ) {
-        continue;
-      }
+      if (!compared(before, after)) continue;
       if (flagged.has(gameKey(before.game))) continue;
-      const [wrong, right] =
-        againstServer(before) > againstServer(after)
-          ? [before, after]
-          : [after, before];
+      const beforeWrong =
+        byStrokes && againstServer(before) > againstServer(after);
+      const [wrong, right] = beforeWrong ? [before, after] : [after, before];
       flagged.add(gameKey(wrong.game));
       const expected = opponent(before.server);
-      const plan = planGameServer(points, wrong.game, expected);
-      const switched =
-        "error" in plan
+      const run = [{ game: wrong.game, server: expected }];
+      for (
+        let j = i + 1;
+        wrong === after && j < games.length && run.length < MAX_SERVER_GAMES;
+        j++
+      ) {
+        const last = run[run.length - 1].server;
+        if (games[j].server !== last || !compared(games[j - 1], games[j]))
+          break;
+        if (games[j].live.some((p) => p.checkedAt)) break;
+        run.push({ game: games[j].game, server: opponent(last) });
+      }
+      const switches = run.map((one) => {
+        const plan = planGameServer(points, one.game, one.server);
+        return "error" in plan
           ? 0
           : plan.writes.filter((write) => "winner" in write).length;
+      });
       repeats.push({
         game: wrong.game,
         gameInSet: wrong.gameInSet,
@@ -156,12 +190,105 @@ export function gameServeRepeats(
         expected,
         pointId: wrong.live[0].id,
         pointNumber: wrong.live[0].pointIndex + 1,
-        switched,
-        autofix: !("error" in plan) && switched === 0 && settles(wrong, right),
+        run,
+        switched: switches.reduce((sum, n) => sum + n, 0),
+        reached: workedOn(before),
+        autofix: switches[0] === 0 && settles(wrong, right),
       });
     }
   }
   return repeats.sort((a, b) => a.pointNumber - b.pointNumber);
+}
+
+/**
+ * Whether the labeller has settled where the game starts and ends: every
+ * point of it checked, its start locked, or points moved into it.
+ */
+function workedOn({ game, live }: SetGame): boolean {
+  if (live[0].gameStartLocked) return true;
+  if (live.every((point) => point.checkedAt)) return true;
+  return live.some(
+    ({ seed }) =>
+      typeof seed?.game_number === "number" &&
+      (seed.game_number !== game.gameNumber ||
+        (seed.set_number ?? game.setNumber) !== game.setNumber),
+  );
+}
+
+/**
+ * The repeats to ask about: those the labeller has worked their way to. The
+ * analysis often cuts one game in two, and then the game after it looks served
+ * by the wrong player until the two are joined.
+ */
+export function askedServeRepeats(
+  repeats: readonly GameServeRepeat[],
+): GameServeRepeat[] {
+  return repeats.filter((repeat) => repeat.reached);
+}
+
+/** The games whose points finish them, by `gameKey`. */
+export function decidedGames(
+  games: readonly LabelGameBand[],
+): ReadonlySet<string> {
+  return new Set(
+    games.filter((band) => band.outcome.kind === "decided").map(gameKey),
+  );
+}
+
+/**
+ * The repeat the console puts right itself, from the game before: servers
+ * take turns, so once that game stands the one after is the other player's.
+ * Never a game with a checked point, nor one whose server the labeller picked
+ * (`picked`, by `gameKey`); those are asked about. The games after a picked
+ * one follow from it. And only from a game its points finish (`decided`): one
+ * the analysis cut in two has its server in both halves, rightly, and to
+ * follow from the first would switch every correct game after it.
+ *
+ * Replayed over 64 finished sessions (2026-12-24), a repeat was the later
+ * game's mistake 50 times in 59 once the labeller had finished the game
+ * before, against 15 in 97 on the analysis's own rows.
+ */
+export function serveRepeatToSettle(
+  repeats: readonly GameServeRepeat[],
+  points: readonly RepeatPoint[],
+  decided: ReadonlySet<string>,
+  picked: ReadonlySet<string> = NO_POINT_IDS,
+): GameServeRepeat | null {
+  const repeat =
+    repeats.find(
+      (repeat) =>
+        (repeat.reached || picked.has(gameKey(repeat.other.game))) &&
+        decided.has(gameKey(repeat.other.game)) &&
+        !picked.has(gameKey(repeat.game)) &&
+        !points.some(
+          (point) =>
+            point.status !== "deleted" &&
+            point.checkedAt &&
+            gameKey(point) === gameKey(repeat.game),
+        ),
+    ) ?? null;
+  if (!repeat) return null;
+  const stop = repeat.run.findIndex((one) => picked.has(gameKey(one.game)));
+  return stop === -1 ? repeat : { ...repeat, run: repeat.run.slice(0, stop) };
+}
+
+/**
+ * What identifies a repeat the console settled, so it never runs one twice:
+ * the games it switches, and the points of the game they follow from, since
+ * moving that game's boundary makes it a new question.
+ */
+export function serveRepeatKey(
+  repeat: GameServeRepeat,
+  points: readonly RepeatPoint[],
+): string {
+  const other = points
+    .filter(
+      (p) =>
+        p.status !== "deleted" && gameKey(p) === gameKey(repeat.other.game),
+    )
+    .map((p) => p.id);
+  const run = repeat.run.map((one) => `${gameKey(one.game)}:${one.server}`);
+  return `${run.join(",")}|${gameKey(repeat.other.game)}:${repeat.server}:${other.join(",")}`;
 }
 
 const NO_POINT_IDS: ReadonlySet<string> = new Set();
@@ -231,7 +358,10 @@ export function gameServeRepeatBeforePoints(
   return new Map(repeats.map((repeat) => [repeat.pointId, repeat]));
 }
 
-/** "Lee serves games 3 and 4" — the slot's reason. */
+/**
+ * "Lee serves games 3 and 4" — the slot's reason, and which games the answer
+ * switches when it carries on: "Lee serves games 3 and 4. Switches games 4–9".
+ */
 export function gameServeRepeatReason(
   repeat: GameServeRepeat,
   names: Record<LabelSide, string>,
@@ -239,5 +369,9 @@ export function gameServeRepeatReason(
   const [a, b] = [repeat.gameInSet, repeat.other.gameInSet].sort(
     (x, y) => x - y,
   );
-  return `${names[repeat.server]} serves games ${a} and ${b}`;
+  const reason = `${names[repeat.server]} serves games ${a} and ${b}`;
+  const more = repeat.run.length - 1;
+  return more === 0
+    ? reason
+    : `${reason}. Switches games ${repeat.gameInSet}–${repeat.gameInSet + more}`;
 }

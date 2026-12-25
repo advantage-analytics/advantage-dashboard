@@ -6,6 +6,7 @@ import {
   cleanedScope,
   cleaningOffered,
   isCleanedMatch,
+  leftToCheck,
   ownsPersonalMatch,
 } from "@/lib/data/match-verification";
 
@@ -24,6 +25,15 @@ test("never while the match waits on Advantage: the analyst's publish would repl
   expect(
     cleaningOffered({ verification: null, verificationPending: true }),
   ).toBe(false);
+});
+
+test("a verified match has nothing left to check, whatever count was stored before the review", () => {
+  const verified = { verified: true, verified_at: "2026-12-07T19:36:32Z" };
+  expect(leftToCheck({ ...verified, to_check: 14 })).toBe(0);
+  // Never counted: not null, which would have the flag count games itself.
+  expect(leftToCheck({ ...verified, to_check: null })).toBe(0);
+  expect(leftToCheck({ verified: false, to_check: 14 })).toBe(14);
+  expect(leftToCheck({ verified: false, to_check: null })).toBeNull();
 });
 
 test("a match reads as cleaned once any point was checked or changed in a cleaning", () => {

@@ -22,10 +22,7 @@ import {
   endingPatchTo,
   winnerVouched,
 } from "@/lib/services/labels/ending-derived";
-import {
-  applyShotDelete,
-  applyShotRestore,
-} from "@/lib/services/labels/operations";
+import { applyShotRestore } from "@/lib/services/labels/operations";
 import {
   applyInsertedPoint,
   draftInsertedPoint,
@@ -44,6 +41,12 @@ import {
   applyDismiss,
   GAME_RIGHT_KEY,
 } from "@/lib/services/labels/suggestions";
+import {
+  isUnseen,
+  isUnseenGame,
+  unseenPoint,
+  unseenWinner,
+} from "@/lib/services/labels/unseen";
 
 import { lastPlayed, playedOffVideo } from "./clean-checks";
 import { landingForCall } from "./clean-direction";
@@ -59,24 +62,7 @@ export const replace = (
 export const liveIn = (rows: readonly LabelPoint[], key: string) =>
   rows.filter((p) => p.status !== "deleted" && gameKey(p) === key);
 
-/**
- * A point that counts, with a winner and nothing to see of it. Said so (it is
- * checked), or with no stroke at all: one whose last stroke was just deleted,
- * to add the right one, keeps its shots open.
- */
-export function isUnseen(point: LabelPoint): boolean {
-  return (
-    point.status !== "deleted" &&
-    playedOffVideo(point) &&
-    (point.checkedAt !== null || point.shots.length === 0)
-  );
-}
-
-/** Every point of the game that counts can't be seen: it folds to one row. */
-export function isUnseenGame(points: readonly LabelPoint[]): boolean {
-  const counted = points.filter(isCountedPoint);
-  return counted.length > 0 && counted.every(isUnseen);
-}
+export { isUnseen, isUnseenGame };
 
 /**
  * The point `winGameRows` adds: a game's last point, which nobody saw. Only
@@ -85,20 +71,10 @@ export function isUnseenGame(points: readonly LabelPoint[]): boolean {
 const isStandIn = (point: LabelPoint) =>
   point.status === "added" && point.shots.length === 0 && isUnseen(point);
 
-/** The point's strokes left out, its winner kept, and the point checked. */
+/** `unseenPoint`, without the strokes added and never saved. */
 function unseen(point: LabelPoint, winner: LabelSide, at: string): LabelPoint {
-  return {
-    ...point,
-    winner,
-    ending: null,
-    endedBy: null,
-    errorKind: null,
-    status: point.status === "added" ? "added" : "edited",
-    checkedAt: point.checkedAt ?? at,
-    shots: point.shots
-      .map((shot) => applyShotDelete(shot, "other"))
-      .filter((shot) => !isWithdrawnAdd(shot)),
-  };
+  const next = unseenPoint(point, winner, at);
+  return { ...next, shots: next.shots.filter((s) => !isWithdrawnAdd(s)) };
 }
 
 /** "Can't see this point". */
@@ -124,10 +100,7 @@ export function cantSeeGameRows(
   at: string,
 ): LabelPoint[] {
   const live = liveIn(rows, key);
-  const last = live.filter(isCountedPoint).at(-1);
-  // A point with no winner is the server's until somebody says otherwise.
-  const winnerOf = (p: LabelPoint) =>
-    p.winner ?? last?.winner ?? p.server ?? "p1";
+  const winnerOf = unseenWinner(live);
   const ids = new Set(live.map((p) => p.id));
   return settled(
     rows.map((p) =>

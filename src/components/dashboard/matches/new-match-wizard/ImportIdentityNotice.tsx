@@ -14,6 +14,8 @@ export interface ImportIdentityNoticeProps {
    */
   comparison: IdentityMatchStatus;
   workspaceKind: "personal" | "team";
+  /** False on a parent's account: the player is their junior, so never "you". */
+  uploaderIsPlayer?: boolean;
   confirmed: boolean;
   rejected: boolean;
   onConfirm: () => void;
@@ -61,6 +63,7 @@ export interface ImportIdentityNoticeProps {
 export function ImportIdentityNotice({
   comparison,
   workspaceKind,
+  uploaderIsPlayer = true,
   confirmed,
   rejected,
   onConfirm,
@@ -78,7 +81,7 @@ export function ImportIdentityNotice({
   // the hook refuses a confirmation with no subject chosen.
   const athleteMissing = !athleteName;
   const importedMissing = !importedName;
-  const personal = workspaceKind === "personal";
+  const personal = workspaceKind === "personal" && uploaderIsPlayer;
 
   // Scouting first: its athlete name is always blank, and "No player is
   // selected yet" with a Change player link would be a dead end — there is

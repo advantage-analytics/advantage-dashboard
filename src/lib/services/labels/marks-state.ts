@@ -21,9 +21,11 @@ import { BASELINE_M, SERVICE_LINE_M } from "../splitstep/derivation/court";
 import { landingTakesContact } from "./volley-link";
 import { approachShotIndices, isAirStroke } from "./approach-shot";
 import {
+  landedElsewhere,
   deriveEnding,
   storedEndingContradicted,
   winnerContradicted,
+  winnerSettledByHand,
 } from "./ending-derived";
 import {
   type LabelMark,
@@ -33,6 +35,7 @@ import {
 } from "./marks";
 import {
   lastCallQuestion,
+  MARK_LABEL,
   placementQuestion,
   markHover,
   markLabel,
@@ -62,8 +65,10 @@ import {
   hasUntouchedMissLanding,
   inServeLandingMiss,
   isServeByReceiver,
+  missCall,
   pastNet,
   type ResultReadableShot,
+  type ShotEnds,
 } from "./shot-derived";
 import {
   addedPointBetween,
@@ -95,6 +100,7 @@ export type MarkStateShot = Pick<
       | "afterEventId"
       | "eventId"
       | "videoTime"
+      | "hitter"
       | "siteRemoval"
       | "statusBeforeDelete"
     >
@@ -294,9 +300,22 @@ export function markState(
   // settled it.
   if (
     mark.code === "first_serve_fault_alone" ||
-    mark.code === "serve_by_receiver"
+    mark.code === "serve_by_receiver" ||
+    mark.code === "let_or_fault"
   ) {
     return checked ? "checked-as-is" : "open";
+  }
+
+  // The last ball called by hand says who won: nothing is guessed any more.
+  if (
+    mark.code === "winner_guessed" &&
+    winnerSettledByHand({
+      shots: point.shots as LabelPoint["shots"],
+      ending: point.ending ?? null,
+      winner: point.winner ?? null,
+    })
+  ) {
+    return checked ? "checked" : "settled";
   }
 
   if (changeAnswers(mark.code, point)) return checked ? "checked" : "settled";
@@ -358,11 +377,28 @@ export function hoverLine({ name, detail }: MarkHoverParts): string {
 
 /** What the roll-up reads off a label point. A `LabelPoint` satisfies it. */
 export type MarkListPoint = Pick<LabelPoint, "id"> & {
-  shots: readonly Pick<
+  shots: readonly (Pick<
     LabelShot,
     "id" | "status" | "siteRemoval" | "siteRemovalRestoredAt"
-  >[];
+  > &
+    Partial<Pick<LabelShot, "eventId">> &
+    ShotEnds)[];
 };
+
+/**
+ * "Was the last ball out?" put as net where that ball came down before the
+ * net (`missCall`): the vendor's out says it missed, and the bounce says how.
+ */
+function asLanded(mark: LabelMark, shots: MarkListPoint["shots"]): LabelMark {
+  if (mark.code !== "last_call_overruled") return mark;
+  const { vendorCall, eventId } = mark.params;
+  const ball = shots.find((shot) => shot.eventId === eventId);
+  if (vendorCall !== "out" || !ball || missCall(ball) === "out") return mark;
+  return {
+    ...mark,
+    params: { ...mark.params, vendorCall: "net", short: true },
+  };
+}
 
 /** What a point shows of the session's marks, by tier. */
 export interface PointRowMarkList {
@@ -395,10 +431,9 @@ export function pointRowMarkList(
     hints.push(mark);
   }
   return {
-    count: [
-      ...own,
-      ...live.flatMap((shot) => marks.shots[shot.id] ?? []),
-    ].filter((mark) => mark.tier === "count"),
+    count: [...own, ...live.flatMap((shot) => marks.shots[shot.id] ?? [])]
+      .filter((mark) => mark.tier === "count")
+      .map((mark) => asLanded(mark, live)),
     hints,
   };
 }
@@ -459,6 +494,8 @@ export function pointEndedEarly(
           dismissed.has(pointEndedKey(s.id)) ||
           s.status === "edited" ||
           s.status === "added" ||
+          // Called by hand, even as the analysis had it (the row stays kept).
+          s.resultCalled ||
           // A stroke added and deleted by mistake was never looked at. After
           // a miss the labeller called, deleting one stroke of several
           // answers nothing about the rest: the question stays while any is
@@ -509,7 +546,7 @@ function calledMissPlayedOn(live: readonly LabelShot[]): number {
 }
 
 /** A stroke with no landing placed, the labeller not having called it unclear. */
-function landingMissingOn(shot: LabelShot): boolean {
+export function landingMissingOn(shot: LabelShot): boolean {
   if (shot.landingX !== null && shot.landingY !== null) return false;
   return !shot.unclear.some((f) => f === "landing_x" || f === "landing_y");
 }
@@ -544,6 +581,14 @@ export function lastBallNearNet(
   // Stored in and read in: a ball stored as a miss whose landing reads in
   // is "Different ending?"'s to ask, not a second question about the net.
   if (last.resultCalled || last.result !== "in") return null;
+  // So is a landing they put there, or a whole stroke.
+  if (last.status === "added") return null;
+  if (
+    last.seed &&
+    landedElsewhere(last, { x: last.seed.landing_x, y: last.seed.landing_y })
+  ) {
+    return null;
+  }
   if (effectiveShotResult(last) !== "in") return null;
   const depth = pastNet(last);
   if (depth === null || depth >= NEAR_NET_M) return null;
@@ -559,7 +604,8 @@ export function lastBallNearNet(
  * "No landing on the last shot": the point's last live stroke has no landing
  * placed and the labeller has not marked it unclear. The result is derived
  * from the coordinates, so until the bounce is placed the ending stays
- * whatever was stored.
+ * whatever was stored. Not once the labeller has called the ball in, out or
+ * net themself (`labellerCall`): that says how it ended, bounce or none.
  */
 export function lastLandingMissing(
   point: Pick<LabelPoint, "shots">,
@@ -567,6 +613,7 @@ export function lastLandingMissing(
 ): Extract<LabelMark, { code: "last_landing_missing" }> | null {
   const last = liveShotsInOrder(point, ghosts).at(-1);
   if (!last || !landingMissingOn(last)) return null;
+  if (last.result !== null && labellerCall(last)) return null;
   return {
     code: "last_landing_missing",
     tier: "hint",
@@ -867,10 +914,10 @@ export function approachPlacementMissing(
  * played on — stored in, or with a stroke after it — whose own coordinates
  * read out or in the net (`deriveShotResult`). The Return placement chart
  * would draw a ball in play outside the court, so the landing (or the
- * contact, which decides which side of the net it reads) is wrong. Hidden
- * since 2026-12-07 (marks.ts): no flag asks it, and only Mark complete
- * counts it (session-status.ts), until the landing is re-placed or a
- * dismissal stored before then names its stroke. Not counted where the next stroke took the
+ * contact, which decides which side of the net it reads) is wrong. A grey
+ * flag until the landing is re-placed or its stroke's dismissal is stored:
+ * hidden from 2026-12-07 to 2026-12-24, when Publish still listed it and
+ * nothing in the rail had asked (marks.ts). Not counted where the next stroke took the
  * ball out of the air: that landing is where it was met, not a bounce, and
  * may well lie past the baseline. Nor while "Did the point end here?" asks
  * about that same return (`pointEndedEarly`): one bounce, one question, and
@@ -911,7 +958,7 @@ export function returnInLandingOut(
   }
   return {
     code: "return_in_landing_out",
-    tier: "hidden",
+    tier: "hint",
     scope: "shot",
     params: { shotId: shot.id, landing },
   };
@@ -920,13 +967,15 @@ export function returnInLandingOut(
 /**
  * A hint about graph data a check does not close: the publish would draw it
  * wrong or not at all, so it is placed or dismissed, never confirmed as it
- * stands. A serve in with the seed's landing outside the box, and an
- * approach with no placement.
+ * stands. A serve in with the seed's landing outside the box, a return in
+ * play landing outside the court, and an approach with no placement.
  */
 export function mustBePlaced(mark: LabelMark): boolean {
   switch (mark.code) {
     case "serve_in_landing_out":
       return mark.params.untouched === true;
+    case "return_in_landing_out":
+      return true;
     case "placement_missing":
       return mark.params.stroke === "approach";
     default:
@@ -1274,7 +1323,8 @@ export function lastCallAnswer(
  * (game-boundary.ts `lockedGameNeeds`). Raised only when the point's last
  * ball — the last live stroke, lets aside, as `deriveEnding` reads it — has a
  * result, the strokes do not already give the point to `gameWinner`, and the
- * opposite call on that ball would: In to Out for a ball the other side hit
+ * opposite call on that ball would: In to Out, or to Net where it came down
+ * before the net (`missCall`), for a ball the other side hit
  * in, Out or Net to In for one `gameWinner` missed. A dragged boundary is the
  * labeller's word, so the winner the game needs is likelier right than the
  * call on the last ball — unless that call is the labeller's own, or the
@@ -1321,7 +1371,7 @@ export function lastBallAgainstGame(
   ) {
     return null;
   }
-  const call: "in" | "out" = isMissedResult(last.result) ? "in" : "out";
+  const call = isMissedResult(last.result) ? "in" : missCall(last);
   const flipped = deriveEnding(
     {
       winner: point.winner,
@@ -1477,6 +1527,7 @@ export function openHintMarks(
     serveLandingHint(point, ghosts, marks.contactSlips),
     placementMissing(point, ghosts),
     approachPlacementMissing(point, ghosts),
+    returnInLandingOut(point, ghosts),
     groundstrokeAtNet(point, ghosts),
     // Not twice: the derivation's own "Into the net?" already asks.
     own.some((mark) => mark.code === "net_by_trajectory") ||
@@ -1600,7 +1651,7 @@ export function pointWinnerContradicted(
   return winnerContradicted(point, deriveEnding(point, drawsGhosts(marks)));
 }
 
-/** Amber (`score`) when a mark can move the score, grey (`data`) when it is about the data. */
+/** Amber (`score`) for what to fix first, grey (`data`) for what is worth a look. */
 export type MarkTone = "score" | "data";
 
 /** Most open first: a chip is as open as its most open member. */
@@ -1628,9 +1679,8 @@ export const PLACEMENT_ITEM: ReviewItemId = 7;
 const VOLLEY_ITEM: ReviewItemId = 8;
 
 /**
- * The items about one stroke's data alone: grey always, and beside an open
- * amber question they split off into the grey list (`openFlags`) rather than
- * ride on the amber chip (`reviewChip`).
+ * The items about one stroke's data alone: grey always, and drawn grey in the
+ * open point too.
  */
 export const STROKE_DATA_ITEMS: ReadonlySet<ReviewItemId> = new Set([
   PLACEMENT_ITEM,
@@ -1671,6 +1721,7 @@ export const REVIEW_ITEMS: readonly ReviewItemDef[] = [
     id: 3,
     question: REVIEW_ITEM_QUESTION[3],
     codes: [
+      "let_or_fault",
       "second_serve_as_first",
       "first_serve_after_let",
       "hit_before_serve",
@@ -1718,7 +1769,7 @@ export const REVIEW_ITEMS: readonly ReviewItemDef[] = [
   {
     id: 7,
     question: REVIEW_ITEM_QUESTION[7],
-    codes: ["placement_missing"],
+    codes: ["placement_missing", "return_in_landing_out"],
   },
   {
     id: 8,
@@ -1754,7 +1805,7 @@ export interface ReviewMember {
 export interface ReviewItem {
   id: ReviewItemId;
   question: string;
-  /** Amber when the item can move the score, grey when it is about the data. */
+  /** Amber when the item is one to fix first, grey when it is worth a look. */
   tone: MarkTone;
   /** `mostOpen` of its members' states. */
   state: MarkState;
@@ -1816,19 +1867,25 @@ function memberDismissKey(mark: LabelMark): string | undefined {
   }
 }
 
-/** The open item-4 member sets a grey flag is demoted for. */
+/**
+ * The open member sets a grey flag is demoted for, when they are all it has.
+ * Only hints: a counted mark is on Publish's list while it is open
+ * (session-status.ts), so it is always a flag first. "Winner guessed" was
+ * here for a day (2026-12-24) and Publish listed points nothing had asked
+ * about, though alone it is wrong no more often than a point with no flag.
+ */
 const DEMOTED_SIGNATURES: readonly (readonly LabelMarkCode[])[] = [
   ["ending_suspect_line"],
 ];
 
 /**
- * Whether a flag is demoted (`ReviewFlag.demoted`): grey, open on item 4
+ * Whether a flag is demoted (`ReviewFlag.demoted`): grey, open on one item
  * alone, and the codes open there one of `DEMOTED_SIGNATURES`.
  */
 function isDemoted(tone: MarkTone, items: readonly ReviewItem[]): boolean {
   if (tone !== "data") return false;
   const open = items.filter((item) => item.state === "open");
-  if (open.length !== 1 || open[0].id !== 4) return false;
+  if (open.length !== 1) return false;
   const codes = [
     ...new Set(
       open[0].members
@@ -1843,27 +1900,68 @@ function isDemoted(tone: MarkTone, items: readonly ReviewItem[]): boolean {
   );
 }
 
+/** Item 4's codes that say the last ball's call, or its ending, is in doubt. */
+const LAST_BALL_FIRST: readonly LabelMarkCode[] = [
+  "last_call_overruled",
+  "last_ball_against_game",
+  "result_type_unknown",
+  "winner_disputed",
+];
+
 /**
- * An item's tone from its members. Items 1 and 2 are never amber. "Missing
- * shot?" was amber until 2026-12-07 where the gap sat among the rally's last
- * three strokes; on the 19 complete sessions seeded from the November 2026
- * ball model (2,297 points) it was the only amber question on 139 points and
- * the winner was wrong on 13% of them, against 11% for a point with no flag;
- * a shot was added on 82% of its points wherever the gap sat;
- * item 3 only for a double
- * fault in question or a point stopping on a faulted first serve — not for
- * "Serve replayed", which moved the winner on 22% of its points, the base
- * rate (2026-11-05); item 4
- * when a counted mark or "Was the last ball out?" for a locked game
- * (`last_ball_against_game`) sits under it, or the point's winner is the
- * player its strokes say lost; item 5 is always the score; item 6 for every
- * member but a match-wide "Game cut differs" (`systemic`) — the serve-side
- * marks under it are the score again since 2026-11-19 (marks.ts
- * `DATA_MARK_CODES`); items 7 and 8 never. Like the
- * flag (`foldReviewItems`), an item speaks for its open members while any is
- * open, and for all of them once none is: a settled "Check the ending" does
- * not keep the grey hints still open beside it amber.
- * `contradicted` is `pointWinnerContradicted`, when the caller has it.
+ * Which rule makes an item amber. `first` is the console's: what to fix first
+ * (`reviewItemTone`). `score` adds everything else that can move the score
+ * (`canMoveScore`), the console's own rule until 2026-12-24: Check match still
+ * asks all of it, since its "N to check" and "Cleaned" are read off that.
+ */
+export type FlagRule = "first" | "score";
+
+/** What the `score` rule asks beyond the `first` one. */
+function canMoveScore(
+  id: ReviewItemId,
+  members: readonly ReviewMember[],
+): boolean {
+  switch (id) {
+    case 3:
+      return members.some(
+        ({ mark }) => mark.code === "second_serve_called_out",
+      );
+    case 4:
+      return members.some(({ mark }) => mark.tier === "count");
+    case 5:
+      return true;
+    case 6:
+      // A match-wide "Game cut differs" (`systemic`) is the entered score
+      // more than the point.
+      return members.some(
+        ({ mark }) =>
+          mark.code !== "segment_proposal_differs" || !mark.params.systemic,
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * An item's tone from its members: amber for the first list ("to fix"), grey
+ * for the second ("worth a look"). Amber is what most often means a wrong
+ * winner or ending, measured 2026-12-24 on the 25 finished matches: 36 points
+ * a match, down from 46, that still hold 60% of the wrong winners and 55% of
+ * the wrong endings (all 46 held 69% and 65%). Nothing left the lists: what is
+ * no longer amber is grey.
+ *
+ * - Item 3: a point cut in two or served by the wrong player. "Double fault?"
+ *   (`second_serve_called_out`) went grey.
+ * - Item 4: the last ball's call in doubt (`LAST_BALL_FIRST`), or the point's
+ *   winner is the player its strokes say lost. A last ball with no landing, or
+ *   one close to the line, is grey.
+ * - Item 5: only where nobody is named yet. A guessed winner went grey.
+ * - Item 6: a serve from the wrong side for the score.
+ *
+ * Like the flag (`foldReviewItems`), an item speaks for its open members while
+ * any is open, and for all of them once none is: a settled "Check the ending"
+ * does not keep the grey hints still open beside it amber. `contradicted` is
+ * `pointWinnerContradicted`, when the caller has it.
  */
 function reviewItemTone(
   id: ReviewItemId,
@@ -1871,10 +1969,12 @@ function reviewItemTone(
   point: LabelPoint,
   marks: LabelMarks,
   contradicted?: boolean,
+  rule: FlagRule = "first",
 ): MarkTone {
   const members = openOrAll(all, (member) => member.state);
   const has = (...codes: LabelMarkCode[]) =>
     members.some((member) => codes.includes(member.mark.code));
+  if (rule === "score" && canMoveScore(id, members)) return "score";
   switch (id) {
     case 1:
     case 2:
@@ -1882,7 +1982,7 @@ function reviewItemTone(
     case 3:
       // Two points in one is a point missing from the score.
       return has(
-        "second_serve_called_out",
+        "let_or_fault",
         "first_serve_fault_alone",
         "serve_by_receiver",
         "serves_from_both_sides",
@@ -1890,22 +1990,16 @@ function reviewItemTone(
         ? "score"
         : "data";
     case 4:
-      // "Was the last ball out?" for a locked game moves the score: its
-      // answer hands the point to the other side.
-      return members.some((member) => member.mark.tier === "count") ||
-        has("last_ball_against_game") ||
+      return has(...LAST_BALL_FIRST) ||
+        // Never one of Check match's.
+        (rule === "first" && has("net_by_trajectory")) ||
         (contradicted ?? pointWinnerContradicted(point, marks))
         ? "score"
         : "data";
     case 5:
-      return "score";
+      return has("pick_winner") ? "score" : "data";
     case 6:
-      // A match-wide "Game cut differs" (`systemic`) is the entered score
-      // more than the point, so it reads grey; every other member is amber.
-      return members.some(
-        ({ mark }) =>
-          mark.code !== "segment_proposal_differs" || !mark.params.systemic,
-      )
+      return has("score_side_mismatch", "service_court_repeat")
         ? "score"
         : "data";
     case 7:
@@ -1934,6 +2028,7 @@ export function reviewFlag(
   point: LabelPoint,
   marks: LabelMarks,
   points: readonly LabelPoint[],
+  rule: FlagRule = "first",
 ): ReviewFlag | null {
   if (point.status === "deleted") return null;
   const { count } = pointRowMarkList(point, marks);
@@ -1967,7 +2062,7 @@ export function reviewFlag(
       dismissKey: memberDismissKey(mark),
     })),
   ];
-  return foldReviewItems(members, point, marks, contradicted);
+  return foldReviewItems(members, point, marks, contradicted, rule);
 }
 
 /**
@@ -1983,6 +2078,24 @@ function openOrAll<T>(
 }
 
 /**
+ * One question about the end of a point: while "Extra shot at the end?" is
+ * open, "How did the last ball end?" waits behind it, since it asks about the
+ * very shot that may go, and the first takes its tone. Answered or dismissed,
+ * the last ball is asked about again, off the shots that are left. Measured
+ * 2026-12-24 on the 25 finished matches: both were open on 11.4 points a
+ * match, and on 74% of them the analyst deleted the last shot.
+ */
+function extraShotFirst(items: ReviewItem[]): void {
+  const extra = items.find((item) => item.id === 2 && item.state === "open");
+  const last = items.findIndex(
+    (item) => item.id === 4 && item.state === "open",
+  );
+  if (!extra || last === -1) return;
+  if (items[last].tone === "score") extra.tone = "score";
+  items.splice(last, 1);
+}
+
+/**
  * Fold `members` into a point's flag: each item with at least one member, in
  * id order, its tone and state, then the flag's own. Null when no item has a
  * member. What `reviewFlag` and the scorecard's opening reading share, so the
@@ -1994,6 +2107,7 @@ export function foldReviewItems(
   marks: LabelMarks,
   /** `pointWinnerContradicted`, when the caller has already read it. */
   contradicted?: boolean,
+  rule: FlagRule = "first",
 ): ReviewFlag | null {
   const items: ReviewItem[] = [];
   for (const def of REVIEW_ITEMS) {
@@ -2004,14 +2118,15 @@ export function foldReviewItems(
     items.push({
       id: def.id,
       question: def.question,
-      tone: reviewItemTone(def.id, mine, point, marks, contradicted),
+      tone: reviewItemTone(def.id, mine, point, marks, contradicted, rule),
       state: mostOpen(mine.map((member) => member.state)),
       members: mine,
     });
   }
   if (items.length === 0) return null;
-  // Amber while an open item can move the score, or, with none open, while
-  // any item could: a point whose amber question is answered and whose grey
+  if (rule === "first") extraShotFirst(items);
+  // Amber while an open item is one to fix first, or, with none open, while
+  // any item was: a point whose amber question is answered and whose grey
   // one is still open is a data point to review, not a score one.
   const tone = openOrAll(items, (item) => item.state).some(
     (item) => item.tone === "score",
@@ -2035,13 +2150,23 @@ export function foldReviewItems(
 export function reviewItemQuestion(
   item: Pick<ReviewItem, "id" | "question" | "members">,
 ): string {
+  if (item.id === 3) {
+    // Its own words while it is the one thing asked about the serves.
+    const open = item.members.filter((member) => member.state === "open");
+    if (open.length > 0 && open.every((m) => m.mark.code === "let_or_fault")) {
+      return MARK_LABEL.let_or_fault;
+    }
+  }
   if (item.id === 4) {
-    for (const { mark } of item.members) {
+    // Its open members' words while any is open: a call already answered does
+    // not name what is still asked beside it.
+    const asked = openOrAll(item.members, (member) => member.state);
+    for (const { mark } of asked) {
       if (mark.code === "last_call_overruled") {
         return lastCallQuestion(mark.params.vendorCall);
       }
     }
-    const forGame = item.members.find(
+    const forGame = asked.find(
       ({ mark }) => mark.code === "last_ball_against_game",
     )?.mark;
     if (forGame?.code === "last_ball_against_game") {
@@ -2077,22 +2202,20 @@ export interface ReviewChip {
 /**
  * What the point row draws of its flag: null for a demoted flag, which the
  * row leaves off as the header leaves it out (the open point still asks it).
- * One open item is its own question (`reviewItemQuestion`), two or more are
- * "Review · N", and with none open the chip is the quiet outline, no words —
+ * It asks one thing, its first open question (`reviewItemQuestion`), and its
+ * hover lists any others; with none open the chip is the quiet outline, no words —
  * but only where a `count` mark is among the members, as the row drew it
  * before the flag: a flag of hints alone leaves no trace once answered, so a
  * finished match is not strewn with outlines. Every demoted signature is
  * hints alone, so a flag that would be demoted once checked draws nothing
- * either. Tone and state are the flag's. An amber chip does not speak for
- * "Shot placement" or "Volley?" (`STROKE_DATA_ITEMS`): either beside a
- * question that can move the score stays the grey list's (`openFlags`).
+ * either. Tone and state are the flag's. An amber chip speaks for its amber
+ * questions alone: a grey one beside them stays the grey list's (`openFlags`).
  */
 export function reviewChip(flag: ReviewFlag): ReviewChip | null {
   if (flag.demoted) return null;
   const open = flag.items.filter(
     (item) =>
-      item.state === "open" &&
-      (flag.tone !== "score" || !STROKE_DATA_ITEMS.has(item.id)),
+      item.state === "open" && (flag.tone !== "score" || item.tone === "score"),
   );
   if (
     open.length === 0 &&
@@ -2103,12 +2226,7 @@ export function reviewChip(flag: ReviewFlag): ReviewChip | null {
     return null;
   }
   return {
-    text:
-      open.length === 0
-        ? null
-        : open.length === 1
-          ? reviewItemQuestion(open[0])
-          : `Review · ${open.length}`,
+    text: open.length === 0 ? null : reviewItemQuestion(open[0]),
     count: flag.items.length,
     state: flag.state,
     tone: flag.tone,

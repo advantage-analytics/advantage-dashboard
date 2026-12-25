@@ -45,7 +45,7 @@ export function shotDirection(shot: MatchShot): string | null {
  * What a click on the court places: the hit on the hitter's own half, the
  * landing on the other, since that is where each can be. `flip` (Shift) asks
  * for the other one: a ball into the net comes down on the hitter's side.
- * With the hitter's end unknown, `fallback`.
+ * With the hitter's end unknown, `fallback`, and Shift the other of the two.
  */
 export function courtClickEnd(
   clickedTop: boolean,
@@ -53,10 +53,13 @@ export function courtClickEnd(
   flip: boolean,
   fallback: "contact" | "landing",
 ): "contact" | "landing" {
-  if (hitterTop === null) return fallback;
+  if (hitterTop === null) return flip ? otherEnd(fallback) : fallback;
   const own = clickedTop === hitterTop;
   return own !== flip ? "contact" : "landing";
 }
+
+export const otherEnd = (end: "contact" | "landing") =>
+  end === "contact" ? ("landing" as const) : ("contact" as const);
 
 /**
  * What making a shot a serve also writes, in cleaning: the serve is the

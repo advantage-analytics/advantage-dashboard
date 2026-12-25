@@ -39,9 +39,20 @@ test.describe("legendItemsFor", () => {
     expect(ace.glyph).toBe("star");
   });
 
-  test("serve zones: outcome trio only, no ace", () => {
-    const items = legendItemsFor("serve", "zones");
-    expect(items.map((i) => i.label)).toEqual(["Won", "Lost", "Out"]);
+  test("zones: the shade alone, on every cut that has zones", () => {
+    for (const cut of [
+      "serve",
+      "returnPlacement",
+      "returnContact",
+      "rallyPosition",
+      "rallyPlacement",
+    ] as const)
+      expect(legendItemsFor(cut, "zones").map((i) => i.glyph)).toEqual([
+        "shade",
+      ]);
+    // Neither draws a zone, so neither explains one.
+    expect(legendItemsFor("errors", "zones")).toEqual([]);
+    expect(legendItemsFor("approaches", "zones")).toEqual([]);
   });
 
   test("returnPlacement scatter: won, lost, miss, forehand(circle), backhand(triangle)", () => {

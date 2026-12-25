@@ -31,8 +31,16 @@ import {
   draftInsertedPoint,
   planInsertedPoint,
 } from "@/lib/services/labels/point-insert";
-import { planTiebreakFold } from "@/lib/services/labels/tiebreak-fold";
-import { gameServeRepeats } from "@/lib/services/labels/game-serve-order";
+import {
+  planTiebreakFold,
+  tiebreakFolds,
+} from "@/lib/services/labels/tiebreak-fold";
+import {
+  decidedGames,
+  foldedPointIds,
+  gameServeRepeats,
+  serveRepeatToSettle,
+} from "@/lib/services/labels/game-serve-order";
 import { planServeHitterFollow } from "@/lib/services/labels/serve-hitter";
 import {
   servedRightHitWrong,
@@ -80,6 +88,7 @@ import {
   isCombinedTombstone,
   planPointCombine,
   type CombineDirection,
+  type OpeningServeCall,
 } from "@/lib/services/labels/point-combine";
 import { applyDismiss } from "@/lib/services/labels/suggestions";
 import {
@@ -118,6 +127,7 @@ import {
   matchTiebreakSet,
 } from "@/lib/services/labels/set-scores";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
+import { editedShotId, type EditPlace } from "@/lib/services/labels/undo-diff";
 
 import {
   endingCheck,
@@ -231,6 +241,12 @@ export interface CleanSession {
   canRedo: boolean;
   undo(): void;
   redo(): void;
+  /** Where the edit Undo takes back was made; null for the scoring alone. */
+  undoAt: EditPlace | null;
+  /** Where the edit Redo brings back was made. */
+  redoAt: EditPlace | null;
+  /** The point and shot open in the list, which the next edit is made from. */
+  setOpen(pointId: string | null, shotId: string | null): void;
   patchShot(shotId: string, patch: LabelShotPatch): void;
   /**
    * In, out, net or a let, called by the cleaner. A miss takes the one or two
@@ -293,7 +309,11 @@ export interface CleanSession {
    */
   endPointAt(pointId: string, shotId: string, call?: "out" | "net"): void;
   /** Two points of one game as one: the later one's shots join the earlier. */
-  combinePoints(pointId: string, direction: CombineDirection): void;
+  combinePoints(
+    pointId: string,
+    direction: CombineDirection,
+    openingServe?: OpeningServeCall,
+  ): void;
   /** Answer a question on a point with "no": its key is dismissed. */
   dismissSuggestion(pointId: string, key: string): void;
   /** A game's leftover points into the next game, on down the match. */
@@ -371,6 +391,9 @@ export interface CleanSession {
 interface Step {
   rows: LabelPoint[];
   adScoring: boolean;
+  /** Where the edit that made this step was made. */
+  at?: string | null;
+  shot?: string | null;
 }
 
 interface History {
@@ -406,7 +429,8 @@ export function readHistory(
     ? { past: old.past.map(at), now: at(old.now), future: old.future.map(at) }
     : (kept as History);
   if (keptAd === adScoring) return steps;
-  const recount = ({ rows }: Step): Step => ({
+  const recount = ({ rows, at }: Step): Step => ({
+    at,
     rows: recountRows(rows, adScoring, matchScore, start),
     adScoring,
   });
@@ -444,6 +468,27 @@ export function onlyRecounted(
       ]),
     );
   return facts(recountRows(before, adScoring, matchScore, null)) === facts(now);
+}
+
+/**
+ * The point an edit was made on: the open one where the edit touched it, else
+ * the first it did. Read before the rows settle, so a fix the edit brings to
+ * another game is never taken for it. Null where no point changed.
+ */
+export function editedAt(
+  before: readonly LabelPoint[],
+  edited: readonly LabelPoint[],
+  open: string | null,
+): string | null {
+  if (before === edited) return null;
+  const was = new Map(before.map((p) => [p.id, p]));
+  const touched = edited.filter((p) => was.get(p.id) !== p);
+  if (touched.some((p) => p.id === open)) return open;
+  return touched[0]?.id ?? null;
+}
+
+function placeOf(step: Step | undefined): EditPlace | null {
+  return step?.at ? { pointId: step.at, shotId: step.shot ?? undefined } : null;
 }
 
 /** A history with nothing to undo. */
@@ -1056,7 +1101,9 @@ export function hitterRows(
   }
   if (!follow.game) return alone();
   const from = follow.run === "patch-then-game-server" ? alone() : [...rows];
-  return gameServerRows(from, follow.game.game, follow.game.first) ?? alone();
+  const { game, first } = follow.game;
+  const served = gameServerRows(from, game, first);
+  return served ? withServerPicked(served, game) : alone();
 }
 
 /**
@@ -1125,7 +1172,9 @@ export function settleServeOrderRows(
   let now = rows as LabelPoint[];
   const done = new Set<string>();
   for (let pass = 0; pass < 24; pass += 1) {
-    const repeat = gameServeRepeats(now).find((r) => r.autofix);
+    const repeat = gameServeRepeats(now, undefined, { byStrokes: true }).find(
+      (r) => r.autofix,
+    );
     const order = repeat
       ? undefined
       : tiebreakServeOrders(now).find(
@@ -1157,6 +1206,94 @@ export function settleServeOrderRows(
       );
     }
     now = next;
+  }
+  return now;
+}
+
+/**
+ * A point as the room holds it: `serverPicked` once the cleaner said who
+ * served its game. `carryServerRows` never overrules that.
+ */
+type PickedPoint = LabelPoint & { serverPicked?: true };
+
+/** The rows with `game` marked as served by who the cleaner said. */
+function withServerPicked(
+  rows: readonly LabelPoint[],
+  game: LabelGame,
+): LabelPoint[] {
+  return rows.map((p): PickedPoint =>
+    gameKey(p) === gameKey(game) ? { ...p, serverPicked: true } : p,
+  );
+}
+
+/** Each fully checked game's server, by `gameKey`. */
+function checkedServers(rows: readonly LabelPoint[]): Map<string, LabelSide> {
+  const servers = new Map<string, LabelSide>();
+  const open = new Set<string>();
+  for (const p of rows) {
+    if (p.status === "deleted") continue;
+    const key = gameKey(p);
+    if (p.checkedAt === null) open.add(key);
+    if (p.server && !servers.has(key)) servers.set(key, p.server);
+  }
+  for (const key of open) servers.delete(key);
+  return servers;
+}
+
+/**
+ * The server carried on from a game that `before` did not have fully checked,
+ * or had under another server: the next game is the other player's, as the
+ * label console carries it (game-serve-order.ts `serveRepeatToSettle`), and
+ * so are the games after it. A game's points switch players where their
+ * strokes disagree with its new server.
+ *
+ * Only on that step, so a server given back afterwards stays. Never a game
+ * with a checked point, one whose server the cleaner picked, or games that
+ * read as one split tiebreak; and never from a game its points do not finish,
+ * which is often half of one the analysis cut in two.
+ */
+export function carryServerRows(
+  before: readonly LabelPoint[],
+  rows: LabelPoint[],
+  adScoring: boolean,
+  matchScore: MatchScore | null = null,
+  start: LabelStartScore | null = null,
+): LabelPoint[] {
+  const was = checkedServers(before);
+  const settled = new Set(
+    [...checkedServers(rows)]
+      .filter(([key, server]) => was.get(key) !== server)
+      .map(([key]) => key),
+  );
+  if (settled.size === 0) return rows;
+  const folded = foldedPointIds(
+    tiebreakFolds(
+      rows,
+      adScoring,
+      matchTiebreakSet(matchScore, 3),
+      start,
+      enteredScore(null, matchScore),
+    ),
+  );
+  const picked = new Set(
+    rows
+      .filter((p) => p.status !== "deleted" && (p as PickedPoint).serverPicked)
+      .map(gameKey),
+  );
+  let now = rows;
+  for (const key of settled) {
+    const repeat = serveRepeatToSettle(
+      gameServeRepeats(now, folded).filter(
+        (one) => gameKey(one.other.game) === key,
+      ),
+      now,
+      // Its winners as they stand now: a run switches some.
+      decidedGames(labelScores(now, adScoring, start).games),
+      picked,
+    );
+    for (const { game, server } of repeat?.run ?? []) {
+      now = gameServerRows(now, game, server) ?? now;
+    }
   }
   return now;
 }
@@ -1310,11 +1447,14 @@ export function switchGameServerRows(
       p.server !== null,
   );
   if (!first?.server) return { error: "Nobody is serving this game yet." };
-  return (
-    gameServerRows(rows, game, first.server === "p1" ? "p2" : "p1") ?? {
-      error: "This game's server can't be changed.",
-    }
+  const served = gameServerRows(
+    rows,
+    game,
+    first.server === "p1" ? "p2" : "p1",
   );
+  return served
+    ? withServerPicked(served, game)
+    : { error: "This game's server can't be changed." };
 }
 
 /** A tiebreak made an ordinary game: one server, the tiebreak's first. */
@@ -1595,6 +1735,8 @@ export function useCleanSession(
   verified = false,
   /** The match's entered score, which a recount reads. */
   matchScore: MatchScore | null = null,
+  /** Each ball's height over the net, read with those calls. */
+  netHeights?: Readonly<Record<string, number>>,
 ): CleanSession {
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
@@ -1725,6 +1867,10 @@ export function useCleanSession(
 
   // The point whose tick waits on its question; any other step lets it go.
   const waitingRef = useRef<string | null>(null);
+  const openRef = useRef<{ point: string | null; shot: string | null }>({
+    point: null,
+    shot: null,
+  });
   const commit = useCallback(
     (
       next: (rows: LabelPoint[]) => LabelPoint[],
@@ -1733,6 +1879,7 @@ export function useCleanSession(
     ) => {
       waitingRef.current = null;
       setNotice(null);
+      const open = openRef.current;
       setHistory((h) => {
         const edited = next(h.now.rows);
         const ad = scoring ?? h.now.adScoring;
@@ -1741,25 +1888,35 @@ export function useCleanSession(
         // checked put their own boundaries right (`settleGameRows`), then
         // a set that is over hands its extra games on (`settleSetRows`).
         // And each game is one player's to serve (`settleServerRows`).
-        // Then who serves, game to game and through a tiebreak. Last, the
+        // Then who serves, game to game and through a tiebreak, and on from
+        // a game this edit left fully checked (`carryServerRows`). Last, the
         // ends the placed hits give both players (`settleEnds`): they follow
         // whoever hit each shot and whichever game it is now in.
-        const after = settleEnds(
-          settleServeOrderRows(
-            settleServerRows(
-              settleSetRows(
-                settleGameRows(edited, ad, startScore),
-                ad,
-                matchScore,
-                startScore,
-              ),
+        const served = settleServeOrderRows(
+          settleServerRows(
+            settleSetRows(
+              settleGameRows(edited, ad, startScore),
+              ad,
+              matchScore,
+              startScore,
             ),
           ),
+        );
+        const after = settleEnds(
+          carryServerRows(h.now.rows, served, ad, matchScore, startScore),
           startScore,
         );
+        const at = editedAt(h.now.rows, edited, open.point);
+        const on = (rows: readonly LabelPoint[]) =>
+          rows.find((p) => p.id === at);
         return {
           past: [...h.past, h.now],
-          now: { rows: after, adScoring: ad },
+          now: {
+            rows: after,
+            adScoring: ad,
+            at,
+            shot: editedShotId(on(h.now.rows), on(edited), open.shot),
+          },
           future: [],
         };
       });
@@ -1791,7 +1948,10 @@ export function useCleanSession(
   );
   // The serve sides off the seeded rows, so the side checks ("Wrong side for
   // the score", "Same side twice") run in the room as in the console.
-  const baseMarks = useMemo(() => roomMarks(seeded), [seeded]);
+  const baseMarks = useMemo(
+    () => ({ ...roomMarks(seeded), netHeights }),
+    [seeded, netHeights],
+  );
   const marks = useMemo(
     () => withLiveScoreMarks(baseMarks, rows, adScoring, scores, startScore),
     [baseMarks, rows, adScoring, scores, startScore],
@@ -1997,9 +2157,9 @@ export function useCleanSession(
       [operate],
     ),
     combinePoints: useCallback(
-      (pointId, direction) => {
+      (pointId, direction, openingServe) => {
         operate((r) => {
-          const plan = planPointCombine(r, pointId, direction);
+          const plan = planPointCombine(r, pointId, direction, openingServe);
           return "error" in plan
             ? plan
             : replayedServeRows(
@@ -2135,6 +2295,11 @@ export function useCleanSession(
     ),
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
+    undoAt: lastStep ? placeOf(history.now) : null,
+    redoAt: placeOf(history.future[0]),
+    setOpen: useCallback((point, shot) => {
+      openRef.current = { point, shot };
+    }, []),
     undo: useCallback(
       () =>
         setHistory((h) =>
