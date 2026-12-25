@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Binoculars, Calendar, Swords } from "lucide-react";
+import { AssetIcon } from "@/components/ui/asset-icon";
 
 /**
  * The facts line's icons, one per kind of fact: `MatchReportFacts` draws them
@@ -9,27 +10,15 @@ import { Binoculars, Calendar, Swords } from "lucide-react";
  */
 const FACT_ICON = "size-[13px] shrink-0 text-[var(--ink-700)]";
 
-/**
- * One of our own icons, drawn from its file as a mask so it takes the line's
- * ink: an `<img>` keeps the grey it was saved in, and read lighter than the
- * Lucide icons beside it.
- */
-function AssetIcon({ src }: { src: string }) {
-  const mask = `url("${src}") center / contain no-repeat`;
-  return (
-    <span
-      aria-hidden="true"
-      className="size-[13px] shrink-0 bg-[var(--ink-700)]"
-      style={{ mask, WebkitMask: mask }}
-    />
-  );
-}
+const ASSET_ICON = "size-[13px] bg-[var(--ink-700)]";
 
 export const FACT_ICONS = {
   points: <Swords className={FACT_ICON} strokeWidth={1.5} aria-hidden="true" />,
   date: <Calendar className={FACT_ICON} strokeWidth={1.5} aria-hidden="true" />,
-  event: <AssetIcon src="/icons/tournament-icon.svg" />,
-  court: <AssetIcon src="/icons/tennis-court-icon.svg" />,
+  event: <AssetIcon src="/icons/tournament-icon.svg" className={ASSET_ICON} />,
+  court: (
+    <AssetIcon src="/icons/tennis-court-icon.svg" className={ASSET_ICON} />
+  ),
   /** The film is of two players who are both somebody else's. */
   scouting: (
     <Binoculars className={FACT_ICON} strokeWidth={1.5} aria-hidden="true" />
