@@ -25,6 +25,11 @@ export interface KnownOpponents {
 const schoolKey = (row: OpponentPlayed) =>
   row.opponentProgram?.id ?? normalizedPersonName(row.opponentSchool ?? "");
 
+const schoolName = (row: OpponentPlayed) =>
+  normalizedPersonName(
+    row.opponentProgram?.schoolName ?? row.opponentSchool ?? "",
+  );
+
 /**
  * The two lists, each person once. Someone both played and scouted is listed
  * as played, unless the two are known to be at different schools: that is two
@@ -48,6 +53,23 @@ export function splitKnownOpponents(rows: readonly OpponentPlayed[]): {
       const [a, b] = [schoolKey(met), schoolKey(row)];
       return a !== "" && b !== "" && a !== b;
     }),
+  };
+}
+
+/**
+ * Who a dual line's opponent could be: someone known at the line's school, or
+ * at none on record. The same name at another school is another person, and
+ * their school on the form would be saved over the line's own.
+ */
+export function knownAtSchool(
+  known: KnownOpponents,
+  school: string | null,
+): KnownOpponents {
+  const line = normalizedPersonName(school ?? "");
+  const fits = (row: OpponentPlayed) => ["", line].includes(schoolName(row));
+  return {
+    played: known.played.filter(fits),
+    scouted: known.scouted.filter(fits),
   };
 }
 
@@ -87,15 +109,12 @@ export function suggestOpponents(
 ): OpponentSuggestions {
   const needle = normalizedPersonName(ask.term);
   const except = normalizedPersonName(ask.except ?? "");
-  const schoolName = normalizedPersonName(ask.school?.name ?? "");
+  const askedName = normalizedPersonName(ask.school?.name ?? "");
   const atSchool = (row: OpponentPlayed) =>
     (!!ask.school?.programId &&
       row.opponentProgram?.id === ask.school.programId) ||
-    (schoolName !== "" &&
-      normalizedPersonName(
-        row.opponentProgram?.schoolName ?? row.opponentSchool ?? "",
-      ) === schoolName);
-  const hasSchool = !!ask.school?.programId || schoolName !== "";
+    (askedName !== "" && schoolName(row) === askedName);
+  const hasSchool = !!ask.school?.programId || askedName !== "";
 
   const cut = (rows: readonly OpponentPlayed[]) => {
     const left = rows.filter((row) => {
@@ -154,9 +173,8 @@ function playedByOne(
 }
 
 /**
- * The one person a typed name means. Someone played answers first; a name two
- * scouted players share answers nobody, since picking one would put the wrong
- * school on the match.
+ * The one person a typed name means. A name two known people share answers
+ * nobody, since picking one would put the wrong school on the match.
  */
 export function knownOpponentNamed(
   known: KnownOpponents,
@@ -164,11 +182,10 @@ export function knownOpponentNamed(
 ): OpponentPlayed | undefined {
   const key = normalizedPersonName(name);
   if (!key) return undefined;
-  const same = (row: OpponentPlayed) => normalizedPersonName(row.name) === key;
-  const met = known.played.find(same);
-  if (met) return met;
-  const scouted = known.scouted.filter(same);
-  return scouted.length === 1 ? scouted[0] : undefined;
+  const same = [...known.played, ...known.scouted].filter(
+    (row) => normalizedPersonName(row.name) === key,
+  );
+  return same.length === 1 ? same[0] : undefined;
 }
 
 /**

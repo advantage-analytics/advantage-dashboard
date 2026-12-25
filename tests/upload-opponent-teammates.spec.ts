@@ -376,6 +376,7 @@ const knownRules = loader.load(`${WIZARD}/known-opponents.ts`) as {
     known: unknown,
     name: string,
   ) => { opponentSchool: string | null } | undefined;
+  knownAtSchool: (known: unknown, school: string | null) => unknown;
 };
 const known = (name: string, school: string | null, scouted?: true) => ({
   ...played(name),
@@ -409,9 +410,9 @@ test("someone played and scouted is offered once, unless the schools differ", ()
   expect(split.scouted.map((p) => p.name)).toEqual(["Sam Two", "Only Film"]);
 });
 
-test("a typed name two scouted players share picks neither of them", () => {
+test("a typed name two known people share picks neither of them", () => {
   const both = {
-    played: [known("Sam Two", "Baylor")],
+    played: [known("Sam Two", "Baylor"), known("Pat Rival", "Baylor")],
     scouted: [
       known("Sam Two", "Duke", true),
       known("Lee One", "Duke", true),
@@ -419,7 +420,8 @@ test("a typed name two scouted players share picks neither of them", () => {
       known("Only Film", "Yale", true),
     ],
   };
-  expect(knownRules.knownOpponentNamed(both, "sam two")?.opponentSchool).toBe(
+  expect(knownRules.knownOpponentNamed(both, "sam two")).toBeUndefined();
+  expect(knownRules.knownOpponentNamed(both, "pat rival")?.opponentSchool).toBe(
     "Baylor",
   );
   expect(knownRules.knownOpponentNamed(both, "Lee One")).toBeUndefined();
@@ -427,6 +429,21 @@ test("a typed name two scouted players share picks neither of them", () => {
     "Yale",
   );
   expect(knownRules.knownOpponentNamed(both, "")).toBeUndefined();
+});
+
+test("on a dual line a name means someone at that school, or at none on record", () => {
+  const all = {
+    played: [known("Sam Two", "Baylor"), known("No School", null)],
+    scouted: [known("Sam Two", "Duke", true), known("Film Only", "Yale", true)],
+  };
+  const named = (school: string | null, name: string) =>
+    knownRules.knownOpponentNamed(knownRules.knownAtSchool(all, school), name);
+  expect(named("duke", "Sam Two")?.opponentSchool).toBe("Duke");
+  expect(named("Baylor", "Sam Two")?.opponentSchool).toBe("Baylor");
+  expect(named("UCLA", "Sam Two")).toBeUndefined();
+  expect(named("UCLA", "Film Only")).toBeUndefined();
+  expect(named("UCLA", "No School")).toBeDefined();
+  expect(named(null, "Film Only")).toBeUndefined();
 });
 
 const seat = (

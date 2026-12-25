@@ -152,6 +152,7 @@ import {
 } from "./teammates";
 import { ScoreCheckNotice } from "./ScoreCheckNotice";
 import {
+  knownAtSchool,
   knownOpponentNamed,
   splitKnownOpponents,
   suggestOpponents,
@@ -1244,6 +1245,11 @@ function DetailsStepContentImpl({
       ),
     [knownRows, teammatePlayers],
   );
+  // Who a name given here can mean: on a dual line, nobody at another school.
+  const nameable = useMemo(
+    () => (inDual ? knownAtSchool(known, lineSchool) : known),
+    [known, inDual, lineSchool],
+  );
   const [roster, setRoster] = useState<OpponentRosterRow[]>([]);
   const [events, setEvents] = useState<YourEvent[]>([]);
 
@@ -1549,14 +1555,14 @@ function DetailsStepContentImpl({
       onInputChange("opponentSource", "roster");
       onInputChange("opponentPlayerId", row.playerId);
       // What this program last recorded against them, if anything.
-      const seen = knownOpponentNamed(known, row.name);
+      const seen = knownOpponentNamed(nameable, row.name);
       rememberTeam(seen);
       const style = applyOpponentStyle(seen);
       setNamingOpponent(false);
       setNameOpen(false);
       return style;
     },
-    [onInputChange, known, rememberTeam, applyOpponentStyle],
+    [onInputChange, nameable, rememberTeam, applyOpponentStyle],
   );
 
   // A teammate: their roster profile is the record, style included, and their
@@ -1584,7 +1590,7 @@ function DetailsStepContentImpl({
       onInputChange("opponentPlayerId", null);
       // A typed name that IS someone already known — the list had not loaded
       // or the row was not the one clicked — still gets their remembered team.
-      rememberTeam(knownOpponentNamed(known, name));
+      rememberTeam(knownOpponentNamed(nameable, name));
       const style = applyOpponentStyle();
       setNamingOpponent(false);
       setNameOpen(false);
@@ -1608,7 +1614,7 @@ function DetailsStepContentImpl({
       lineSchool,
       onInputChange,
       admin,
-      known,
+      nameable,
       rememberTeam,
       applyOpponentStyle,
     ],
@@ -1663,8 +1669,8 @@ function DetailsStepContentImpl({
     [roster, needle],
   );
   const exactKnown =
-    known.played.some((p) => normalizedPersonName(p.name) === needle) ||
-    known.scouted.some((p) => normalizedPersonName(p.name) === needle) ||
+    nameable.played.some((p) => normalizedPersonName(p.name) === needle) ||
+    nameable.scouted.some((p) => normalizedPersonName(p.name) === needle) ||
     rosterShown.some((p) => normalizedPersonName(p.name) === needle) ||
     teammatesShown.some((p) => normalizedPersonName(p.name) === needle);
 
@@ -1698,7 +1704,7 @@ function DetailsStepContentImpl({
       (p) => normalizedPersonName(p.name) === key,
     );
     if (hitTeammate) return pickTeammate(hitTeammate);
-    const hitKnown = knownOpponentNamed(known, term);
+    const hitKnown = knownOpponentNamed(nameable, term);
     if (hitKnown) return pickPlayed(hitKnown);
     return createOpponent(term);
   }, [
@@ -1708,7 +1714,7 @@ function DetailsStepContentImpl({
     opponentBackhand,
     rosterShown,
     teammatesShown,
-    known,
+    nameable,
     pickRoster,
     pickTeammate,
     pickPlayed,

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { MatchReportPending } from "@/components/dashboard/loading/match-report-pending";
 import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/report-facts";
 import {
@@ -38,4 +39,11 @@ function Page() {
   );
 }
 
-createRoot(document.getElementById("root") as HTMLElement).render(<Page />);
+const root = document.getElementById("root") as HTMLElement;
+if (window.location.search === "?hard-load") {
+  // The page as the server sent it, then React taking it over.
+  root.innerHTML = renderToString(<Page />);
+  hydrateRoot(root, <Page />);
+} else {
+  createRoot(root).render(<Page />);
+}

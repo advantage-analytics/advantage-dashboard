@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import {
   isCount,
+  recallShape,
   rememberShape,
   useRecalledShape,
 } from "@/components/dashboard/loading/shape-memory";
@@ -80,7 +81,6 @@ export function withReport(
 export function RememberReportFacts() {
   const { match } = useMatchData();
   const { active } = useWorkspace();
-  const seen = useRecalledShape(SURFACE, active.id, isSeen);
 
   useEffect(() => {
     let live = true;
@@ -100,17 +100,16 @@ export function RememberReportFacts() {
           Math.round(fact.getBoundingClientRect().width) - ICON_SPACE,
         ),
       }));
+      const seen = recallShape(SURFACE, active.id, isSeen) ?? [];
       rememberShape(
         SURFACE,
         active.id,
-        withReport(seen ?? [], { id: match.id, facts }),
+        withReport(seen, { id: match.id, facts }),
       );
     });
     return () => {
       live = false;
     };
-    // `seen` is read as it stood on arrival; writing it is not a new visit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active.id, match]);
 
   return null;

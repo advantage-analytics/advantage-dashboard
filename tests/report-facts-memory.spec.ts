@@ -77,3 +77,28 @@ test("a return visit's skeleton has the match's own facts, in place", async ({
     "event",
   ]);
 });
+
+test("a hard load keeps what the other reports' lines looked like", async ({
+  page,
+}) => {
+  const KEY = "list-shape:report-facts:ws-1";
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      KEY,
+      JSON.stringify([{ id: "m-2", facts: [{ kind: "court", width: 24 }] }]),
+    ],
+  );
+  await page.goto(`${harness.origin}/?hard-load`);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (key) =>
+          (JSON.parse(localStorage.getItem(key) ?? "[]") as { id: string }[])
+            .map(({ id }) => id)
+            .join(),
+        KEY,
+      ),
+    )
+    .toBe("m-1,m-2");
+});
