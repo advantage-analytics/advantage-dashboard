@@ -261,7 +261,9 @@ test("a card's own controls never open the match", async ({ page }) => {
   await page
     .getByRole("menuitemradio", { name: /Dev Patel/ })
     .dispatchEvent("click");
-  await expect.poll(() => calls(page)).toEqual([["assign", "board-s4", "dev"]]);
+  await expect
+    .poll(() => writes(page))
+    .toEqual([["assign", "board-s4", "dev"]]);
 });
 
 test("a labeller's match names nobody and publishes as theirs", async ({
