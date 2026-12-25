@@ -19,8 +19,8 @@ import {
  * The legal-acceptance versions and the onboarding age gate, offline.
  *
  * The versions live in two places that must agree — `LEGAL_VERSIONS` and
- * `current_legal_version()` in SQL, whose insert policy refuses any other
- * version but the one before — so this reads the newest migration that defines the function and
+ * `current_legal_version()` in SQL (its insert policy also takes the version
+ * before) — so this reads the newest migration that defines the function and
  * holds the two in step. The age gate is the owner's rule from 2026-10-25:
  * under 13 never, 13–17 only through a team's link, everyone else an adult.
  */

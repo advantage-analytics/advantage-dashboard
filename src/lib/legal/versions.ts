@@ -16,8 +16,9 @@ import { GUARDIAN_TERMS_URL, PRIVACY_URL, TERMS_URL } from "@/lib/constants";
  * function body, and moving `legal_version_accepted()` along with it) whenever
  * a page's version changes. Apply that migration BEFORE the deploy: it takes
  * the previous version too, so the running app keeps working. A
- * `legal_acceptances` row at an older version counts as no acceptance, so every account sees the
- * "Our terms have changed" screen once on its next dashboard visit.
+ * `legal_acceptances` row at an older version counts as no acceptance, so
+ * every account sees the "Our terms have changed" screen once on its next
+ * dashboard visit.
  *
  * Pure — no `next/*` or Supabase imports — so the sign-up form, the terms
  * screen and an offline spec can all read it.
