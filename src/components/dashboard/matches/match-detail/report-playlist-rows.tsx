@@ -48,6 +48,7 @@ import {
   type ProgramRole,
   type WorkspaceKind,
 } from "@/lib/workspace/types";
+import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 /**
@@ -110,7 +111,7 @@ export const PLAYLIST_ROWS_COPY = {
   newPlaylist: "New playlist",
   newField: "New playlist name",
   renameField: "Rename playlist",
-  enter: "Enter",
+  enter: "enter",
   caption:
     "Players always get the video and every point. A playlist stays hidden until you turn its eye on.",
   namingCaption:
@@ -780,11 +781,10 @@ function PlaylistNameField({
         onBlur={() => submit("blur")}
         className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-900)] outline-none"
       />
-      <span
-        aria-hidden="true"
-        className="shrink-0 px-1.5 font-mono text-[10px] text-[var(--ink-600)]"
-      >
-        {PLAYLIST_ROWS_COPY.enter}
+      <span aria-hidden="true" className="mr-1.5 flex shrink-0">
+        <Kbd size="sm" variant="flat">
+          {PLAYLIST_ROWS_COPY.enter}
+        </Kbd>
       </span>
     </NameFieldFrame>
   );

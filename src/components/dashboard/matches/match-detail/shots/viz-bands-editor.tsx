@@ -21,6 +21,7 @@ import {
   FT_PER_M,
   type DistanceUnit,
 } from "@/lib/format/distance";
+import { Kbd } from "@/components/ui/kbd";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
@@ -300,17 +301,34 @@ export function VizBandsEditorBanner({ kind }: { kind: BandEditorKind }) {
         <span className="shrink-0 font-medium text-white">
           {depth ? "Editing depth bands" : "Editing contact bands"}
         </span>
-        <span className="min-w-0 truncate" style={{ color: "var(--on-dark)" }}>
-          {depth
-            ? "Drag a divider, or focus one and use ↑↓"
-            : "Drag a line, or focus one and use ↑↓"}
+        <span
+          className="flex min-w-0 items-center gap-1"
+          style={{ color: "var(--on-dark)" }}
+        >
+          <span className="min-w-0 truncate">
+            {depth
+              ? "Drag a divider, or focus one and use"
+              : "Drag a line, or focus one and use"}
+          </span>
+          <Kbd size="sm" variant="dark">
+            ↑
+          </Kbd>
+          <Kbd size="sm" variant="dark">
+            ↓
+          </Kbd>
         </span>
         <span
           aria-hidden="true"
           className="h-4 w-px shrink-0 bg-white/[0.18]"
         />
-        <span className="shrink-0" style={{ color: "var(--on-dark)" }}>
-          Esc cancels
+        <span
+          className="flex shrink-0 items-center gap-1"
+          style={{ color: "var(--on-dark)" }}
+        >
+          <Kbd size="sm" variant="dark">
+            esc
+          </Kbd>
+          cancels
         </span>
       </p>
     </div>

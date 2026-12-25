@@ -1265,7 +1265,7 @@ const RowEndParts = memo(function RowEndParts({
   return (
     <ChromeTooltip
       label={checked ? "Uncheck point" : "Mark point checked"}
-      shortcut="⌘↩"
+      shortcut="⌘↵"
       side="top"
     >
       {tick}

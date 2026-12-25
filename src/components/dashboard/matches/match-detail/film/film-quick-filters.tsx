@@ -18,7 +18,7 @@ import {
   FloatMenuItem,
   FloatMenuNote,
 } from "@/components/ui/float-menu";
-import { Kbd, KeyLegend } from "@/components/ui/kbd";
+import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 import {
@@ -297,16 +297,8 @@ function StepKeys({ dark = false }: { dark?: boolean }) {
   return (
     <span className="mr-0.5 inline-flex gap-1 align-[-2px]">
       {["←", "→"].map((key) => (
-        <Kbd
-          key={key}
-          size="sm"
-          className={cn(
-            "px-0",
-            dark &&
-              "border-white/[0.12] bg-white/[0.08] text-white/80 shadow-none",
-          )}
-        >
-          <KeyLegend className="size-2.5">{key}</KeyLegend>
+        <Kbd key={key} size="sm" variant={dark ? "dark" : "raised"}>
+          {key}
         </Kbd>
       ))}
     </span>

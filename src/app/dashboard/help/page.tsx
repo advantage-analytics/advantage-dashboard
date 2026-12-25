@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Check, Eye, EyeOff, Minus, UserCheck } from "lucide-react";
 import { HelpToc } from "./help-toc";
-import { Kbd } from "@/components/ui/kbd";
+import { KeyChips } from "@/components/ui/kbd";
 import { ANALYSIS_LABEL } from "@/lib/data/match-analysis";
 import { AnalysisStatusLine } from "@/components/dashboard/shared/analysis-status-line";
 import type { StepState } from "@/components/dashboard/shared/vertical-steps";
@@ -1231,9 +1231,7 @@ export default function HelpCenterPage() {
                           )}
                         </dd>
                         <dt className="flex shrink-0 items-center gap-1">
-                          {shortcut.keys.map((key) => (
-                            <Kbd key={key}>{key}</Kbd>
-                          ))}
+                          <KeyChips keys={shortcut.keys} />
                         </dt>
                       </div>
                     ))}

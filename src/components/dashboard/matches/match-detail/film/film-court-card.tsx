@@ -158,8 +158,8 @@ const RING = "0 0 0 1px rgba(255,255,255,0.85)";
  * card's ground these come to white at 24%, 34% and 60%.
  */
 const LINES_OPACITY = 0.6;
-const LINE = "#6E6E6E";
-const OUTER_LINE = "#969696";
+const LINE = "rgb(110,110,110)";
+const OUTER_LINE = "rgb(150,150,150)";
 const NET_LINE = "#FFFFFF";
 const SURFACE = "rgba(214,228,249,0.07)";
 

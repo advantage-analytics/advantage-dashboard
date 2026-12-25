@@ -1328,9 +1328,14 @@ export function SearchCommandPalette({
                       {pluralize(results.elsewhereCount, "more result")} in your
                       other workspace{available.length > 2 ? "s" : ""}
                     </span>
-                    <Kbd size="xs" variant="flat">
-                      ⇧↵
-                    </Kbd>
+                    <span className="flex shrink-0 gap-1">
+                      <Kbd size="xs" variant="flat">
+                        ⇧
+                      </Kbd>
+                      <Kbd size="xs" variant="flat">
+                        ↵
+                      </Kbd>
+                    </span>
                   </button>
                 )}
               </motion.div>
@@ -1376,9 +1381,13 @@ function FooterHint({
 }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--ink-600)]">
-      <Kbd size="xs" variant="flat" mono={mono}>
-        {keycap}
-      </Kbd>
+      <span className="flex gap-1">
+        {[...keycap].map((key) => (
+          <Kbd key={key} size="xs" variant="flat" mono={mono}>
+            {key}
+          </Kbd>
+        ))}
+      </span>
       {children}
     </span>
   );
