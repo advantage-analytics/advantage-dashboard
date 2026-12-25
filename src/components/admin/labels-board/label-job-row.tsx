@@ -394,7 +394,7 @@ function MinutesWorked({ minutes }: { minutes: number }) {
 }
 
 /**
- * Amber (can change the score) and grey (wrong data) as two small count
+ * Amber (to fix first) and grey (worth a look) as two small count
  * chips; a zero draws nothing, and a match with neither reads as the
  * unmeasured-or-none dash.
  */
@@ -412,11 +412,7 @@ export function FlagChips({ counts }: { counts: FlagCounts }) {
   const chip = (n: number, tone: "amber" | "grey") => (
     <span
       role="img"
-      aria-label={
-        tone === "amber"
-          ? `${n} open that can change the score`
-          : `${n} open about the data`
-      }
+      aria-label={tone === "amber" ? `${n} to fix` : `${n} worth a look`}
       className={cn(
         "tabular inline-flex h-5 min-w-[22px] items-center justify-center rounded-[4px] px-1.5 text-[11px] font-medium",
         tone === "amber"

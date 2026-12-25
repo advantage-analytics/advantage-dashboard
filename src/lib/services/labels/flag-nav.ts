@@ -9,8 +9,9 @@ import { isUnmarkedError } from "./ending-derived";
 import type { LabelMarks } from "./marks";
 import {
   REVIEW_ITEMS,
-  STROKE_DATA_ITEMS,
   reviewFlag,
+  STROKE_DATA_ITEMS,
+  type FlagRule,
   reviewItemQuestion,
   type ReviewItem,
 } from "./marks-state";
@@ -20,15 +21,19 @@ import { gameOverflow, gameUnderflow } from "./game-shift";
 import { setBreakLabel, setBreakSuspects } from "./set-break";
 import { tiebreakFolds, tiebreakFoldTitle } from "./tiebreak-fold";
 import { tiebreakServeOrders, type TiebreakServeOrder } from "./tiebreak-serve";
-import { foldedPointIds, gameServeRepeats } from "./game-serve-order";
+import {
+  askedServeRepeats,
+  foldedPointIds,
+  gameServeRepeats,
+} from "./game-serve-order";
 import { sessionCourtEndSwaps } from "./court-end";
 
-/** The header's two lists: amber for what can move the score, grey for data. */
+/** The header's two lists: amber for what to fix first, grey for the rest. */
 export type FlagList = "score" | "data";
 
 /**
- * One point's open review flag. A point is in one list, except a placement gap
- * beside an amber question, which is in both (`openFlags`).
+ * One point's open review flag. A point is in one list; under Check match's
+ * rule one with grey questions beside an amber one is in both (`openFlags`).
  */
 export interface OpenFlag {
   pointId: string;
@@ -273,7 +278,7 @@ export function slotStops(
     ),
     ...folds.flatMap((fold) => stop(fold.pointIds[0], tiebreakFoldTitle(fold))),
     ...tiebreakServeStops(tiebreakServeOrders(points)),
-    ...repeats.flatMap((repeat) =>
+    ...askedServeRepeats(repeats).flatMap((repeat) =>
       stop(repeat.pointId, "Same server two games in a row"),
     ),
     // No slot of its own in the rail: the clock says a set ended where the
@@ -298,34 +303,38 @@ export function flagStopLabel(stop: FlagStop): string {
  * when the whole flag is, as the row's chip draws it; a demoted flag is left
  * out, as the row leaves it off. Deleted points have none.
  *
- * "Shot placement" and "Volley?" beside an open amber question split off as a
- * grey flag of their own, so that point is in both lists: the amber one says
- * only what can move the score, and the grey one counts every stroke to fix. A
- * jump still lands on the point once (`firstPerPoint`).
+ * A point is in one list, the amber one while anything on it is amber. Its
+ * grey questions wait: the open point asks them next, and the point moves to
+ * the grey list if it is left with only those. On the 25 finished matches 20
+ * points a match were in both lists (2026-12-24). Check match's rule still
+ * splits them, since it counts each.
  */
 export function openFlags(
   points: readonly LabelPoint[],
   marks: LabelMarks,
+  rule: FlagRule = "first",
 ): OpenFlag[] {
   const flags: OpenFlag[] = [];
   for (const point of points) {
-    const flag = reviewFlag(point, marks, points);
+    const flag = reviewFlag(point, marks, points, rule);
     if (!flag || flag.demoted || flag.state !== "open") continue;
     const pointId = point.id;
     const pointNumber = point.pointIndex + 1;
     const open = flag.items.filter((item) => item.state === "open");
-    const strokeData = open.filter((item) => STROKE_DATA_ITEMS.has(item.id));
-    const amber = flag.tone === "score" && strokeData.length > 0;
+    const grey = open.filter((item) =>
+      // Check match words a point by its first question, so under its rule
+      // only a stroke's own data leaves the amber flag.
+      rule === "score" ? STROKE_DATA_ITEMS.has(item.id) : item.tone === "data",
+    );
+    const both = flag.tone === "score" && grey.length > 0;
     flags.push({
       pointId,
       pointNumber,
       data: flag.tone === "data",
-      items: amber
-        ? open.filter((item) => !STROKE_DATA_ITEMS.has(item.id))
-        : open,
+      items: both ? open.filter((item) => !grey.includes(item)) : open,
     });
-    if (amber) {
-      flags.push({ pointId, pointNumber, data: true, items: strokeData });
+    if (both && rule === "score") {
+      flags.push({ pointId, pointNumber, data: true, items: grey });
     }
   }
   return flags;

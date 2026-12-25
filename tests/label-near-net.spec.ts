@@ -53,6 +53,33 @@ test.describe("lastBallNearNet", () => {
     ).toBe("net_by_trajectory");
   });
 
+  test("not a landing the labeller put there, though one the analysis read is", () => {
+    const near = labelShot("last", "p", {
+      stroke: "forehand",
+      result: "in",
+      contactX: 0,
+      contactY: 1,
+      landingX: 2,
+      landingY: NET + 0.4,
+    });
+    const seed = (landing_y: number) => ({
+      hitter: near.hitter,
+      stroke: near.stroke,
+      result: near.result,
+      spin: near.spin,
+      contact_x: 0,
+      contact_y: 1,
+      landing_x: 2,
+      landing_y,
+      video_time: 2,
+    });
+    const asked = (last: Partial<LabelShot>) =>
+      lastBallNearNet(endingOn(last), true) !== null;
+    expect(asked({ seed: seed(NET + 0.4) })).toBe(true);
+    expect(asked({ status: "edited", seed: seed(NET + 6) })).toBe(false);
+    expect(asked({ status: "added" })).toBe(false);
+  });
+
   test("not a deeper ball, one on the hitter's own side, a miss, a call the labeller made, or a serve", () => {
     for (const last of [
       { landingY: NET + 1.2 },
@@ -86,7 +113,7 @@ test.describe("lastBallNearNet", () => {
       p1: "Lee",
       p2: "Vargas",
     });
-    expect(hover).toContain("within a metre of the net");
+    expect(hover).toContain("within 1 m of the net");
   });
 });
 
@@ -106,8 +133,8 @@ test("the row offers Yes, make it net; Y takes the marked suggestion, or adds th
     "src/components/admin/labels/label-black-shot-row.tsx",
     "utf8",
   );
-  expect(row).toContain("accepted={hint === accepted}");
-  expect(row).toContain("{action === first ? <AcceptKeyChip /> : null}");
+  expect(row).toContain("accepted={edit.editable}");
+  expect(row).toContain(") : action === first ? (");
   const source = readFileSync(
     "src/components/admin/labels/label-console.tsx",
     "utf8",
@@ -116,7 +143,7 @@ test("the row offers Yes, make it net; Y takes the marked suggestion, or adds th
   expect(source).toContain(
     "const action = hint ? firstHintAction(hint) : null;",
   );
-  expect(source).toContain("? () => acceptKey.current()");
+  expect(source).toContain(": () => acceptKey.current()");
 });
 
 test("Y reaches the row between points at the open one, after the point's own suggestions", () => {
@@ -142,13 +169,17 @@ test("Y reaches the row between points at the open one, after the point's own su
     "short",
   ]) {
     expect(rail).toContain(`kind: "${kind}"`);
-    expect(rail).toContain(`acceptKey={accepts === "${kind}"}`);
+    expect(rail).toContain(
+      kind === "point"
+        ? 'accepts === "point" ||'
+        : `acceptKey={accepts === "${kind}"}`,
+    );
   }
   expect(rail).toContain('operations.onCombinePoints(before.id, "below")');
   const source = readFileSync(
     "src/components/admin/labels/label-console.tsx",
     "utf8",
   );
-  expect(source).toContain("const row = acceptRow.current;");
+  expect(source).toContain("const row = acceptRow.current?.accept;");
   expect(source).toContain("acceptRowRef={acceptRow}");
 });

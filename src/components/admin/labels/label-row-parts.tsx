@@ -5,7 +5,10 @@ import type {
 } from "@/lib/services/labels/session";
 import type { LabelGame } from "@/lib/services/labels/operations";
 import type { InsertPosition } from "@/lib/services/labels/point-insert";
-import type { CombineDirection } from "@/lib/services/labels/point-combine";
+import type {
+  CombineDirection,
+  OpeningServeCall,
+} from "@/lib/services/labels/point-combine";
 import type {
   LabelPointPatch,
   LabelShotPatch,
@@ -124,11 +127,21 @@ export interface LabelRowOperations {
   /** Split a point at one of its shots (`point-split.ts`). */
   onSplitPoint: (pointId: string, shotId: string) => void;
   /**
-   * Combine a point with a live neighbour in its game (`point-combine.ts`).
+   * Combine a point with a live neighbour in its game (`point-combine.ts`),
+   * calling the earlier one's serve with it where that was the question.
    */
-  onCombinePoints: (pointId: string, direction: CombineDirection) => void;
+  onCombinePoints: (
+    pointId: string,
+    direction: CombineDirection,
+    openingServe?: OpeningServeCall,
+  ) => void;
   /** Switch a point's players by hand (`player-swap.ts`). */
   onSwitchPlayers: (pointId: string) => void;
+  /**
+   * "Can't see" on these points, or taken off again (unseen.ts); absent: not
+   * offered.
+   */
+  onSetUnseen?: (pointIds: readonly string[], unseen: boolean) => void;
 }
 
 /**
@@ -146,13 +159,6 @@ export interface EditContext {
    * read it through `allows`, never directly.
    */
   permissions?: ReadonlySet<RailAction>;
-  /**
-   * Shot kinds (`label_shots.tags`): the Kind track, the Kind strip and the
-   * G / K / J / P keys. On for an admin only — the tags are the stats' answer
-   * key — so a labeller's well, practice copies included, keeps the tracks
-   * it had before kinds existed. Absent is off.
-   */
-  shotKinds?: boolean;
   names: SideNames;
   selectedShotId: string | null;
   /**
@@ -190,7 +196,7 @@ export interface EditContext {
    */
   onRemoveShotsAfter?: (pointId: string, shotId: string) => void;
   onRestoreShots?: (pointId: string, shotIds: string[]) => void;
-  /** Ghosts folded open to their struck-through row. */
+  /** Ghosts folded open to their faint row. */
   openGhostIds?: ReadonlySet<string>;
   onToggleGhost?: (id: string) => void;
   /** Every row, for the move menu's neighbouring games. */

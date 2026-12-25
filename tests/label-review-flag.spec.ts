@@ -25,6 +25,7 @@ import {
   REVIEW_ITEMS,
   reviewChip,
   reviewFlag,
+  reviewItemQuestion,
   type ReviewFlag,
   type ReviewItem,
   type ReviewItemId,
@@ -52,6 +53,13 @@ function mark<C extends LabelMarkCode>(
 const SAMPLES: { [C in LabelMarkCode]: LabelMarkParams[C] } = {
   winner_disputed: { scoreWinner: "p2", lastStrokeWinner: "p1" },
   last_call_overruled: { vendorCall: "out", eventId: 7 },
+  let_or_fault: {
+    shotId: "s-serve",
+    side: "deuce",
+    gap: 9,
+    likely: "let",
+    why: "low",
+  },
   last_ball_against_game: { shotId: "s9", call: "out", gameWinner: "p1" },
   last_shot_untracked: { eventId: 7 },
   net_by_trajectory: {},
@@ -193,7 +201,7 @@ test.describe("a Volley? question beside an amber question", () => {
   const amber = marksOf({ [POINT]: [sample("pick_winner")] });
   const names = { p1: "Ann", p2: "Bea" };
 
-  test("item 8 is grey, off the amber chip, and in the grey list", () => {
+  test("item 8 is grey, off the amber chip, and waits behind it in the list", () => {
     const flag = reviewFlag(atNet, amber, [atNet])!;
     expect(ids(flag)).toEqual([5, 8]);
     expect(flag.items.find((item) => item.id === 8)!.tone).toBe("data");
@@ -203,10 +211,19 @@ test.describe("a Volley? question beside an amber question", () => {
         f.data,
         f.items.map((item) => item.id),
       ]),
-    ).toEqual([
-      [false, [5]],
-      [true, [8]],
+    ).toEqual([[false, [5]]]);
+    // Check match counts each, so its rule still lists both.
+    expect(openFlags([atNet], amber, "score").map((f) => f.data)).toEqual([
+      false,
+      true,
     ]);
+    // The amber question gone, the point moves to the grey list.
+    expect(
+      openFlags([atNet], marksOf({ [POINT]: [] })).map((f) => [
+        f.data,
+        f.items.map((item) => item.id),
+      ]),
+    ).toEqual([[true, [8]]]);
   });
 
   test("a grey jump asks it first, at its stroke, with a one-click volley", () => {
@@ -214,12 +231,13 @@ test.describe("a Volley? question beside an amber question", () => {
     const asked = reviewStep(atNet, amber, [atNet], names, true, undefined, 8)!;
     expect(asked.item.id).toBe(8);
     expect(asked.target.shotId).toBe("a");
-    const volley = asked.answers.find((a) => a.id === "volley")!;
-    expect(volley.label).toBe("Make it a volley");
+    const volley = asked.answers.find((a) => a.id === "volley-forehand")!;
+    expect(volley.label).toBe("Forehand volley");
+    expect(asked.answers.some((a) => a.id === "volley-backhand")).toBe(true);
     // The stroke made a volley, and the question stored as answered.
     expect(volley.writes).toEqual([
-      { write: "shot", shotId: "a", patch: { stroke: "forehand_volley" } },
       { write: "dismiss", keys: ["volley:a"] },
+      { write: "shot", shotId: "a", patch: { stroke: "forehand_volley" } },
     ]);
   });
 
@@ -260,16 +278,13 @@ test.describe("a placement gap beside an amber question", () => {
     expect(chip.open.map((item) => item.id)).toEqual([5]);
   });
 
-  test("the point is in both lists, each with its own item", () => {
+  test("the point is in one list, the amber one, while its amber question is open", () => {
     expect(
       openFlags([gapped], amber).map((flag) => [
         flag.data,
         flag.items.map((item) => item.id),
       ]),
-    ).toEqual([
-      [false, [5]],
-      [true, [7]],
-    ]);
+    ).toEqual([[false, [5]]]);
   });
 
   test("a jump from the grey list asks the gap first, and then the amber question", () => {
@@ -330,7 +345,7 @@ test.describe("a placement gap beside an amber question", () => {
         forehand({ id: "c", eventId: 10, videoTime: 3, ...placed }),
       ],
     });
-    const order = marksOf({ [POINT]: [sample("tiebreak_score_off_six_all")] });
+    const order = marksOf({ [POINT]: [sample("score_side_mismatch")] });
     expect(
       openReviewItems(middle, order, [middle]).map((item) => [
         item.id,
@@ -406,6 +421,7 @@ test.describe("the item table", () => {
       ["same_player_consecutive"],
       ["shot_after_point_end", "last_shot_untracked"],
       [
+        "let_or_fault",
         "second_serve_as_first",
         "first_serve_after_let",
         "hit_before_serve",
@@ -471,7 +487,7 @@ test.describe("the flag", () => {
     expect(flag?.items.map((item) => item.question)).toEqual([
       "Missing shot?",
       "How did the last ball end?",
-      "Game & serve order",
+      "Right game and server?",
     ]);
   });
 
@@ -530,12 +546,12 @@ test.describe("the flag", () => {
   test("each member keeps the key its Dismiss stores", () => {
     const flag = flagOf([
       sample("same_player_consecutive"),
-      sample("shot_after_point_end"),
       sample("ending_suspect_line"),
       sample("service_court_repeat"),
     ]);
+    const extra = flagOf([sample("shot_after_point_end")]);
     const keys = Object.fromEntries(
-      flag!.items.flatMap((item) =>
+      [...flag!.items, ...extra!.items].flatMap((item) =>
         item.members.map((member) => [member.mark.code, member.dismissKey]),
       ),
     );
@@ -545,6 +561,42 @@ test.describe("the flag", () => {
       ending_suspect_line: hintDismissKey("ending_suspect_line"),
       service_court_repeat: "missing_point",
     });
+  });
+});
+
+test.describe("one question about the end of a point (2026-12-24)", () => {
+  const extra = sample("last_shot_untracked");
+  const winner = sample("winner_disputed");
+
+  test("an extra shot is asked before the last ball, in its tone, which comes back once that is answered", () => {
+    const flag = flagOf([extra, winner])!;
+    expect(ids(flag)).toEqual([2]);
+    expect(flag.items[0].tone).toBe("score");
+    expect(reviewChip(flag)!.text).toBe(REVIEW_ITEM_QUESTION[2]);
+    // A grey last ball leaves it grey.
+    expect(flagOf([extra, sample("ending_suspect_line")])!.tone).toBe("data");
+    // "No, it is a shot": the last ball is the question again, still amber.
+    const kept = point({ dismissed: [hintDismissKey("last_shot_untracked")] });
+    const after = flagOf([extra, winner], kept)!;
+    expect(after.items.map((item) => [item.id, item.state])).toEqual([
+      [2, "dismissed"],
+      [4, "open"],
+    ]);
+    expect(after.tone).toBe("score");
+  });
+
+  test("Check match's rule keeps both", () => {
+    const marks = marksOf({ [POINT]: [extra, winner] });
+    const p = point();
+    expect(ids(reviewFlag(p, marks, [p], "score"))).toEqual([2, 4]);
+  });
+
+  test("a guessed winner alone is off the row and the lists, and still on the point", () => {
+    const flag = flagOf([sample("winner_guessed")])!;
+    expect(flag.demoted).toBe(true);
+    expect(ids(flag)).toEqual([5]);
+    expect(reviewChip(flag)).toBeNull();
+    expect(flagOf([sample("winner_guessed"), winner])!.demoted).toBe(false);
   });
 });
 
@@ -586,17 +638,17 @@ test.describe("tone", () => {
     expect(tone(serves, 3)).toBe("data");
   });
 
-  test("item 3 is amber only for a double fault in question, a fault alone or a serve by the receiver", () => {
+  test("item 3 is amber only for a let in question, a fault alone, a serve by the receiver or from both sides", () => {
     expect(tone(flagOf([sample("second_serve_as_first")]), 3)).toBe("data");
     expect(tone(flagOf([sample("serve_in_landing_out")]), 3)).toBe("data");
-    expect(tone(flagOf([sample("second_serve_called_out")]), 3)).toBe("score");
+    expect(tone(flagOf([sample("second_serve_called_out")]), 3)).toBe("data");
     expect(tone(flagOf([sample("first_serve_fault_alone")]), 3)).toBe("score");
     expect(tone(flagOf([sample("serve_by_receiver")]), 3)).toBe("score");
     // Two points in one rally is a point missing from the score.
     expect(tone(flagOf([sample("serves_from_both_sides")]), 3)).toBe("score");
   });
 
-  test("item 4 is amber with a counted member or a contradicted winner, else grey", () => {
+  test("item 4 is amber with the last ball's call in doubt or a contradicted winner, else grey", () => {
     expect(tone(flagOf([sample("ending_suspect_line")]), 4)).toBe("data");
     expect(
       tone(
@@ -622,10 +674,10 @@ test.describe("tone", () => {
       params: { ...SAMPLES.segment_proposal_differs, systemic: true },
     } as LabelMark;
     expect(tone(flagOf([systemic]), 6)).toBe("data");
-    // A tiebreak off 6–6 beside it still makes the item amber.
-    expect(
-      tone(flagOf([systemic, sample("tiebreak_score_off_six_all")]), 6),
-    ).toBe("score");
+    // A serve from the wrong side beside it still makes the item amber.
+    expect(tone(flagOf([systemic, sample("score_side_mismatch")]), 6)).toBe(
+      "score",
+    );
   });
 
   test("Serve replayed is hidden: no item asks it (2026-12-07)", () => {
@@ -648,13 +700,30 @@ test.describe("tone", () => {
     );
   });
 
-  test("items 5 and 6 are the score", () => {
-    expect(tone(flagOf([sample("winner_guessed")]), 5)).toBe("score");
+  test("item 5 is amber with nobody named; a guess, a game cut and a tiebreak score are grey", () => {
+    expect(tone(flagOf([sample("winner_guessed")]), 5)).toBe("data");
     expect(tone(flagOf([sample("pick_winner")]), 5)).toBe("score");
-    expect(tone(flagOf([sample("segment_proposal_differs")]), 6)).toBe("score");
+    expect(tone(flagOf([sample("segment_proposal_differs")]), 6)).toBe("data");
     expect(tone(flagOf([sample("tiebreak_score_off_six_all")]), 6)).toBe(
-      "score",
+      "data",
     );
+  });
+
+  test("Check match's rule still asks all that can move the score", () => {
+    for (const code of [
+      "winner_guessed",
+      "second_serve_called_out",
+      "segment_proposal_differs",
+      "tiebreak_score_off_six_all",
+    ] as const) {
+      const p = point({});
+      const marks = marksOf({ [POINT]: [sample(code)] });
+      expect(reviewFlag(p, marks, [p], "score")?.tone, code).toBe("score");
+      expect(
+        openFlags([p], marks, "score").some((flag) => !flag.data),
+        code,
+      ).toBe(true);
+    }
   });
 
   test("the flag is amber if any item is", () => {
@@ -841,8 +910,8 @@ test.describe("state", () => {
 
   test.describe("Ending and winner disagree", () => {
     const NAMES = { p1: "Ace", p2: "Goodman" };
-    // Live point 31's shape: the strokes derive this very service winner, so
-    // "Different ending?" has nothing to say.
+    // The strokes derive this very service winner, so "Different ending?" has
+    // nothing to say; the point names the returner as its server.
     const returnMissed = () =>
       point({
         checkedAt: CHECKED_AT,
@@ -853,6 +922,7 @@ test.describe("state", () => {
         shots: [
           forehand({
             id: "s-serve",
+            hitter: "p2",
             stroke: "first_serve",
             result: "in",
             videoTime: 1,
@@ -948,6 +1018,21 @@ test.describe("state", () => {
         { write: "dismiss", keys: ["hint:ending_contradicts_winner"] },
       ]);
     });
+  });
+
+  test("an answered call does not name what is still asked beside it", () => {
+    const item = (call: "open" | "settled") => ({
+      id: 4 as const,
+      question: "How did the last ball end?",
+      members: [
+        { mark: sample("last_call_overruled"), state: call },
+        { mark: sample("ending_stale"), state: "open" as const },
+      ],
+    });
+    expect(reviewItemQuestion(item("open"))).toBe("Was the last ball out?");
+    expect(reviewItemQuestion(item("settled"))).toBe(
+      "How did the last ball end?",
+    );
   });
 
   test("a checked point stays open while its ending cannot be true of its winner", () => {
@@ -1154,7 +1239,7 @@ test.describe("reviewItemTarget", () => {
       videoTime: null,
     });
     // The slot after b is done (a stroke was added there): c's is the open one.
-    const p = rally();
+    const p = rally(["c", { hitter: "p2" }], ["d", { hitter: "p2" }]);
     const done = {
       ...p,
       shots: [

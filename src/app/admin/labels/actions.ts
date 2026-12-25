@@ -39,7 +39,9 @@ import {
 } from "@/lib/services/labels/reset-session";
 import {
   setLabelGameServer,
+  setLabelGameServers,
   setLabelGameType,
+  type LabelGameServersResult,
   type LabelGameWriteResult,
 } from "@/lib/services/labels/game-operations-session";
 import {
@@ -75,7 +77,10 @@ import {
   splitLabelPoint,
   type LabelSplitPointResult,
 } from "@/lib/services/labels/point-split-session";
-import type { CombineDirection } from "@/lib/services/labels/point-combine";
+import type {
+  CombineDirection,
+  OpeningServeCall,
+} from "@/lib/services/labels/point-combine";
 import {
   combineLabelPoints,
   type LabelCombinePointsResult,
@@ -107,6 +112,10 @@ import {
   type LabelRedoResult,
   type LabelUndoResult,
 } from "@/lib/services/labels/undo-session";
+import {
+  setLabelPointsUnseen,
+  type LabelUnseenResult,
+} from "@/lib/services/labels/unseen-session";
 import {
   addMissingShots,
   type LabelAddMissingShotsResult,
@@ -305,6 +314,19 @@ export async function setLabelGameServerAction(
 ): Promise<LabelGameWriteResult> {
   return withLabelOp("Set server", () =>
     setLabelGameServer(sessionId, game, server),
+  );
+}
+
+/**
+ * The console's own fix (game-end-fix.ts): each named game given its server,
+ * the players switched where a serve contradicts it, as one Undo step.
+ */
+export async function setLabelGameServersAction(
+  sessionId: string,
+  games: { game: LabelGame; server: LabelSide }[],
+): Promise<LabelGameServersResult> {
+  return withLabelOp("Put players right", () =>
+    setLabelGameServers(sessionId, games),
   );
 }
 
@@ -527,9 +549,10 @@ export async function splitLabelPointAction(
 export async function combineLabelPointsAction(
   pointId: string,
   direction: CombineDirection,
+  openingServe?: OpeningServeCall,
 ): Promise<LabelCombinePointsResult> {
   return withLabelOp("Combine points", () =>
-    combineLabelPoints(pointId, direction),
+    combineLabelPoints(pointId, direction, openingServe),
   );
 }
 
@@ -704,6 +727,20 @@ export async function redoLabelOpAction(
   sessionId: string,
 ): Promise<LabelRedoResult> {
   return withLabelOp("Redo", () => redoLabelOp(sessionId));
+}
+
+/**
+ * "Can't see this point" / "Can't see this game" (unseen-session.ts), or the
+ * same taken off again: the shots leave the match, the winners stay, one ⌘Z.
+ */
+export async function setLabelPointsUnseenAction(
+  sessionId: string,
+  pointIds: string[],
+  unseen: boolean,
+): Promise<LabelUnseenResult> {
+  return withLabelOp(unseen ? "Can’t see" : "Bring shots back", () =>
+    setLabelPointsUnseen(sessionId, pointIds, unseen),
+  );
 }
 
 /**

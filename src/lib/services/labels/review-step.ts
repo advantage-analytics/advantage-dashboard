@@ -23,7 +23,6 @@ import {
   drawsGhosts,
   lastCallAnswer,
   mustBePlaced,
-  STROKE_DATA_ITEMS,
   pointRowMarkList,
   reviewFlag,
   reviewItemQuestion,
@@ -143,7 +142,10 @@ export const SPLIT_ANSWER = "Split here";
 export const SECOND_SERVE_ANSWER = "Make it a second serve";
 /** "First serve after a let?"'s answer: the serve retyped `first_serve`. */
 export const FIRST_SERVE_ANSWER = "Make it a first serve";
-export const VOLLEY_ANSWER = "Make it a volley";
+export const VOLLEY_ANSWER = {
+  forehand: "Forehand volley",
+  backhand: "Backhand volley",
+} as const;
 
 /** "Remove the 2 shots after" — the follow-up's other answer. */
 export function removeShotsAfterLabel(count: number): string {
@@ -189,7 +191,9 @@ export function reviewItemThenLabel(item: ReviewItem): string {
     case 3:
       return has("first_serve_fault_alone")
         ? "say how the serve ended"
-        : "check the serves";
+        : has("let_or_fault")
+          ? "say whether the serve was a let or a fault"
+          : "check the serves";
     case 4:
       return has("last_landing_missing", "last_shot_unresolved") &&
         !has(
@@ -337,8 +341,8 @@ export function openReviewItems(
 }
 
 /**
- * What a jump from the grey list asks first: "Shot placement" or "Volley?"
- * (`STROKE_DATA_ITEMS`, the first down the rally) where an amber
+ * What a jump from the grey list asks first: its first grey question down the
+ * rally, where an amber
  * question on the same stroke would otherwise come before it, or the labeller
  * lands on that question from a list that said nothing about it. That is a
  * point in both lists (`openFlags`), or one whose settled amber question the
@@ -353,7 +357,7 @@ export function greyJumpFirstItem(
   keep?: readonly ReviewItemId[],
 ): ReviewItemId | undefined {
   const asked = openReviewItems(point, marks, points, keep);
-  const grey = asked.find((item) => STROKE_DATA_ITEMS.has(item.id));
+  const grey = asked.find((item) => item.tone === "data");
   if (!grey || !asked.some((item) => item.tone === "score")) {
     return undefined;
   }
@@ -362,6 +366,22 @@ export function greyJumpFirstItem(
   return asked.some((item) => item.tone === "score" && at(item) < gap)
     ? undefined
     : grey.id;
+}
+
+/**
+ * What a point asks first everywhere else: its first amber question down the
+ * rally, ahead of any grey one, since that is what its chip and the amber list
+ * said. Undefined with nothing amber open: the usual order.
+ */
+export function amberFirstItem(
+  point: LabelPoint,
+  marks: LabelMarks,
+  points: readonly LabelPoint[],
+  keep?: readonly ReviewItemId[],
+): ReviewItemId | undefined {
+  return openReviewItems(point, marks, points, keep).find(
+    (item) => item.tone === "score",
+  )?.id;
 }
 
 // ── The step ────────────────────────────────────────────────────────────────
@@ -830,7 +850,7 @@ function stepAnswers(
     case 8:
       for (const { mark } of openMembers(item)) {
         if (mark.code === "groundstroke_at_net") {
-          answers.push(volleyAnswer(mark.params));
+          answers.push(...volleyAnswers(mark.params.shotId));
         }
       }
       break;
@@ -860,26 +880,21 @@ function stepAnswers(
 }
 
 /**
- * "Volley?"'s yes: the stroke made a volley on its side, and the question
+ * "Volley?"'s two answers: the stroke made a volley on either side, and the question
  * stored as answered, so turning the stroke back into a groundstroke after
  * watching the clip does not ask it again.
  */
-export function volleyAnswer({
-  shotId,
-  stroke,
-}: {
-  shotId: string;
-  stroke: "forehand" | "backhand";
-}): ReviewAnswer {
-  return {
-    id: "volley",
-    label: VOLLEY_ANSWER,
+export function volleyAnswers(shotId: string): ReviewAnswer[] {
+  return (["forehand", "backhand"] as const).map((side) => ({
+    id: `volley-${side}`,
+    label: VOLLEY_ANSWER[side],
     kind: "plain",
     writes: [
-      { write: "shot", shotId, patch: { stroke: `${stroke}_volley` } },
+      // Stored first, so the first undo takes back the stroke.
       { write: "dismiss", keys: [volleyKey(shotId)] },
+      { write: "shot", shotId, patch: { stroke: `${side}_volley` } },
     ],
-  };
+  }));
 }
 
 /**

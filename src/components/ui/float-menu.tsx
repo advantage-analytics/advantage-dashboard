@@ -353,7 +353,8 @@ export function FloatMenuItem({
       {trailing ? (
         <span
           className={cn(
-            "mt-[2px] flex w-3 shrink-0 items-center justify-center",
+            // A floor, not a width: key caps are wider than a glyph.
+            "mt-[2px] flex min-w-3 shrink-0 items-center justify-center",
             dark ? "text-[var(--on-dark-muted)]" : "text-[var(--ink-600)]",
           )}
         >

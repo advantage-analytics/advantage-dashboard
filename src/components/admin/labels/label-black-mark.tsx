@@ -16,6 +16,7 @@ import {
   markHover,
   staleEndingAction,
   removeAfterLabel,
+  REVIEW_ITEM_QUESTION,
 } from "@/lib/services/labels/marks-copy";
 import {
   drawsGhosts,
@@ -37,6 +38,7 @@ import {
   secondServeAsFirst,
   firstServeAfterLet,
   hitBeforeServe,
+  isStrokeDataCode,
   serveAfterServeIn,
   servesFromBothSides,
   withoutRepeatedLastCall,
@@ -53,7 +55,9 @@ import {
   isMissedResult,
   liveShotsInOrder,
   type LabelPoint,
+  isServeStroke,
 } from "@/lib/services/labels/session";
+import { shotsRemovedAfter } from "@/lib/services/labels/operations";
 import {
   hintDismissKey,
   isSuggestionKey,
@@ -61,12 +65,12 @@ import {
   volleyKey,
 } from "@/lib/services/labels/suggestions";
 import { cn } from "@/lib/utils";
-import type { SideNames } from "./label-format";
+import { STROKE_LABEL, type SideNames } from "./label-format";
 import type { EditContext } from "./label-row-parts";
 
 /**
  * The rail's marks: a point's review flag (`reviewFlag`, marks-state.ts) is
- * the one chip on its row (`MarkChip`) — amber when it can move the score,
+ * the one chip on its row (`MarkChip`) — amber when it is one to fix first,
  * grey when it is about the data. The open point's review step is asked in
  * the court panel (review-step.ts `reviewStep`). These components only draw:
  * `pointRowMarks` and `pointHints` decide what, with words and states from
@@ -78,7 +82,7 @@ export interface MarkChipProps {
   text: string | null;
   count: number;
   state: MarkState;
-  /** Amber for a mark that can move the score, grey for one about the data. */
+  /** Amber for one to fix first, grey for one worth a look. */
   tone?: MarkTone;
   /** The accessible name: a Radix tooltip renders nothing until it opens. */
   hover: string;
@@ -89,7 +93,7 @@ export interface MarkChipProps {
 }
 
 /**
- * One chip. Amber while its flag is open and can move the score; grey,
+ * One chip. Amber while its flag is open and one to fix first; grey,
  * filled, while it is only about the data (`tone`); a quiet outline, and no
  * words, once nothing on it is open. Under a 600px row (the nearest
  * `@container`) the words are not drawn and the chip is its icon, so the
@@ -148,6 +152,10 @@ export interface PointHintAction {
   /** The answer's own key, where it has one besides the accept key. */
   shortcut?: string;
   run: () => void;
+  /** The answer Y gives, where it is not simply the first. */
+  likely?: boolean;
+  /** What the answer does, when its word alone does not say. */
+  says?: string;
 }
 
 /** One hint of the open point: its label, its sentence and its answers. */
@@ -157,6 +165,8 @@ export interface PointHint {
   label: string;
   /** Its hover sentence — `markHover`, with the players' names. */
   detail: string;
+  /** Quiet words after the label, where there is room for them. */
+  note?: string;
   /** The answers the hint offers, when the console can write them. */
   actions: readonly PointHintAction[];
   /**
@@ -271,8 +281,8 @@ const openEvidence = (item: ReviewItem, names: SideNames) => {
  * added between the two.
  *
  * The hover's name is the chip's words. One open item has its open members'
- * evidence under it, a line each; several are "N · question", one line an
- * item. With nothing open, the members say what became of them
+ * evidence under it, a line each; several name
+ * the others, a line each. With nothing open, the members say what became of them
  * (`stateHoverParts`).
  */
 export function pointRowMarks(
@@ -290,11 +300,18 @@ export function pointRowMarks(
   let hover: ChipHover;
   if (text !== null && open.length === 1) {
     const [item] = open;
-    hover = chipHover(text, openEvidence(item, names));
+    // "Are the serves right?" and "Right game and server?" are broad: with
+    // one thing open, the hover leads with that thing instead.
+    const asked = item.members.filter((member) => member.state === "open");
+    const topic = item.id === 3 || item.id === 6;
+    hover = chipHover(
+      topic && asked.length === 1 ? hintLabel(asked[0].mark, names) : text,
+      openEvidence(item, names),
+    );
   } else if (text !== null) {
     hover = chipHover(
       text,
-      open.map((item) => `${item.id} · ${reviewItemQuestion(item)}`),
+      open.slice(1).map((item) => `Also: ${reviewItemQuestion(item)}`),
     );
   } else {
     const pointAdded = missingPointAdded(point, marks.suggestions, points);
@@ -377,6 +394,15 @@ export function pointHints(
   // result.
   const lastCall = lastCallAnswer(point, count, ghosts);
   const hints = [
+    ...count.filter((mark) => mark.code === "let_or_fault"),
+    // Asked before the last ball's call: it is about whether that ball is one.
+    // Only while that shot is still the last: once it is gone, the shot before
+    // it is not in question.
+    ...count.filter(
+      (mark) =>
+        mark.code === "last_shot_untracked" &&
+        liveShotsInOrder(point, ghosts).at(-1)?.eventId === mark.params.eventId,
+    ),
     ...(lastCall ? [lastCall.mark] : []),
     // "Net or out?" asks about the same last ball; with that answer offered
     // it is one question too many.
@@ -423,8 +449,15 @@ export function pointHints(
     return [
       {
         code: mark.code,
-        label: hintLabel(mark, names),
+        // As the point's chip asks it, so its yes is the deletion.
+        label:
+          mark.code === "last_shot_untracked"
+            ? REVIEW_ITEM_QUESTION[2]
+            : hintLabel(mark, names),
         detail: markHover(mark, names),
+        ...(mark.code === "let_or_fault"
+          ? { note: `Served again ${mark.params.gap} s later` }
+          : {}),
         actions,
         afterShotId,
         dismissKey,
@@ -448,10 +481,12 @@ function hintShotId(
 ): string | undefined {
   switch (mark.code) {
     case "net_by_trajectory":
+    case "last_shot_untracked":
       return lastBallId;
     case "last_call_overruled":
       return lastCallShotId;
     case "last_ball_against_game":
+    case "let_or_fault":
       return mark.params.shotId;
     case "second_serve_as_first":
     case "first_serve_after_let":
@@ -503,12 +538,108 @@ export function acceptedHint(
 }
 
 /**
+ * The one hint the console's well draws, so a point asks one thing at a time:
+ * the next takes its place once this one is answered. A question with an
+ * answer comes first, the selected stroke's before any other, then the amber
+ * ones before the grey; a note with no answer comes
+ * last, and a grey one waits for the point's missing-shot rows too
+ * (`slotOpen`). Y, ⇧Y and N answer exactly this row. Check match draws them
+ * all and asks `acceptedHint`.
+ */
+export function shownHint(
+  hints: readonly PointHint[],
+  point: Pick<LabelPoint, "shots">,
+  selectedShotId: string | null,
+  slotOpen = false,
+): PointHint | null {
+  const order = new Map(
+    point.shots
+      .filter((shot) => shot.status !== "deleted")
+      .map((shot, i) => [shot.id, i]),
+  );
+  const rank = (hint: PointHint): number[] => {
+    const answers = hint.actions.length > 0;
+    const selected = hint.afterShotId === selectedShotId;
+    return [
+      answers && selected ? 0 : 1,
+      answers ? 0 : 1,
+      isStrokeDataCode(hint.code) ? 1 : 0,
+      selected ? 0 : 1,
+      order.get(hint.afterShotId!) ?? 0,
+    ];
+  };
+  return (
+    hints
+      .filter(
+        (hint) =>
+          hint.afterShotId !== undefined &&
+          order.has(hint.afterShotId) &&
+          !(
+            slotOpen &&
+            hint.actions.length === 0 &&
+            isStrokeDataCode(hint.code)
+          ),
+      )
+      .toSorted((a, b) => {
+        const [x, y] = [rank(a), rank(b)];
+        const at = x.findIndex((value, i) => value !== y[i]);
+        return at === -1 ? 0 : x[at] - y[at];
+      })[0] ?? null
+  );
+}
+
+/**
+ * Whether F and B answer the volley question: with its shot picked, or none.
+ * With another shot picked they are that shot's own Forehand and Backhand.
+ */
+export function volleyKeysOn(
+  hint: PointHint,
+  pickedShotId: string | null,
+): boolean {
+  return (
+    hint.code === "groundstroke_at_net" &&
+    (pickedShotId === null || pickedShotId === hint.afterShotId)
+  );
+}
+
+/** What F or B answers on `hint`, the one the keys are on. */
+export function volleyKeyAction(
+  hint: PointHint | null,
+  key: string,
+  pickedShotId: string | null,
+): PointHint["actions"][number] | null {
+  if (!hint || !volleyKeysOn(hint, pickedShotId)) return null;
+  return hint.actions.find((a) => a.shortcut === key.toUpperCase()) ?? null;
+}
+
+/** The hint's other answer, which ⇧Y gives: "Fault" where Y is "Let". */
+export function otherHintAction(hint: PointHint): PointHintAction | null {
+  const first = firstHintAction(hint);
+  return hint.actions.find((action) => action !== first) ?? null;
+}
+
+/**
  * The answer the accept key gives a hint: its yes — "Yes, remove N" under
  * "Did the point end here?", not the split its row draws before it. A split
  * is the answer only where it is the one offered.
  */
 export function firstHintAction(hint: PointHint): PointHintAction | null {
-  return hint.actions[0] ?? null;
+  return (
+    hint.actions.find((action) => action.likely) ?? hint.actions[0] ?? null
+  );
+}
+
+/**
+ * Whether waving the hint away is an answer to it, "No", rather than a
+ * Dismiss. "Let or fault?" always is: the serve was good. So is "Volley?":
+ * the ball bounced first.
+ */
+export function hintTakesNo(hint: PointHint): boolean {
+  return (
+    hint.code === "let_or_fault" ||
+    hint.code === "groundstroke_at_net" ||
+    hint.code === "last_shot_untracked"
+  );
 }
 
 /**
@@ -564,6 +695,46 @@ function hintActions(
           // The labeller's call, as the N key and the Result menu write it.
           run: () =>
             onPatchShot(lastBallId, { result: "net", result_called: true }),
+        },
+      ];
+    }
+    case "last_shot_untracked": {
+      if (!onRemoveShotsAfter || !lastBallId) return [];
+      const live = liveShotsInOrder(point, true);
+      const before = live.at(-2);
+      // Only the last shot goes: never a serve, nor the replay after a let.
+      if (
+        !before ||
+        live.at(-1)?.id !== lastBallId ||
+        isServeStroke(live.at(-1)?.stroke) ||
+        shotsRemovedAfter(point.shots, before.id, true).length !== 1
+      ) {
+        return [];
+      }
+      return [
+        {
+          label: "Yes, delete it",
+          run: () => onRemoveShotsAfter(point.id, before.id),
+        },
+      ];
+    }
+    case "let_or_fault": {
+      if (!operations) return [];
+      const answer = (call: "let" | "out") => () =>
+        operations.onCombinePoints(point.id, "below", call);
+      // The two never swap places; only the likely one takes Y.
+      return [
+        {
+          label: "Let",
+          likely: mark.params.likely === "let",
+          says: "Marks this serve a let. The next serve joins this point.",
+          run: answer("let"),
+        },
+        {
+          label: "Fault",
+          likely: mark.params.likely === "fault",
+          says: "Marks this serve out. The next serve joins this point as the second serve.",
+          run: answer("out"),
         },
       ];
     }
@@ -657,21 +828,24 @@ function hintActions(
     case "groundstroke_at_net": {
       if (!onPatchShot) return [];
       const { shotId, stroke } = mark.params;
-      return [
-        {
-          label: HINT_ACTION_LABEL.groundstroke_at_net,
-          run: () => {
-            // The S key's write: the volley link follows it (volley-link.ts).
-            onPatchShot(shotId, { stroke: `${stroke}_volley` });
-            // Answered for good: retyping it back to a groundstroke after
-            // watching the clip does not ask again.
-            const key = volleyKey(shotId);
-            if (operations && isSuggestionKey(key)) {
-              operations.onDismissSuggestion(point.id, key);
-            }
-          },
+      const answer = (side: "forehand" | "backhand"): PointHintAction => ({
+        label: STROKE_LABEL[`${side}_volley`],
+        shortcut: side === "forehand" ? "F" : "B",
+        likely: side === stroke,
+        run: () => {
+          // Answered for good: retyping it back to a groundstroke after
+          // watching the clip does not ask again. Stored first, so the first
+          // undo takes back the stroke.
+          const key = volleyKey(shotId);
+          if (operations && isSuggestionKey(key)) {
+            operations.onDismissSuggestion(point.id, key);
+          }
+          // The volley link follows the write (volley-link.ts).
+          onPatchShot(shotId, { stroke: `${side}_volley` });
         },
-      ];
+      });
+      // The two never swap places; Y takes the side the analysis read.
+      return [answer("forehand"), answer("backhand")];
     }
     default:
       return [];

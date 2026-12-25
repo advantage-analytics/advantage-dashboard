@@ -1,12 +1,19 @@
 "use client";
 
 import { memo, useMemo, useState } from "react";
-import { ChevronDown, GripVertical, Lock } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  GripVertical,
+  ListOrdered,
+  Lock,
+  Merge,
+  type LucideIcon,
+} from "lucide-react";
 import {
   FloatMenu,
   FloatMenuDivider,
   FloatMenuItem,
-  FloatMenuLabel,
   type FloatMenuTone,
 } from "@/components/ui/float-menu";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
@@ -31,7 +38,10 @@ import type {
   LabelPoint,
   LabelSide,
 } from "@/lib/services/labels/session";
-import type { SideNames } from "./label-format";
+import { canSeePoint, isUnseenGame } from "@/lib/services/labels/unseen";
+import { shortName, type SideNames } from "./label-format";
+import { MenuPairRow, type PairWay } from "./label-menu-pair";
+import { UnseenItem } from "./label-menu-unseen";
 
 /**
  * What one game band says, as plain data. Read off the game's live points: the
@@ -48,8 +58,8 @@ export interface GameBandModel {
   /** Games won in the set before this one, p1 first: "2–1". */
   score: string;
   server: LabelSide | null;
-  /** The game's live points — what a server or type change rewrites. */
-  pointCount: number;
+  /** The game's place in its set, from 1. */
+  gameInSet: number;
   /**
    * The labeller dragged this game's start (game-boundary.ts): its first live
    * point holds `gameStartLocked`. The band says so ("set by you").
@@ -72,7 +82,7 @@ export function gameBandModel(
     type,
     score: band.gamesBefore,
     server: gameFirstServer(live),
-    pointCount: live.length,
+    gameInSet: band.gameInSet,
     locked: live[0]?.gameStartLocked === true,
   };
 }
@@ -108,25 +118,11 @@ export function gameBandOutcome(
   }
 }
 
-const GAME_TYPE: Record<LabelGameType, { label: string; description: string }> =
-  {
-    game: { label: "Game", description: "Points to 4, deuce at 40–40" },
-    tiebreak: {
-      label: "Tiebreak",
-      description:
-        "First to 7, win by 2. Server rotates 1-2-2 from the first server",
-    },
-    match_tiebreak: {
-      label: "Match tiebreak",
-      description: "First to 10, win by 2, in place of a deciding set",
-    },
-  };
-
-const GAME_TYPE_ORDER: readonly LabelGameType[] = [
-  "game",
-  "tiebreak",
-  "match_tiebreak",
-];
+const GAME_TYPE: Record<LabelGameType, { label: string; make: string }> = {
+  game: { label: "Game", make: "Make it an ordinary game" },
+  tiebreak: { label: "Tiebreak", make: "Make it a tiebreak" },
+  match_tiebreak: { label: "Match tiebreak", make: "Make it a match tiebreak" },
+};
 
 /** An action in the game menu, under its type rows: it does, it is not a state. */
 export interface GameBandMenuAction {
@@ -177,17 +173,16 @@ export function gameBandCombineActions(
 export interface GameBandMenuRow {
   key: string;
   label: string;
-  description?: string;
-  chosen: boolean;
-  /** Does nothing on the chosen row: the game already is that. */
   run: () => void;
 }
 
 /**
- * The band's two menus as plain data — the game-type menu (Game / Tiebreak /
- * Match tiebreak) and the server menu (both players). Picking a row that is
- * not the current one hands the request to the console; nothing is written
- * here.
+ * The game menu's rows beside its combines, as plain data: Check match's
+ * (`structureMoves`), each a change and none the state it is in already. The
+ * server is one row, the other player; with nobody serving yet, one for each.
+ * A match tiebreak stands in place of a set, so only a set's first game is
+ * offered it. Picking one hands the request to the console; nothing is
+ * written here.
  */
 export function gameBandMenus(
   model: GameBandModel,
@@ -197,34 +192,25 @@ export function gameBandMenus(
     onSetGameServer: (game: LabelGame, server: LabelSide) => void;
   },
 ): { type: GameBandMenuRow[]; server: GameBandMenuRow[] } {
-  const n = model.pointCount;
-  const consequence =
-    model.type === "game"
-      ? n === 1
-        ? "Changes the server on its 1 point and recalculates the scores after it"
-        : `Changes the server on all ${n} points and recalculates the scores after them`
-      : `Rotates the serve 1-2-2 from this player across ${
-          n === 1 ? "its 1 point" : `all ${n} points`
-        } and recalculates the scores`;
   return {
-    type: GAME_TYPE_ORDER.map((type) => ({
-      key: type,
-      label: GAME_TYPE[type].label,
-      description: GAME_TYPE[type].description,
-      chosen: type === model.type,
-      run: () => {
-        if (type !== model.type) handlers.onSetGameType(model.game, type);
-      },
-    })),
-    server: (["p1", "p2"] as const).map((side) => ({
-      key: side,
-      label: names[side],
-      description: side === model.server ? undefined : consequence,
-      chosen: side === model.server,
-      run: () => {
-        if (side !== model.server) handlers.onSetGameServer(model.game, side);
-      },
-    })),
+    server: (["p1", "p2"] as const)
+      .filter((side) => side !== model.server)
+      .map((side) => ({
+        key: side,
+        label: `Switch server to ${shortName(names[side])}`,
+        run: () => handlers.onSetGameServer(model.game, side),
+      })),
+    type: (["game", "tiebreak", "match_tiebreak"] as const)
+      .filter(
+        (type) =>
+          type !== model.type &&
+          (type !== "match_tiebreak" || model.gameInSet === 1),
+      )
+      .map((type) => ({
+        key: type,
+        label: GAME_TYPE[type].make,
+        run: () => handlers.onSetGameType(model.game, type),
+      })),
   };
 }
 
@@ -236,15 +222,14 @@ export function gameBandMenus(
 const BAND_LABEL = "mono text-[9px] tracking-[1.4px] uppercase";
 const BAND_META = "mono tabular text-[10px]";
 
+/** What a band's lock means (`GameBandModel.locked`). */
+const LOCKED = "You set where this game starts";
+
 /** The band's paint, in the rail's palette: one paint for both grounds. */
 const PAINT = {
   band: "flex items-center px-[14px] pt-[13px] pb-[5px]",
   labelInk: "text-white/45",
   metaInk: "text-white/40",
-  trigger:
-    "-my-1 flex h-[22px] cursor-pointer items-center gap-[5px] rounded-[6px] px-1.5 transition-[color,background-color,scale] duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none active:scale-[0.96] active:duration-100 motion-reduce:active:scale-100",
-  triggerOpen: "bg-white/[0.12] text-white",
-  triggerRest: "hover:bg-white/[0.08] hover:text-white",
 } as const;
 
 /**
@@ -252,8 +237,8 @@ const PAINT = {
  * each `(set_number, game_number)`. Left, "Set N · Game M", "Set N · Tiebreak"
  * or "Match tiebreak"; right, the set's games before it, who serves and —
  * given `outcome` — how the game ended (`gameBandOutcome`). With both
- * callbacks the game's name and its server are triggers, each opening a
- * `FloatMenu`; without them the band is the same text.
+ * callbacks the game's name opens the one menu of what is done to the whole
+ * game, its server included; without them the band is the same text.
  *
  * Changing a game here is a request to the console, which owns the write.
  * Memoised with the rail's rows: a band never renders for the film moving on.
@@ -267,6 +252,7 @@ export const LabelGameBand = memo(function LabelGameBand({
   onSetGameServer,
   combine,
   onCombineGames,
+  onSetUnseen,
   drag,
   dragging = false,
   gripTrack = false,
@@ -285,6 +271,8 @@ export const LabelGameBand = memo(function LabelGameBand({
   combine?: GameCombineOption;
   /** Present with `combine`: the game menu offers the combine actions. */
   onCombineGames?: (gameKey: string, direction: GameCombineDirection) => void;
+  /** "Can't see this game", on its live points (unseen.ts); absent, none. */
+  onSetUnseen?: (pointIds: readonly string[], unseen: boolean) => void;
   /**
    * Present: the band can be dragged to where the game starts (the rail owns
    * the drop). It gains a grip in the rows' number track, and its name
@@ -297,8 +285,8 @@ export const LabelGameBand = memo(function LabelGameBand({
   /** This band is the one in the air. */
   dragging?: boolean;
   /**
-   * Keep the grip's track empty on a band that cannot drag (the match's
-   * first), so every band of a rail that drags starts on one edge.
+   * This rail's bands drag, and without `drag` this is the one that cannot:
+   * the match's first. It draws the grip dimmed, and says why on hover.
    */
   gripTrack?: boolean;
   /** The menus' tone: portalled, so the rail's palette does not reach them. */
@@ -322,30 +310,38 @@ export const LabelGameBand = memo(function LabelGameBand({
     onSetGameType && onSetGameServer
       ? gameBandMenus(model, names, { onSetGameType, onSetGameServer })
       : null;
+  const live = useMemo(
+    () => livePointsOfGame(points, model.game),
+    [points, model],
+  );
+  const cannotSee = isUnseenGame(live);
+  const unseen =
+    onSetUnseen && (!cannotSee || live.some(canSeePoint))
+      ? {
+          chosen: cannotSee,
+          run: () =>
+            onSetUnseen(
+              live.map((p) => p.id),
+              !cannotSee,
+            ),
+        }
+      : null;
+  const bandName = model.setLabel
+    ? `${model.setLabel} · ${model.gameLabel}`
+    : model.gameLabel;
   const ended = outcome ? gameBandOutcome(outcome, names) : null;
-  // A start the labeller dragged into place: a lock and "set by you" after
-  // the game's name, in the label's own ink (Design B, 2026-10-24).
+  // A start the labeller dragged into place: a lock, and what it means on
+  // hover. It sits where the band's grip does, since it is the start that is
+  // held, and gives way to the grip under the pointer (2026-12-24; "set by
+  // you" was printed on every such band before). A band with no grip track
+  // has it after the game's name.
   const lockMark = model.locked ? (
-    <span
-      data-game-locked=""
-      className={cn(
-        BAND_LABEL,
-        PAINT.labelInk,
-        "ml-1.5 flex items-center gap-1",
-      )}
-    >
-      <Lock
-        className="size-2.5 shrink-0"
-        strokeWidth={1.8}
-        aria-hidden="true"
-      />
-      set by you
-    </span>
+    <Lock
+      className="size-3 shrink-0 text-white/55"
+      strokeWidth={1.8}
+      aria-hidden="true"
+    />
   ) : null;
-  // The tail's gap from the server is its own margin, not a leading space:
-  // with menus the server is a trigger whose `-mr-1.5` takes back its padding
-  // and the flex row drops a text space, so the dot would sit flush against
-  // the trigger's words; without them an inline margin reads the same.
   const tail = question ? (
     <span
       data-game-question=""
@@ -396,7 +392,8 @@ export const LabelGameBand = memo(function LabelGameBand({
       onDragEnd={drag?.onEnd}
       className={cn(
         PAINT.band,
-        drag && "group/band cursor-grab active:cursor-grabbing",
+        "group/band",
+        drag && "cursor-grab active:cursor-grabbing",
         dragging && "opacity-40",
       )}
     >
@@ -404,181 +401,191 @@ export const LabelGameBand = memo(function LabelGameBand({
         // The rows' number track (22px, then their 10px gap): the grip sits
         // where a point's number does, and the band's name starts on the
         // rows' own content edge instead of crowding the grip.
-        <span
-          data-game-grip={drag ? "" : undefined}
-          aria-hidden="true"
-          className="-my-1 mr-[10px] flex h-[22px] w-[22px] shrink-0 items-center justify-center"
+        <ChromeTooltip
+          label={
+            drag
+              ? `${LOCKED}. Drag to move it.`
+              : "The first game can’t be moved"
+          }
+          side="top"
+          hidden={drag !== undefined && !lockMark}
         >
-          {drag ? (
+          <span
+            data-game-grip={drag ? "" : undefined}
+            data-game-fixed={drag ? undefined : ""}
+            data-game-locked={drag && lockMark ? "" : undefined}
+            {...(drag
+              ? lockMark
+                ? { role: "img", "aria-label": LOCKED }
+                : { "aria-hidden": true }
+              : { role: "img", "aria-label": "The first game can’t be moved" })}
+            className="-my-1 mr-[10px] flex h-[22px] w-[22px] shrink-0 items-center justify-center"
+          >
+            {drag && lockMark ? (
+              <span className="flex group-hover/band:hidden">{lockMark}</span>
+            ) : null}
             <GripVertical
-              className="size-3.5 text-white/25 transition-colors duration-[var(--duration-hover)] group-hover/band:text-white/60"
-              strokeWidth={1.6}
+              className={cn(
+                "size-3.5",
+                drag && lockMark && "hidden group-hover/band:block",
+                drag
+                  ? "text-white/35 transition-colors duration-[var(--duration-hover)] group-hover/band:text-white/80"
+                  : "text-white/[0.14]",
+              )}
+              strokeWidth={1.8}
+              aria-hidden="true"
             />
-          ) : null}
-        </span>
+          </span>
+        </ChromeTooltip>
       ) : null}
-      {menus ? (
-        <span className="flex items-center">
-          {model.setLabel ? (
-            <span className={cn(BAND_LABEL, PAINT.labelInk)}>
-              {model.setLabel} ·
-            </span>
-          ) : null}
-          <BandMenu
-            kind="type"
-            name={`Game type: ${model.gameLabel}`}
-            menuLabel="Game type"
-            align="start"
-            rows={menus.type}
-            actions={gameBandCombineActions(
+      <span className="flex items-center">
+        {menus ? (
+          <GameMenu
+            name={bandName}
+            menus={menus}
+            combine={gameBandCombineActions(
               model.game,
               combine,
               onCombineGames,
             )}
-            menu={menu}
-            ink={PAINT.labelInk}
-            // With no set before it, the trigger's text starts the band.
-            className={cn(BAND_LABEL, !model.setLabel && "-ml-1.5")}
-          >
-            {model.gameLabel}
-          </BandMenu>
-          {lockMark}
-        </span>
-      ) : (
-        <span className="flex items-center">
-          <span className={cn(BAND_LABEL, PAINT.labelInk)}>
-            {model.setLabel ? `${model.setLabel} · ` : ""}
-            {model.gameLabel}
-          </span>
-          {lockMark}
-        </span>
-      )}
+            unseen={unseen}
+            tone={menu}
+          />
+        ) : (
+          <span className={cn(BAND_LABEL, PAINT.labelInk)}>{bandName}</span>
+        )}
+        {lockMark && !drag ? (
+          <ChromeTooltip label={LOCKED} side="top">
+            <span
+              data-game-locked=""
+              role="img"
+              aria-label={LOCKED}
+              // Past the menu's chevron, which draws over no other mark.
+              className={cn("flex", menus ? "ml-5" : "ml-1.5")}
+            >
+              {lockMark}
+            </span>
+          </ChromeTooltip>
+        ) : null}
+      </span>
       <span className="flex-1" />
-      {menus ? (
-        <span className="flex items-center">
-          <span className={cn(BAND_META, PAINT.metaInk)}>{model.score} ·</span>
-          <BandMenu
-            kind="server"
-            name={
-              model.server ? `Server: ${names[model.server]}` : "Server: none"
-            }
-            menuLabel={`Who serves ${model.gameLabel}`}
-            caption={
-              model.type === "game" ? "Serving this game" : "Serving first"
-            }
-            align="end"
-            rows={menus.server}
-            menu={menu}
-            ink={PAINT.metaInk}
-            className={cn(BAND_META, "-mr-1.5")}
-          >
-            {serves}
-          </BandMenu>
-          {tail}
-        </span>
-      ) : (
-        <span className={cn(BAND_META, PAINT.metaInk)}>
-          {model.score} · {serves}
-          {tail}
-        </span>
-      )}
+      <span className={cn(BAND_META, PAINT.metaInk, "flex items-center")}>
+        {model.score} · {serves}
+        {tail}
+      </span>
     </div>
   );
 });
 
-const NO_ACTIONS: readonly GameBandMenuAction[] = [];
-
 /**
- * One of the band's triggers and its menu. The trigger is 22px tall for the
- * pointer and takes 14px of the band (`-my-1`), so a band with menus is exactly
- * as tall as one without.
+ * The game's name, as the one menu of what is done to the whole game: who
+ * serves it, the games beside it, and whether it is a tiebreak. It reads as
+ * the name always did (Check match's `GameMenu`): the chevron shows only while
+ * the band is reached for or the menu is open, so nothing moves.
  */
-function BandMenu({
-  kind,
+function GameMenu({
   name,
-  menuLabel,
-  caption,
-  align,
-  rows,
-  actions = NO_ACTIONS,
-  menu,
-  ink,
-  className,
-  children,
+  menus,
+  combine,
+  unseen,
+  tone,
 }: {
-  /** Actions under the rows, past a divider: the game menu's combines. */
-  actions?: readonly GameBandMenuAction[];
-  kind: "type" | "server";
-  /** The trigger's accessible name: what it is, and what it is set to. */
   name: string;
-  menuLabel: string;
-  caption?: string;
-  align: "start" | "end";
-  rows: readonly GameBandMenuRow[];
-  menu: FloatMenuTone;
-  /** The trigger's resting ink — the label's or the meta's. */
-  ink: string;
-  /** The trigger's type — the rail's label or meta — and any edge pull. */
-  className: string;
-  children: React.ReactNode;
+  menus: ReturnType<typeof gameBandMenus>;
+  combine: readonly GameBandMenuAction[];
+  /** "Can't see this game": whether it is so, and the change. */
+  unseen: { chosen: boolean; run: () => void } | null;
+  tone: FloatMenuTone;
 }) {
   const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  const dark = tone === "dark";
+  const row = (item: GameBandMenuRow, Icon: LucideIcon) => (
+    <FloatMenuItem
+      key={item.key}
+      label={item.label}
+      className="items-center rounded-[var(--radius-button)]"
+      icon={
+        <Icon
+          className={cn(
+            "-mt-px size-3",
+            dark ? "text-white/50" : "text-[var(--ink-500)]",
+          )}
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      }
+      onSelect={() => {
+        close();
+        item.run();
+      }}
+    />
+  );
+  const way = (key: string): PairWay | null => {
+    const action = combine.find((a) => a.key === key);
+    return action ? { run: action.run, says: action.description } : null;
+  };
   return (
     <FloatMenu
       open={open}
       onOpenChange={setOpen}
-      align={align}
+      align="start"
       sideOffset={6}
-      width={290}
-      tone={menu}
-      label={menuLabel}
+      width={236}
+      tone={tone}
+      label={name}
       trigger={
         <button
           type="button"
-          aria-label={name}
+          data-game-menu=""
+          aria-label={`${name} actions`}
           aria-haspopup="menu"
           aria-expanded={open}
-          data-game-menu={kind}
           className={cn(
-            PAINT.trigger,
-            className,
-            open ? PAINT.triggerOpen : cn(ink, PAINT.triggerRest),
+            BAND_LABEL,
+            "relative cursor-pointer rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] after:absolute after:-inset-x-1.5 after:-inset-y-1.5 hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+            open ? "text-white" : PAINT.labelInk,
           )}
         >
-          {children}
+          {name}
           <ChevronDown
-            className="size-2.5 shrink-0 opacity-70"
-            strokeWidth={1.6}
+            className={cn(
+              "absolute top-1/2 left-full ml-0.5 size-3 -translate-y-1/2 transition-opacity duration-[var(--duration-hover)] group-focus-within/band:opacity-100 group-hover/band:opacity-100 touch:opacity-100",
+              open ? "opacity-100" : "opacity-0",
+            )}
+            strokeWidth={1.8}
             aria-hidden="true"
           />
         </button>
       }
     >
-      {caption ? <FloatMenuLabel>{caption}</FloatMenuLabel> : null}
-      {rows.map((row) => (
-        <FloatMenuItem
-          key={row.key}
-          label={row.label}
-          description={row.description}
-          chosen={row.chosen}
-          onSelect={() => {
-            setOpen(false);
-            row.run();
-          }}
+      {unseen ? (
+        <>
+          <UnseenItem
+            label="Can’t see this game"
+            chosen={unseen.chosen}
+            tone={tone}
+            onSelect={() => {
+              close();
+              unseen.run();
+            }}
+          />
+          <FloatMenuDivider />
+        </>
+      ) : null}
+      {menus.server.map((item) => row(item, ArrowLeftRight))}
+      {combine.length > 0 ? (
+        <MenuPairRow
+          label="Combine with game"
+          Icon={Merge}
+          above={way("combine-above")}
+          below={way("combine-below")}
+          close={close}
+          tone={tone}
         />
-      ))}
-      {actions.length > 0 ? <FloatMenuDivider /> : null}
-      {actions.map((action) => (
-        <FloatMenuItem
-          key={action.key}
-          label={action.label}
-          description={action.description}
-          onSelect={() => {
-            setOpen(false);
-            action.run();
-          }}
-        />
-      ))}
+      ) : null}
+      {menus.type.length > 0 ? <FloatMenuDivider /> : null}
+      {menus.type.map((item) => row(item, ListOrdered))}
     </FloatMenu>
   );
 }

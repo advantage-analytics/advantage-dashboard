@@ -122,9 +122,21 @@ export interface CombineRetype {
   shotId: string;
   patch: {
     stroke?: Extract<LabelStroke, "first_serve" | "second_serve" | "overhead">;
-    result?: "let";
+    result?: "let" | "out";
+    result_called?: true;
     hitter?: LabelSide | null;
   };
+}
+
+/**
+ * What the earlier point's opening serve was, when the combine answers "Let
+ * or fault?" (`let_or_fault`): played again as a let, or a fault with its
+ * second serve in the later point.
+ */
+export type OpeningServeCall = "let" | "out";
+
+export function isOpeningServeCall(value: unknown): value is OpeningServeCall {
+  return value === "let" || value === "out";
 }
 
 export interface CombineKeptWrite {
@@ -248,7 +260,8 @@ export function deadBetweenServes(shots: readonly CombinableShot[]): string[] {
  *   hitter was replayed: it becomes a let (`result: "let"`) — what "Serve
  *   after a serve in play" reads;
  * - then, when exactly two live serves that are not lets remain, the first
- *   is the first serve and the second the second.
+ *   is the first serve and the second the second;
+ * - and one alone after first-serve lets is the first serve played again.
  */
 export function combineServeRetypes(
   shots: readonly CombinableShot[],
@@ -286,6 +299,21 @@ export function combineServeRetypes(
     serves.forEach((shot, i) => {
       if (shot.stroke !== order[i]) patches.set(shot.id, { stroke: order[i] });
     });
+  }
+  // One serve left after nothing but first-serve lets is that first serve
+  // again: the analysis counts the let as the first and files it as a second.
+  const [only] = serves;
+  const lets = live.filter(
+    (shot) => isServeStroke(shot.stroke) && !serves.includes(shot),
+  );
+  if (
+    serves.length === 1 &&
+    only.stroke === "second_serve" &&
+    lets.length > 0 &&
+    lets.every((shot) => shot.stroke === "first_serve") &&
+    lets.every((shot) => live.indexOf(shot) < live.indexOf(only))
+  ) {
+    patches.set(only.id, { stroke: "first_serve" });
   }
   return live.flatMap((shot) => {
     const patch = patches.get(shot.id);
@@ -426,11 +454,17 @@ export function combineCarryOver(
  * the point is not a live point of `points`, when it has no live neighbour
  * that way in its own game, and when a serve retype would leave a let on a
  * stroke that is not a serve (`combineRetypeError`).
+ *
+ * `openingServe` calls the earlier point's serve in the same write ("Let or
+ * fault?", or a serve marked a let: let-replay.ts), and the rest of the plan
+ * reads it as called: a fault is its first serve, refused once that no longer
+ * reads in; a let is its last, whatever it read before.
  */
 export function planPointCombine(
   points: readonly CombinablePoint[],
   pointId: string,
   direction: CombineDirection,
+  openingServe?: OpeningServeCall,
 ): Planned<PointCombinePlan> {
   const point = points.find((p) => p.id === pointId);
   if (!point) {
@@ -448,10 +482,35 @@ export function planPointCombine(
           : "There is no point of this set below it to combine with.",
     };
   }
-  const [earlier, later] =
+  const [first, later] =
     neighbour.pointIndex < point.pointIndex
       ? [neighbour, point]
       : [point, neighbour];
+  const openers = liveStrokes(first.shots).filter((shot) =>
+    isServeStroke(shot.stroke),
+  );
+  const opening =
+    openingServe === "let"
+      ? openers.at(-1)
+      : openingServe
+        ? openers[0]
+        : undefined;
+  // A let may take back an earlier Out or Net; a fault answers a serve in.
+  if (openingServe === "out" && opening && opening.result !== "in") {
+    return { error: "That serve has already been called." };
+  }
+  const called: CombineRetype["patch"] | null =
+    openingServe && opening
+      ? { result: openingServe, result_called: true }
+      : null;
+  const earlier = called
+    ? {
+        ...first,
+        shots: first.shots.map((shot) =>
+          shot.id === opening?.id ? { ...shot, ...called } : shot,
+        ),
+      }
+    : first;
   const removed = planPointDelete(later);
   if ("error" in removed) return removed;
   const acrossGame = crossesGame(earlier, later);
@@ -473,7 +532,11 @@ export function planPointCombine(
       eventId: shot.eventId ?? null,
     })),
   ).flatMap((shot) => {
-    const patch = { ...carried.get(shot.id), ...serves.get(shot.id) };
+    const patch = {
+      ...(shot.id === opening?.id ? called : null),
+      ...carried.get(shot.id),
+      ...serves.get(shot.id),
+    };
     return Object.keys(patch).length > 0 ? [{ shotId: shot.id, patch }] : [];
   });
   const retypeError = combineRetypeError(retyped, joined);

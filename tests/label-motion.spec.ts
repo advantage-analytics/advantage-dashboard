@@ -4,6 +4,10 @@ import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import {
+  movesRows,
+  revealFrom,
+} from "@/components/admin/labels/shot-row-motion";
 import { tag } from "./fixtures/html-probe";
 import {
   FIXTURE_POINT_IDS,
@@ -92,4 +96,37 @@ test("budget: no layout property transitions, no will-change, no animation libra
   expect(block.length).toBeGreaterThan(1000);
   expect(block).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
   expect(block).not.toContain("will-change");
+});
+
+test.describe("the selection travels between shots", () => {
+  const well = {} as HTMLElement;
+  const layout = (
+    selectedId: string | null,
+    ids: string[],
+    rows: HTMLElement = well,
+  ) => ({
+    rows,
+    selectedId,
+    shotIds: new Set(ids),
+  });
+
+  test("on a new selection or a shot added; not on an edit or another point", () => {
+    const was = layout("a", ["a", "b"]);
+    expect(movesRows(was, layout("b", ["a", "b"]))).toBe(true);
+    expect(movesRows(was, layout("a", ["a", "x", "b"]))).toBe(true);
+    expect(movesRows(was, layout("a", ["a", "b"]))).toBe(false);
+    expect(
+      movesRows(was, layout("c", ["c"], {} as unknown as HTMLElement)),
+    ).toBe(false);
+  });
+
+  test("the tray is uncovered from the side the row leaves it", () => {
+    expect(revealFrom(32)).toBe("inset(100% 0 0 0)");
+    expect(revealFrom(0)).toBe("inset(0 0 100% 0)");
+    expect(revealFrom(-32)).toBe("inset(0 0 100% 0)");
+  });
+
+  test("reduced motion moves nothing", () => {
+    expect(source("shot-row-motion.ts")).toContain("if (reducedMotionNow()");
+  });
 });

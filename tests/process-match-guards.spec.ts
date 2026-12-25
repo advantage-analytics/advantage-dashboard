@@ -593,7 +593,7 @@ test("each shot's zone is placed from its own hitter's contact, never the oppone
     [3, "Down the Line"], // struck at +3.1, lands at +2.5: stays on its side
     [4, "Middle"], // within 1.0 m of the centre line, whatever the direction
     [5, null], // no contact: unmeasured, never a guess
-    [6, null], // struck on the centre line itself
+    [6, "Crosscourt"], // struck on the centre line itself, out of the middle
   ]);
 });
 

@@ -1034,10 +1034,7 @@ test.describe("completeWarnings", () => {
 
   test("the confirm's copy: warn, then allow", () => {
     expect(
-      labelConfirmCopy(
-        { kind: "complete-session", warnings: [], unmarked: 0 },
-        NAMES,
-      ),
+      labelConfirmCopy({ kind: "complete-session", warnings: [], unmarked: 0 }),
     ).toEqual({
       title: "Publish?",
       description:
@@ -1047,14 +1044,11 @@ test.describe("completeWarnings", () => {
       tone: "primary",
     });
     expect(
-      labelConfirmCopy(
-        {
-          kind: "complete-session",
-          warnings: ["Game 1 unfinished (15–15)"],
-          unmarked: 0,
-        },
-        NAMES,
-      ),
+      labelConfirmCopy({
+        kind: "complete-session",
+        warnings: ["Game 1 unfinished (15–15)"],
+        unmarked: 0,
+      }),
     ).toMatchObject({
       description:
         "Some things are still open. Publishing anyway rebuilds the athlete's match from these labels as they are, and it shows Verified by Advantage. The version it replaces is backed up, and Reopen lets you fix them and publish again.",
@@ -1064,10 +1058,11 @@ test.describe("completeWarnings", () => {
 
   test("errors not yet marked never hold the publish: the copy says what it means, and offers to mark", () => {
     const unmarked = (count: number) =>
-      labelConfirmCopy(
-        { kind: "complete-session", warnings: [], unmarked: count },
-        NAMES,
-      );
+      labelConfirmCopy({
+        kind: "complete-session",
+        warnings: [],
+        unmarked: count,
+      });
     expect(unmarked(3)).toEqual({
       title: "Publish with 3 errors unmarked?",
       description:
@@ -1081,15 +1076,12 @@ test.describe("completeWarnings", () => {
   });
 
   test("a labeller's Publish: the same title, saying the player sees it at once and an admin may send it back", () => {
-    const copy = labelConfirmCopy(
-      {
-        kind: "complete-session",
-        warnings: [],
-        unmarked: 0,
-        audience: "labeller",
-      },
-      NAMES,
-    );
+    const copy = labelConfirmCopy({
+      kind: "complete-session",
+      warnings: [],
+      unmarked: 0,
+      audience: "labeller",
+    });
     expect(copy).toMatchObject({
       title: "Publish?",
       confirmLabel: "Publish",
@@ -1098,15 +1090,12 @@ test.describe("completeWarnings", () => {
     expect(copy.description).toContain("straight away");
     expect(copy.description).toContain("Verified by Advantage");
     expect(copy.description).toContain("An admin may send it back");
-    const unmarked = labelConfirmCopy(
-      {
-        kind: "complete-session",
-        warnings: [],
-        unmarked: 2,
-        audience: "labeller",
-      },
-      NAMES,
-    );
+    const unmarked = labelConfirmCopy({
+      kind: "complete-session",
+      warnings: [],
+      unmarked: 2,
+      audience: "labeller",
+    });
     expect(unmarked).toMatchObject({
       title: "Publish with 2 errors unmarked?",
       alternativeLabel: "Mark errors",
@@ -1115,25 +1104,22 @@ test.describe("completeWarnings", () => {
   });
 
   test("a practice copy's confirm submits: it is graded, never published", () => {
-    const copy = labelConfirmCopy(
-      {
-        kind: "complete-session",
-        warnings: [],
-        unmarked: 0,
-        audience: "practice",
-      },
-      NAMES,
-    );
+    const copy = labelConfirmCopy({
+      kind: "complete-session",
+      warnings: [],
+      unmarked: 0,
+      audience: "practice",
+    });
     expect(copy).toMatchObject({ title: "Submit?", confirmLabel: "Submit" });
     expect(copy.description).not.toMatch(/publish/i);
   });
 
   test("Reopen asks first, and says Verified by Advantage stays", () => {
-    expect(labelConfirmCopy({ kind: "reopen-session" }, NAMES)).toMatchObject({
+    expect(labelConfirmCopy({ kind: "reopen-session" })).toMatchObject({
       title: "Reopen for editing?",
       confirmLabel: "Reopen",
     });
-    const { description } = labelConfirmCopy({ kind: "reopen-session" }, NAMES);
+    const { description } = labelConfirmCopy({ kind: "reopen-session" });
     expect(description).toContain("still Verified by Advantage");
     expect(description).toContain("publish again");
     expect(description).not.toContain("Mark complete");

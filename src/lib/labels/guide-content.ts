@@ -13,7 +13,7 @@
  * labeller can tell the guide they read from the one in front of them.
  */
 
-export const GUIDE_VERSION = "2026-11-14";
+export const GUIDE_VERSION = "2026-12-24";
 
 export type GuideBlock =
   | { kind: "paragraph"; text: string }
@@ -71,10 +71,12 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       p(
         "When a point is right, mark it checked with ⌘ Enter. The page title counts how many points are checked.",
       ),
-      p("Above the points, the rail keeps two flag lists:"),
+      p(
+        "Above the points, the rail counts two kinds of flag. Click a count to go to its next point:",
+      ),
       list(
-        "Amber flags are things that can change the score. ] goes to the next amber stop and [ to the previous one. Amber stops also include the slots drawn between rows, such as a game that is already won or not finished, and a set whose score does not add up.",
-        "Grey flags are wrong data that rarely changes the score. ' goes to the next one and ; to the previous one. A grey flag goes when its point is checked.",
+        "Amber flags are the points to fix first: the ones most likely to have the wrong winner or ending. ] goes to the next amber stop and [ to the previous one. Amber stops also include the slots drawn between rows, such as a game that is already won or not finished, and a set whose score does not add up.",
+        "Grey flags are points worth a look: less likely to be wrong, or data that rarely changes the score. ' goes to the next one and ; to the previous one. A grey flag goes when its point is checked.",
       ),
       p(
         "When no amber flag is left, the rail asks about errors: each missed last shot can be marked forced (E) or unforced (U). With no amber flag open, ] and [ walk through the errors still to mark.",
@@ -100,7 +102,9 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       ),
       list(
         "Two points in one row: select the first shot of the second point and choose Split point here. That shot and every shot after it become a new point below.",
-        "One point across two rows: open the point menu (the … button on the row) and choose Combine with point above or Combine with point below.",
+        "One point across two rows: open the point menu (the … button on the row) and choose Combine with point above or Combine with point below. When a yellow row asks Combine 6 and 7?, press Y for yes or N for no. ⇧X also combines, even while Y is on another question.",
+        "A serve called in, then the same player serves again: the row under that serve asks Let or fault? Let and Fault each join the two rows and call the first serve. No keeps both points.",
+        "A serve you mark a let as the last shot of its row: when the next row is that serve played again, from the same side, the two rows join by themselves. Undo takes back both.",
         "A point with no row at all: choose Add point above or Add point below in the same menu.",
         "A let that was replayed: choose Mark as a let. The score skips it. Count this point puts it back.",
       ),
@@ -116,9 +120,10 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       list(
         "Split game: in the point menu, Start a new game here begins a new game at that point. The rest of its game moves with it, served by the other player.",
         "Pull points: when a game ends short, for example at 30–40, an amber slot says the game isn’t finished. Move here pulls the next game’s first points into it. When a point is more likely missing, the slot offers Add point instead.",
-        "Shift overflow: when a game is already won but still has points after it, an amber slot says so. Move to game moves those points into the next game, and on through later games when needed. The point menu has the same action: Move leftover points to the next game.",
+        "Shift overflow: when a game is already won but still has points after it, an amber slot says so. Move to game moves those points into the next game, and on through later games when needed.",
         "Move to game… in the point menu moves one point into the game before or after it.",
-        "You can also drag a game band up or down to the point where the game really starts.",
+        "Whole games: click the game's name. Its menu switches the server, combines it with the game above or below, and makes it a tiebreak or an ordinary game.",
+        "You can also drag a game band up or down to the point where the game really starts. The first game has no game before it, so it can’t be moved.",
       ),
     ],
   },
@@ -131,6 +136,9 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       ),
       p(
         "Players change ends after the first game, then every two games, and every six points in a tiebreak. When a game’s shots sit at the wrong end, an amber slot appears above the first of those points: Players at the wrong end.",
+      ),
+      p(
+        "Once a set matches its score, the console knows who starts the next set at each end and who serves first. It then puts whole games in that set right by itself when their players are the wrong way round. One undo takes it back, and it leaves a game alone if you checked a point in it that would change.",
       ),
       list(
         "Switch players, or Switch 4 points when there are several, swaps the hitter on every shot of those points. The winner swaps with them. The server stays.",
@@ -149,7 +157,7 @@ export const HOW_TO_SECTIONS: readonly GuideSection[] = [
       list(
         "In a game, this changes the server on every point of the game and recalculates the scores after it.",
         "In a tiebreak, it sets who serves first, and the serve rotates 1-2-2 from that player.",
-        "When two games in a row are served by the same player, an amber slot names who should serve. Its button gives the game to that player.",
+        "When two games in a row are served by the same player, an amber slot on the later game names who should serve it. Its button, or Y, gives the game to that player and carries on down the set until the servers alternate. One undo takes it all back.",
       ),
       p(
         "Click the game’s name on the band to change its type: Game, Tiebreak or Match tiebreak.",

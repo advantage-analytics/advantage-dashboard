@@ -115,7 +115,7 @@ test.describe("LabelGuide", () => {
     }
     // The shot kinds are an admin's keys: never in a labeller's guide.
     // (L stays: it is a labeller's let as well as an admin's lob.)
-    for (const key of ["G", "D", "P"]) {
+    for (const key of ["G", "P"]) {
       expect(rendered).not.toContain(key);
     }
     for (const group of LABEL_SHORTCUT_GROUPS) {

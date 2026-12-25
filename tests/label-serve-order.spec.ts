@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-import { labelConfirmCopy } from "@/components/admin/labels/label-confirm";
 import {
   gameDropPoints,
   gameStartPoint,
@@ -207,46 +206,6 @@ test.describe("a serve given to the other player", () => {
       first: "p2",
       points: 7,
       switched: 6,
-    });
-  });
-
-  test("the confirm says what follows, and offers the edit alone", () => {
-    const rows = [point(0, "p1", "p1"), point(1, "p1", "p1")];
-    const follow = planServeHitterFollow(rows, "p2-s", "p2")!;
-    const copy = labelConfirmCopy(
-      {
-        kind: "serve-hitter",
-        shotId: "p2-s",
-        pointNumber: 2,
-        gameInSet: 1,
-        follow,
-      },
-      NAMES,
-    );
-    expect(copy.title).toBe("Kim served point 2, change the game's server?");
-    expect(copy.description).toBe(
-      "Kim becomes the server of all 2 points in set 1, game 1. Every other shot in point 2 changes hands, and so does who won it. The players switch on 1 other point too.",
-    );
-    expect(copy.confirmLabel).toBe("Change server");
-    expect(copy.alternativeLabel).toBe("Only this shot");
-
-    const alone = planServeHitterFollow([point(0, "p2", "p1")], "p1-s", "p2")!;
-    expect(
-      labelConfirmCopy(
-        {
-          kind: "serve-hitter",
-          shotId: "p1-s",
-          pointNumber: 1,
-          gameInSet: 1,
-          follow: alone,
-        },
-        NAMES,
-      ),
-    ).toMatchObject({
-      title: "Kim served point 1, switch the other shots?",
-      description:
-        "Every other shot in point 1 changes hands, and so does who won it.",
-      confirmLabel: "Switch players",
     });
   });
 });
@@ -488,28 +447,6 @@ test.describe("a game's header dragged to where the game starts", () => {
       write: { lockPointId: "p2", unlockPointIds: [] },
     });
   });
-
-  test("the confirm, asked only when players switch", () => {
-    expect(
-      labelConfirmCopy(
-        {
-          kind: "move-boundary",
-          to: game2,
-          gameInSet: 2,
-          pointIds: ["p3", "p2"],
-          lock: { lockPointId: "p2", unlockPointIds: [] },
-          server: "p2",
-          swaps: 1,
-        },
-        NAMES,
-      ),
-    ).toMatchObject({
-      title: "Move 2 points to game 2?",
-      description:
-        "Kim serves set 1, game 2, and becomes the server of these points. On 1 of them, every shot changes hands, and so does who won it.",
-      confirmLabel: "Move points",
-    });
-  });
 });
 
 test.describe("a point that stops on a missed first serve", () => {
@@ -717,7 +654,7 @@ test.describe("a serve stored in whose landing is outside the box", () => {
   });
 });
 
-test("a lone serve with a winner: the confirm names the winner, not shots that are not there", () => {
+test("a lone serve with a winner: the winner alone follows it", () => {
   const ace = point(0, "p2", "p1");
   const follow = planServeHitterFollow(
     [{ ...ace, shots: ace.shots.slice(0, 1) }],
@@ -725,21 +662,6 @@ test("a lone serve with a winner: the confirm names the winner, not shots that a
     "p2",
   )!;
   expect(follow).toMatchObject({ point: "winner", run: "switch-point" });
-  expect(
-    labelConfirmCopy(
-      {
-        kind: "serve-hitter",
-        shotId: "p1-s",
-        pointNumber: 1,
-        gameInSet: 1,
-        follow,
-      },
-      NAMES,
-    ),
-  ).toMatchObject({
-    title: "Kim served point 1, switch who won it?",
-    description: "Who won point 1 changes with it.",
-  });
 });
 
 test.describe("a serve hit by the player who is not serving", () => {

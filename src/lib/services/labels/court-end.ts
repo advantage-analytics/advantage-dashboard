@@ -20,13 +20,21 @@
  * Per set, which player owns which end is read from the rows themselves: the
  * majority of the set's strokes, each one's end turned by the changeovers
  * before it. A set with fewer than `MIN_SET_STROKES` placed strokes, or a
- * level vote, says nothing. A match tiebreak inherits the set before's ends
+ * level vote, says nothing. Where the set before is settled, the ends come
+ * from there instead (`carriedEnds`): a set most of whose games are swapped
+ * outvotes the few that are right. A match tiebreak inherits the set before's ends
  * instead, carried through that set's end changes (position.ts `swapsInSet`:
  * after its odd games, so `ceil(games / 2)`, and inside a closing tiebreak). A point is the wrong way round when more of its
  * live strokes are hit from the other player's end than from their own. A
  * point the labeller has already given a hitter of their own (any stroke's
  * hitter off its seed, or an added stroke) is theirs and never offered, as a
- * labeller's own server stands in game-serve-order.ts.
+ * labeller's own server stands in game-serve-order.ts. So does a point served
+ * by the player the rows have serving its game: servers go in turn from the
+ * game before, which says more than a count of ends does. Replayed over 64
+ * finished sessions (2026-12-24), of the swaps offered on such a point once
+ * the labeller had reached it 16 were right and 68 wrong; on any other, 11
+ * right and 2 wrong. A whole game under the wrong server is put right by its
+ * serve order instead (game-serve-order.ts).
  *
  * The fix is "Switch players" (player-swap.ts `planPlayerSwitch`) on each
  * point — winner and ended-by flip with the strokes, `server` stays — run as
@@ -37,12 +45,13 @@
 
 import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
 import { swapsInSet } from "@/lib/services/splitstep/derivation/position";
-import type { SwapShot } from "./player-swap";
+import { servingShot, type SwapShot } from "./player-swap";
 import type { LabelGame } from "./operations";
 import { gameKey, type LabelGameBand, type ScorablePoint } from "./score";
 import {
   isLiveShot,
   isNonPointEnding,
+  opponent,
   type LabelPoint,
   type LabelShot,
   type LabelSide,
@@ -74,12 +83,11 @@ export type CourtEndPoint = Pick<
   | "gameStartLocked"
 > &
   // A replayed let is no point of a tiebreak's six (`playedBefore`).
-  Partial<Pick<LabelPoint, "ending">> & { shots: readonly CourtEndShot[] };
+  Partial<Pick<LabelPoint, "ending" | "server">> & {
+    shots: readonly CourtEndShot[];
+  };
 
-export type CourtEndShot = Pick<
-  SwapShot,
-  "id" | "eventId" | "status" | "hitter" | "contactY" | "seed"
-> &
+export type CourtEndShot = SwapShot &
   Pick<LabelShot, "siteRemoval" | "siteRemovalRestoredAt">;
 
 export interface CourtEndSwap {
@@ -111,17 +119,9 @@ export function courtEndSwaps(
     trustedLocks?: ReadonlySet<string>;
   },
 ): CourtEndSwap[] {
-  const sets = new Map<number, Map<number, CourtEndPoint[]>>();
-  for (const point of [...points].sort((a, b) => a.pointIndex - b.pointIndex)) {
-    if (point.status === "deleted") continue;
-    if (point.setNumber === null || point.gameNumber === null) continue;
-    const games = sets.get(point.setNumber) ?? new Map();
-    sets.set(point.setNumber, games);
-    const rows = games.get(point.gameNumber);
-    if (rows) rows.push(point);
-    else games.set(point.gameNumber, [point]);
-  }
+  const sets = gamesInOrder(points);
   const firstSet = sets.keys().next().value;
+  const carried = carriedEnds(points, options);
 
   const swaps: CourtEndSwap[] = [];
   // The set before, as the next set inherits its ends from it.
@@ -182,7 +182,8 @@ export function courtEndSwaps(
         ? previous.p1OwnsKey !== (previous.swaps % 2 === 1)
         : null;
     const own = placed >= MIN_SET_STROKES && vote !== 0 ? vote > 0 : null;
-    const p1OwnsKey: boolean | null = inherited ?? own;
+    const p1OwnsKey: boolean | null =
+      inherited ?? carried.get(setNumber)?.p1OwnsKey ?? own;
     const last = games[games.length - 1];
     const setGames = gamesBefore + games.length;
     previous =
@@ -234,6 +235,86 @@ export function courtEndSwaps(
   return swaps.sort((a, b) => a.pointNumber - b.pointNumber);
 }
 
+/** The share of a settled set's strokes that must agree before its ends carry. */
+const CARRY_SHARE = 0.9;
+
+export interface CarriedEnds {
+  /** As `courtEndSwaps` reads it: p1 has the far end before any change. */
+  p1OwnsKey: boolean;
+  /** Who serves the set's first game: the other player from the last game. */
+  firstServer: LabelSide | null;
+}
+
+/**
+ * The ends each set starts at, carried over from a settled set before it:
+ * where its players stood, turned by its changes of end. Said only when that
+ * set's strokes nearly all agree, and never out of a tiebreak, whose own
+ * changes hang on a point count that is often one short. Over 60 finished
+ * sessions (2026-12-23) every game this rule and `gameEndFix`'s checks would
+ * have changed outside of that was one the labeller had changed too.
+ */
+export function carriedEnds(
+  points: readonly (CourtEndPoint & Partial<Pick<LabelPoint, "server">>)[],
+  options: {
+    settledSets: ReadonlySet<number>;
+    startScore?: LabelStartScore | null;
+  },
+): ReadonlyMap<number, CarriedEnds> {
+  const carried = new Map<number, CarriedEnds>();
+  const sets = gamesInOrder(points);
+  const firstSet = sets.keys().next().value;
+  for (const [setNumber, byNumber] of sets) {
+    const games = [...byNumber.values()];
+    if (!options.settledSets.has(setNumber)) continue;
+    if (!sets.has(setNumber + 1)) continue;
+    if (games.some((live) => live[0].gameType !== "game")) continue;
+    const start = setNumber === firstSet ? options.startScore : null;
+    const before = start ? start.games[0] + start.games[1] : 0;
+    const played = before + games.length;
+    // Thirteen ordinary games is a tiebreak nobody marked as one.
+    if (played > 12) continue;
+    let far = 0;
+    let placed = 0;
+    games.forEach((live, i) => {
+      const turned = Math.floor((before + i + 1) / 2);
+      for (const shot of live.flatMap((point) => point.shots)) {
+        const key = endKey(shot, turned);
+        if (key === null || shot.hitter === null) continue;
+        placed += 1;
+        if (key === (shot.hitter === "p1")) far += 1;
+      }
+    });
+    if (placed < MIN_SET_STROKES) continue;
+    if (Math.max(far, placed - far) < placed * CARRY_SHARE) continue;
+    const last = games[games.length - 1].find((point) => point.server)?.server;
+    carried.set(setNumber + 1, {
+      p1OwnsKey: far * 2 > placed !== (swapsInSet(played) % 2 === 1),
+      firstServer: last ? opponent(last) : null,
+    });
+  }
+  return carried;
+}
+
+/** Each set's games by number, in row order, as lists of their live points. */
+function gamesInOrder<
+  T extends Pick<
+    LabelPoint,
+    "pointIndex" | "status" | "setNumber" | "gameNumber"
+  >,
+>(points: readonly T[]): Map<number, Map<number, T[]>> {
+  const sets = new Map<number, Map<number, T[]>>();
+  for (const point of [...points].sort((a, b) => a.pointIndex - b.pointIndex)) {
+    if (point.status === "deleted") continue;
+    if (point.setNumber === null || point.gameNumber === null) continue;
+    const games = sets.get(point.setNumber) ?? new Map<number, T[]>();
+    sets.set(point.setNumber, games);
+    const rows = games.get(point.gameNumber);
+    if (rows) rows.push(point);
+    else games.set(point.gameNumber, [point]);
+  }
+  return sets;
+}
+
 /** A point that counts toward a tiebreak's six: not a replayed let or a non-point. */
 function isPlayedPoint(point: CourtEndPoint): boolean {
   return !isNonPointEnding(point.ending ?? null);
@@ -263,12 +344,22 @@ function endKey(shot: CourtEndShot, turned: number): boolean | null {
   return fromNet > 0 !== (turned % 2 === 1);
 }
 
+/** Whether the point's serve is hit by the player the rows have serving it. */
+function servedByItsServer(point: CourtEndPoint): boolean {
+  if (!point.server) return false;
+  return (
+    servingShot(point.shots.filter((shot) => isLiveShot(shot)))?.hitter ===
+    point.server
+  );
+}
+
 /** More of the point's strokes from the other player's end than its own, untouched by the labeller. */
 function pointIsTurned(
   point: CourtEndPoint,
   turned: number,
   p1OwnsKey: boolean,
 ): boolean {
+  if (servedByItsServer(point)) return false;
   let against = 0;
   let with_ = 0;
   for (const shot of point.shots) {

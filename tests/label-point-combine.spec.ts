@@ -342,6 +342,38 @@ test.describe("combineServeRetypes", () => {
   });
 });
 
+test("combineServeRetypes: the serve after a first serve's let is a first serve", () => {
+  const serve = (
+    id: string,
+    stroke: string,
+    videoTime: number,
+    result = "in",
+  ) =>
+    ({ id, stroke, videoTime, eventId: null, status: "kept", result }) as never;
+  const first = [{ shotId: "b", patch: { stroke: "first_serve" } }];
+  expect(
+    combineServeRetypes([
+      serve("a", "first_serve", 4, "let"),
+      serve("b", "second_serve", 12),
+    ]),
+  ).toEqual(first);
+  // A second serve's let is played again as a second serve.
+  expect(
+    combineServeRetypes([
+      serve("a", "second_serve", 4, "let"),
+      serve("b", "second_serve", 12),
+    ]),
+  ).toEqual([]);
+  // A fault between them: the pair rule already reads it as the second.
+  expect(
+    combineServeRetypes([
+      serve("a", "first_serve", 4, "let"),
+      serve("x", "first_serve", 8, "out"),
+      serve("b", "second_serve", 12),
+    ]),
+  ).toEqual([]);
+});
+
 test.describe("combineServeRetypes: a replayed serve is a let", () => {
   const stroke = (
     id: string,
@@ -1193,7 +1225,7 @@ test.describe("writeLabelPointCombine", () => {
 
   test("the entry point refuses without an admin, before a client is built", async () => {
     let built = 0;
-    const result = await combineLabelPoints(UUID(2), "above", {
+    const result = await combineLabelPoints(UUID(2), "above", undefined, {
       requireLabelActor: async () => null,
       createAdminClient: () => {
         built += 1;

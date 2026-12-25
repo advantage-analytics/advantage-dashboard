@@ -5,14 +5,7 @@ import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import {
-  LABEL_SHORTCUT_GROUPS,
-  shortcutGroupsFor,
-} from "@/components/admin/labels/label-shortcuts";
-import {
-  shotTagForKey,
-  tagKeyPatch,
-} from "@/components/admin/labels/stroke-keys";
+import { LABEL_SHORTCUT_GROUPS } from "@/components/admin/labels/label-shortcuts";
 import {
   SHOT_KINDS_ADMIN_ONLY,
   labellerShotPatchError,
@@ -23,11 +16,8 @@ import {
 import { toLabelShot, type LabelShotRow } from "@/lib/services/labels/rows";
 import {
   LABEL_SHOT_TAGS,
-  toggledShotTags,
   type LabelPoint,
-  type LabelShot,
 } from "@/lib/services/labels/session";
-import { tag, text } from "./fixtures/html-probe";
 import {
   editContext,
   labelPoint,
@@ -144,193 +134,51 @@ test.describe("the stored row", () => {
   });
 });
 
-test.describe("the keys", () => {
-  test("G approach, L lob, D drop shot, P passing; either case", () => {
-    expect(shotTagForKey("g")).toBe("approach");
-    expect(shotTagForKey("L")).toBe("lob");
-    expect(shotTagForKey("d")).toBe("drop_shot");
-    expect(shotTagForKey("P")).toBe("passing");
-    for (const key of ["k", "j", "n", "e", "Enter", "1", "gg"]) {
-      expect(shotTagForKey(key), key).toBeNull();
-    }
-  });
-
-  test("a key toggles its kind on a rally stroke and leaves the others", () => {
-    const shot = { stroke: "forehand" as const, tags: [] as LabelShot["tags"] };
-    expect(tagKeyPatch(shot, "lob")).toEqual({ tags: ["lob"] });
-    expect(tagKeyPatch({ ...shot, tags: ["lob"] }, "lob")).toEqual({
-      tags: [],
-    });
-    expect(tagKeyPatch({ ...shot, tags: ["passing"] }, "lob")).toEqual({
-      tags: ["lob", "passing"],
-    });
-    expect(toggledShotTags(["approach", "lob"], "approach")).toEqual(["lob"]);
-  });
-
-  test("a serve and an untyped stroke take no kind", () => {
-    expect(
-      tagKeyPatch({ stroke: "first_serve", tags: [] }, "approach"),
-    ).toBeNull();
-    expect(tagKeyPatch({ stroke: null, tags: [] }, "approach")).toBeNull();
-  });
-});
-
-test.describe("the shots well", () => {
+test.describe("the console", () => {
   const WELL = "src/components/admin/labels/label-black-shot-row.tsx";
+  const { BlackShotsWell } = createLoader().load(WELL) as {
+    BlackShotsWell: (props: {
+      point: LabelPoint;
+      edit: Record<string, unknown>;
+    }) => React.ReactElement;
+  };
 
-  function render(
-    selectedShotId: string,
-    patches: unknown[] = [],
-    shotKinds = true,
-  ): string {
-    const { BlackShotsWell } = createLoader().load(WELL) as {
-      BlackShotsWell: (props: {
-        point: LabelPoint;
-        edit: Record<string, unknown>;
-      }) => React.ReactElement;
-    };
+  test("draws no kinds: a stored one stays in the data (2026-12-23)", () => {
     const point = labelPoint("p", 0, {
       id: "p-tags",
       vendorRallyIds: [],
       shots: [
-        labelShot("t-serve", "p", {
-          stroke: "first_serve",
-          result: "in",
-          videoTime: 10,
-        }),
-        labelShot("t-approach", "p", {
-          hitter: "p2",
+        labelShot("t-rally", "p", {
           stroke: "backhand",
           result: "in",
           videoTime: 11,
-          tags: ["approach", "passing"],
+          tags: ["approach", "lob"],
         }),
       ],
     });
-    return renderToStaticMarkup(
+    const html = renderToStaticMarkup(
       React.createElement(BlackShotsWell, {
         point,
         edit: {
           ...editContext({}, labelSessionFixture()),
-          shotKinds,
-          selectedShotId,
-          onPatchShot: (_id: string, patch: unknown) => patches.push(patch),
+          selectedShotId: "t-rally",
         },
       }),
     );
-  }
-
-  test("the Kind cell reads the stored kinds, a dash when there are none", () => {
-    const html = render("t-approach");
-    const cells = [...html.matchAll(/data-shot-kind=""[^>]*>(.*?)<\/span>/g)];
-    expect(cells).toHaveLength(2);
-    // A serve takes no kind: its cell is empty, not a dash.
-    expect(text(cells[0][1])).toBe("");
-    expect(html).not.toContain("No kind");
-    expect(cells[1][1]).toBe("Approach · Passing");
-    // It leaves with placement on a narrow well.
-    expect(tag(html, "data-shot-kind")).toContain("@max-[640px]/shots:hidden");
-  });
-
-  test("a rally stroke's strip: four toggles with their keys, the stored ones pressed", () => {
-    const html = render("t-approach");
-    const strip = html.slice(html.indexOf("data-shot-kind-strip"));
-    expect(tag(html, "data-shot-kind-strip")).toContain(
-      'aria-label="Shot 2 kind"',
-    );
-    expect(text(strip.slice(strip.indexOf(">") + 1))).toContain(
-      "Kind Approach G Lob L Drop shot D Passing P",
-    );
-    for (const [kind, pressed] of [
-      ["approach", true],
-      ["lob", false],
-      ["drop_shot", false],
-      ["passing", true],
-    ] as const) {
-      expect(tag(html, `data-shot-tag="${kind}"`)).toContain(
-        `aria-pressed="${pressed}"`,
-      );
+    expect(html).toContain("data-shot-tray");
+    for (const gone of ["Approach", "Lob", "Drop shot", "Passing", "Kind"]) {
+      expect(html, gone).not.toContain(gone);
     }
   });
 
-  test("a serve has no strip", () => {
-    expect(render("t-serve")).not.toContain("data-shot-kind-strip");
-  });
-});
-
-test.describe("a labeller's view (shot kinds are admin-only)", () => {
-  const WELL = "src/components/admin/labels/label-black-shot-row.tsx";
-  const { BlackShotsWell, SHOT_TRACKS, SHOT_TRACKS_NO_KIND } =
-    createLoader().load(WELL) as {
-      BlackShotsWell: (props: {
-        point: LabelPoint;
-        edit: Record<string, unknown>;
-      }) => React.ReactElement;
-      SHOT_TRACKS: string;
-      SHOT_TRACKS_NO_KIND: string;
-    };
-
-  function render(shotKinds: boolean | undefined): string {
-    const point = labelPoint("p", 0, {
-      id: "p-labeller",
-      vendorRallyIds: [],
-      shots: [
-        labelShot("l-serve", "p", { stroke: "first_serve", videoTime: 10 }),
-        labelShot("l-rally", "p", {
-          hitter: "p2",
-          stroke: "backhand",
-          result: "in",
-          videoTime: 11,
-          tags: ["lob"],
-        }),
-      ],
-    });
-    const edit: Record<string, unknown> = {
-      ...editContext({}, labelSessionFixture()),
-      selectedShotId: "l-rally",
-    };
-    if (shotKinds === undefined) delete edit.shotKinds;
-    else edit.shotKinds = shotKinds;
-    return renderToStaticMarkup(
-      React.createElement(BlackShotsWell, { point, edit }),
+  test("lists no key for them, and L is the let", () => {
+    const rows = LABEL_SHORTCUT_GROUPS.flatMap((g) =>
+      g.items.map((i) => `${i.keys.join("")} ${i.action}`),
     );
-  }
-
-  test("no Kind track, cell or strip, with the tracks from before kinds", () => {
-    for (const html of [render(false), render(undefined)]) {
-      expect(html).not.toContain("data-shot-kind");
-      expect(html).not.toContain("data-shot-kind-strip");
-      expect(html).toContain(SHOT_TRACKS_NO_KIND);
-      expect(html).not.toContain(SHOT_TRACKS);
-      // A stored tag stays in the data; a labeller just never sees it.
-      expect(html).not.toContain("Lob");
+    for (const gone of ["G Approach", "L Lob", "P Passing shot"]) {
+      expect(rows).not.toContain(gone);
     }
-  });
-
-  test("an admin's well has them", () => {
-    const html = render(true);
-    expect(html).toContain("data-shot-kind");
-    expect(html).toContain("data-shot-kind-strip");
-    expect(html).toContain(SHOT_TRACKS);
-  });
-
-  test("the sheet: the kinds' G / L / D / P for an admin, never for a labeller", () => {
-    const rowsOf = (groups: typeof LABEL_SHORTCUT_GROUPS) =>
-      groups.flatMap((g) =>
-        g.items.map((i) => `${i.keys.join("")} ${i.action}`),
-      );
-    const admin = rowsOf(shortcutGroupsFor("admin"));
-    const labeller = rowsOf(shortcutGroupsFor("labeller"));
-    const kinds = ["G Approach", "L Lob", "D Drop shot", "P Passing shot"];
-    for (const row of kinds) {
-      expect(admin).toContain(row);
-      expect(labeller).not.toContain(row);
-    }
-    // L is a labeller's let all the same; D alone is not theirs at all.
-    expect(labeller).toContain("L Let");
-    expect(labeller).toContain("⇧D Skip dead time");
-    // Everything else is the same list.
-    expect(labeller).toEqual(admin.filter((r) => !kinds.includes(r)));
+    expect(rows).toContain("L Let");
   });
 });
 

@@ -2,10 +2,10 @@
 
 import { CornerDownRight, Flag } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { Kbd } from "@/components/ui/kbd";
 import { ERROR_STOP_LABEL } from "@/lib/services/labels/flag-nav";
 import type { LabelErrorKind } from "@/lib/services/labels/session";
 import { advButton } from "@/lib/ui/adv-button";
+import { KeyCaps } from "./label-black-parts";
 import { ERROR_KIND_CHOICES } from "./label-black-shot-row";
 
 /**
@@ -13,7 +13,7 @@ import { ERROR_KIND_CHOICES } from "./label-black-shot-row";
  * score: a third count beside the amber and grey flags, a chip on each error
  * still to mark, one line under the missed stroke with the two answers, and a
  * strip that says when it starts and when it is done. Blue, because this is
- * neither amber (can move the score) nor grey (wrong data): it is the next
+ * neither amber (to fix) nor grey (worth a look): it is the next
  * thing to do. Never required: a publish past it reports plain Errors.
  */
 
@@ -120,14 +120,7 @@ export function LabelErrorQuestion({
               className="inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[var(--radius-button)] bg-white/[0.10] px-2 text-[11px] font-medium whitespace-nowrap text-white transition-colors duration-150 hover:bg-white/[0.18] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
             >
               {label}
-              <Kbd
-                size="sm"
-                variant="flat"
-                mono
-                className="bg-white/[0.08] text-white/60 shadow-none"
-              >
-                {key}
-              </Kbd>
+              <KeyCaps keys={key} />
             </button>
           );
         })}
@@ -172,7 +165,7 @@ function Strip({
 const STRIP_QUIET =
   "h-8 shrink-0 cursor-pointer rounded-[var(--radius-button)] px-2 text-[12px] font-medium whitespace-nowrap text-white/70 transition-colors duration-150 hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
 
-/** The moment it starts: nothing can move the score and errors are left. */
+/** The moment it starts: nothing amber and errors are left. */
 export function LabelErrorPrompt({
   count,
   onStart,
@@ -185,7 +178,7 @@ export function LabelErrorPrompt({
   return (
     <Strip
       data-error-prompt=""
-      title={`Nothing left can move the score. ${count} ${count === 1 ? "error" : "errors"} left to mark.`}
+      title={`Nothing left to fix first. ${count} ${count === 1 ? "error" : "errors"} left to mark.`}
       detail="Forced or unforced, one at a time. Skip it and the match reports plain Errors."
     >
       <button
@@ -204,14 +197,7 @@ export function LabelErrorPrompt({
         className={advButton("primary", "sm")}
       >
         Start
-        <Kbd
-          size="sm"
-          variant="flat"
-          mono
-          className="bg-white/20 text-white shadow-none"
-        >
-          ]
-        </Kbd>
+        <KeyCaps keys="]" tone="primary" />
       </button>
     </Strip>
   );

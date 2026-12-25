@@ -153,7 +153,7 @@ test.describe("suggestionState", () => {
     const elsewhere: LabelPoint = {
       ...added,
       shots: added.shots.map((s) =>
-        s.id === "s-new" ? { ...s, afterEventId: 504 } : s,
+        s.id === "s-new" ? { ...s, afterEventId: 504, videoTime: 1685 } : s,
       ),
     };
     expect(suggestionState(SUGGESTION, elsewhere)).toBe("open");
@@ -203,13 +203,7 @@ test.describe("suggestionState", () => {
       ),
     ).toBe("open");
 
-    // A deleted stroke answers nothing, nor does another stroke going out.
-    expect(
-      suggestionState(
-        SUGGESTION,
-        ruled({ result: "out", status: "deleted", statusBeforeDelete: "kept" }),
-      ),
-    ).toBe("open");
+    // Another stroke going out answers nothing.
     const point = pairPoint();
     const laterOut: LabelPoint = {
       ...point,
@@ -224,6 +218,65 @@ test.describe("suggestionState", () => {
     expect(markState(pairMark(), ruled({ result: "out" }), [SUGGESTION])).toBe(
       "settled",
     );
+  });
+
+  test("done once the rows no longer read two in a row", () => {
+    const withShots = (
+      change: (s: LabelShot) => Partial<LabelShot>,
+    ): LabelPoint => {
+      const point = pairPoint();
+      return {
+        ...point,
+        shots: point.shots.map((s) => ({ ...s, ...change(s) })),
+      };
+    };
+    const gone = { status: "deleted", statusBeforeDelete: "kept" } as const;
+    const only = (eventId: number, fields: Partial<LabelShot>) =>
+      withShots((s) => (s.eventId === eventId ? fields : {}));
+    // Either of the pair deleted, or handed to the other player.
+    expect(suggestionState(SUGGESTION, only(502, gone))).toBe("done");
+    expect(suggestionState(SUGGESTION, only(503, gone))).toBe("done");
+    expect(suggestionState(SUGGESTION, only(503, { hitter: "p1" }))).toBe(
+      "done",
+    );
+    // Nothing live after the pair's first stroke.
+    expect(
+      suggestionState(
+        SUGGESTION,
+        withShots((s) => (s.eventId! > 502 ? gone : {})),
+      ),
+    ).toBe("done");
+    // Nobody named on one of them: still to ask.
+    expect(suggestionState(SUGGESTION, only(503, { hitter: null }))).toBe(
+      "open",
+    );
+  });
+
+  test("done once the labeller called a miss at or before the pair", () => {
+    const called = (fields: Partial<LabelShot>): LabelPoint => {
+      const point = pairPoint();
+      const first = {
+        ...point.shots[1],
+        id: "s-0",
+        eventId: 500,
+        videoTime: 1680,
+        ...fields,
+      };
+      return { ...point, shots: [first, ...point.shots] };
+    };
+    const byHand = { status: "edited", resultCalled: true } as const;
+    expect(
+      suggestionState(SUGGESTION, called({ result: "out", ...byHand })),
+    ).toBe("done");
+    // The analysis's own miss there is not the labeller's word.
+    expect(suggestionState(SUGGESTION, called({ result: "out" }))).toBe("open");
+    // A first serve's fault ends nothing.
+    expect(
+      suggestionState(
+        SUGGESTION,
+        called({ result: "out", stroke: "first_serve", ...byHand }),
+      ),
+    ).toBe("open");
   });
 
   test("dismissed by its own key only, and done outranks dismissed", () => {
@@ -854,7 +907,7 @@ test.describe("a suggested shot in the black well", () => {
     const edit = editContext({ operations });
     const html = renderWell(point, marksOf(point), edit);
     expect(html).toContain("data-shot-suggestion=");
-    expect(html).toContain("A shot by Lee is probably missing here");
+    expect(html).toContain("Missing shot by ");
     // A render asked for nothing.
     expect(calls).toEqual([]);
 

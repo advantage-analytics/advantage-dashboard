@@ -23,7 +23,7 @@ import type { SideNames } from "./label-format";
  * `gameUnderflow` skip a locked game) and this one asks instead: an ending is
  * probably wrong. Design B, 2026-10-24.
  *
- * The same dashed amber slot as theirs (`gameSlot`), at the top of the game —
+ * The same yellow row as theirs (`gameSlot`), at the top of the game —
  * after its band, before its first row — with two answers: "Check N points"
  * steps through the points `lockedGameImbalance` doubts, one per click and
  * wrapping (`nextCheckPoint`), each through the console's flag jump; "Add
@@ -133,7 +133,7 @@ export function lockedGameWords(
       : band.gameType === "tiebreak"
         ? "Tiebreak"
         : "Match tiebreak";
-  const title = `${name} doesn’t add up: an ending is probably wrong`;
+  const title = `${name} doesn’t add up`;
   // The last counted point's winner: the one the labeller's ending says won
   // the game. Not null — `lockedSlotsAtPoints` skips a game with no winner.
   const winner = band.winner ?? "p1";
@@ -184,6 +184,7 @@ export const BlackGameLocked = memo(function BlackGameLocked({
   const check =
     onCheck && words.check ? (
       <BlackTextAction
+        answer
         ink="amber"
         data-game-imbalance-action="check"
         aria-label={`${words.check}: go to the next one`}
@@ -197,6 +198,7 @@ export const BlackGameLocked = memo(function BlackGameLocked({
     ) : null;
   const add = onAddPoint ? (
     <BlackTextAction
+      answer
       ink={check ? "quiet" : "amber"}
       data-game-imbalance-action="add"
       aria-label="Add point after the game’s last row"

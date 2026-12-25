@@ -11,7 +11,6 @@ import {
   startPlacement,
   type PlacementState,
 } from "@/components/admin/labels/court-placement";
-import type { PointInfo } from "@/components/admin/labels/label-point-info";
 import {
   createVideoClock,
   type VideoClock,
@@ -40,7 +39,6 @@ type PanelProps = {
   onTarget: () => void;
   onFlip: () => void;
   fill?: boolean;
-  info?: PointInfo | null;
   notice?: string | null;
   onEstimate?: (estimate: boolean) => void;
   placedEnd?: { shotId: string; target: "contact" | "landing" } | null;
@@ -210,7 +208,7 @@ test.describe("the court panel", () => {
   test("not placing: the whole court, read-only, the playing stroke named", () => {
     const html = render({ playingShotId: "s-return" });
     expect(html).toContain('data-court-view="whole"');
-    expect(html).toContain('viewBox="-7.265 -4.5 14.53 32.77"');
+    expect(html).toContain('viewBox="-10.985 -5.5 21.97 34.77"');
     expect(html).not.toContain('<button type="button" data-court-target');
     expect(html).not.toContain("data-court-steps");
     expect(title(html)).toBe("Point 1");
@@ -381,50 +379,29 @@ test.describe("the court panel", () => {
   });
 });
 
-test.describe("the point's information line", () => {
-  const INFO: PointInfo = {
-    score: "30–15",
-    server: "Lee",
-    rallyLength: 3,
-    rallySoFar: 2,
-    openItems: 2,
-  };
-
-  test("not placing: one quiet line under the header; absent without one", () => {
-    const html = render({ info: INFO, playingShotId: "s-return" });
-    expect(html).toMatch(
-      /data-court-info=""[^>]*>30–15 · Lee serving · shot 2 of 3 · 2 to review</,
-    );
-    expect(tagOf(html, "data-court-info")).toContain("text-white/55");
-    // Under the header, above the court.
-    expect(html.indexOf("data-court-info")).toBeGreaterThan(
-      html.indexOf("data-court-subtitle"),
-    );
-    expect(html.indexOf("data-court-info")).toBeLessThan(
-      html.indexOf("data-court-box"),
-    );
-    expect(render({ playingShotId: "s-return" })).not.toContain(
-      "data-court-info",
-    );
-    expect(render({ info: null })).toBe(render({}));
+test.describe("the whole court, drawn as Check match's", () => {
+  test("the point's number is all it says; no key, no zoom buttons, no net posts", () => {
+    const html = render({ playingShotId: "s-return" });
+    expect(tagOf(html, "data-court-subtitle")).toContain("sr-only");
+    expect(html).not.toContain("data-court-legend");
+    expect(html).not.toContain("data-court-zoom");
+    const art = html.slice(html.indexOf("data-court-art"));
+    expect(art.slice(0, art.indexOf("</svg>"))).not.toContain("<circle");
   });
 
-  test("placing: the foot takes the room, the line is not drawn", () => {
+  test("a stroke in its hitter's colour, numbered as the rail numbers it", () => {
     const html = render({
-      info: INFO,
       placement: startPlacement("s-return", "far"),
+      editable: false,
     });
-    expect(html).not.toContain("data-court-info");
-    expect(html).toContain("data-court-steps");
-    // No strip of keys under the court: the shortcut sheet lists them.
-    expect(html).not.toContain("data-court-keys");
-  });
-
-  test("the review step is never drawn here: no column, no answers", () => {
-    const html = render({ info: INFO });
-    expect(html).not.toContain("data-court-review");
-    expect(html).not.toContain("data-court-layout");
-    expect(html).not.toContain("data-court-side");
+    // Player 2 hit it: the opponent's grey.
+    expect(tagOf(html, "data-court-hit")).toContain('stroke="#94A3B8"');
+    const serve = render({
+      placement: startPlacement("s-serve", "near"),
+      editable: false,
+    });
+    expect(tagOf(serve, "data-court-hit")).toContain('stroke="#60A5FA"');
+    expect(html).toMatch(/leading-none text-white"[^>]*>2</);
   });
 });
 
@@ -503,10 +480,14 @@ test.describe("the slid court and the estimate", () => {
     expect(html).toMatch(/data-court-usual-edge=""[^>]*>usual edge</);
     // Kept at their size under the court's own zoom, like the marks.
     expect(tagOf(html, 'data-court-guide="2"')).toContain("scale(1.000)");
-    // The whole court draws none.
+    // The whole court draws 2 m and 4 m behind each baseline.
     const whole = render({ placement: startPlacement(null) });
-    expect(whole).not.toContain("data-court-guide");
+    expect(
+      [...whole.matchAll(/data-court-guide="(\d+)"/g)].map((m) => m[1]),
+    ).toEqual(["2", "4", "2", "4"]);
     expect(whole).not.toContain("data-court-usual-edge");
+    // From one edge to the other, the word at the line's start.
+    expect(tagOf(whole, 'data-court-guide="2"')).toContain("inset-x-0");
   });
 
   test("“Landing placed · next: shot N contact” in the subtitle's place, only when given", () => {
@@ -536,14 +517,14 @@ test.describe("the slid court and the estimate", () => {
     ).not.toContain("data-placement-notice");
   });
 
-  test("“Off screen, so this is an estimate” while placing; an estimate draws as a dashed amber ring", () => {
+  test("“Hit is an estimate” while placing; an estimate draws as a dashed amber ring", () => {
     const placing = startPlacement("s-return", "far");
     expect(render({ placement: placing })).not.toContain(
       "data-court-estimate-box",
     );
     const off = render({ placement: placing, onEstimate: () => {} });
     expect(off).toMatch(
-      /data-court-estimate-box=""[\s\S]*?type="checkbox"[\s\S]*?Off screen, so this is an estimate</,
+      /data-court-estimate-box=""[\s\S]*?type="checkbox"[\s\S]*?Hit is an estimate</,
     );
     expect(tagOf(off, 'type="checkbox"')).not.toContain("checked");
     const point = returnWith({ unclear: ["contact_x", "contact_y"] });
@@ -572,7 +553,7 @@ test.describe("the slid court and the estimate", () => {
       onEstimate: () => {},
     });
     expect(html).toContain('data-court-estimate-placed=""');
-    expect(html).toMatch(/Off screen, so shot \d+’s contact is an estimate</);
+    expect(html).toMatch(/Shot \d+’s hit is an estimate</);
     // The contact is the estimate, though the landing is being placed.
     expect(tagOf(html, 'type="checkbox"')).toContain('checked=""');
     // The point's last landing placed: the court lets go, the box stays.
@@ -581,7 +562,7 @@ test.describe("the slid court and the estimate", () => {
       placedEnd: { shotId: "s-return", target: "landing" },
       onEstimate: () => {},
     });
-    expect(letGo).toMatch(/Off screen, so shot \d+’s landing is an estimate</);
+    expect(letGo).toMatch(/Shot \d+’s landing is an estimate</);
     expect(letGo).not.toContain("data-court-legend");
   });
 
@@ -602,7 +583,7 @@ test.describe("the slid court and the estimate", () => {
     expect(estimateEnd(NO_PLACEMENT, null, ["a"])).toBeNull();
     expect(
       estimateLabel({ shotId: "a", target: "contact", placed: false }, 3),
-    ).toBe("Off screen, so this is an estimate");
+    ).toBe("Hit is an estimate");
   });
 });
 

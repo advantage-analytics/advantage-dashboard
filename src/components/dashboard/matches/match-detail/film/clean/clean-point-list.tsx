@@ -12,9 +12,7 @@ import {
   useState,
 } from "react";
 import {
-  ArrowDown,
   ArrowLeftRight,
-  ArrowUp,
   Ban,
   Check,
   ChevronDown,
@@ -34,10 +32,15 @@ import {
 
 import {
   acceptedHint,
+  hintTakesNo,
   type PointHint,
   pointHints,
+  volleyKeysOn,
 } from "@/components/admin/labels/label-black-mark";
-import { RAIL_PRESS } from "@/components/admin/labels/label-black-parts";
+import {
+  KeyCaps,
+  RAIL_PRESS,
+} from "@/components/admin/labels/label-black-parts";
 import {
   settleWellOnArrival,
   settleWellOnReach,
@@ -57,7 +60,12 @@ import {
   STROKE_OPTIONS,
   type SideHands,
   type SideNames,
+  shortName,
 } from "@/components/admin/labels/label-format";
+import {
+  MenuPairRow,
+  type PairWay,
+} from "@/components/admin/labels/label-menu-pair";
 import { pointMenuActions } from "@/components/admin/labels/label-point-menu";
 import { RAIL_TONE_CLASS } from "@/components/admin/labels/label-rail-tone";
 import {
@@ -73,7 +81,7 @@ import {
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 
-import { CleanShotTray, RailKey } from "./clean-shot-tray";
+import { CleanShotTray } from "./clean-shot-tray";
 import { serveHitterPatch } from "./clean-edits";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import type { LabelShotPatch } from "@/lib/services/labels/edit";
@@ -91,6 +99,7 @@ import {
 import {
   drawsGhosts,
   isStrokeDataCode,
+  reviewItemQuestion,
 } from "@/lib/services/labels/marks-state";
 import {
   destinationServerIn,
@@ -231,20 +240,6 @@ function useCleanList(): CleanContext {
  * Everything writes through the in-browser session (`useCleanSession`); the
  * console's keys are `CleanRail`'s.
  */
-/** The key that does what a tray action does, drawn on it. */
-const TRAY_KEY: Partial<Record<ShotTrayAction["key"], string>> = {
-  before: "⇧A",
-  split: "X",
-  add: "A",
-  delete: "⌫",
-};
-
-const TRAY_WORDS: Partial<Record<ShotTrayAction["key"], string>> = {
-  before: "Add before",
-  split: "Split here",
-  delete: "Delete",
-};
-
 export function useCleanTools({
   on,
   session,
@@ -366,7 +361,14 @@ export function useCleanTools({
         unread.pointIds.has(stop.pointId)
       )
         continue;
-      const words = "items" in stop ? stop.items[0]?.question : stop.label;
+      const first = "items" in stop ? stop.items[0] : undefined;
+      // "Are the serves right?" (3) in its own words where all it asks is "Let or fault?".
+      const words =
+        "items" in stop
+          ? first?.id === 3
+            ? reviewItemQuestion(first)
+            : first?.question
+          : stop.label;
       if (words)
         out.set(
           stop.pointId,
@@ -501,7 +503,7 @@ export function useCleanTools({
           className="flex min-w-0 items-center gap-3.5 text-[11px] text-white/55"
         >
           <span className="inline-flex shrink-0 items-center gap-1.5">
-            <RailKey>]</RailKey>
+            <KeyCaps keys="]" />
             Next to check
           </span>
           <button
@@ -511,8 +513,7 @@ export function useCleanTools({
             className="group/keys inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-cell)] transition-colors duration-[var(--duration-hover)] hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
           >
             <span className="inline-flex gap-0.5">
-              <RailKey>⌘</RailKey>
-              <RailKey>/</RailKey>
+              <KeyCaps keys="⌘/" />
             </span>
             Keys
           </button>
@@ -1389,7 +1390,7 @@ function PointMenuItems({
     below: PairWay | null | undefined,
   ) =>
     above || below ? (
-      <PairRow
+      <MenuPairRow
         key={label}
         label={label}
         Icon={Icon}
@@ -1525,10 +1526,6 @@ function MenuGroups({
 }
 
 const SIDES = ["p1", "p2"] as const satisfies readonly LabelSide[];
-
-/** Cut at 14 letters: a menu's row is one line, 236px wide. */
-const shortName = (name: string) =>
-  name.length > 14 ? `${name.slice(0, 13)}…` : name;
 
 /** One row of these menus: its glyph, its words, and a check where it is so. */
 function MenuItem({
@@ -1709,7 +1706,7 @@ function GameMenuItems({
           rows: [
             ...shape.filter((m) => m.server).map(row),
             above || below ? (
-              <PairRow
+              <MenuPairRow
                 key="combine"
                 label="Combine with game"
                 Icon={Merge}
@@ -1730,94 +1727,6 @@ function GameMenuItems({
 const UnseenGameEnd = memo(function UnseenGameEnd() {
   return <DoneTick label="Checked" />;
 });
-
-/** One way of a paired row: what it does, and what its arrow says on hover. */
-interface PairWay {
-  run: () => void;
-  /** The move in a sentence, for the arrow's tooltip. */
-  says?: string;
-  /** It changes whose point it is: the arrow is amber. */
-  warns?: boolean;
-}
-
-function PairRow({
-  label,
-  Icon,
-  above,
-  below,
-  close,
-}: {
-  label: string;
-  Icon: LucideIcon;
-  above: PairWay | null;
-  below: PairWay | null;
-  close: () => void;
-}) {
-  const arrow = (where: "above" | "below", to: PairWay | null) => {
-    const Glyph = where === "above" ? ArrowUp : ArrowDown;
-    const name = `${label} ${where}`;
-    const button = (
-      <button
-        key={where}
-        type="button"
-        role="menuitem"
-        data-menu-way={where}
-        aria-label={name}
-        aria-disabled={to === null || undefined}
-        tabIndex={to === null ? -1 : undefined}
-        onClick={
-          to
-            ? () => {
-                close();
-                to.run();
-              }
-            : undefined
-        }
-        className={cn(
-          "flex size-[22px] items-center justify-center rounded-[var(--radius-cell)] transition-colors duration-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-          to
-            ? "cursor-pointer bg-white/[0.08] hover:bg-white/[0.16]"
-            : "cursor-default bg-white/[0.03]",
-          to === null
-            ? "text-white/20"
-            : to.warns
-              ? "text-[rgb(252,211,77)]"
-              : "text-white/85",
-        )}
-      >
-        <Glyph className="size-3" strokeWidth={1.8} aria-hidden="true" />
-      </button>
-    );
-    return to?.says ? (
-      <ChromeTooltip key={where} label={to.says} side="left" wrap>
-        {button}
-      </ChromeTooltip>
-    ) : (
-      button
-    );
-  };
-  return (
-    <div
-      role="group"
-      aria-label={label}
-      data-menu-pair=""
-      className="flex items-center gap-2.5 py-[3px] pr-[5px] pl-[9px]"
-    >
-      <span className="w-3 shrink-0">
-        <Icon
-          className="-mt-px size-3 text-white/50"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
-      </span>
-      <span className="min-w-0 flex-1 text-[12px] text-white">{label}</span>
-      <span className="flex gap-1">
-        {arrow("above", above)}
-        {arrow("below", below)}
-      </span>
-    </div>
-  );
-}
 
 /**
  * What the analysis got wrong about the match's shape, beyond where a game
@@ -2133,7 +2042,13 @@ export function cleanHints(
   edit: CleanHintEdit,
 ): PointHint[] {
   const hints = pointHints(point, marks, names, edit)
-    .filter((hint) => !isStrokeDataCode(hint.code) && hint.actions.length > 0)
+    .filter(
+      (hint) =>
+        !isStrokeDataCode(hint.code) &&
+        // Asked by its own check here (`endingCheck`'s "last_shot").
+        hint.code !== "last_shot_untracked" &&
+        hint.actions.length > 0,
+    )
     .map((hint) => {
       // Yes ends the point: the ball is out, and what follows goes with it.
       const shotId = hint.afterShotId;
@@ -2197,27 +2112,6 @@ export function cleanHints(
 }
 
 const VOLLEY_CODE = "groundstroke_at_net";
-
-/**
- * Whether F and B answer the volley question: with its shot picked, or none.
- * With another shot picked they are that shot's own Forehand and Backhand.
- */
-function volleyKeysOn(hint: PointHint, pickedShotId: string | null): boolean {
-  return (
-    hint.code === VOLLEY_CODE &&
-    (pickedShotId === null || pickedShotId === hint.afterShotId)
-  );
-}
-
-/** What F or B answers on `hint`, the one the keys are on. */
-export function volleyKeyAction(
-  hint: PointHint | null,
-  key: string,
-  pickedShotId: string | null,
-): PointHint["actions"][number] | null {
-  if (!hint || !volleyKeysOn(hint, pickedShotId)) return null;
-  return hint.actions.find((a) => a.shortcut === key.toUpperCase()) ?? null;
-}
 
 /**
  * "Did the point end here?" in the room's words. The console asks one thing
@@ -2534,24 +2428,9 @@ function OpenPoint({
             point,
             pointNumber: point.pointIndex + 1,
             operations,
-          })
-            .filter(
-              (a) => a.key !== "reset" && may(TRAY_ACTION_PERMISSION[a.key]),
-            )
-            // Four fit the 420px list only in fewer words; the button's
-            // name (`ariaLabel`) still says all of it.
-            .map((a, _i, all) => ({
-              ...a,
-              // One Add on most shots. A point's first shot has two, so
-              // each says which side of it.
-              label:
-                a.key === "add"
-                  ? all.some((other) => other.key === "before")
-                    ? "Add after"
-                    : "Add shot"
-                  : (TRAY_WORDS[a.key] ?? a.label),
-              ...(TRAY_KEY[a.key] ? { shortcut: TRAY_KEY[a.key] } : {}),
-            }));
+          }).filter(
+            (a) => a.key !== "reset" && may(TRAY_ACTION_PERMISSION[a.key]),
+          );
           // The first shot has no split. Add before takes its place in the
           // tray; where that is not offered either, a greyed Split keeps it.
           if (

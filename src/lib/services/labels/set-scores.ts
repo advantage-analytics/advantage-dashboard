@@ -324,12 +324,6 @@ export function scoreMismatchSentence(mismatch: LabelScoreMismatch): string {
   return [head, ...mismatch.reasons.map(scoreReasonText)].join(" · ");
 }
 
-/** The first game the sentence names, as `gameKey` spells it; null with none. */
-export function mismatchGameKey(mismatch: LabelScoreMismatch): string | null {
-  const [first] = mismatch.reasons;
-  return first ? gameKey(first) : null;
-}
-
 /** "6–3, 4–6": the labelled sets, as the publish script prints them. */
 export function formatSets(sets: readonly LabelSetScore[]): string {
   return sets.map((set) => formatPair(set.games)).join(", ");

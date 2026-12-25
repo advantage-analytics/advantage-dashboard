@@ -10,13 +10,13 @@ import type {
   UndoCleanMatchResult,
 } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
 
-import type { VendorCalls } from "./clean-checks";
+import type { VendorBalls } from "./clean-checks";
 
 /** `loadCleanCompare`, the server action, as the page hands it down. */
 export type LoadCleanCompare = (matchId: string) => Promise<CleanCompareResult>;
 
 /** `loadVendorCalls`, the server action, as the page hands it down. */
-export type LoadVendorCalls = (matchId: string) => Promise<VendorCalls>;
+export type LoadVendorCalls = (matchId: string) => Promise<VendorBalls>;
 
 /** `saveCleanMatch`, the server action, as the page hands it down. */
 export type SaveCleanMatch = (

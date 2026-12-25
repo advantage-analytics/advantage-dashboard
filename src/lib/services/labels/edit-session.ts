@@ -342,7 +342,7 @@ async function removeDeadBalls(
   supabase: AdminClient,
   after: LabelShot[],
   shotId: string,
-  row: Pick<LabelShot, "result">,
+  row: Parameters<typeof deadBallsAfterMiss>[2],
   patch: LabelShotPatch,
   ghosts: boolean,
 ): Promise<
@@ -482,7 +482,7 @@ export async function writeLabelShotEdit(params: {
         supabase,
         after,
         shotId,
-        row,
+        before.find((shot) => shot.id === shotId) ?? { result: row.result },
         patch,
         ghosts,
       );

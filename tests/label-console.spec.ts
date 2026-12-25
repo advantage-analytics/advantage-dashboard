@@ -191,8 +191,8 @@ test("the admin's overview is one column: flags left, the upload's inputs, the p
   ).toEqual([
     "Score adds up",
     "Every point can be written",
-    "Nothing open that can move the score",
-    "Wrong data fixed",
+    "Nothing left to fix first",
+    "Nothing left worth a look",
     "Every game finished",
     "Every error marked",
   ]);
@@ -248,50 +248,17 @@ test("an expanded point folds its shots out in video order", () => {
   const ids = [...panel.matchAll(/data-shot-id="([^"]+)"/g)].map((m) => m[1]);
   expect(ids).toEqual(["s-serve", "s-return", "s-added"]);
   const panelText = text(panel);
-  // Number · time · player's name · stroke · spin · hit at · landed at ·
-  // placement · kind · result.
+  // Number · time · player's name · stroke · spin · direction · result.
+  expect(panelText).toContain("1 41:12.0 Lee First serve Flat T In 2 ");
   expect(panelText).toContain(
-    "1 41:12.0 Lee First serve Flat -0.80 -0.32 0.60 17.79 T In 2 ",
-  );
-  expect(panelText).toContain(
-    "2 41:13.1 Vargas Backhand Topspin 1.80 24.49 -2.10 3.49 Crosscourt — No kind In",
+    "2 41:13.1 Vargas Backhand Topspin Crosscourt In",
   );
   // The added stroke has no spin yet: an em dash, named.
   expect(panelText).toContain(
-    "3 41:14.4 Lee Forehand — Not set -2.30 -1.02 4.20 24.90 Crosscourt — No kind Out",
+    "3 41:14.4 Lee Forehand — Not set Crosscourt Out",
   );
   expect(panelText.indexOf("Deleted shot")).toBeLessThan(
     panelText.indexOf("41:14.4"),
-  );
-});
-
-test("a wide position is in the markup whole — as text, and on its court button", () => {
-  // A copy: the fixture's rows are shared between calls.
-  const session = structuredClone(labelSessionFixture());
-  const serve = session.points
-    .flatMap((point) => point.shots)
-    .find((shot) => shot.id === "s-serve")!;
-  Object.assign(serve, { contactX: -3.21, contactY: 18.4 });
-  const asText = render({
-    session,
-    video: null,
-    initialExpandedPointId: FIXTURE_POINT_IDS.P1,
-  });
-  expect(text(rowMarkup(asText, 'data-shot-id="s-serve"'))).toContain(
-    " -3.21 18.40 ",
-  );
-  const editing = rowMarkup(
-    render({
-      session,
-      video: null,
-      initialExpandedPointId: FIXTURE_POINT_IDS.P1,
-      initialSelectedShotId: "s-serve",
-      ...SAVES,
-    }),
-    'data-shot-id="s-serve"',
-  );
-  expect(editing).toContain(
-    'aria-label="Shot 1 hit at: -3.21, 18.40 — place on the court"',
   );
 });
 
@@ -342,8 +309,7 @@ test("the court is board 08's art, showing the rally one stroke at a time (T22)"
 });
 
 test("a selected stroke is on the court alone, at full strength (T22)", () => {
-  // Editable: the zoomed half, the return's ring and dot and nothing else —
-  // not the serve, not the added forehand.
+  // Editable: the placing court, whole, under the return's own heading.
   const html = render({
     session: labelSessionFixture(),
     video: null,
@@ -352,16 +318,19 @@ test("a selected stroke is on the court alone, at full strength (T22)", () => {
     initialVideoTime: 2477.7,
     ...SAVES,
   });
-  expect(html).toContain('data-court-view="far"');
-  expect(count(html, /data-court-hit/g)).toBe(1);
-  expect(count(html, /data-court-landed/g)).toBe(1);
-  expect(html).toMatch(/data-court-hit=""[^>]*style="opacity:1;/);
-  expect(html).toMatch(/data-court-landed=""[^>]*style="opacity:1;/);
-  const hitAt = fromCourtInHalf("far", { x: 1.8, y: 24.49 });
-  expect(html).toContain(
-    `data-court-hit="" cx="${hitAt.sx.toFixed(2)}%" cy="${hitAt.sy.toFixed(2)}%"`,
-  );
-  expect(count(html, /data-selected-ring="contact"/g)).toBe(1);
+  expect(html).toContain('data-place-court=""');
+  // The return's own landing is the only one numbered: no next shot.
+  const placing = html.slice(html.indexOf("data-clean-court"));
+  expect(placing.match(/text-\[9px\] leading-none/g)).toHaveLength(1);
+  expect(html).toContain('data-court-view="whole"');
+  expect(html).toMatch(/data-court-title=""[^>]*>Shot 2 · Backhand · /);
+  // The pointer says hit or landing: no sentence, no key, no zoom buttons,
+  // and no estimate box until there is something to call one.
+  expect(html).not.toContain("Shift swaps them");
+  expect(html).not.toContain("data-court-legend");
+  expect(html).not.toContain("data-court-zoom");
+  expect(html).not.toContain("data-court-estimate-box");
+  expect(html).not.toContain("data-court-steps");
 
   // Read-only: the whole court, still that one stroke.
   const readOnly = render({
@@ -386,10 +355,9 @@ test("a selected stroke with no coordinates yet is a blank court, still clickabl
     initialVideoTime: 2490.2,
     ...SAVES,
   });
-  expect(html).toMatch(/<button[^>]*data-court-target/);
-  expect(html).toContain('aria-label="Click where shot 1 was hit. ');
-  expect(courtMarks(html)).not.toContain("<circle");
-  expect(html).not.toContain("data-selected-ring");
+  expect(html).toContain('data-clean-court=""');
+  expect(html).toMatch(/data-court-title=""[^>]*>Shot 1 · /);
+  expect(html).not.toContain("data-court-label");
 });
 
 test("the video is the signed file, or a quiet frame without one", () => {
@@ -817,7 +785,7 @@ test.describe("the two layouts", () => {
       expect(black.indexOf("data-label-video-frame")).toBeLessThan(
         black.indexOf("data-label-black-court"),
       );
-      expect(black).toContain("data-court-legend");
+      expect(black).toContain("data-court-title");
       // The transport stays with the player.
       expect(black).toContain('aria-label="Previous point"');
       expect(black).toContain('role="slider"');
@@ -862,12 +830,13 @@ test.describe("the two layouts", () => {
       });
       const rail = railOf(html);
       const header = railHeader(html);
-      // The progress leads; the match is its name for a reader, not a title.
+      // The match is the count's name for a reader, not a title.
       expect(text(header)).toMatch(/\d+ \/ \d+/);
       expect(header).toMatch(
         /aria-label="\d+ of \d+ points checked\. Jordan Lee vs Elena Vargas"/,
       );
-      expect(header).not.toContain("data-label-rail-title");
+      // No way to save here, so it says so where it would say Checking.
+      expect(text(header)).toContain("Read only");
       expect(header).toContain("data-save-status");
       expect(count(html, /data-save-status=/g)).toBe(1);
       expect(header).toContain('aria-label="Exit full screen"');
@@ -970,8 +939,8 @@ test.describe("a flag jump lands on the point's review step", () => {
 
   test("a court click answers the step only on its own stroke, once both ends are placed — closing its item outside review mode too", () => {
     const placeSource = consoleSource.slice(
-      consoleSource.indexOf("  function place(point: CourtPoint)"),
-      consoleSource.indexOf("  function setTarget("),
+      consoleSource.indexOf("  function place(end: PlacementTarget"),
+      consoleSource.indexOf("  function placeInNet("),
     );
     // Only once both ends are placed. The step's own stroke: in review mode
     // the step is noted (and the console moves on), outside it the queue
@@ -987,7 +956,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(placeSource).not.toContain("growing");
     // The point's live strokes go in, so a landing moves on to the next.
     expect(placeSource).toMatch(
-      /nextPlacement\(\s*placement,\s*point,\s*labelShotValues\(shot\),\s*strokes,?\s*\)/,
+      /nextPlacement\(\s*from,\s*point,\s*\{ \.\.\.labelShotValues\(shot\), \.\.\.across \},\s*strokes,?\s*\)/,
     );
     expect(placeSource).toContain("placementNotice(");
     // The link: the notice reads the same rule the write does, and a landing
@@ -995,8 +964,27 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(placeSource).toMatch(
       /landingTakesContact\(\s*\{ \.\.\.shot, result: patch\.result \?\? shot\.result \},\s*following,\s*landingOnly,?\s*\)/,
     );
-    expect(placeSource).toContain("playedOnPatch(next.patch, shot, following)");
-    expect(placeSource).toContain("patchShot(shot.id, patch, { landingOnly })");
+    expect(placeSource).toContain(
+      "playedOnPatch({ ...across, ...next.patch }, shot, following)",
+    );
+    // A landing taken across the net with its contact moves alone.
+    expect(placeSource).toContain(
+      "landingOnly: landingOnly || across !== null,",
+    );
+    // A dragged mark keeps its stroke, and so does the last one's landing.
+    expect(placeSource).toContain(
+      "const state = dragged || next.state.shotId === null ? from : next.state;",
+    );
+    // The net: the landing on it and the call, answering the step as above.
+    const netSource = consoleSource.slice(
+      consoleSource.indexOf("  function placeInNet("),
+      consoleSource.indexOf('  // The court\'s "Linked to shot N"'),
+    );
+    expect(netSource).toContain("landing_y: BASELINE_M,");
+    expect(netSource).toContain('result: "net",');
+    expect(netSource).toContain("result_called: true,");
+    expect(netSource).toContain("noteAnswered();");
+    expect(netSource).toContain("closeQueuedItem();");
     // The toggle on ends apart puts the landing back to reading the contact.
     expect(consoleSource).toMatch(
       /"clearLanding" in toggled[\s\S]{0,120}positionPatch\(labelShotValues\(shot\), "landing", null\)/,
@@ -1015,26 +1003,23 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(consoleSource).not.toContain("<ReviewInlineBlock");
   });
 
-  test("`]` and the header's flag rows are the only jumps that arm", () => {
+  test("`]` and the header's flag counts are the only jumps that arm", () => {
     expect(consoleSource).toMatch(
       /stepToFlag\.current\(key === "\]" \? 1 : -1, "score"\)/,
     );
     expect(consoleSource).toMatch(
-      /if \(!flag\) return;\s*lastFlagPointId\.current = flag\.pointId;\s*findGap\(flag\.pointId, \{ arm: true, list: kind \}\);/,
+      /if \(!flag\) return;\s*lastFlagPointId\.current = flag\.pointId;\s*flagWalk\.current = kind;\s*findGap\(flag\.pointId, \{ arm: true, list: kind \}\);/,
     );
     expect(consoleSource).toMatch(
-      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*findGap\(pointId, \{ arm: true, list \}\);/,
+      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true, list \}\);/,
     );
     expect(consoleSource).toContain("onGoToPoint={railHandlers.goToFlag}");
-    // "Find the gap", the overview's open-on-point and a clicked row do not.
-    expect(consoleSource).toContain(
-      "onFindGap={operable ? railHandlers.findGap : undefined}",
-    );
+    // The overview's open-on-point and a clicked row do not.
     expect(consoleSource).toMatch(
       /jumpAfterOpen\.current = \(pointId\) => \{[\s\S]{0,160}findGap\(pointId\);/,
     );
-    // Only those two: a corrected point stays put, never jumping on itself.
-    expect(consoleSource.match(/arm: true/g)).toHaveLength(2);
+    // And the walk those two start (`walkOnFrom`), on from a finished point.
+    expect(consoleSource.match(/arm: true/g)).toHaveLength(3);
     // The old block focus and the older target are gone.
     expect(consoleSource).not.toContain("reviewFocusTarget");
     expect(consoleSource).not.toContain("focusItem");
@@ -1055,7 +1040,7 @@ test.describe("a flag jump lands on the point's review step", () => {
       /const fromGreyJump =\s*reviewMode && askFirst !== null && askFirst\.pointId === expanded\?\.id/,
     );
     expect(consoleSource).toMatch(
-      /fromGreyJump\s*\?\s*greyJumpFirstItem\(expanded, liveMarks, points, keep\)/,
+      /\(fromGreyJump \? greyJumpFirstItem : amberFirstItem\)\(\s*expanded,\s*liveMarks,\s*points,\s*keep,\s*\)/,
     );
     // With no step the point opens as before, at its first stroke.
     expect(findGapSource).toContain("seekToPointStart(point);");
@@ -1178,8 +1163,8 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(effect).toContain("}, [stepKey, points, confirm, reviewMode]);");
     // The writes that arm it: a court placement, a dismiss.
     const place = consoleSource.slice(
-      consoleSource.indexOf("  function place(point: CourtPoint) {"),
-      consoleSource.indexOf("  // The court panel's Contact / Landing switch"),
+      consoleSource.indexOf("  function place(end: PlacementTarget"),
+      consoleSource.indexOf("  function placeInNet("),
     );
     expect(place).toContain("noteAnswered();");
     expect(consoleSource).toContain(
@@ -1188,8 +1173,8 @@ test.describe("a flag jump lands on the point's review step", () => {
     // A jump clears it: the next flagged point is `]`'s to reach, not the
     // console's own.
     expect(findGapSource).toContain("pendingAdvance.current = null;");
-    // Two callers now: a placement and a dismiss (answers are gone).
-    expect(consoleSource.match(/noteAnswered\(\);/g)).toHaveLength(2);
+    // Three callers: a placement, a click on the net and a dismiss.
+    expect(consoleSource.match(/noteAnswered\(\);/g)).toHaveLength(3);
   });
 
   test("↓ and ] still step after a jump that selected a stroke", () => {
@@ -1245,7 +1230,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(stepFlag).toContain("lastFlagPointId.current = flag.pointId;");
     // The header's flag rows land on a flag too.
     expect(consoleSource).toMatch(
-      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*findGap\(pointId, \{ arm: true, list \}\);/,
+      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true, list \}\);/,
     );
     // A row click, or ← / →, lets it go.
     const body = (name: string) => {
@@ -1314,7 +1299,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     });
   });
 
-  test("the armed slot's row is drawn solid in the rail", () => {
+  test("the armed slot's row says so, and Y and N are its answers", () => {
     const row = readFileSync(
       "src/components/admin/labels/label-black-shot-row.tsx",
       "utf8",
@@ -1323,7 +1308,6 @@ test.describe("a flag jump lands on the point's review step", () => {
       "const armed = edit.armedSlotAfterShotId === suggestion.afterShotId;",
     );
     expect(row).toContain('data-slot-armed={armed ? "" : undefined}');
-    expect(row).toContain('armed ? "outline-solid" : "outline-dashed"');
   });
 });
 
@@ -1377,7 +1361,8 @@ test.describe("review mode: the step asked inline in the rail", () => {
   });
 
   /** The fixture's ace stored as the receiver's winner: item 4 asks about it. */
-  function reviewSession(): LabelSession {
+  /** `asks`: the ending disagrees with the landing, which the well asks itself. */
+  function reviewSession(asks = false): LabelSession {
     const session = labelSessionFixture();
     return {
       ...session,
@@ -1386,14 +1371,14 @@ test.describe("review mode: the step asked inline in the rail", () => {
           ? {
               ...point,
               checkedAt: null,
-              ending: "winner" as const,
-              endedBy: "p2" as const,
+              ending: asks ? ("winner" as const) : point.ending,
+              endedBy: asks ? ("p2" as const) : point.endedBy,
               shots: point.shots.map((s) => ({
                 ...s,
                 contactX: -1,
                 contactY: -0.4,
-                landingX: 0.6,
-                landingY: 17.79,
+                landingX: asks ? 0.6 : null,
+                landingY: asks ? 17.79 : null,
               })),
             }
           : point,
@@ -1419,6 +1404,7 @@ test.describe("review mode: the step asked inline in the rail", () => {
       ...SAVES,
     });
     const note = html.indexOf('data-review-inline="4"');
+
     expect(note).toBeGreaterThan(html.indexOf('data-shot-id="s-ace"'));
     // Inside the point's own well, under its one stroke.
     expect(shotPanel(html, FIXTURE_POINT_IDS.P2)).toContain(
@@ -1430,14 +1416,28 @@ test.describe("review mode: the step asked inline in the rail", () => {
     expect(line).not.toContain("data-court");
     expect(html).not.toContain("data-review-question");
     expect(html).not.toContain("data-review-answers");
-    // One placing court, the left panel's, zoomed to the selected end.
-    expect(count(html, /data-court-target=""/g)).toBe(1);
+    // One placing court, the left panel's.
+    expect(count(html, /data-clean-court=""/g)).toBe(1);
     const panel = html.slice(html.indexOf("data-court-panel"));
-    expect(panel).toContain("data-court-target");
-    expect(html).toMatch(/data-court-panel=""[\s\S]*?data-court-view="near"/);
+    expect(panel).toContain("data-clean-court");
   });
 
-  test("outside review mode the same selection is the left panel's: no block, the panel zoomed", () => {
+  test("a question the well asks itself takes the note's place: one hint at a time", () => {
+    const html = render({
+      session: reviewSession(true),
+      marks: EMPTY_MARKS,
+      video: null,
+      initialExpandedPointId: FIXTURE_POINT_IDS.P2,
+      initialSelectedShotId: "s-ace",
+      initialReviewMode: true,
+      initialVideoTime: 2490.2,
+      ...SAVES,
+    });
+    expect(count(html, /data-point-hint="/g)).toBe(1);
+    expect(html).not.toContain("data-review-inline");
+  });
+
+  test("outside review mode the same selection is the left panel's: no block, the panel placing", () => {
     const html = render({
       session: reviewSession(),
       marks: EMPTY_MARKS,
@@ -1448,8 +1448,7 @@ test.describe("review mode: the step asked inline in the rail", () => {
       ...SAVES,
     });
     expect(html).not.toContain("data-review-inline");
-    expect(count(html, /data-court-target=""/g)).toBe(1);
-    expect(html).toMatch(/data-court-panel=""[\s\S]*?data-court-steps/);
+    expect(count(html, /data-clean-court=""/g)).toBe(1);
     expect(html).not.toContain("data-court-info");
     // Read-only: no block either way.
     const readOnly = render({
@@ -1459,7 +1458,7 @@ test.describe("review mode: the step asked inline in the rail", () => {
       initialExpandedPointId: FIXTURE_POINT_IDS.P2,
       initialReviewMode: true,
     });
-    expect(readOnly).not.toContain("data-court-target");
+    expect(readOnly).not.toContain("data-clean-court");
     expect(readOnly).toContain('data-review-inline="4"');
     expect(readOnly).not.toContain("data-review-answers");
   });
@@ -1563,7 +1562,7 @@ test.describe("a review answer's writes go through the console's own handlers", 
     // The estimate box writes `unclear` through the rail's shot edit, for
     // the end the last click placed (`estimateEnd`).
     expect(consoleSource).toContain(
-      "setPlacedEnd({ shotId: shot.id, target: placement.target });",
+      "setPlacedEnd({ shotId: shot.id, target: end });",
     );
     expect(consoleSource).toContain(
       "estimatePatch(shot.unclear, end.target, estimate)",
@@ -1626,16 +1625,17 @@ test.describe("Enter and ⌘ Enter", () => {
     "utf8",
   );
 
-  test("Enter unfolds the open point; ⌘ Enter toggles its check once per press", () => {
+  test("Enter unfolds the open point; ⌘ Enter checks it once per press and goes on", () => {
     expect(consoleSource).toContain(
       'if (key === "Enter") unfoldOpenPoint.current();',
     );
     expect(consoleSource).toMatch(
       /if \(chord\) \{\n(\s+\/\/[^\n]*\n)*\s+if \(event\.repeat\) return;[\s\S]{0,120}toggleOpenPointCheck\.current\(\);/,
     );
-    expect(consoleSource).toContain(
-      "void setChecked(expanded.id, expanded.checkedAt === null);",
-    );
+    expect(consoleSource).toContain("void setChecked(expanded.id, checks);");
+    // Unchecking stays; checking takes the next point's first stroke.
+    expect(consoleSource).toContain("if (!checks) return;");
+    expect(consoleSource).toContain("if (first) selectShot(first.id);");
   });
 
   test("every check takes the rows as true first, and no tick when that save fails", () => {
@@ -1670,9 +1670,7 @@ test.describe("Undo applies a diff (undo-diff.ts), never a whole re-read", () =>
       consoleSource.indexOf("  async function undoLast() {"),
     );
     const fn = body.slice(0, body.indexOf("\n  }\n"));
-    expect(fn).toContain(
-      "applyUndoDiff(rows, result.changed, result.removedPointIds)",
-    );
+    expect(fn).toContain("applyUndoDiff(rows, changed, removedPointIds)");
     expect(fn).not.toContain("setPoints(result.points)");
   });
 
@@ -1924,6 +1922,22 @@ test.describe("Publish with errors still unmarked", () => {
   });
 });
 
+test("a point answered or checked on a walk goes on to the next flag of the same list", () => {
+  const source = readFileSync(
+    "src/components/admin/labels/label-console.tsx",
+    "utf8",
+  );
+  const body = source.slice(source.indexOf("  function walkOnFrom("));
+  const fn = body.slice(0, body.indexOf("\n  }\n"));
+  // Only from the point the walk landed on, and never back onto it.
+  expect(fn).toContain("lastFlagPointId.current !== pointId) return false;");
+  expect(fn).toContain(
+    "flagStops[list].filter((stop) => stop.pointId !== pointId)",
+  );
+  expect(fn).toContain("findGap(next.pointId, { arm: true, list });");
+  expect(source).toContain("if (walkOnFrom(expanded.id)) return;");
+});
+
 test("a point with nothing left to ask shows the whole court; a spin key at a missing-shot slot is the stroke before it", () => {
   const source = readFileSync(
     "src/components/admin/labels/label-console.tsx",
@@ -1932,7 +1946,7 @@ test("a point with nothing left to ask shows the whole court; a spin key at a mi
   // Auto-advance's "done": no stroke selected, no slot armed, so the court
   // panel draws the whole point rather than the half the last click left.
   expect(source).toMatch(
-    /if \(verdict === "advance"\) landOnStepRef\.current\(expanded, step\);[\s\S]{0,260}else \{\s+setArmedSlot\(null\);\s+setPlacement\(NO_PLACEMENT\);\s+\}/,
+    /if \(verdict === "advance"\) landOnStepRef\.current\(expanded, step\);[\s\S]{0,260}else if \(!walkOnRef\.current\(expanded\.id\)\) \{\s+setArmedSlot\(null\);\s+setPlacement\(NO_PLACEMENT\);\s+\}/,
   );
   // 1–4 with a slot armed and nothing selected: the stroke the slot follows.
   expect(source).toContain("? findShot(points, armedSlot.afterShotId)");
@@ -2017,13 +2031,15 @@ test.describe("the admin's overview, read off the design fixture", () => {
     expect(targets).toEqual([
       ["Score adds up", "Set 2", "p-98"],
       ["Every point can be written", "Point 12", "p-12"],
-      ["Nothing open that can move the score", "Point 39", "p-39"],
-      ["Wrong data fixed", "Point 35", "p-35"],
+      ["Nothing left to fix first", "Point 39", "p-39"],
+      ["Nothing left worth a look", "Point 35", "p-35"],
       ["Every game finished", "Set 1 · Game 3", firstOfGame3],
       ["Every error marked", null, null],
     ]);
     const out = text(html);
-    expect(out).toContain("Wrong data fixed 64 flags open on 64 points.");
+    expect(out).toContain(
+      "Nothing left worth a look 61 flags open on 61 points.",
+    );
     expect(out).not.toContain("Every point checked");
   });
 
@@ -2050,9 +2066,7 @@ test.describe("the admin's overview, read off the design fixture", () => {
     for (const extra of [{}, { startOpenCounts: null }]) {
       const { html } = page("admin", false, extra);
       const line = progressLine(html);
-      expect(text(line)).toContain(
-        "69 flags left: 5 can move the score, 64 wrong data",
-      );
+      expect(text(line)).toContain("64 flags left: 3 to fix, 61 worth a look");
       expect(text(line)).not.toContain("resolved");
       expect(line).not.toContain('role="img"');
       expect(line).not.toContain('role="progressbar"');
@@ -2061,15 +2075,15 @@ test.describe("the admin's overview, read off the design fixture", () => {
   });
 
   test("with no starting count, the line takes the console's open count, as the boards do", () => {
-    // openFlags here is 5 + 64; the console's count also holds the set that
+    // openFlags here is 3 + 61; the console's count also holds the set that
     // doesn't add up, one more amber. The boards read that saved pair.
     const { html } = page("admin", false, {
       startOpenCounts: null,
-      openCounts: { amber: 6, grey: 64 },
+      openCounts: { amber: 4, grey: 64 },
     });
     const line = progressLine(html);
     expect(text(line)).toContain(
-      "70 flags left: 5 can move the score, the score doesn't add up, 64 wrong data",
+      "68 flags left: 3 to fix, the score doesn't add up, 64 worth a look",
     );
     expect(line).not.toContain('role="progressbar"');
   });
@@ -2088,35 +2102,35 @@ test.describe("the admin's overview, read off the design fixture", () => {
   });
 
   test("with a starting count the line reads X of Y flags resolved, over a bar", () => {
-    // Y = 8 + 70 = 78 at the start; 69 open now (openFlags: 5 + 64), so 9.
+    // Y = 8 + 70 = 78 at the start; 64 open now (openFlags: 3 + 61), so 14.
     const { html } = page("admin", false, {
       startOpenCounts: { amber: 8, grey: 70 },
     });
     const line = progressLine(html);
     expect(text(line)).toContain(
-      "9 of 78 flags resolved 69 left: 5 can move the score, 64 wrong data",
+      "14 of 78 flags resolved 64 left: 3 to fix, 61 worth a look",
     );
     expect(text(line)).not.toContain("flags left:");
     expect(count(line, /role="progressbar"/g)).toBe(1);
-    expect(line).toContain('aria-valuenow="9"');
+    expect(line).toContain('aria-valuenow="14"');
     expect(line).toContain('aria-valuemax="78"');
     expect(line).toContain('aria-valuemin="0"');
   });
 
   test("X counts the console's open pair, the same source as Y, and floors at 0", () => {
     // The console's amber counts the set that doesn't add up, which openFlags
-    // leaves out: 6 + 64 = 70 open of 78, so 8. The split names that one
-    // apart, so "can move the score" says 5, as the checklist's row does.
+    // leaves out: 4 + 64 = 68 open of 78, so 10. The split names that one
+    // apart, so "to fix" says 3, as the checklist's row does.
     const counted = progressLine(
       page("admin", false, {
         startOpenCounts: { amber: 8, grey: 70 },
-        openCounts: { amber: 6, grey: 64 },
+        openCounts: { amber: 4, grey: 64 },
       }).html,
     );
     expect(text(counted)).toContain(
-      "8 of 78 flags resolved 70 left: 5 can move the score, the score doesn't add up, 64 wrong data",
+      "10 of 78 flags resolved 68 left: 3 to fix, the score doesn't add up, 64 worth a look",
     );
-    expect(counted).toContain('aria-valuenow="8"');
+    expect(counted).toContain('aria-valuenow="10"');
     expect(counted).toContain('aria-valuemax="78"');
 
     // More open now than at the start: nothing resolved, never below zero.

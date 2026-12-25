@@ -16,6 +16,12 @@ import {
   withFilledLandings,
 } from "@/lib/services/labels/volley-link";
 import { cn } from "@/lib/utils";
+import {
+  COURT_BODY,
+  COURT_FRAME,
+  COURT_HEAD,
+  COURT_TITLE,
+} from "./court-frame";
 import type { CourtPoint } from "./court-geometry";
 import {
   courtSlide,
@@ -35,11 +41,14 @@ import {
   parseCourtMarksKey,
 } from "./label-court-marks";
 import type { SideNames } from "./label-format";
-import { PointInfoLine, type PointInfo } from "./label-point-info";
 import { RAIL_TONE_CLASS } from "./label-rail-tone";
 import type { VideoClock } from "./video-clock";
 
 /**
+ * The console draws this only while nothing is being placed: with a stroke
+ * selected and the console editable it is `LabelPlaceCourt` (2026-12-23). The
+ * placing half below is what that replaced.
+ *
  * The court panel's body: the two-line readout header, the court, and the foot
  * (the Contact / Landing switch and "Flip side" while placing, the Hit / Landed
  * legend otherwise). The view owns the region's ground and outline, so this
@@ -58,11 +67,8 @@ import type { VideoClock } from "./video-clock";
  *   switch, which calls the end's position an estimate (`unclear`).
  * - With a stroke selected, editable or not, the court shows that stroke alone
  *   at full strength; one with no coordinates yet is a blank court.
- * - Not placing, with `info`: one quiet line under the header about the open
- *   point — its score, server, how far the rally has got and what is still
- *   to review (`pointInfoLine`, label-point-info.tsx). The review step itself
- *   is asked in the rail (`ReviewInlineBlock`, label-review-inline.tsx), never
- *   here: while it is open this panel follows the film and takes no click.
+ * - Not placing, the panel says the point's number and nothing else: the rail
+ *   has its score, server and review (2026-12-23).
  * - Placing the landing of a stroke before an air stroke (volley-link.ts): the
  *   header carries the link's toggle, and the court that stroke's contact as a
  *   faint ring. A filled landing's dot is drawn a step down from a placed one.
@@ -221,7 +227,6 @@ export function LabelCourtPanel({
   editable,
   playingShotId = null,
   ghosts = true,
-  info = null,
   notice = null,
   landingOnly = false,
   onLandingLink,
@@ -247,8 +252,6 @@ export function LabelCourtPanel({
    * (`drawsGhosts`): then they take no number here, as on the rail.
    */
   ghosts?: boolean;
-  /** One line about the open point, drawn under the header while not placing. */
-  info?: PointInfo | null;
   /**
    * "Landing placed · next: shot 4 contact" (court-placement.ts
    * `placementNotice`): drawn in the subtitle's place while placing, after a
@@ -270,15 +273,15 @@ export function LabelCourtPanel({
   /** The console's video clock (analysis seconds): what the marks follow. */
   clock: VideoClock;
   /** A click on the zoomed half, in metres. */
-  onPlace: (point: CourtPoint) => void;
+  onPlace?: (point: CourtPoint) => void;
   /**
    * A click on a drawn end other than the one being placed: select that
    * stroke on that end (label-court.tsx `markEndAt`). Absent: every click
    * places.
    */
   onSelectShot?: (shotId: string, end: PlacementTarget) => void;
-  onTarget: (target: PlacementTarget) => void;
-  onFlip: () => void;
+  onTarget?: (target: PlacementTarget) => void;
+  onFlip?: () => void;
 }) {
   const shots = point?.shots ?? NO_SHOTS;
   const selected = selectedStroke(point, placement);
@@ -322,14 +325,21 @@ export function LabelCourtPanel({
   const linkShown = placing && placement.target === "landing" && link !== null;
   const strokes = useMemo<CourtStroke[]>(() => {
     const byId = new Map(drawn.map((shot) => [shot.id, shot]));
+    const numbers = new Map(
+      (point ? liveShots(point, ghosts) : []).map((s, i) => [s.id, i + 1]),
+    );
     // A selected stroke alone, at full strength; none of it yet is a blank court.
     if (placement.shotId !== null) {
       const shot = selected ? byId.get(selected.id) : null;
       if (!shot) return [];
       const own: CourtStroke =
         link === "filled"
-          ? { shot, opacity: { hit: 1, landed: 0.65 } }
-          : { shot };
+          ? {
+              shot,
+              number: numbers.get(shot.id),
+              opacity: { hit: 1, landed: 0.65 },
+            }
+          : { shot, number: numbers.get(shot.id) };
       return linkShown && nextStroke
         ? [
             own,
@@ -347,6 +357,7 @@ export function LabelCourtPanel({
       if (!shot) continue;
       out.push({
         shot,
+        number: numbers.get(shot.id),
         opacity: { hit: mark.contactOpacity, landed: mark.landingOpacity },
       });
     }
@@ -359,6 +370,8 @@ export function LabelCourtPanel({
     link,
     linkShown,
     nextStroke,
+    point,
+    ghosts,
   ]);
 
   // The box speaks for the end just placed, else the one being placed
@@ -390,7 +403,10 @@ export function LabelCourtPanel({
   const court = (
     <div
       data-court-box=""
-      className="[container-type:size] my-2 flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+      className={cn(
+        "[container-type:size] flex items-center justify-center overflow-hidden",
+        COURT_BODY,
+      )}
     >
       <LabelCourt
         strokes={strokes}
@@ -406,47 +422,18 @@ export function LabelCourtPanel({
     </div>
   );
 
-  const foot = (
-    <>
+  const foot =
+    placing && onTarget && onFlip ? (
       <div className="flex h-6 shrink-0 items-center gap-3 text-[10px] text-white/55">
-        {placing ? (
-          <CourtEndControls
-            placement={placement}
-            onTarget={onTarget}
-            onFlip={onFlip}
-          >
-            {estimate}
-          </CourtEndControls>
-        ) : estimate ? (
-          // The point's last landing placed: the court has let go, and the
-          // box for that landing stands where the legend would.
-          <span className="flex w-full items-center justify-center">
-            {estimate}
-          </span>
-        ) : (
-          <span
-            data-court-legend=""
-            className="flex w-full items-center justify-center gap-3"
-          >
-            <span className="inline-flex items-center gap-[5px]">
-              <span
-                aria-hidden="true"
-                className="size-[7px] rounded-full border-[1.5px] border-white"
-              />
-              Hit
-            </span>
-            <span className="inline-flex items-center gap-[5px]">
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-white"
-              />
-              Landed
-            </span>
-          </span>
-        )}
+        <CourtEndControls
+          placement={placement}
+          onTarget={onTarget}
+          onFlip={onFlip}
+        >
+          {estimate}
+        </CourtEndControls>
       </div>
-    </>
-  );
+    ) : null;
 
   // Placing, the header's title is what the next click does, in words alone
   // (the cursor and the switch carry the end's glyph); a let serve keeps its
@@ -479,20 +466,20 @@ export function LabelCourtPanel({
         {isLet ? <span className="shrink-0">· let</span> : null}
       </span>
     ) : (
-      <span
-        data-court-title=""
-        className="tabular truncate text-[12px] leading-[15px] font-medium text-white"
-      >
+      <span data-court-title="" className={COURT_TITLE}>
         {readout.title}
       </span>
     );
 
   return (
-    <div
-      data-court-panel=""
-      className={cn("flex min-h-0 flex-1 flex-col", RAIL_TONE_CLASS.dark)}
-    >
-      <div className="flex h-[34px] min-w-0 shrink-0 items-start gap-2.5">
+    <div data-court-panel="" className={cn(COURT_FRAME, RAIL_TONE_CLASS.dark)}>
+      <div
+        className={
+          placing
+            ? "flex h-[34px] min-w-0 shrink-0 items-start gap-2.5"
+            : COURT_HEAD
+        }
+      >
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           {titleLine}
           {placing && notice ? (
@@ -506,13 +493,20 @@ export function LabelCourtPanel({
           ) : (
             <span
               data-court-subtitle=""
-              className="truncate text-[10px] leading-[13px] text-white/55"
+              className={
+                placing
+                  ? "truncate text-[10px] leading-[13px] text-white/55"
+                  : "sr-only"
+              }
             >
               {/* A slid court says why first. */}
               {slide ? readout.subtitle : (linkLine ?? readout.subtitle)}
             </span>
           )}
         </div>
+        {/* The point's last landing placed: the court has let go, and the box
+            for that landing stays. */}
+        {placing ? null : estimate}
         {linkShown && onLandingLink ? (
           <button
             type="button"
@@ -537,7 +531,6 @@ export function LabelCourtPanel({
           </button>
         ) : null}
       </div>
-      {info && !placing ? <PointInfoLine info={info} /> : null}
 
       {court}
       {foot}
