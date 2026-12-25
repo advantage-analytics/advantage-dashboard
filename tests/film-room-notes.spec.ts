@@ -7,6 +7,8 @@ import {
 } from "@/components/dashboard/matches/match-detail/film/film-room-notes";
 import { NOTES_ON_STORAGE_KEY } from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
 
+import { NOTE_READ_AFTER_MS } from "@/components/dashboard/matches/match-detail/film/use-read-point-notes";
+
 import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
 
 /**
@@ -134,6 +136,19 @@ test.describe("in the browser", () => {
     bubbles(page).evaluateAll((els) =>
       els.map((el) => el.getAttribute("data-room-note")),
     );
+
+  test("a point is read once its notes have been up a moment", async ({
+    page,
+  }) => {
+    await open(page);
+    const unread = page.getByTestId("unread");
+    await page.waitForTimeout(NOTE_READ_AFTER_MS + 300);
+    await expect(unread).toHaveText("1");
+    await film(page, { elapsed: 2 });
+    await expect(bubbles(page)).not.toHaveCount(0);
+    await expect(unread).toHaveText("1");
+    await expect(unread).toHaveText("0");
+  });
 
   test("come and go with the point, everyone on the left", async ({ page }) => {
     const errors = await open(page);

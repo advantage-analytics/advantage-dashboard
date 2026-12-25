@@ -36,7 +36,7 @@ import { lastNameOf } from "./film-list-filters";
 import { readPointScore, UNREAD_SCORE, youFirstScore } from "./film-score";
 import { rallyNumbering } from "./film-shots";
 import { NoteChat, type NoteChatProps } from "./note-chat";
-import { MainIdea } from "./main-idea";
+import { MainIdea, type UnsavedIdea } from "./main-idea";
 import { useViewerMark } from "./use-viewer-mark";
 
 /**
@@ -106,6 +106,10 @@ export const FilmPointCard = memo(function FilmPointCard({
   // The open playlist (`?pl=`). Null with no report or no playlists provider
   // (the sample, a bare mount), so there the card is only ever a point card.
   const playlist = useOptionalMatchReport()?.state.openPlaylist ?? null;
+  // Each cover's unsaved words, by list: the covers come and go, the card stays.
+  const [unsaved, setUnsaved] = useState<Record<string, UnsavedIdea | null>>(
+    {},
+  );
 
   return (
     <section
@@ -131,7 +135,14 @@ export const FilmPointCard = memo(function FilmPointCard({
         className="card-swap flex flex-1 flex-col"
       >
         {coverUp ? (
-          <Cover playlist={playlist} onPlayFirst={onPlayFirst} />
+          <Cover
+            playlist={playlist}
+            onPlayFirst={onPlayFirst}
+            unsaved={unsaved}
+            onUnsaved={(listKey, words) =>
+              setUnsaved((all) => ({ ...all, [listKey]: words }))
+            }
+          />
         ) : !point ? (
           <NoPointYet onStart={onGoToFirst} showNotes={Boolean(notes)} />
         ) : (
@@ -327,9 +338,13 @@ function playTimeLabel(seconds: number): string {
 function Cover({
   playlist,
   onPlayFirst,
+  unsaved,
+  onUnsaved,
 }: {
   playlist: MatchPlaylist | null;
   onPlayFirst?: () => void;
+  unsaved: Readonly<Record<string, UnsavedIdea | null>>;
+  onUnsaved: (listKey: string, words: UnsavedIdea | null) => void;
 }) {
   const { points } = useMatchData();
   const { you } = useMatchSides();
@@ -407,6 +422,8 @@ function Cover({
             writes &&
             ((words, by) => writes.setPlaylistNote(playlist.id, words, by))
           }
+          unsaved={unsaved[listKey] ?? null}
+          onUnsaved={(words) => onUnsaved(listKey, words)}
         />
       ) : (
         <MainIdea
@@ -414,6 +431,8 @@ function Cover({
           note={mainIdea?.body ?? null}
           writerId={mainIdea?.writtenBy ?? null}
           onSave={writes && writes.setMainIdea}
+          unsaved={unsaved[listKey] ?? null}
+          onUnsaved={(words) => onUnsaved(listKey, words)}
         />
       )}
     </div>

@@ -799,21 +799,22 @@
   }
 }
 
-/* The players' eye (players-eye-mark.tsx). The slash is drawn across it to
-   close and drawn back to open, and the gap beside it goes along. Transitions
-   only, so a page that opens on a closed eye does not play it. The dash starts
-   short of the line when open, or its round end would leave a dot. Reduced
-   motion swaps the two at once. ASCII only. */
-.eye-mark [data-slash] {
+/* An icon with an on and an off (slash-mark.tsx): the players' eye, the film
+   controls. The slash is drawn across it to turn off and drawn back to turn
+   on, and the gap beside it goes along. Transitions only, so a page that opens
+   on one that is off does not play it. The dash starts short of the line when
+   on, or its round end would leave a dot. Reduced motion swaps the two at
+   once. ASCII only. */
+.slash-mark [data-slash] {
   stroke-dasharray: 1 2;
   stroke-dashoffset: 0;
   transition: stroke-dashoffset var(--duration-enter) var(--ease-primary);
 }
-.eye-mark[data-open] [data-slash] {
+.slash-mark[data-on] [data-slash] {
   stroke-dashoffset: 1.1;
 }
 @media (prefers-reduced-motion: reduce) {
-  .eye-mark [data-slash] {
+  .slash-mark [data-slash] {
     transition: none;
   }
 }

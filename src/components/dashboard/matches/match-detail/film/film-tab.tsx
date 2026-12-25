@@ -34,7 +34,7 @@ import { FilmSkipDeadHint } from "./film-skip-dead-hint";
 import { FilmPlayer, type FilmPlayerHandle } from "./film-player";
 import { PointList } from "./point-list";
 import { useReadPointNotes } from "./use-read-point-notes";
-import { readNotesOn, roomParam } from "./film-room-prefs";
+import { roomParam } from "./film-room-prefs";
 import { scoreColumns } from "./film-score";
 import {
   activeShotAt,
@@ -1416,9 +1416,10 @@ export function FilmRoom({
    * scroll the pane, and on any key with a modifier, which is the browser's.
    */
   const roomOpen = room !== null;
-  // The fullscreen room shows a point's notes only with "Show notes" on.
+  // The card has them, unless its cover is up. The room says so for itself: it
+  // has its own playhead (`film-room-notes.tsx`).
   const notesOnScreen =
-    annotate && pointNotes.status === "ready" && (!roomOpen || readNotesOn());
+    annotate && pointNotes.status === "ready" && !roomOpen && !coverUp;
   useReadPointNotes(notesOnScreen ? activePointId : null);
   const [skipDeadAnswered, setSkipDeadAnswered] = useState(false);
   const markSkipDeadAnswered = useCallback(() => setSkipDeadAnswered(true), []);

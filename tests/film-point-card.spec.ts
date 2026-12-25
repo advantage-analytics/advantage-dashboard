@@ -443,6 +443,32 @@ test.describe("a playlist's cover", () => {
     await expect(action(page, "Save")).toBeEnabled();
   });
 
+  test("words not saved are there when the cover comes back", async ({
+    page,
+  }) => {
+    await open(page, "?idea=&playing=0");
+    const play = (id: string | null) =>
+      page.evaluate((point) => window.__playPoint(point), id);
+    const point = await page.evaluate(() => window.__cardPointId);
+    await ideaField(page).fill("Half a thought");
+    await play(point);
+    await expect(idea(page)).toHaveCount(0);
+    await play(null);
+    await expect(ideaField(page)).toHaveValue("Half a thought");
+
+    // Refused while the cover was away: the words come back, and say so.
+    await action(page, "Save").click();
+    await play(point);
+    await settle(page, "refuse");
+    await play(null);
+    await expect(ideaField(page)).toHaveValue("Half a thought");
+    await expect(idea(page).getByRole("alert")).toContainText("didn’t save");
+    await action(page, "Cancel").click();
+    await play(point);
+    await play(null);
+    await expect(ideaField(page)).toHaveValue("");
+  });
+
   test("Delete is only in the open box, and a refusal brings the words back", async ({
     page,
   }) => {

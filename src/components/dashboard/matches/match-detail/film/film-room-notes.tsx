@@ -16,6 +16,7 @@ import {
 } from "./board-position";
 import { NOTE_CHAT_COPY, NoteField } from "./note-chat";
 import { SnugText } from "./snug-text";
+import { useReadPointNotes } from "./use-read-point-notes";
 
 /**
  * A point's notes in the fullscreen room (Cj 2026-12-25): dark bubbles that
@@ -154,15 +155,16 @@ export function FilmRoomNotes({
   const still = useReducedMotion();
   const viewer = useOptionalWorkspace()?.viewer ?? null;
   const place = notesPlace(stack, room);
-  if (!place || notes.status !== "ready") return null;
+  const ready = place !== null && notes.status === "ready";
 
   const here = notes.notes.filter((n) => n.pointId === pointId);
   // Paused, as many of the newest as fit over the field: two under the court,
   // three with the court away.
-  const field = canWrite && !playing && place.height >= FIELD_HEIGHT;
+  const height = place?.height ?? 0;
+  const field = canWrite && !playing && height >= FIELD_HEIGHT;
   const fits = Math.max(
     1,
-    Math.floor((place.height - (field ? FIELD_HEIGHT : 0)) / BUBBLE_STEP),
+    Math.floor((height - (field ? FIELD_HEIGHT : 0)) / BUBBLE_STEP),
   );
   const [from, to] = playing
     ? notesWhilePlaying(here.length, duration, elapsed)
@@ -170,6 +172,8 @@ export function FilmRoomNotes({
         Math.max(0, here.length - Math.min(fits, stack.court ? 2 : 3)),
         here.length,
       ];
+  useReadPointNotes(ready && to > from ? pointId : null);
+  if (!ready) return null;
 
   return (
     <section

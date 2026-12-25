@@ -261,3 +261,18 @@ test("a playlist's message carries its last writer too", async () => {
     note_at: null,
   });
 });
+
+test("the replies the app no longer has are closed to everyone signed in", async () => {
+  await run("20261225203700_close_match_playlist_notes.sql");
+  for (const [user, sql] of [
+    [COACH, "select 1 from match_playlist_notes"],
+    [
+      PLAYER,
+      `insert into match_playlist_notes(playlist_id, body) values ('${LIST}', 'x')`,
+    ],
+    [COACH, "delete from match_playlist_notes"],
+  ])
+    await assert.rejects(as(user, sql), /permission denied/);
+  // The functions that read it for the app still answer.
+  assert.ok((await people(COACH)).length > 0);
+});

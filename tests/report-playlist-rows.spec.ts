@@ -162,14 +162,14 @@ test("the eye turns a playlist on and off for players", async ({ page }) => {
     "Show Second-serve returns to players",
   );
   // One eye throughout: its slash is drawn back, not swapped for another icon.
-  const mark = await hidden.locator(".eye-mark").elementHandle();
-  await expect(hidden.locator(".eye-mark")).not.toHaveAttribute("data-open");
+  const mark = await hidden.locator(".slash-mark").elementHandle();
+  await expect(hidden.locator(".slash-mark")).not.toHaveAttribute("data-on");
   await hidden.click();
   await expect(hidden).toHaveAttribute("aria-checked", "true");
-  await expect(hidden.locator(".eye-mark")).toHaveAttribute("data-open");
+  await expect(hidden.locator(".slash-mark")).toHaveAttribute("data-on");
   expect(await mark!.evaluate((el) => el.isConnected)).toBe(true);
   // The mask covers the whole icon, so neither corner of the eye is cut.
-  const mask = hidden.locator(".eye-mark mask");
+  const mask = hidden.locator(".slash-mark mask");
   for (const [name, value] of Object.entries({ x: "0", y: "0", width: "24" })) {
     await expect(mask).toHaveAttribute(name, value);
   }

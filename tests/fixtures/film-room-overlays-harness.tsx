@@ -16,7 +16,12 @@ import {
   writeNotesOn,
 } from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
 import { FilmTransport } from "@/components/dashboard/matches/match-detail/film/film-transport";
+import {
+  MatchNewsProvider,
+  useMatchNews,
+} from "@/components/dashboard/matches/match-news-context";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { parseMatchNews } from "@/lib/data/match-news";
 import type { NoteAuthor, PointNote } from "@/lib/data/point-notes";
 
 /**
@@ -128,6 +133,41 @@ function StackBoxes({ stack }: { stack: RoomStack }) {
           ),
       )}
     </>
+  );
+}
+
+/** The point's notes are unread until the room has had them on screen. */
+const NEWS = parseMatchNews(
+  {
+    playlists: [],
+    notes: [
+      {
+        id: "n1",
+        match_id: "match-1",
+        point_id: "p1",
+        body: "Early, flat, through the middle.",
+        at: "2026-12-15T10:00:00.000Z",
+        read: false,
+        replied: false,
+        for_me: true,
+        seat_two: false,
+        player1_name: "Lee",
+        player2_name: "Vargas",
+        actor_id: COACH,
+        actor_name: "Giacomo Revelli",
+        actor_avatar_path: null,
+        playlist_ids: [],
+      },
+    ],
+  },
+  (path) => path,
+);
+
+function Unread() {
+  return (
+    <output data-testid="unread" className="sr-only">
+      {useMatchNews().pointIds.size}
+    </output>
   );
 }
 
@@ -256,7 +296,10 @@ function Opening({
 
 createRoot(document.getElementById("root")!).render(
   <TooltipProvider>
-    <NotesRoom id="notes" />
+    <MatchNewsProvider news={NEWS}>
+      <NotesRoom id="notes" />
+      <Unread />
+    </MatchNewsProvider>
     <Room id="opening-leaving">
       <FilmRoomOpening
         opening={playlistOpeningOf(

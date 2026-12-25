@@ -40,6 +40,12 @@ const QUIET_ACTION =
 const WORDS =
   "px-2.5 py-1 text-[13px] leading-[1.65] break-words whitespace-pre-wrap text-[var(--ink-900)]";
 
+/** Words typed on a cover and not saved: still being written, or refused. */
+export interface UnsavedIdea {
+  words: string;
+  failed: boolean;
+}
+
 /** The empty field stands as tall as a point's note field, 40px. */
 const FRESH = "px-3 py-[9px]";
 
@@ -48,13 +54,19 @@ const FRESH = "px-3 py-[9px]";
  * or the whole match (`match_main_ideas`), on the card itself under the picture
  * and name of who wrote it last. For staff an empty one is one line at the
  * card's foot, where a point's note field is, growing up with what they write;
- * Edit draws the field
- * around the written words, which keep their places. Everyone else reads it.
+ * Edit draws the field around the written words, which keep their places.
+ * Everyone else reads it.
+ *
+ * What is typed and not yet saved belongs to the card (`unsaved`), not to this:
+ * the cover goes the moment the film plays or another list opens, and the words
+ * are there when it comes back.
  */
 export function MainIdea({
   note,
   writerId,
   onSave,
+  unsaved,
+  onUnsaved,
 }: {
   note: string | null;
   writerId: string | null;
@@ -62,15 +74,18 @@ export function MainIdea({
   onSave:
     | ((words: string, viewerId: string | null) => Promise<{ ok: boolean }>)
     | null;
+  unsaved: UnsavedIdea | null;
+  onUnsaved: (unsaved: UnsavedIdea | null) => void;
 }) {
   const viewer = useOptionalWorkspace()?.viewer ?? null;
   const names = usePlaylistNotes();
   const loadPeople = names?.loadPeople;
   useEffect(() => loadPeople?.(), [loadPeople]);
 
+  const [open, setOpen] = useState(false);
   /** What is being written, or null while the box is only read. */
-  const [draft, setDraft] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const draft = unsaved?.words ?? (open ? (note ?? "") : null);
+  const failed = unsaved?.failed ?? false;
   const [saved, setSaved] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const savedTimer = useRef(0);
@@ -88,8 +103,8 @@ export function MainIdea({
     // The field is there before the caret is put in it. A frame later the
     // caret would jump under a key already pressed.
     flushSync(() => {
-      setDraft(words);
-      setFailed(refused);
+      setOpen(true);
+      if (refused) onUnsaved({ words, failed: true });
       setSaved(false);
     });
     field.current?.focus();
@@ -97,8 +112,8 @@ export function MainIdea({
   }
 
   function stop() {
-    setDraft(null);
-    setFailed(false);
+    setOpen(false);
+    onUnsaved(null);
     // The field goes, or lets go: the next Tab starts from the box.
     box.current?.focus({ preventScroll: true });
   }
@@ -139,8 +154,10 @@ export function MainIdea({
           note === null &&
           draft === "" &&
           !e.currentTarget.contains(e.relatedTarget)
-        )
-          setDraft(null);
+        ) {
+          setOpen(false);
+          onUnsaved(null);
+        }
       }}
       className="relative mt-3.5 flex min-h-[132px] flex-1 flex-col outline-none"
     >
@@ -264,8 +281,10 @@ export function MainIdea({
                     aria-label={MAIN_IDEA_COPY.field}
                     placeholder={MAIN_IDEA_COPY.ask}
                     data-focus-ring="none"
-                    onFocus={() => setDraft((words) => words ?? "")}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onFocus={() => setOpen(true)}
+                    onChange={(e) =>
+                      onUnsaved({ words: e.target.value, failed })
+                    }
                     onKeyDown={(e) => {
                       // Space and the arrows drive the player everywhere else.
                       e.stopPropagation();
