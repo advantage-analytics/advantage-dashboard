@@ -557,7 +557,7 @@ export function AvatarStack({
               ? "size-4 text-[8px] ring-[1.5px]"
               : "size-6 text-[9px] ring-2",
             "ring-[var(--surface-card)]",
-            i > 0 && (size === "sm" ? "-ml-px" : "-ml-[3px]"),
+            i > 0 && (size === "sm" ? "ml-px" : "-ml-[3px]"),
           )}
           eager
         />
