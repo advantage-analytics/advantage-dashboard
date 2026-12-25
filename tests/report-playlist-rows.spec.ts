@@ -135,6 +135,25 @@ test("a row opens its playlist and All points goes back", async ({ page }) => {
   await expect.poll(() => search(page)).not.toContain("pl=");
 });
 
+test("the open playlist's row asks for its cover again", async ({ page }) => {
+  await open(page);
+  const reopens = page.getByTestId("reopens");
+  // Opening one is not a reopen; the Video tab cues it by its id.
+  await choose(page, "pl-hidden").click();
+  await expect.poll(() => search(page)).toContain("pl=pl-hidden");
+  await expect(reopens).toHaveText("0");
+
+  await choose(page, "pl-hidden").click();
+  await expect(reopens).toHaveText("1");
+  await choose(page, "pl-hidden").click();
+  await expect(reopens).toHaveText("2");
+  expect(await search(page)).toContain("pl=pl-hidden");
+
+  await choose(page, "pl-shown").click();
+  await expect.poll(() => search(page)).toContain("pl=pl-shown");
+  await expect(reopens).toHaveText("2");
+});
+
 test("the eye turns a playlist on and off for players", async ({ page }) => {
   await open(page);
   const hidden = eye(page, "pl-hidden");

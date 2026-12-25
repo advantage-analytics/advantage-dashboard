@@ -13,6 +13,16 @@ import {
 } from "@/lib/data/point-notes";
 
 /**
+ * Fetches the authors' photos with the notes, so a point's notes open with
+ * their pictures in place instead of filling in one by one.
+ */
+function warmPhotos(authors: Map<string, NoteAuthor>) {
+  for (const { avatarUrl } of authors.values()) {
+    if (avatarUrl) new Image().src = avatarUrl;
+  }
+}
+
+/**
  * The film tab's point notes for one match: loaded once when the Video
  * view mounts (never on Statistics, never on a read-only report), held here,
  * and written optimistically — each write puts its state back if the
@@ -107,6 +117,7 @@ export function usePointNotes({
         setStatus("error");
         return;
       }
+      warmPhotos(notesRes.data.authors);
       setNotes(notesRes.data.notes);
       setAuthors(notesRes.data.authors);
       setRoles(notesRes.data.roles);

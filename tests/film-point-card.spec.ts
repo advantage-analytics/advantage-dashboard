@@ -418,3 +418,15 @@ test("Copy link answers with a tick, and starts over on the next point", async (
   await card(page).getByRole("button", { name: "Next point" }).click();
   await expect(copy).not.toHaveAttribute("data-copied", { timeout: 700 });
 });
+
+test("a writer's photo is drawn with the note, never after it", async ({
+  page,
+}) => {
+  await open(page, "?photo=1");
+  const photo = card(page).locator("[data-notes-list] img").first();
+  await expect(photo).toHaveAttribute("loading", "eager");
+  await expect(photo).toHaveAttribute("decoding", "sync");
+
+  await open(page, "?photo=1&pl=pl-noted&opened=1");
+  await expect(cover(page).locator("img")).toHaveAttribute("loading", "eager");
+});

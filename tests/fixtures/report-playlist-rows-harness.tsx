@@ -1,3 +1,4 @@
+import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { createRoot } from "react-dom/client";
 
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
@@ -136,6 +137,15 @@ const NEWS =
     : NO_NEWS;
 const list = params.get("list");
 
+/** What the Video tab reads to start the open playlist over. */
+function Reopens() {
+  return (
+    <output data-testid="reopens" className="sr-only">
+      {useMatchReport().state.playlistReopens}
+    </output>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <MatchDataProvider match={match} statsResult={null} points={points}>
     <MatchPlaylistsProvider matchId={MATCH_ID} playlists={PLAYLISTS}>
@@ -159,6 +169,7 @@ createRoot(document.getElementById("root")!).render(
             <aside className="flex w-[300px] flex-col" data-testid="rail">
               <MatchReportViewSwitcher />
             </aside>
+            <Reopens />
             {list && (
               <div
                 data-testid="points"

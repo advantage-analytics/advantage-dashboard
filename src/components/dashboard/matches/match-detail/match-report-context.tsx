@@ -87,6 +87,11 @@ export interface MatchReportState {
   openPlaylistId: string | null;
   /** The playlist `openPlaylistId` names, or `null`. */
   openPlaylist: MatchPlaylist | null;
+  /**
+   * How many times the open playlist was chosen again. A change asks the
+   * Video tab to start it over: its first point, paused, under its cover.
+   */
+  playlistReopens: number;
 }
 
 export interface MatchReportActions {
@@ -122,7 +127,8 @@ export interface MatchReportActions {
    * adds no history entry and asks nothing of the server. Off the Video view
    * it also switches there, exactly as `selectView("film")` does (one pushed
    * entry, carrying `pl`). An id not in the loaded playlists, or a report with
-   * no playable video, is a no-op.
+   * no playable video, is a no-op. The one already open starts over, clean:
+   * back on its cover (`playlistReopens`).
    */
   choosePlaylist(playlistId: string): void;
   /** Back to All points: drops `?pl=` with `replaceState`. Stays on Video. */
@@ -470,6 +476,7 @@ export function MatchReportProvider({
   // between. A report that loads with `?pl=` already open keeps the filters
   // its URL carries.
   const filterSwap = usePlaylistFilterSwap();
+  const [playlistReopens, setPlaylistReopens] = useState(0);
   const shownPlaylistId = useRef(openPlaylistId);
   useLayoutEffect(() => {
     const step = playlistFilterStep(shownPlaylistId.current, openPlaylistId);
@@ -600,7 +607,11 @@ export function MatchReportProvider({
           );
           return;
         }
-        if (withPlaylist === current) return;
+        if (playlistId === openPlaylistId) {
+          filterSwap.clearInPlaylist();
+          setPlaylistReopens((count) => count + 1);
+          return;
+        }
         window.history.replaceState(
           null,
           "",
@@ -635,6 +646,8 @@ export function MatchReportProvider({
       canClean,
       views,
       playlists,
+      openPlaylistId,
+      filterSwap,
     ],
   );
 
@@ -691,11 +704,25 @@ export function MatchReportProvider({
 
   const value = useMemo<MatchReportContextValue>(
     () => ({
-      state: { view, insight, openPlaylistId, openPlaylist },
+      state: {
+        view,
+        insight,
+        openPlaylistId,
+        openPlaylist,
+        playlistReopens,
+      },
       actions,
       meta,
     }),
-    [view, insight, openPlaylistId, openPlaylist, actions, meta],
+    [
+      view,
+      insight,
+      openPlaylistId,
+      openPlaylist,
+      playlistReopens,
+      actions,
+      meta,
+    ],
   );
 
   // The film head rides alongside, in its own context: it moves several times

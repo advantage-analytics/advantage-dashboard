@@ -244,6 +244,7 @@ export function FilmTab({
   // (the harness, a bare mount) there is no playlist.
   const openPlaylist = report?.state.openPlaylist ?? null;
   const leavePlaylist = report?.actions.clearPlaylist;
+  const playlistReopens = report?.state.playlistReopens ?? 0;
   // Only a viewer who may check this match loads the cleaning model.
   const Room = useCleanRequest().canClean ? FilmRoomWithClean : FilmRoom;
 
@@ -264,6 +265,7 @@ export function FilmTab({
               sharedNotes={sharedNotes}
               openPlaylist={openPlaylist}
               leavePlaylist={leavePlaylist}
+              playlistReopens={playlistReopens}
               layout={layout}
               poster={poster}
               onPlayed={onPlayed}
@@ -290,6 +292,7 @@ export function FilmRoom({
   sharedNotes,
   openPlaylist,
   leavePlaylist,
+  playlistReopens,
   layout,
   poster,
   onPlayed,
@@ -310,6 +313,8 @@ export function FilmRoom({
   openPlaylist: MatchPlaylist | null;
   /** `clearPlaylist`: back to All points. Absent with no report. */
   leavePlaylist?: () => void;
+  /** Moves when the open playlist is chosen again (`MatchReportState`). */
+  playlistReopens: number;
   layout: "report" | "phone";
   poster: string | null;
   onPlayed?: (positionSec: number) => void;
@@ -473,6 +478,17 @@ export function FilmRoom({
     // at that moment, not watched.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playlistId]);
+  // The open playlist's row pressed again: it starts over, as if just opened.
+  // Read against the count this mount began with, so coming back from another
+  // tab does not count as a press.
+  const seenReopens = useRef(playlistReopens);
+  useLayoutEffect(() => {
+    if (seenReopens.current === playlistReopens) return;
+    seenReopens.current = playlistReopens;
+    setSavedOnly(false);
+    setPointSet(null);
+    setCueFor(playlistId);
+  }, [playlistReopens, playlistId, setPointSet]);
   // The pure input shape the list's rules take.
   const local = useMemo<FilmLocalFilters>(
     () => ({

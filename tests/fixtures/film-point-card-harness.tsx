@@ -44,6 +44,7 @@ import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
  * `pl-empty` (no note, no points). `?playing=0` starts before any point.
  * `window.__playPoint(id | null)` moves the playhead. `?opened=1` opens the
  * playlist as the film tab does: its first point cued, the cover asked for.
+ * `?photo=1` gives the coach a photo.
  */
 
 const params = new URLSearchParams(window.location.search);
@@ -119,7 +120,17 @@ seedPlaylistRows(
 
 const point = points[3];
 const AUTHORS = new Map<string, NoteAuthor>([
-  [COACH, { name: "Gia Revelli", initials: "GR", avatarUrl: null }],
+  [
+    COACH,
+    {
+      name: "Gia Revelli",
+      initials: "GR",
+      avatarUrl:
+        params.get("photo") === "1"
+          ? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+          : null,
+    },
+  ],
   [PLAYER, { name: "Jordan Avery", initials: "JA", avatarUrl: null }],
 ]);
 const note = (n: number, authorId: string, body: string): PointNote => ({

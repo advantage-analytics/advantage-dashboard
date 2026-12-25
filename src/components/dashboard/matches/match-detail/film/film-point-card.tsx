@@ -566,6 +566,7 @@ function NoteWriterMark({
     <PersonAvatar
       initials={writer.initials}
       photoUrl={writer.photoUrl}
+      eager
       className={cn(
         "size-[18px] shrink-0 text-[9px]",
         onTint && "bg-[var(--surface-card)]",
@@ -1203,12 +1204,17 @@ function NoteRow({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const name = mine ? "You" : (author?.name ?? "Teammate");
+  // The viewer's own mark comes with the page (the header draws it too), so
+  // their first note never shows "?" while the names are read again.
+  const viewer = useOptionalWorkspace()?.viewer ?? null;
+  const mark = mine && viewer ? viewer : author;
   return (
     <div className="group/note flex items-start gap-3">
       <PersonAvatar
-        initials={author?.initials ?? "?"}
-        photoUrl={author?.avatarUrl ?? null}
+        initials={mark?.initials ?? "?"}
+        photoUrl={mark?.avatarUrl ?? null}
         className="size-[30px] text-[10px]"
+        eager
       />
       <div className="min-w-0 flex-1">
         <p className="text-[12px] font-medium text-[var(--ink-900)]">
