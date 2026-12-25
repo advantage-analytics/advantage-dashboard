@@ -116,13 +116,13 @@ test.describe("what it promises", () => {
     });
   });
 
-  test("it waits with a quiet way in, then asks; never blocking", () => {
+  test("it waits for the amber flags, then asks; never blocking", () => {
     const waiting = errorsCheck([errorPoint(0)], false, noop);
     expect(waiting).toMatchObject({
       state: "open",
-      detail: "1 to mark. It asks once the score is settled.",
-      link: { label: "Mark now" },
+      detail: "1 to mark, once the amber flags are fixed.",
     });
+    expect(waiting.link).toBeUndefined();
     expect(waiting.button).toBeUndefined();
     const asking = errorsCheck(
       [errorPoint(0), marked(1, "forced")],
@@ -150,6 +150,24 @@ test.describe("while it asks", () => {
     expect(consoleSource).toContain("placing && expanded ? (");
   });
 
+  test("landing on an error brings its question into view, not only its point", () => {
+    const goTo = consoleSource.slice(
+      consoleSource.indexOf("function goToError("),
+      consoleSource.indexOf("function walkOnFrom("),
+    );
+    expect(goTo.indexOf("jumpToPointId.current = null;")).toBeGreaterThan(
+      goTo.indexOf("findGap(pointId);"),
+    );
+    expect(goTo).toContain("jumpToErrorQuestion.current = true;");
+  });
+
+  test("the list dims while the errors are stepped through, and leaving ends it", () => {
+    expect(consoleSource).toContain("setErrorWalking(true);");
+    expect(consoleSource).toContain(
+      "if (errorWalking && askedErrorShotId === null) setErrorWalking(false);",
+    );
+  });
+
   test("a refused save asks again only while the walk is on", () => {
     expect(consoleSource).toContain(
       "if (!saved) returnToRefusedError.current(answered);",
@@ -169,6 +187,63 @@ test.describe("while it asks", () => {
     expect(consoleSource).toMatch(
       /window\.clearTimeout\(timer\);[\s\S]{0,120}openToMarkError\.current = false;/,
     );
+  });
+});
+
+test.describe("the header's blue flag", () => {
+  const load = () =>
+    createLoader().load(
+      "src/components/admin/labels/label-error-marking.tsx",
+    ) as {
+      ERRORS_WAIT_AMBER: string;
+      LabelErrorCount: React.FC<Record<string, unknown>>;
+    };
+  const draw = (waiting: string | null) => {
+    const { LabelErrorCount } = load();
+    const { TooltipProvider } = createLoader().load(
+      "src/components/ui/tooltip.tsx",
+    ) as { TooltipProvider: React.FC<React.PropsWithChildren> };
+    return renderToStaticMarkup(
+      React.createElement(
+        TooltipProvider,
+        null,
+        React.createElement(LabelErrorCount, {
+          count: 9,
+          nextPointNumber: 3,
+          onNext: () => {},
+          keyed: waiting === null,
+          waiting,
+        }),
+      ),
+    );
+  };
+
+  test("greyed out while amber flags are left, with the count and why", () => {
+    const html = draw(load().ERRORS_WAIT_AMBER);
+    expect(html).toContain("data-errors-waiting");
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).toContain(
+      'aria-label="9 errors left to mark. Fix the amber flags first"',
+    );
+    expect(html).toContain("text-white/35");
+    expect(html).not.toContain("--rail-blue-wash");
+  });
+
+  test("blue, and a jump, once they are done", () => {
+    const html = draw(null);
+    expect(html).not.toContain("data-errors-waiting");
+    expect(html).not.toContain("aria-disabled");
+    expect(html).toContain("--rail-blue-wash");
+  });
+
+  test("it is drawn while it waits, and only publishing past amber opens it early", () => {
+    const source = readFileSync(
+      "src/components/admin/labels/label-console.tsx",
+      "utf8",
+    );
+    expect(source).toContain("operable && errorsToMark.length > 0 ? (");
+    expect(source).toContain("if (!errorsReady) setErrorsOpened(true);");
+    expect(source).toContain("  const askedErrorShotId =\n    errorsShown &&");
   });
 });
 

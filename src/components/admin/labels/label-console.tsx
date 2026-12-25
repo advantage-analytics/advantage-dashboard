@@ -249,6 +249,7 @@ import {
 import { reducedMotionNow } from "@/components/dashboard/matches/match-detail/film/film-motion";
 import {
   REFOLLOW_JUMP_INSET_PX,
+  followKeepSpan,
   followScrollTarget,
   useFollowScroll,
 } from "@/components/dashboard/matches/match-detail/film/use-follow-scroll";
@@ -287,11 +288,20 @@ import { LabelBlackView } from "./label-black-view";
 import type { LabelConfirm } from "./label-confirm";
 import { LabelConfirmDialog } from "./label-confirm-dialog";
 import {
+  ERRORS_WAIT_AMBER,
+  ERRORS_WAIT_POINTS,
   LabelErrorCount,
   LabelErrorPrompt,
   LabelErrorQuestion,
   LabelErrorsDone,
 } from "./label-error-marking";
+import {
+  rememberSeen,
+  seenThisSession,
+} from "@/components/dashboard/onboarding/seen-this-session";
+import type { LabelFirstRunKind } from "@/lib/labels/first-run";
+import type { LabelSeenId } from "@/lib/onboarding/tours";
+import { LabelFirstRun } from "./label-first-run";
 import { LabelShortcutsDialog } from "./label-shortcuts-dialog";
 import { isShortcutSheetKey } from "./label-shortcuts";
 import { LabelCourtPanel, isPlacing } from "./label-court-panel";
@@ -419,6 +429,11 @@ import {
   strokeKeyChange,
   withServeHitter,
 } from "./stroke-keys";
+
+/** A point's well has unfolded by then (`film-shot-well-open`, 250ms). */
+const WELL_UNFOLD_MS = 270;
+/** What is kept clear under an error's question: about one point's row. */
+const ERROR_QUESTION_ROOM_PX = 48;
 
 /** How long the overview's jump waits for full screen to settle. */
 const OPEN_JUMP_DELAY_MS = 450;
@@ -666,6 +681,8 @@ export function LabelConsole({
   headerAction,
   upload = null,
   viewerKind = "admin",
+  firstRun = null,
+  onFirstRunSeen,
 }: {
   session: LabelSession;
   video: LabelVideo | null;
@@ -716,6 +733,12 @@ export function LabelConsole({
    * drops Reopen. Its Publish goes through `submitSession`.
    */
   viewerKind?: "admin" | "labeller";
+  /**
+   * The tour or What's new, still to be shown to this person. Opens with the
+   * full screen view of a match they can edit; `onFirstRunSeen` stores it.
+   */
+  firstRun?: { viewerId: string; show: LabelFirstRunKind } | null;
+  onFirstRunSeen?: (seen: LabelSeenId) => Promise<unknown>;
 }) {
   const labeller = viewerKind === "labeller";
   // A practice copy is graded, never published: its button submits.
@@ -991,6 +1014,26 @@ export function LabelConsole({
   const fullScreen = layoutMode === "black";
   // The shortcut sheet: ⌘ / or ?, or the rail header's keyboard button.
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // The first-login tour or What's new: opened once by the page's word, on the
+  // first full screen view, and again from the rail header's ⋯.
+  const [firstRunOpen, setFirstRunOpen] = useState<LabelFirstRunKind | null>(
+    null,
+  );
+  const dueFirstRun = editable ? firstRun : null;
+  useEffect(() => {
+    if (!fullScreen || !dueFirstRun) return;
+    const { show, viewerId } = dueFirstRun;
+    // The page may draw again before the stamp is read back.
+    if (seenThisSession(`label-${show}`, viewerId)) return;
+    const frame = requestAnimationFrame(() => setFirstRunOpen(show));
+    return () => cancelAnimationFrame(frame);
+  }, [fullScreen, dueFirstRun]);
+  const closeFirstRun = (kind: LabelFirstRunKind) => {
+    setFirstRunOpen(null);
+    if (firstRun) rememberSeen(`label-${kind}`, firstRun.viewerId);
+    // Closed either way; an unsaved stamp only means it is offered again.
+    void onFirstRunSeen?.(`label-${kind}`).catch(() => undefined);
+  };
   // The overview has no film, court or rail: nothing is labelled on it, and
   // the console's keys are not bound there.
   const overview = layoutMode === "overview";
@@ -2826,6 +2869,9 @@ export function LabelConsole({
    * (`greyJumpFirstItem`).
    */
   const jumpToPointId = useRef<string | null>(null);
+  /** The next commit asks forced or unforced: bring the question into view. */
+  const jumpToErrorQuestion = useRef(false);
+  const errorQuestionTimer = useRef<number | undefined>(undefined);
   function findGap(
     pointId: string | null,
     { arm = false, list = "score" }: { arm?: boolean; list?: FlagList } = {},
@@ -2906,6 +2952,43 @@ export function LabelConsole({
       });
     }
   });
+  // An error's question sits under its rally's last stroke, so a long rally
+  // puts it off the bottom of the rail. Once the well has unfolded (until then
+  // the list is too short to scroll there), the rail moves just enough to show
+  // the question, with its point's row too where both fit. A ref, as above.
+  useEffect(() => {
+    if (!jumpToErrorQuestion.current) return;
+    jumpToErrorQuestion.current = false;
+    window.clearTimeout(errorQuestionTimer.current);
+    errorQuestionTimer.current = window.setTimeout(() => {
+      const scroller = scrollerRef.current;
+      const question = scroller?.querySelector("[data-error-question]");
+      if (!scroller || !question) return;
+      const box = scroller.getBoundingClientRect();
+      const asked = question.getBoundingClientRect();
+      const row = scroller.querySelector("[data-row=point][data-open]");
+      const span = followKeepSpan(
+        { top: asked.top, bottom: asked.bottom + ERROR_QUESTION_ROOM_PX },
+        row?.getBoundingClientRect() ?? null,
+        box.height,
+      );
+      const top = span
+        ? followScrollTarget("keep", span, {
+            top: box.top,
+            bottom: box.bottom,
+            scrollTop: scroller.scrollTop,
+            maxScrollTop: scroller.scrollHeight - scroller.clientHeight,
+          })
+        : null;
+      if (top !== null) {
+        scroller.scrollTo({
+          top,
+          behavior: reducedMotionNow() ? "auto" : "smooth",
+        });
+      }
+    }, WELL_UNFOLD_MS);
+  });
+  useEffect(() => () => window.clearTimeout(errorQuestionTimer.current), []);
 
   function deletePoint(pointId: string) {
     const before = points.find((point) => point.id === pointId);
@@ -3848,8 +3931,10 @@ export function LabelConsole({
     ],
   );
   // Forced or unforced, asked once nothing is left to fix first
-  // (`errorMarkingReady`), or sooner when the labeller says "Mark now". A third
-  // list after the amber one: `]` and `[` carry on into it.
+  // (`errorMarkingReady`): until then the header's count waits, greyed out, and
+  // E marks one in passing. Only "Mark errors" on the publish question goes
+  // past the amber, since a final score that never matches keeps one open for
+  // good. A third list after the amber one: `]` and `[` carry on into it.
   const errorsToMark = useMemo(() => errorStops(points), [points]);
   const errorTotal = useMemo(
     () => points.filter(isMarkableError).length,
@@ -3861,16 +3946,13 @@ export function LabelConsole({
   const [askedErrorPointId, setAskedErrorPointId] = useState<string | null>(
     null,
   );
+  const [errorWalking, setErrorWalking] = useState(false);
   const errorsReady = errorMarkingReady(
     flagStops.score.length,
     sessionWarnings,
   );
   const errorsShown =
     operable && errorsToMark.length > 0 && (errorsReady || errorsOpened);
-  const errorPointIds = useMemo(
-    () => new Set(errorsShown ? errorsToMark.map((stop) => stop.pointId) : []),
-    [errorsShown, errorsToMark],
-  );
   // The console re-renders on every film tick; the next error moves only with
   // the point or the list.
   const nextError = useMemo(
@@ -3879,9 +3961,10 @@ export function LabelConsole({
     [errorsShown, errorsToMark, points, currentPointId],
   );
   // The question stands while its point is open, still unmarked, and its
-  // missed stroke is the selected one: selecting anything else leaves it.
+  // missed stroke is the selected one: selecting anything else leaves it. An
+  // edit that raises an amber flag puts it off until that one is fixed.
   const askedErrorShotId =
-    operable &&
+    errorsShown &&
     expanded &&
     expanded.id === askedErrorPointId &&
     expanded.errorKind == null &&
@@ -3889,6 +3972,9 @@ export function LabelConsole({
     errorKindShotId(expanded) === placement.shotId
       ? placement.shotId
       : null;
+  // The list dims only while the errors are stepped through. Leaving the
+  // question ends that, so coming back to its stroke by hand dims nothing.
+  if (errorWalking && askedErrorShotId === null) setErrorWalking(false);
 
   /**
    * Land on an error to ask about: the point open, its missed stroke selected,
@@ -3906,7 +3992,11 @@ export function LabelConsole({
     setErrorPromptClosed(true);
     setErrorsFinished(false);
     setAskedErrorPointId(pointId);
+    setErrorWalking(true);
     findGap(pointId);
+    // The question is what has to be in view, not the top of its point.
+    jumpToPointId.current = null;
+    jumpToErrorQuestion.current = true;
     setFoldedPointId(null);
     selectShot(shotId, undefined, { seek: false });
     const ghosts = drawsGhosts(liveMarks);
@@ -3970,11 +4060,12 @@ export function LabelConsole({
     return owner;
   }
 
-  /** "Start", "Mark 50 errors", "Mark now": the first error still to mark. */
+  /** "Start", "Mark 50 errors", "Mark errors": the first one still to mark. */
   function startMarkingErrors() {
     const first = errorsToMark[0];
     if (!first) return;
-    setErrorsOpened(true);
+    // Only the publish question gets here with something still to fix.
+    if (!errorsReady) setErrorsOpened(true);
     if (overview) {
       openToMarkError.current = true;
       openOnPointId.current = first.pointId;
@@ -4310,9 +4401,9 @@ export function LabelConsole({
     };
     // E writes only on the stroke already selected — never one it would pick
     // (`keyShot`) — and only in the open point, and only while that stroke is
-    // the one the tray's Forced | Unforced pair sits on (`errorKindKeyPatch`):
+    // the one the tray's error toggle sits on (`errorKindKeyPatch`):
     // forced when unmarked, then unforced, then forced. Anywhere else the key
-    // is not taken. The write is the pair's own point patch.
+    // is not taken. The write is the toggle's own point patch.
     errorKindKey.current = () => {
       if (!operable || confirm || placement.shotId === null) return false;
       // While the rail is asking, E says forced outright and moves on.
@@ -4510,7 +4601,7 @@ export function LabelConsole({
     };
     stepFilmRef.current = stepFilm;
     // Only while the walk is on: a labeller who has moved on keeps their place,
-    // and the point's chip and the save status say the mark did not land. After
+    // and the save status says the mark did not land. After
     // the last answer the walk is on while its stroke is still the one selected.
     returnToRefusedError.current = (pointId) => {
       const onLastAnswer =
@@ -5186,6 +5277,8 @@ export function LabelConsole({
       onRedo={editable && operations?.redo ? () => void redoNext() : undefined}
       canRedo={canRedo}
       onShowShortcuts={fullScreen ? () => setShortcutsOpen(true) : undefined}
+      onShowNews={fullScreen ? () => setFirstRunOpen("news") : undefined}
+      onShowTour={fullScreen ? () => setFirstRunOpen("tour") : undefined}
       acceptRowRef={acceptRow}
       missingShots={missingShotAdds.length}
       onAddMissingShots={
@@ -5258,7 +5351,7 @@ export function LabelConsole({
       onVideoEndsEarly={operable ? railHandlers.videoEndsEarly : undefined}
       onGoToPoint={railHandlers.goToFlag}
       errorCount={
-        errorsShown ? (
+        operable && errorsToMark.length > 0 ? (
           <LabelErrorCount
             count={errorsToMark.length}
             nextPointNumber={(nextError ?? errorsToMark[0]).pointNumber}
@@ -5266,6 +5359,13 @@ export function LabelConsole({
               if (nextError) goToError(nextError.pointId);
             }}
             keyed={flagStops.score.length === 0}
+            waiting={
+              errorsShown
+                ? null
+                : flagStops.score.length > 0
+                  ? ERRORS_WAIT_AMBER
+                  : ERRORS_WAIT_POINTS
+            }
           />
         ) : null
       }
@@ -5284,8 +5384,8 @@ export function LabelConsole({
           />
         ) : null
       }
-      errorPointIds={errorPointIds}
       errorAskedShotId={askedErrorShotId}
+      errorWalking={errorWalking && askedErrorShotId !== null}
     />
   );
 
@@ -5566,6 +5666,9 @@ export function LabelConsole({
           open={shortcutsOpen}
           onOpenChange={setShortcutsOpen}
         />
+      ) : null}
+      {fullScreen ? (
+        <LabelFirstRun kind={firstRunOpen} onClose={closeFirstRun} />
       ) : null}
       {/* A complete or submitted session is not operable, but its Reopen
           still asks — and a submitted one's Publish. */}

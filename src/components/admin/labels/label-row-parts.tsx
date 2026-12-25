@@ -184,9 +184,14 @@ export interface EditContext {
   onPatchPoint?: (pointId: string, patch: LabelPointPatch) => void;
   /**
    * The stroke the rail is asking forced or unforced about
-   * (`LabelErrorQuestion`): its answers sit under it, so its tray drops the pair.
+   * (`LabelErrorQuestion`): its answers stand in its tray's place.
    */
   errorAskedShotId?: string | null;
+  /**
+   * The errors are being stepped through, so all but the two strokes in
+   * question step back. Not when a labeller came back to one by hand.
+   */
+  errorWalking?: boolean;
   onPatchShot?: (shotId: string, patch: LabelShotPatch) => void;
   operations?: LabelRowOperations;
   /**

@@ -70,7 +70,6 @@ import {
   pointRowMarks,
   type MarkChipProps,
 } from "./label-black-mark";
-import { LabelErrorChip } from "./label-error-marking";
 import type { SideNames } from "./label-format";
 import { PointMenu } from "./label-point-menu";
 import { isCombinedTombstone } from "@/lib/services/labels/point-combine";
@@ -188,7 +187,6 @@ export const BlackPointRow = memo(function BlackPointRow({
   edit,
   rowEdit,
   marks = null,
-  errorToMark = false,
   onToggle,
   children,
 }: {
@@ -206,8 +204,6 @@ export const BlackPointRow = memo(function BlackPointRow({
   rowEdit?: EditContext;
   /** The session's marks. Null draws no chip at all. */
   marks?: LabelMarks | null;
-  /** The rail is asking for this point's error (`errorStops`): its blue chip. */
-  errorToMark?: boolean;
   onToggle?: (pointId: string) => void;
   children?: React.ReactNode;
 }) {
@@ -256,7 +252,6 @@ export const BlackPointRow = memo(function BlackPointRow({
       score={score}
       edit={rowEdit ?? edit}
       ghosts={drawsGhosts(marks)}
-      errorToMark={errorToMark}
       onToggle={onToggle}
       fresh={fresh}
       sentence={sentence}
@@ -279,7 +274,6 @@ interface PointRowBodyProps {
   score: string | null;
   edit: EditContext;
   ghosts: boolean;
-  errorToMark: boolean;
   onToggle?: (pointId: string) => void;
   fresh: boolean;
   sentence: string;
@@ -317,7 +311,6 @@ const PointRowBody = memo(function PointRowBody({
   score,
   edit,
   ghosts,
-  errorToMark,
   onToggle,
   fresh,
   sentence,
@@ -355,6 +348,7 @@ const PointRowBody = memo(function PointRowBody({
           "group/row @container relative cursor-pointer transition-colors duration-200",
           playing ? "bg-white/[0.08]" : "hover:bg-white/[0.06]",
         )}
+        data-open={open ? "" : undefined}
         data-uncounted={uncounted ? "" : undefined}
       >
         <span
@@ -410,7 +404,6 @@ const PointRowBody = memo(function PointRowBody({
           data-row-tail=""
           className={cn("inline-flex items-center gap-2", slide)}
         >
-          {errorToMark ? <LabelErrorChip /> : null}
           {flag ? <MarkChip {...flag} /> : null}
           {changed ? (
             <PencilMark

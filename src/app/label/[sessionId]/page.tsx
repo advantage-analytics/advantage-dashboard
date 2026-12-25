@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { markTourDone } from "@/app/dashboard/onboarding-actions";
+import { getLabelFirstRun } from "@/lib/data/label-first-run-server";
 import {
   getLabelUploadInfo,
   labellerUploadInfo,
@@ -104,7 +106,7 @@ export default async function LabelSessionPage({
   const actor = await requireLabelReader(sessionId);
   if (!actor) notFound();
 
-  const [result, upload] = await Promise.all([
+  const [result, upload, firstRun] = await Promise.all([
     getLabelSession(sessionId, {
       ...sessionDefaults,
       requireAdmin: async () => actor,
@@ -114,6 +116,7 @@ export default async function LabelSessionPage({
       ...uploadInfoDefaults,
       requireAdmin: async () => actor,
     }).catch(() => null),
+    getLabelFirstRun(),
   ]);
   if (!result.ok) {
     if (result.reason === "not-found") notFound();
@@ -138,6 +141,8 @@ export default async function LabelSessionPage({
         readPlayersSwitched={readLabelPlayersSwitchedAction}
         session={session}
         viewerKind="labeller"
+        firstRun={firstRun}
+        onFirstRunSeen={markTourDone}
         initialLayoutMode="black"
         upload={labellerUploadInfo(upload, session.kind)}
         video={video}

@@ -53,6 +53,7 @@ import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import {
   formatStartScore,
+  isZeroStart,
   startScoreError,
   zeroStartScore,
 } from "./label-start-score";
@@ -1286,11 +1287,6 @@ function Counter({
       </button>
     </span>
   );
-}
-
-/** The beginning of the match, saved or not: "It starts at 0–0" saves one. */
-function isZeroStart(start: LabelStartScore): boolean {
-  return [...start.sets, ...start.games, ...start.points].every((n) => n === 0);
 }
 
 function StartEditor({

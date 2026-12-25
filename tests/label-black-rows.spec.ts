@@ -588,7 +588,11 @@ type WellProps = {
   point: LabelPoint;
   edit: Record<string, unknown>;
   playingShotId?: string | null;
-  inline?: { afterShotId: string | null; node: React.ReactNode } | null;
+  inline?: {
+    afterShotId: string | null;
+    node: React.ReactNode;
+    note?: boolean;
+  } | null;
 };
 
 function well() {
@@ -1594,7 +1598,7 @@ test.describe("the black shots well", () => {
       expect(html).not.toContain("data-add-shot");
     }
   });
-  test("the Forced | Unforced pair: on a missed last stroke alone, after Reset and before Delete, the stored kind pressed", () => {
+  test("the error toggle: on a missed last stroke alone, after Reset and before Delete, saying the stored kind", () => {
     /** The frame's rally, its last stroke (edited, so it can reset) missed. */
     const errorRally = (fields: Partial<LabelPoint> = {}): LabelPoint => {
       const base = rally();
@@ -1641,68 +1645,42 @@ test.describe("the black shots well", () => {
 
     const html = render(errorRally(), { selectedShotId: "w-lit" });
     const row = shotRow(html, "w-lit");
-    expect(count(html, /data-error-kind-pair=""/g)).toBe(1);
-    // Reset shot, the pair, the spacer, then Delete shot.
-    const reset = row.indexOf('data-shot-action="reset"');
-    const pair = row.indexOf("data-error-kind-pair");
-    expect(reset).toBeGreaterThan(-1);
-    expect(pair).toBeGreaterThan(reset);
-    expect(row.indexOf("data-shot-tray-spacer")).toBeGreaterThan(pair);
-    expect(row.indexOf('data-shot-action="delete"')).toBeGreaterThan(
-      row.indexOf("data-shot-tray-spacer"),
-    );
-    expect(
-      text(
-        row.slice(
-          row.lastIndexOf("<", pair),
-          row.lastIndexOf("<", row.indexOf("data-shot-tray-spacer")),
-        ),
-      ),
-    ).toBe("Forced Unforced E");
+    expect(count(html, /data-error-kind=/g)).toBe(1);
+    // Reset shot, the toggle, the spacer, then Delete shot.
+    const toggle = row.indexOf("data-error-kind=");
+    expect(row.indexOf('data-shot-action="reset"')).toBeGreaterThan(-1);
+    expect(toggle).toBeGreaterThan(row.indexOf('data-shot-action="reset"'));
+    expect(row.indexOf("data-shot-tray-spacer")).toBeGreaterThan(toggle);
     expect(
       text(row.slice(row.lastIndexOf("<div", row.indexOf("data-shot-tray")))),
-    ).toBe(
-      "Split here X Add shot A Reset shot R Forced Unforced E Delete delete",
-    );
-    // Two real buttons, neither pressed while unmarked, both naming E.
-    for (const [kind, label] of [
-      ["forced", "Forced error"],
-      ["unforced", "Unforced error"],
-    ]) {
-      const button = tag(row, `data-error-kind="${kind}"`);
-      expect(button).toMatch(/^<button type="button"/);
-      expect(button).toContain(`aria-label="${label}"`);
-      expect(button).toContain('aria-pressed="false"');
-      expect(button).toContain('aria-keyshortcuts="E"');
-      expect(button).toContain("whitespace-nowrap");
-      expect(button).toContain("shrink-0");
-    }
+    ).toBe("Split here X Add shot A Reset shot R Error type E Delete delete");
+    const button = tag(row, 'data-error-kind=""');
+    expect(button).toMatch(/^<button type="button"/);
+    expect(button).toContain('aria-label="Shot 4: mark the error forced"');
+    expect(button).toContain('aria-keyshortcuts="E"');
     // The key hint: the same keycap Check match draws.
     expect(row).toMatch(/<kbd[^>]*bg-white\/\[0\.08\][^>]*>E<\/kbd>/);
 
-    // The stored kind is the pressed one.
-    for (const kind of ["forced", "unforced"] as const) {
+    // Marked, it says the stored kind.
+    for (const [kind, word] of [
+      ["forced", "Forced"],
+      ["unforced", "Unforced"],
+    ] as const) {
       const marked = shotRow(
         render(errorRally({ errorKind: kind }), { selectedShotId: "w-lit" }),
         "w-lit",
       );
-      const other = kind === "forced" ? "unforced" : "forced";
+      expect(text(marked)).toContain(`Reset shot R ${word} E Delete`);
       expect(tag(marked, `data-error-kind="${kind}"`)).toContain(
-        'aria-pressed="true"',
-      );
-      expect(tag(marked, `data-error-kind="${kind}"`)).toContain(
-        "bg-white/[0.16]",
-      );
-      expect(tag(marked, `data-error-kind="${other}"`)).toContain(
-        'aria-pressed="false"',
+        `aria-label="Shot 4: ${kind} error. Switch it"`,
       );
     }
 
-    // Any other stroke of the same point: the tray, no pair.
+    // Any other stroke of the same point: the tray, no toggle.
     const earlier = render(errorRally(), { selectedShotId: "w-return" });
     expect(earlier).toContain("data-shot-tray");
     expect(earlier).not.toContain("data-error-kind");
-    // The same stroke on a point it won (a winner): no pair, even with a
+    // The same stroke on a point it won (a winner): no toggle, even with a
     // kind still stored from before.
     const won = rally();
     for (const point of [won, { ...won, errorKind: "forced" as const }]) {
@@ -1710,7 +1688,7 @@ test.describe("the black shots well", () => {
       expect(html).toContain("data-shot-tray");
       expect(html).not.toContain("data-error-kind");
     }
-    // Read-only, or nothing to write the point with: no pair.
+    // Read-only, or nothing to write the point with: no toggle.
     expect(
       render(errorRally(), { selectedShotId: "w-lit" }, false),
     ).not.toContain("data-error-kind");
@@ -1722,51 +1700,117 @@ test.describe("the black shots well", () => {
     ).not.toContain("data-error-kind");
   });
 
-  test("Forced or Unforced writes the point's error_kind; the pressed one writes nothing", () => {
-    const patched: [string, unknown][] = [];
+  test("the error toggle moves the kind on: forced, unforced, forced", () => {
     const { BlackShotRow } = createLoader().load(WELL) as {
       BlackShotRow: (props: Record<string, unknown>) => React.ReactElement;
     };
+    for (const [stored, next] of [
+      [null, "forced"],
+      ["forced", "unforced"],
+      ["unforced", "forced"],
+    ] as const) {
+      const patched: [string, unknown][] = [];
+      const base = rally();
+      const point = {
+        ...base,
+        winner: "p1" as const,
+        ending: "error" as const,
+        endedBy: "p2" as const,
+        errorKind: stored,
+        shots: base.shots.map((s) =>
+          s.id === "w-lit" ? { ...s, result: "out" as const } : s,
+        ),
+      };
+      const row = BlackShotRow({
+        shot: point.shots.find((s) => s.id === "w-lit"),
+        number: 4,
+        point,
+        pointNumber: 7,
+        edit: wellEdit({
+          selectedShotId: "w-lit",
+          onPatchPoint: (id: string, patch: unknown) =>
+            patched.push([id, patch]),
+        }),
+      });
+      const buttons = elements(row).filter(
+        (element) =>
+          typeof element.type === "function" &&
+          "data-error-kind" in element.props,
+      );
+      expect(buttons).toHaveLength(1);
+      let stopped = 0;
+      (
+        buttons[0].props.onClick as (e: { stopPropagation: () => void }) => void
+      )({ stopPropagation: () => (stopped += 1) });
+      expect(patched).toEqual([["p-well", { error_kind: next }]]);
+      // The click never reaches the row under it.
+      expect(stopped).toBe(1);
+    }
+  });
+
+  test("while the rail asks forced or unforced: no tray, the question, and the shots before the last two step back", () => {
+    const base = rally();
+    const live = base.shots.filter((s) => s.status !== "deleted");
+    const first = live[0];
+    // Three earlier strokes ahead of the miss and the one before it.
     const point = {
-      ...rally(),
+      ...base,
       winner: "p1" as const,
       ending: "error" as const,
       endedBy: "p2" as const,
-      errorKind: "forced" as const,
-    };
-    point.shots = point.shots.map((s) =>
-      s.id === "w-lit" ? { ...s, result: "out" as const } : s,
-    );
-    const row = BlackShotRow({
-      shot: point.shots.find((s) => s.id === "w-lit"),
-      number: 4,
-      point,
-      pointNumber: 7,
-      edit: wellEdit({
-        selectedShotId: "w-lit",
-        onPatchPoint: (id: string, patch: unknown) => patched.push([id, patch]),
-      }),
-    });
-    const buttons = elements(row).filter(
-      (element) =>
-        typeof element.type === "function" &&
-        "data-error-kind" in element.props,
-    );
-    expect(buttons.map((b) => b.props["data-error-kind"])).toEqual([
-      "forced",
-      "unforced",
-    ]);
-    let stopped = 0;
-    const click = (kind: string) =>
-      (
-        buttons.find((b) => b.props["data-error-kind"] === kind)!.props
-          .onClick as (e: { stopPropagation: () => void }) => void
-      )({ stopPropagation: () => (stopped += 1) });
-    click("unforced");
-    click("forced");
-    expect(patched).toEqual([["p-well", { error_kind: "unforced" }]]);
-    // Neither click reaches the row under it.
-    expect(stopped).toBe(2);
+      shots: [
+        first,
+        ...["x-1", "x-2", "x-3"].map((id, i) => ({
+          ...first,
+          id,
+          shotIndex: i + 1,
+          stroke: "forehand" as const,
+          hitter: i % 2 === 0 ? ("p2" as const) : ("p1" as const),
+          videoTime: (first.videoTime ?? 0) + (i + 1) / 10,
+        })),
+        {
+          ...live.at(-1)!,
+          id: "x-miss",
+          shotIndex: 9,
+          result: "out" as const,
+        },
+      ],
+    } as LabelPoint;
+    const draw = (errorAskedShotId: string | null, errorWalking = true) =>
+      renderToStaticMarkup(
+        React.createElement(well().BlackShotsWell, {
+          point,
+          edit: wellEdit({
+            selectedShotId: "x-miss",
+            errorAskedShotId,
+            errorWalking: errorWalking && errorAskedShotId !== null,
+          }),
+          inline: errorAskedShotId
+            ? {
+                afterShotId: "x-miss",
+                node: React.createElement("i", { "data-asked": "" }),
+              }
+            : null,
+        }),
+      );
+    const asked = draw("x-miss");
+    expect(asked).toContain('data-asked=""');
+    expect(asked).not.toContain("data-shot-tray");
+    expect(asked).not.toContain("data-review-inline-wash");
+    expect(count(asked, /data-shot-id="/g)).toBe(5);
+    // Every shot but the miss and the one before it.
+    expect(count(asked, /data-earlier=""/g)).toBe(3);
+    for (const id of ["x-3", "x-miss"]) {
+      expect(tag(asked, `data-shot-id="${id}"`)).not.toContain("data-earlier");
+    }
+    // Come back to by hand: still asked, nothing dimmed.
+    const byHand = draw("x-miss", false);
+    expect(byHand).toContain('data-asked=""');
+    expect(byHand).not.toContain("data-earlier");
+    const plain = draw(null);
+    expect(plain).toContain("data-shot-tray");
+    expect(plain).not.toContain("data-earlier");
+    expect(count(plain, /data-shot-id="/g)).toBe(5);
   });
 
   test("a stroke the labeller added and then deleted leaves no row", () => {
@@ -2469,7 +2513,7 @@ test.describe("the inline review note in the well", () => {
         point: rally(),
         edit: wellEdit({ selectedShotId }),
         playingShotId: null,
-        inline: { afterShotId, node: note },
+        inline: { afterShotId, node: note, note: true },
       }),
     );
   };

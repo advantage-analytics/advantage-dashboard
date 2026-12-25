@@ -43,6 +43,8 @@ const HANGS = new Set(["]", "[", "/", ";"]);
  * A shortcut as keycaps, one per key: "⇧A" is Shift, then A. The one chip of
  * the label console and Check match, so a key looks the same in both. A
  * hairline all round draws the key; the fill alone blurred into the rail.
+ * Shift on its own is spelled out: with no letter after it, its arrow reads as
+ * the up key.
  */
 export function KeyCaps({
   keys,
@@ -58,7 +60,7 @@ export function KeyCaps({
       aria-hidden="true"
       className={cn("inline-flex shrink-0 gap-[2px]", className)}
     >
-      {[...keys].map((key, i) => (
+      {(keys === "⇧" ? ["Shift"] : [...keys]).map((key, i) => (
         <kbd
           key={i}
           className={cn(

@@ -23,7 +23,9 @@ type Eligibility = UseUploadMatchWizardReturn["eligibility"];
 /**
  * Whose match this is, for "Drop Marcus's video here" and "Marcus at the
  * start". Null when it is the uploader's own — the copy then says "your" and
- * "You". A first name, because the sentence is spoken, not filed.
+ * "You". A parent's junior is named: the court-end answer is about them, and
+ * "You" would ask where the parent stood. A first name, because the sentence
+ * is spoken, not filed.
  */
 export function subjectFirstNameOf({
   whoPlayed,
@@ -31,7 +33,8 @@ export function subjectFirstNameOf({
   playerName,
 }: {
   /** Only the subject is read, so a caller holding just that can pass it. */
-  whoPlayed: Pick<WhoPlayed, "subject">;
+  whoPlayed: Pick<WhoPlayed, "subject"> &
+    Partial<Pick<WhoPlayed, "uploaderName" | "uploaderIsPlayer">>;
   preset: EventPreset | null;
   playerName: string;
 }): string | null {
@@ -40,7 +43,9 @@ export function subjectFirstNameOf({
       ? whoPlayed.subject.name
       : preset
         ? playerName
-        : "";
+        : whoPlayed.uploaderIsPlayer === false
+          ? (whoPlayed.uploaderName ?? "")
+          : "";
   return name.trim().split(/\s+/)[0] || null;
 }
 

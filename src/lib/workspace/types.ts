@@ -412,6 +412,12 @@ export interface Viewer {
    * than "Good morning" alone. A null here drops the name, never substitutes.
    */
   firstName: string | null;
+  /**
+   * On a parent's account, the junior its personal matches are about
+   * (`juniorNameOf`): the upload wizard names them, never the parent, as the
+   * player. Null, or absent, when the matches are the account holder's own.
+   */
+  juniorName?: string | null;
   initials: string;
   /**
    * Public URL of the profile photo in `user-avatars`, or null for none — in

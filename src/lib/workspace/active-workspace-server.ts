@@ -1,3 +1,4 @@
+import { juniorNameOf } from "@/lib/data/person-name";
 import { toSquad } from "@/lib/data/squad";
 import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -387,6 +388,7 @@ function toViewer(
     last_name: string | null;
     plan: string | null;
     role: string | null;
+    junior_player_name: string | null;
     created_at: string | null;
     onboarded_at: string | null;
     recording_source: string | null;
@@ -413,6 +415,7 @@ function toViewer(
     name: fullName || localPart,
     // Trimmed and nulled rather than defaulted: see `Viewer.firstName`.
     firstName: firstName?.trim() || null,
+    juniorName: juniorNameOf(row),
     // The shared rule, which also handles single-word and "A & B" names the
     // inline version here did not.
     initials:
@@ -470,7 +473,7 @@ export const getWorkspaceContext = cache(
       supabase
         .from("users")
         .select(
-          "first_name, last_name, plan, role, created_at, onboarded_at, avatar_path, recording_source, individual_pilot, is_admin, video_hours_override, workspace_hint_done_at, activity_hint_done_at, sample_tour_done_at, first_report_tour_done_at, first_report_seen_at, first_match_feedback_done_at",
+          "first_name, last_name, plan, role, junior_player_name, created_at, onboarded_at, avatar_path, recording_source, individual_pilot, is_admin, video_hours_override, workspace_hint_done_at, activity_hint_done_at, sample_tour_done_at, first_report_tour_done_at, first_report_seen_at, first_match_feedback_done_at",
         )
         .eq("id", user.id)
         .single(),

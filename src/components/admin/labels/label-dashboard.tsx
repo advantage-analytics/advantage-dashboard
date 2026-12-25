@@ -493,7 +493,7 @@ function scoreStreamCheck(marks: WidgetProps["marks"]): CheckItem[] {
 /**
  * Every error marked forced or unforced. Open, never blocking: a publish with
  * errors unmarked reports plain Errors. Until the rest is settled it waits, and
- * says so, with a quiet way to start anyway; then it asks.
+ * says so; then it asks.
  */
 export function errorsCheck(
   points: readonly LabelPoint[],
@@ -525,10 +525,7 @@ export function errorsCheck(
     return {
       state: "open",
       title,
-      detail: `${left} to mark. It asks once the score is settled.`,
-      link: onMarkErrors
-        ? { label: "Mark now", onClick: onMarkErrors }
-        : undefined,
+      detail: `${left} to mark, once the amber flags are fixed.`,
     };
   }
   const marked = total.length - left;
