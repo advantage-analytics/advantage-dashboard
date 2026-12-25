@@ -353,3 +353,84 @@ test.describe("Edit match's format controls", () => {
     expect((await save(page)).format).toEqual(MATCH.format);
   });
 });
+
+test.describe("Edit match's schools", () => {
+  const TEAM = {
+    id: "team-1",
+    kind: "team",
+    role: "owner",
+    name: "Harbor College",
+    mark: "H",
+    iconUrl: null,
+    team: "mens",
+    myPlayerId: null,
+  };
+  const FILM = {
+    ...LOADED,
+    analysis: { status: "completed" },
+    match: {
+      ...MATCH,
+      source_provider: "splitstep",
+      program_id: TEAM.id,
+      player1_id: null,
+      scouting: true,
+      opponent_school: "Meridian State",
+      player1_program_id: null,
+      player1_school: null,
+      player1_program: null,
+    },
+  };
+  test.beforeEach(({ page }) =>
+    page.addInitScript((team) => {
+      (window as unknown as { workspaceActive: unknown }).workspaceActive =
+        team;
+    }, TEAM),
+  );
+
+  test("scouting film: two players, and player 1's school is sent alone", async ({
+    page,
+  }) => {
+    await open(page, FILM);
+    const players = page.getByRole("region", { name: "Players" });
+    await expect(players.getByText("Player 1")).toBeVisible();
+    await expect(players.getByText("Player 2")).toBeVisible();
+    await expect(players.getByText("Your player")).toHaveCount(0);
+    await expect(players.locator("[data-own-team]")).toHaveCount(0);
+    await players
+      .getByRole("button", { name: "Add their team, Player 1" })
+      .click();
+    await page.getByRole("combobox").fill("Fairfield");
+    await page.getByRole("option", { name: /as typed/ }).click();
+    await expect(players.getByText("Fairfield")).toBeVisible();
+    await save(page);
+    await expect.poll(() => patches.length).toBe(1);
+    expect(patches[0]).toMatchObject({
+      player1_program_id: null,
+      player1_school: "Fairfield",
+    });
+    expect(patches[0]).not.toHaveProperty("opponent_school");
+  });
+
+  test("scouting film left alone sends no school", async ({ page }) => {
+    await open(page, FILM);
+    await save(page);
+    await expect.poll(() => patches.length).toBe(1);
+    expect(patches[0]).not.toHaveProperty("player1_school");
+    expect(patches[0]).not.toHaveProperty("player1_program_id");
+  });
+
+  test("a team's own match reads its school back, with nothing to change", async ({
+    page,
+  }) => {
+    await open(page, {
+      ...FILM,
+      match: { ...FILM.match, scouting: false, player1_id: "p-1" },
+    });
+    const own = page.locator("[data-own-team]");
+    await expect(own).toHaveText(/Harbor College/);
+    await expect(own.getByRole("button")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Change their team, Meridian State" }),
+    ).toBeVisible();
+  });
+});

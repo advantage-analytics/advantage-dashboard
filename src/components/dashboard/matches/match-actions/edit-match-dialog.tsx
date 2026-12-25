@@ -9,7 +9,7 @@ import { verificationFor } from "@/lib/data/match-verification";
 import { DateField, type DateFieldHandle } from "@/components/ui/date-field";
 import { MenuSelect } from "@/components/ui/menu-select";
 import { advButton } from "@/lib/ui/adv-button";
-import { MATCH_TYPE_OPTIONS } from "@/lib/matches/match-type";
+import { isScoutingMatch, MATCH_TYPE_OPTIONS } from "@/lib/matches/match-type";
 import {
   SettingsField,
   SettingsUnderlineInput,
@@ -74,6 +74,7 @@ import {
 } from "./edit-match-score";
 import {
   EditMatchPlayers,
+  SIDE_NAMES,
   type OpponentTeamValue,
   type PlayerFields,
 } from "./edit-match-players";
@@ -102,6 +103,17 @@ import { SCHEDULE_ENABLED } from "@/lib/schedule/availability";
 import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 type FieldKey = "player1_name" | "player2_name" | "date" | "round";
+
+/** A directory program as the route embeds it. */
+interface ProgramRow {
+  id: string;
+  school_name: string;
+  school_abbrev: string | null;
+  crest_path: string | null;
+  conference: string | null;
+  division: string | null;
+  team: string | null;
+}
 
 interface RawMatch {
   id: string;
@@ -136,15 +148,11 @@ interface RawMatch {
   opponent_program_id: string | null;
   opponent_school: string | null;
   /** The program row behind `opponent_program_id`, where the viewer can read it. */
-  opponent_program: {
-    id: string;
-    school_name: string;
-    school_abbrev: string | null;
-    crest_path: string | null;
-    conference: string | null;
-    division: string | null;
-    team: string | null;
-  } | null;
+  opponent_program: ProgramRow | null;
+  /** Player 1's, the same way, on scouting film. */
+  player1_program_id?: string | null;
+  player1_school?: string | null;
+  player1_program?: ProgramRow | null;
 }
 
 /** The opponent's team as the field holds it, without its change handler. */
@@ -157,11 +165,13 @@ const NO_OPPONENT_TEAM: OpponentTeamState = {
 };
 
 /**
- * The match's stored team, as the field reads it. The crest bucket is public,
+ * A seat's stored team, as the field reads it. The crest bucket is public,
  * so its URL is a function of the key — the same rule `crestUrl()` follows.
  */
-function storedOpponentTeam(m: RawMatch): OpponentTeamState {
-  const row = m.opponent_program;
+function storedTeam(
+  row: ProgramRow | null | undefined,
+  school: string | null | undefined,
+): OpponentTeamState {
   if (row) {
     return {
       program: {
@@ -181,7 +191,7 @@ function storedOpponentTeam(m: RawMatch): OpponentTeamState {
       source: null,
     };
   }
-  return { ...NO_OPPONENT_TEAM, school: m.opponent_school?.trim() || null };
+  return { ...NO_OPPONENT_TEAM, school: school?.trim() || null };
 }
 
 interface EventContext {
@@ -370,6 +380,10 @@ export function EditMatchDialog({
   const [opponentTeam, setOpponentTeam] =
     useState<OpponentTeamState>(NO_OPPONENT_TEAM);
   const [opponentTeamTouched, setOpponentTeamTouched] = useState(false);
+  /** Player 1's, on scouting film, kept the same way. */
+  const [playerTeam, setPlayerTeam] =
+    useState<OpponentTeamState>(NO_OPPONENT_TEAM);
+  const [playerTeamTouched, setPlayerTeamTouched] = useState(false);
 
   /** A line chosen but not saved (Add to an event, states 5–7). */
   const [pendingLine, setPendingLine] = useState<AttachLine | null>(null);
@@ -462,8 +476,10 @@ export function EditMatchDialog({
         );
         setPlayer({ name: m.player1_name, ...p.next });
         setOpponent({ name: m.player2_name, ...o.next });
-        setOpponentTeam(storedOpponentTeam(m));
+        setOpponentTeam(storedTeam(m.opponent_program, m.opponent_school));
         setOpponentTeamTouched(false);
+        setPlayerTeam(storedTeam(m.player1_program, m.player1_school));
+        setPlayerTeamTouched(false);
         setPlayerPrefill(
           p.used ? { ...suggestions!.playerStyle!, ...p.next } : null,
         );
@@ -589,6 +605,9 @@ export function EditMatchDialog({
   /** The active workspace is this match's program — its name labels the roster. */
   const inMatchProgram =
     !!match?.program_id && workspace.active.id === match.program_id;
+  /** Their teams are asked only of a team's match, in that team's workspace. */
+  const asksTeams = inMatchProgram && workspace.active.kind === "team";
+  const scouting = !!match && isScoutingMatch(match);
   const playerChanged =
     !!match && roster !== null && playerId !== match.player1_id;
   /** The roster pick Save will write, judged by the line picker before it lands. */
@@ -805,6 +824,21 @@ export function EditMatchDialog({
         team.opponent_school !== (match.opponent_school?.trim() || null)
       ) {
         Object.assign(body, team);
+      }
+    }
+    if (playerTeamTouched) {
+      const team = opponentTeamColumns({
+        opponentTeamProgram: playerTeam.program,
+        opponentTeamSchool: playerTeam.school ?? undefined,
+      });
+      if (
+        team.opponent_program_id !== (match.player1_program_id ?? null) ||
+        team.opponent_school !== (match.player1_school?.trim() || null)
+      ) {
+        Object.assign(body, {
+          player1_program_id: team.opponent_program_id,
+          player1_school: team.opponent_school,
+        });
       }
     }
     if (formatEditable) {
@@ -1255,8 +1289,12 @@ export function EditMatchDialog({
             <EditMatchScore
               value={score}
               onChange={setScore}
-              playerName={player.name}
-              opponentName={opponent.name}
+              playerName={
+                player.name || (scouting ? SIDE_NAMES.scouting[0] : "")
+              }
+              opponentName={
+                opponent.name || (scouting ? SIDE_NAMES.scouting[1] : "")
+              }
               bestOf={format.bestOf}
               gamesTo={gamesTo}
               disabled={saving || verification !== null}
@@ -1305,15 +1343,38 @@ export function EditMatchDialog({
             playerNote={styleNote(player, playerPrefill)}
             opponentNote={styleNote(opponent, opponentPrefill)}
             opponentTeam={
-              match.program_id &&
-              workspace.active.kind === "team" &&
-              match.program_id === workspace.active.id
+              asksTeams
                 ? {
                     ...opponentTeam,
                     onChange: (next) => {
                       setOpponentTeam(next);
                       setOpponentTeamTouched(true);
                     },
+                  }
+                : null
+            }
+            scouting={scouting}
+            playerTeam={
+              asksTeams && scouting
+                ? {
+                    ...playerTeam,
+                    onChange: (next) => {
+                      setPlayerTeam(next);
+                      setPlayerTeamTouched(true);
+                    },
+                  }
+                : null
+            }
+            ownTeam={
+              asksTeams && !scouting
+                ? {
+                    id: workspace.active.id,
+                    schoolName: workspace.active.name,
+                    shortCode: workspace.active.mark,
+                    crestUrl: workspace.active.iconUrl ?? null,
+                    conference: null,
+                    division: null,
+                    team: workspace.active.team,
                   }
                 : null
             }

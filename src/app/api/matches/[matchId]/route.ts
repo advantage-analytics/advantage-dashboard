@@ -50,11 +50,11 @@ const BETA_FORCE_PRIVATE = true;
  * PATCH rules live in `normalizeMatchPatch` (`src/lib/matches/patch-match.ts`).
  */
 
-// `matches` points at `programs` twice (`program_id`, `opponent_program_id`),
-// so the embed names its foreign key — without the hint PostgREST refuses the
-// read as ambiguous.
+// `matches` points at `programs` three times (`program_id`,
+// `opponent_program_id`, `player1_program_id`), so each embed names its
+// foreign key — without the hint PostgREST refuses the read as ambiguous.
 const MATCH_COLUMNS =
-  "id, tournament_name, round, date, match_type, court_type, player1_id, player1_name, player2_name, score, private, format, duration, player_hand, player_backhand, opponent_hand, opponent_backhand, program_id, event_entry_id, source_provider, opponent_program_id, opponent_school, verified, verified_at, scouting, scouted_player1_id, scouted_player2_id, player1_program_id, player1_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)";
+  "id, tournament_name, round, date, match_type, court_type, player1_id, player1_name, player2_name, score, private, format, duration, player_hand, player_backhand, opponent_hand, opponent_backhand, program_id, event_entry_id, source_provider, opponent_program_id, opponent_school, verified, verified_at, scouting, scouted_player1_id, scouted_player2_id, player1_program_id, player1_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team), player1_program:programs!matches_player1_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)";
 
 interface MatchRow {
   id: string;
@@ -64,6 +64,7 @@ interface MatchRow {
   event_entry_id: string | null;
   source_provider: string | null;
   opponent_program_id?: string | null;
+  player1_program_id?: string | null;
   /** Film of two outside players: no roster seat, no line (`isScoutingMatch`). */
   scouting?: boolean | null;
   [key: string]: unknown;
@@ -595,6 +596,8 @@ export async function PATCH(
     player2Name: (stored.player2_name as string | null) ?? null,
     opponentProgramId: (stored.opponent_program_id as string | null) ?? null,
     opponentSchool: (stored.opponent_school as string | null) ?? null,
+    player1ProgramId: stored.player1_program_id ?? null,
+    player1School: (stored.player1_school as string | null) ?? null,
   });
   if (!result.ok) return badRequest(result.error, result.field, result.code);
 
@@ -667,22 +670,22 @@ export async function PATCH(
     }
   }
 
-  // Their team, when it is a program: the id must be one this caller can see
-  // in the directory. Asked here so a made-up id is a sentence and a code,
-  // not the foreign key's raw refusal as a 500. An id the row already holds
-  // was checked when it was written.
-  if (
-    typeof update.opponent_program_id === "string" &&
-    update.opponent_program_id !== stored.opponent_program_id
-  ) {
+  // Each player's team, when it is a program: the id must be one this caller
+  // can see in the directory. Asked here so a made-up id is a sentence and a
+  // code, not the foreign key's raw refusal as a 500. An id the row already
+  // holds was checked when it was written.
+  for (const key of ["player1_program_id", "opponent_program_id"] as const) {
+    if (typeof update[key] !== "string" || update[key] === stored[key]) {
+      continue;
+    }
     const { data: program, error: programError } = await supabase
       .from("programs")
       .select("id")
-      .eq("id", update.opponent_program_id)
+      .eq("id", update[key])
       .maybeSingle();
     if (programError) {
       return serverError(
-        "PATCH /api/matches/[matchId]: failed to load opponent program",
+        `PATCH /api/matches/[matchId]: failed to load ${key}`,
         programError,
         "Could not check their team",
       );
@@ -690,8 +693,10 @@ export async function PATCH(
     if (!program) {
       return badRequest(
         "That team isn't in the directory. Choose another, or keep the school as typed.",
-        "opponent_program_id",
-        "opponent_program_not_found",
+        key,
+        key === "player1_program_id"
+          ? "player1_program_not_found"
+          : "opponent_program_not_found",
         422,
       );
     }

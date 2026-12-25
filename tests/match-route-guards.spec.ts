@@ -635,6 +635,32 @@ test("renaming a scouting seat clears that seat's scouted id, and only that seat
   expect(played.updates[0]).toEqual({ player2_name: "B", private: true });
 });
 
+test("player 1's school: the directory is asked, then the player is recorded there", async () => {
+  const missing = harness({ match: scoutingRow });
+  const refused = await missing.PATCH({ player1_program_id: OPPONENT_PROGRAM });
+  expect(refused.status).toBe(422);
+  expect(refused.body).toMatchObject({
+    code: "player1_program_not_found",
+    field: "player1_program_id",
+  });
+  expect(missing.calls).not.toContain("update:matches");
+
+  const saved = harness({
+    match: scoutingRow,
+    program: { data: { id: OPPONENT_PROGRAM }, error: null },
+    roster: { data: "new-scouted-id" as never, error: null },
+  });
+  expect(
+    (await saved.PATCH({ player1_program_id: OPPONENT_PROGRAM })).status,
+  ).toBe(200);
+  expect(saved.calls).toContain("rpc:record_scouted_player");
+  expect(saved.updates[0]).toMatchObject({
+    player1_program_id: OPPONENT_PROGRAM,
+    player1_school: null,
+    scouted_player1_id: "new-scouted-id",
+  });
+});
+
 test("a renamed scouting seat is recorded under the new name, and a failure leaves it name-only", async () => {
   // The harness answers every database call with one result.
   const saved = harness({
