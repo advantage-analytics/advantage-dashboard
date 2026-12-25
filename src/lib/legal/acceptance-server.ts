@@ -46,9 +46,9 @@ export async function readMissingLegalDocuments(
 
 /**
  * Record a current-version acceptance of each of `documents` for the
- * signed-in account. The insert policy refuses any other version, so the
- * literal written here and `current_legal_version()` must agree — which is
- * the point of keeping them in step.
+ * signed-in account. The insert policy takes the current version and the one
+ * before it (`legal_version_accepted()`), so the migration goes live first and
+ * the literal written here must be one of the two.
  */
 export async function insertLegalAcceptances(
   supabase: SupabaseClient,

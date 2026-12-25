@@ -10,11 +10,13 @@ import { GUARDIAN_TERMS_URL, PRIVACY_URL, TERMS_URL } from "@/lib/constants";
  *
  *   * `LEGAL_VERSIONS` below
  *   * `public.current_legal_version()` in
- *     `supabase/migrations/20261026061004_legal_acceptances.sql`
+ *     `supabase/migrations/20261225072435_legal_versions_privacy_1_6.sql`
  *
  * Bump both in the same change (the SQL side is a new migration replacing the
- * function body) whenever a page's version changes. A `legal_acceptances` row
- * at an older version counts as no acceptance, so every account sees the
+ * function body, and moving `legal_version_accepted()` along with it) whenever
+ * a page's version changes. Apply that migration BEFORE the deploy: it takes
+ * the previous version too, so the running app keeps working. A
+ * `legal_acceptances` row at an older version counts as no acceptance, so every account sees the
  * "Our terms have changed" screen once on its next dashboard visit.
  *
  * Pure — no `next/*` or Supabase imports — so the sign-up form, the terms
@@ -22,8 +24,8 @@ import { GUARDIAN_TERMS_URL, PRIVACY_URL, TERMS_URL } from "@/lib/constants";
  */
 export const LEGAL_VERSIONS = {
   terms: "2.1",
-  privacy: "1.5",
-  guardian: "1.2",
+  privacy: "1.6",
+  guardian: "1.3",
 } as const;
 
 export type LegalDocument = keyof typeof LEGAL_VERSIONS;
@@ -120,9 +122,10 @@ export function legalUpdateCopy({
   const rows: string[] = [
     "Matches filed to a team are visible to everyone on it: coaches, staff and teammates. Your personal matches are never visible to a team. You can share any match by public link.",
     "Players under 13 can't hold an account. Players 13 to 17 can hold their own only to join a high school, club or academy team through its invitation; otherwise a parent or legal guardian manages one for them.",
-    "Our video analysis provider uses match video it receives, including video of players under 18 and of high school and junior teams, to improve its analysis models. People on its team may check a match against its video. Neither of us uses facial recognition or tries to identify players.",
+    "Our video analysis provider uses match video it receives, including video of players under 18 and of high school and junior teams, to improve its analysis models. Its team, our staff and contractors who work for us under confidentiality may look at a match and its video to check it. Neither of us uses facial recognition or tries to identify players.",
     "Analysis hours are final sales, except where required by law. Hours a match used aren't returned if it is deleted.",
     "An AI app you connect can read your statistics and your teams', edit a match's details (never the score) and start upload drafts.",
+    "Ask and match summaries are written with another company's AI model. We send it your name and the statistics it needs.",
   ];
   if (guardian) {
     rows.push(
