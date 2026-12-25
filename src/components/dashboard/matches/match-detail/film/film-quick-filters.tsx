@@ -149,6 +149,7 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
           <button
             ref={triggerRef}
             type="button"
+            data-tour="point-filters"
             aria-expanded={open}
             className={cn(
               "inline-flex h-7 min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-element)] px-2 text-[12px] font-medium text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",

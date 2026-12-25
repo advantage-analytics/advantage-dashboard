@@ -424,6 +424,7 @@ function NoPointYet({
       </div>
       {onStart && (
         <button
+          data-go-to-first-point=""
           type="button"
           onClick={onStart}
           className={`${TEXT_ACTION_CLASS} mt-3 w-fit shrink-0`}

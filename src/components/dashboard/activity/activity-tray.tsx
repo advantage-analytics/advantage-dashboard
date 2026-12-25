@@ -1025,6 +1025,12 @@ export function ActivityTray({
           <button
             type="button"
             data-tour="activity-tray"
+            // What `FeatureTours` reads: no card opens over a running upload.
+            data-uploading={
+              inFlight.some((item) => item.analysis.status === "uploading")
+                ? ""
+                : undefined
+            }
             aria-label={`Activity, ${detail}`}
             className={cn(
               "group relative flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none touch:hit-area",

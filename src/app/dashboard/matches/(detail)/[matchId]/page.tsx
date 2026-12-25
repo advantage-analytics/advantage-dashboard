@@ -93,6 +93,8 @@ import {
   firstReportTourEligible,
   hasSeenAReport,
 } from "@/lib/onboarding/tours";
+import { isProgramStaff } from "@/lib/workspace/types";
+import { FeatureTours } from "@/components/dashboard/onboarding/feature-tours";
 import { TourRunner } from "@/components/dashboard/onboarding/tour-runner";
 import { checkAdmin } from "@/lib/services/programs/admin-guard";
 import { plansOnSale } from "@/lib/billing/plans";
@@ -666,6 +668,30 @@ export default async function MatchDetailPage({
                   ? []
                   : (["shots"] as const)),
               ]}
+            />
+          )}
+          {/* What's new's tours, and the playlist hint. Neither opens by
+              itself on someone's first report, which has a tour of its own;
+              a "Show me" still does. */}
+          {viewerId && (
+            <FeatureTours
+              viewerId={viewerId}
+              team={workspaceKind === "team"}
+              hintDue={
+                !firstReportTour &&
+                Boolean(video) &&
+                (workspaceKind === "personal" ||
+                  isProgramStaff({
+                    kind: workspaceKind,
+                    role: workspaceRole,
+                  })) &&
+                workspace?.viewer.playlistHintDoneAt === null
+              }
+              checkDue={
+                !firstReportTour &&
+                checkAsOwner &&
+                workspace?.viewer.checkMatchTourDoneAt === null
+              }
             />
           )}
         </MatchReportProvider>

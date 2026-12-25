@@ -198,8 +198,17 @@ export function MatchReportViewSwitcher({
         role="tablist"
         aria-orientation="vertical"
         aria-label="Match report views"
-        className="flex flex-col gap-0.5"
+        className="relative flex flex-col gap-0.5"
       >
+        {/* What the "What players see" tour points at: the two rows with an
+            eye, Statistics and Visualizations, 40px each and 2px apart. */}
+        {staff && (
+          <span
+            role="none"
+            data-tour="player-views"
+            className="peer pointer-events-none absolute inset-x-0 top-0 h-[82px]"
+          />
+        )}
         {REPORT_VIEWS.filter(
           (view) =>
             meta.views.includes(view.value) || locked.includes(view.value),
@@ -289,7 +298,8 @@ export function MatchReportViewSwitcher({
               key={view.value}
               role="none"
               data-player-view={field}
-              className="group/view relative flex"
+              // The eyes are in sight while the tour points at them.
+              className="group/view relative flex peer-data-[tour-active]:[&_[data-player-view-eye]]:opacity-100"
             >
               {tab}
               <PlayersEye
