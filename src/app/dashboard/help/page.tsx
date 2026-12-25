@@ -807,7 +807,9 @@ export default function HelpCenterPage() {
                   Having a person check it
                 </span>
                 <p className={proseClass}>
-                  {plansHaveBegun() && (
+                  A person at Advantage watches the video and checks every
+                  point.{" "}
+                  {plansHaveBegun() ? (
                     <>
                       Turn on Verify when you upload, or choose Get this match
                       verified from its ⋯ menu later. It costs{" "}
@@ -816,6 +818,11 @@ export default function HelpCenterPage() {
                       {usd(VERIFIED_HOUR_PRICE)} when nothing has, with a{" "}
                       {VERIFY_MIN_HOURS}-hour minimum. It&apos;s included on{" "}
                       {personalPlan("player-pro").name}.{" "}
+                    </>
+                  ) : (
+                    <>
+                      You can ask for it once plans begin in {plansBeginMonth()}
+                      .{" "}
                     </>
                   )}
                   We email whoever uploaded the match when the check is done;
