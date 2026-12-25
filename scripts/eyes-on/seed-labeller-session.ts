@@ -33,7 +33,10 @@
  * not an Eyes-on seed; an existing row at a seed id belongs to someone else;
  * the labeller account is the verifier (`EYES_ON_EMAIL` — the failure-class
  * seed's cleanup works the verifier's marked matches and would collide) or an
- * admin (the console would render the admin view, not the labeller's).
+ * admin (the console would render the admin view, not the labeller's); the
+ * account has labelling work on any real match (seeding only, never cleanup):
+ * the seed counts as the one match a labeller may hold, so on 2026-12-23 it
+ * stopped a real labeller claiming their next.
  *
  * Cleanup deletes only sessions assigned to the labeller on Eyes-on seed
  * matches (points, shots and history cascade), then the matches this script
@@ -59,14 +62,17 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 
 import { loadEnvLocal } from "../lib/env";
+import {
+  realLabellingWork,
+  SEED_PREFIX,
+  type HeldSession,
+} from "./labeller-work";
 
 /** The checkout this script lives in — `.env.local` belongs to it. */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** Bump to mint a fresh generation of ids. */
 const SEED_NS = "advantage-eyes-on-labeller-session-v1";
-/** Every Eyes-on seed match's marker prefix (seed-failure-classes.ts too). */
-const SEED_PREFIX = "Eyes-on seed · ";
 /** This script's own match marker — what cleanup selects on. */
 const MARKER = `${SEED_PREFIX}labeller`;
 const OPPONENT = "Eyes-on seed opponent";
@@ -481,6 +487,20 @@ async function runSeed(ctx: Context) {
   const { supabase, userId, sessionId, write } = ctx;
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
+
+  // ---- Never a login somebody labels with. ---------------------------------
+  const { data: held, error: heldError } = await supabase
+    .from("label_sessions")
+    .select("id, matches(tournament_name)")
+    .or(`assigned_to.eq.${userId},labeller.eq.${userId}`)
+    .returns<HeldSession[]>();
+  if (heldError) throw new Error(`label_sessions: ${heldError.message}`);
+  const real = realLabellingWork(held ?? []);
+  if (real.length > 0) {
+    throw new Refusal(
+      `this account has ${real.length} label session(s) on real matches, so somebody labels with it. Sign up a separate test account and set EYES_ON_LABELLER_* to it. Nothing was touched.`,
+    );
+  }
 
   // ---- The match: a configured Eyes-on seed, or this script's own. --------
   let matchId: string;
