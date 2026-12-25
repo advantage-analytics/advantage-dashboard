@@ -26,6 +26,7 @@ import {
 } from "./style-save-offer";
 import { saveRosterPlayerStyle } from "@/components/dashboard/team/roster-actions";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { normalizedPersonName } from "@/lib/data/person-name";
 import { capitalize } from "@/lib/utils";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -908,6 +909,11 @@ export interface UseUploadMatchWizardReturn {
      * personal workspace, and for the picker's aria text. Not an option.
      */
     uploaderName: string | null;
+    /**
+     * False on a parent's personal account: `uploaderName` is then the junior
+     * they manage, and nothing beside it says "You".
+     */
+    uploaderIsPlayer: boolean;
     /** The current answer. Null until chosen, which gates Continue. */
     subject: MatchSubject | null;
     /**
@@ -1042,6 +1048,19 @@ export function useUploadMatchWizard({
   // server-side once per request by the dashboard layout, so reading it here
   // costs nothing and cannot disagree with the sidebar's switcher.
   const { active: activeWorkspace, viewer } = useWorkspace();
+  // A parent's personal matches are their junior's. In a team they are
+  // themselves, and a preset names its own athlete.
+  const juniorName =
+    !preset && activeWorkspace.kind === "personal"
+      ? (viewer.juniorName ?? null)
+      : null;
+  // A form saved before the junior was read holds the parent's name.
+  const restoredJunior = (stored: { playerName?: string } | null) =>
+    juniorName !== null &&
+    normalizedPersonName(stored?.playerName) ===
+      normalizedPersonName(viewer.name)
+      ? { playerName: juniorName }
+      : {};
   // No-ad and play-on lets come pre-selected in a college team workspace. Not
   // in the admin console, which has its own scoring control and presets.
   const formatDefaults = isAdminMode
@@ -1322,7 +1341,7 @@ export function useUploadMatchWizard({
   const { id: identityAthleteId, name: identityAthleteName } =
     identityAthleteFor({
       workspace: activeWorkspace,
-      viewer,
+      viewer: juniorName ? { id: viewer.id, name: juniorName } : viewer,
       preset,
       subject: matchSubject,
     });
@@ -2318,6 +2337,7 @@ export function useUploadMatchWizard({
         // A row saved before the video check stopped being stored still
         // carries it — see `VIDEO_CHECK_FIELDS`.
         ...withoutVideoCheck(draft.formData),
+        ...restoredJunior(draft.formData),
         ...(startOver ? startOverDefaults() : {}),
         // A seeded For answer names the player, never the draft's saved text:
         // the roster may have renamed them, or a `?player=` link may name
@@ -2442,6 +2462,7 @@ export function useUploadMatchWizard({
         ...getDefaultFormData(formatDefaults),
         ...storedFormData,
         ...videoCheckOf(prev),
+        ...restoredJunior(storedFormData),
         ...(dropStoredPlayers ? scoutingLapsedDefaults() : {}),
         ...(seededPlayerName ? { playerName: seededPlayerName } : {}),
       }));
@@ -2529,10 +2550,9 @@ export function useUploadMatchWizard({
             .eq("id", user.id)
             .single();
           profile = own;
-          fullName = [own?.first_name, own?.last_name]
-            .filter(Boolean)
-            .join(" ")
-            .trim();
+          fullName =
+            juniorName ??
+            [own?.first_name, own?.last_name].filter(Boolean).join(" ").trim();
         }
         if (cancelled) return;
         // Kept regardless of whether the prefill below applies — the
@@ -2589,6 +2609,7 @@ export function useUploadMatchWizard({
     preset,
     draft,
     askWhoPlayed,
+    juniorName,
     seededPlayerName,
     resetFileGeneration,
     initialProvider,
@@ -5434,7 +5455,8 @@ export function useUploadMatchWizard({
       roster: teamRoster,
       loadFailed: rosterLoadFailed,
       reload: reloadRoster,
-      uploaderName,
+      uploaderName: juniorName ?? uploaderName,
+      uploaderIsPlayer: juniorName === null,
       subject: matchSubject,
       scoutingOffered,
       choose: chooseListedSubject,

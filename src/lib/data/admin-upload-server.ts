@@ -546,6 +546,9 @@ export const getAdminPersonalUploadContext = cache(
               email,
               name,
               firstName: row.first_name?.trim() || null,
+              // Not the administrator's, spread in above. The owner's own is not
+              // read here: an admin upload still names the account holder.
+              juniorName: null,
               initials,
               avatarUrl,
             },
