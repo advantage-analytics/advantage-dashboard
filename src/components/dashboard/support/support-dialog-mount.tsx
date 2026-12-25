@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import posthog from "posthog-js";
 import {
   loadSupportDialog,
@@ -12,9 +12,21 @@ import {
   SupportThreadDialog,
   type SupportDialogState,
 } from "@/components/dashboard/support/support-thread-dialog";
+import {
+  rememberShape,
+  useRecalledShape,
+} from "@/components/dashboard/loading/shape-memory";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { hasUnreadStaff, type SupportTopic } from "@/lib/data/support-view";
 import { isPostHogConfigured } from "@/lib/posthog-client";
+
+/** Whether there was a conversation last time, for the body drawn on open. */
+const THREAD_SHAPE = "support-thread";
+const isBoolean = (value: unknown): value is boolean =>
+  typeof value === "boolean";
+
+/** The match on screen, for "This match"; the action checks it is theirs. */
+const MATCH_PAGE = /^\/dashboard\/matches\/([0-9a-f-]{36})(?:\/|$)/i;
 
 /** The search param that IS the dialog's open state. */
 export const MESSAGES_PARAM = "messages";
@@ -68,6 +80,8 @@ export function SupportDialogMount() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { active } = useWorkspace();
+  const matchId = usePathname().match(MATCH_PAGE)?.[1] ?? null;
+  const hadThread = useRecalledShape(THREAD_SHAPE, active.id, isBoolean);
   const urlOpen = searchParams.get(MESSAGES_PARAM) === "open";
 
   const [dismissed, setDismissed] = useState(false);
@@ -95,7 +109,7 @@ export function SupportDialogMount() {
     let cancelled = false;
     // A thrown action (a dropped connection) must settle the skeleton too,
     // not leave it pulsing as a false "still loading".
-    void loadSupportDialog()
+    void loadSupportDialog(matchId)
       .catch(() => ({
         ok: false as const,
         error: "Could not load your messages. Try again.",
@@ -111,6 +125,7 @@ export function SupportDialogMount() {
           visit,
           state: { status: "ready", thread, messages, matches },
         });
+        rememberShape(THREAD_SHAPE, active.id, thread !== null);
         if (thread) {
           const wasUnread = hasUnreadStaff(thread);
           void markPlayerThreadRead().then((marked) => {
@@ -121,10 +136,12 @@ export function SupportDialogMount() {
     return () => {
       cancelled = true;
     };
-  }, [open, visit, router]);
+  }, [open, visit, router, matchId, active.id]);
 
   const state: SupportDialogState =
-    load && load.visit === visit ? load.state : { status: "loading" };
+    load && load.visit === visit
+      ? load.state
+      : { status: "loading", hasThread: hadThread ?? false };
 
   function onOpenChange(next: boolean) {
     if (next) return;
@@ -152,9 +169,10 @@ export function SupportDialogMount() {
     }
     // Re-read so the first message turns the composer into the thread, and a
     // reply lands under the one before it.
-    const reloaded = await loadSupportDialog();
+    const reloaded = await loadSupportDialog(matchId);
     if (reloaded.ok) {
       const { thread, messages, matches } = reloaded.data;
+      rememberShape(THREAD_SHAPE, active.id, thread !== null);
       setLoad({
         visit,
         state: { status: "ready", thread, messages, matches },
