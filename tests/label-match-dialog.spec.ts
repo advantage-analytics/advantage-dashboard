@@ -62,9 +62,7 @@ const hoverCard = async (page: Page, job: string, sessionId: string) => {
 
 const dialog = (page: Page) => page.locator("[data-match-dialog]");
 
-test("a card opens what is left, each line a link to its first point", async ({
-  page,
-}) => {
+test("a card opens what is left, its lines only read", async ({ page }) => {
   const errors: string[] = [];
   await openHarness(page, harness.origin, errors);
   await openCard(page, "board-4");
@@ -72,10 +70,7 @@ test("a card opens what is left, each line a link to its first point", async ({
   await expect(dialog(page)).toContainText("Maya Okafor vs Sofia Lindqvist");
   const rows = page.locator("[data-match-left-row]");
   await expect(rows.first()).toContainText("Set 2 doesn’t add up");
-  await expect(rows.first()).toHaveAttribute(
-    "href",
-    /^\/admin\/labels\/board-s4\?point=p-\d+$/,
-  );
+  await expect(page.locator("[data-match-left] a")).toHaveCount(0);
   await expect(page.locator("[data-match-open]")).toHaveAttribute(
     "href",
     "/admin/labels/board-s4?view=label",
@@ -329,9 +324,9 @@ test("a labeller's match names nobody and publishes as theirs", async ({
   await openHarness(page, harness.origin, [], "/?labeller");
   await press(page, "[data-open-card]");
   await expect(dialog(page)).toContainText("Your match");
-  await expect(page.locator("[data-match-left-row]").first()).toHaveAttribute(
+  await expect(page.locator("[data-match-open]")).toHaveAttribute(
     "href",
-    /^\/label\/mine\?point=/,
+    "/label/mine",
   );
   const report = dialog(page).getByRole("link", { name: "Player report" });
   await expect(report).toHaveCount(0);

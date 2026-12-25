@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronRight, X } from "lucide-react";
+import { X } from "lucide-react";
 import { LabelConfirmDialog } from "@/components/admin/labels/label-confirm-dialog";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { IntentLink } from "@/components/dashboard/shared/intent-link";
@@ -72,8 +72,8 @@ export interface MatchDialogProps {
   published?: { by: string; photoUrl: string | null; when: string } | null;
   /** Set on a match an admin sent back: how long ago, and the note. */
   sentBack?: { ago: string; note: string } | null;
-  /** The console, at a point when one is given. */
-  hrefFor: (pointId?: string) => string;
+  /** The console. */
+  href: string;
   /** The console button's words; "Open labelling" unless given. */
   openLabel?: string;
   /** The player's report. An admin's link. */
@@ -177,11 +177,9 @@ function Lead({
 function Rows({
   summary,
   published,
-  hrefFor,
 }: {
   summary: LabelMatchSummary;
   published: boolean;
-  hrefFor: (pointId?: string) => string;
 }) {
   const { live, rows } = summary;
   if (published || rows.length === 0) {
@@ -208,14 +206,7 @@ function Rows({
     <ul data-match-left="" className="-mx-3 flex flex-col">
       {rows.map((row) => (
         <li key={`${row.tone}-${row.what}`}>
-          <IntentLink
-            href={hrefFor(row.pointId)}
-            data-match-left-row={row.tone}
-            className={cn(
-              LINE,
-              "rounded-[var(--radius-button)] transition-colors duration-100 outline-none hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)]",
-            )}
-          >
+          <div data-match-left-row={row.tone} className={LINE}>
             <span
               role="img"
               aria-label={row.tone === "fix" ? "To fix" : "Worth a look"}
@@ -227,12 +218,7 @@ function Rows({
             <span className="min-w-0 flex-1 truncate text-right text-[var(--ink-600)] tabular-nums">
               {row.where}
             </span>
-            <ChevronRight
-              className="size-3.5 shrink-0 text-[var(--ink-400)]"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-          </IntentLink>
+          </div>
         </li>
       ))}
     </ul>
@@ -272,7 +258,7 @@ export function MatchDialog({
   who,
   published = null,
   sentBack = null,
-  hrefFor,
+  href,
   openLabel = published ? "View labelling" : "Open labelling",
   reportHref,
   operations,
@@ -363,7 +349,7 @@ export function MatchDialog({
   );
   const openButton = (
     <IntentLink
-      href={hrefFor()}
+      href={href}
       data-match-open=""
       className={advButton(ready ? "outline" : "primary", "sm")}
     >
@@ -471,11 +457,7 @@ export function MatchDialog({
                 published={published}
                 sentBack={sentBack}
               />
-              <Rows
-                summary={match.summary}
-                published={published !== null}
-                hrefFor={hrefFor}
-              />
+              <Rows summary={match.summary} published={published !== null} />
             </>
           )}
         </div>
@@ -491,7 +473,7 @@ export function MatchDialog({
         <div className="flex shrink-0 items-center justify-end gap-4 border-t border-[var(--border-card)] px-6 py-4">
           <div className="mr-auto flex items-center gap-5 text-[13px]">
             {published ? (
-              <IntentLink href={hrefFor()} className={LINK}>
+              <IntentLink href={href} className={LINK}>
                 {openLabel}
               </IntentLink>
             ) : null}
@@ -545,7 +527,7 @@ export function MatchDialog({
           pending={publishing}
           onCancel={() => setAsking(false)}
           onConfirm={() => void runPublish()}
-          onAlternative={() => router.push(hrefFor())}
+          onAlternative={() => router.push(href)}
         />
       </DialogContent>
     </Dialog>

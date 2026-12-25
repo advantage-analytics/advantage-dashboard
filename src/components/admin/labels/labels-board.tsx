@@ -278,9 +278,7 @@ function AdminMatchDialog({
           ? { ago: agoText(row.sentBack.at, now), note: row.sentBack.note }
           : null
       }
-      hrefFor={(pointId) =>
-        `/admin/labels/${sessionId}?${pointId ? `point=${pointId}` : "view=label"}`
-      }
+      href={`/admin/labels/${sessionId}?view=label`}
       reportHref={`/admin/matches/${encodeURIComponent(row.matchId)}`}
       operations={operations}
       start={sessionId ? undefined : { run: start, pending: isPending, error }}

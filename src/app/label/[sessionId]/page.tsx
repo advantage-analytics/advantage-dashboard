@@ -97,12 +97,10 @@ export const metadata = { title: "Label match" };
 
 export default async function LabelSessionPage({
   params,
-  searchParams,
 }: {
   params: Promise<{ sessionId: string }>;
-  searchParams: Promise<{ point?: string | string[] }>;
 }) {
-  const [{ sessionId }, { point }] = await Promise.all([params, searchParams]);
+  const { sessionId } = await params;
   const actor = await requireLabelReader(sessionId);
   if (!actor) notFound();
 
@@ -130,10 +128,7 @@ export default async function LabelSessionPage({
 
   const { video, marks } = result;
   const session = labellerSession(result.session);
-  // A line pressed in the board's dialog names its point; else the first stop.
-  const firstStop =
-    session.points.find((row) => row.id === point)?.id ??
-    firstAmberStop(session, marks);
+  const firstStop = firstAmberStop(session, marks);
 
   return (
     <AdminPage className="h-[calc(100dvh-var(--header-h))] overflow-hidden pb-6">

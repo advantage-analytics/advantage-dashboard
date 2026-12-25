@@ -39,8 +39,6 @@ export interface LeftRow {
   what: string;
   /** "Points 4, 9 and 2 more", "5–5, not 6–4". */
   where: string;
-  /** The first point it is on: where the console opens. */
-  pointId: string;
 }
 
 export interface LabelMatchSummary {
@@ -83,7 +81,6 @@ function flagRows(flags: readonly OpenFlag[], tone: LeftTone): LeftRow[] {
       tone,
       what: group.name,
       where: pointsText(row.points.map((point) => point.pointNumber)),
-      pointId: row.points[0].pointId,
     })),
   );
 }
@@ -163,7 +160,6 @@ export function labelMatchSummary(
               tone: "fix" as const,
               what: `Set ${mismatch.setNumber} doesn’t add up`,
               where: `${mismatch.labelled}, not ${mismatch.entered}`,
-              pointId: stop.pointId,
             },
           ]
         : []),
@@ -172,7 +168,6 @@ export function labelMatchSummary(
         tone: "fix" as const,
         what: label,
         where: pointsText([...new Set(stops.map((s) => s.pointNumber))]),
-        pointId: stops[0].pointId,
       })),
       ...flagRows(grey, "look"),
     ],

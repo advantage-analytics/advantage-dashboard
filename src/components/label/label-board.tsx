@@ -427,9 +427,7 @@ function MineDialog({
           ? { ago: agoText(row.sentBack.at, now), note: row.sentBack.note }
           : null
       }
-      hrefFor={(pointId) =>
-        `/label/${sessionId}${pointId ? `?point=${pointId}` : ""}`
-      }
+      href={`/label/${sessionId}`}
       operations={operations}
       onPublished={onPublished}
       onClose={onClose}

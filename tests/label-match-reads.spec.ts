@@ -160,9 +160,7 @@ test("the admin console's skeleton draws the points or the overview, by its link
     };
     return renderToStaticMarkup(React.createElement(Loading));
   };
-  for (const query of ["view=label", "point=p-4"]) {
-    expect(draw(query)).toContain("data-label-session-loading");
-    expect(draw(query)).not.toContain("Overview");
-  }
+  expect(draw("view=label")).toContain("data-label-session-loading");
+  expect(draw("view=label")).not.toContain("Overview");
   expect(draw("")).toContain("Overview");
 });
