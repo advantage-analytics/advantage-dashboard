@@ -69,6 +69,7 @@ import {
   type LabelSide,
   type LabelStroke,
 } from "./session";
+import { missCall, type ShotEnds } from "./shot-derived";
 import { strokeDismissals } from "./suggestions";
 
 export type CombineDirection = "above" | "below";
@@ -112,7 +113,8 @@ export type CombinableShot = Pick<LabelShot, "id"> &
       | "siteRemoval"
       | "siteRemovalRestoredAt"
     >
-  >;
+  > &
+  ShotEnds;
 
 /**
  * A stroke the combine relabels: a serve as first or second, or a let; a
@@ -122,7 +124,7 @@ export interface CombineRetype {
   shotId: string;
   patch: {
     stroke?: Extract<LabelStroke, "first_serve" | "second_serve" | "overhead">;
-    result?: "let" | "out";
+    result?: "let" | "out" | "net";
     result_called?: true;
     hitter?: LabelSide | null;
   };
@@ -499,9 +501,13 @@ export function planPointCombine(
   if (openingServe === "out" && opening && opening.result !== "in") {
     return { error: "That serve has already been called." };
   }
+  // A fault that came down before the net is in the net, not out.
   const called: CombineRetype["patch"] | null =
     openingServe && opening
-      ? { result: openingServe, result_called: true }
+      ? {
+          result: openingServe === "let" ? "let" : missCall(opening),
+          result_called: true,
+        }
       : null;
   const earlier = called
     ? {

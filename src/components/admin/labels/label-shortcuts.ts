@@ -83,7 +83,7 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
       {
         keys: ["E"],
         action: "Forced or unforced error",
-        note: "On a missed last shot. Again to switch back. While asked, forced and on to the next",
+        note: "On a missed last shot. Again to switch. While asked, forced and on to the next",
       },
       {
         keys: ["U"],

@@ -139,6 +139,7 @@ import {
   LabelStartScoreEditor,
   LabelStartScoreLine,
   formatStartScore,
+  isZeroStart,
   startScorePrompt,
   zeroStartScore,
 } from "./label-start-score";
@@ -177,6 +178,8 @@ export function LabelBlackRail({
   onUndo,
   onRedo,
   onShowShortcuts,
+  onShowNews,
+  onShowTour,
   onCollapse,
   acceptRowRef,
   missingShots = 0,
@@ -213,8 +216,8 @@ export function LabelBlackRail({
   onPatchPoint,
   errorCount = null,
   errorStrip = null,
-  errorPointIds,
   errorAskedShotId = null,
+  errorWalking = false,
   onPatchShot,
   operations,
   onRemoveShotsAfter,
@@ -262,6 +265,9 @@ export function LabelBlackRail({
    * button before Undo. Absent, there is no button.
    */
   onShowShortcuts?: () => void;
+  /** Open What's new and the tour again, from the same ⋯. */
+  onShowNews?: () => void;
+  onShowTour?: () => void;
   /**
    * Hide the rail (the film room's drawer, which it fills in clean mode).
    * Absent: no button — the console's rail does not hide.
@@ -329,10 +335,10 @@ export function LabelBlackRail({
   errorCount?: React.ReactNode;
   /** The strip under the header: the errors' prompt, or their end. */
   errorStrip?: React.ReactNode;
-  /** The points whose row wears the error chip; empty while nothing asks. */
-  errorPointIds?: ReadonlySet<string>;
   /** The stroke being asked about (`EditContext.errorAskedShotId`). */
   errorAskedShotId?: string | null;
+  /** The errors are being stepped through (`EditContext.errorWalking`). */
+  errorWalking?: boolean;
   /**
    * The console's inline review block for the open point
    * (`ReviewInlineBlock`), drawn in its well under the stroke it is about.
@@ -534,6 +540,7 @@ export function LabelBlackRail({
       onExitReview,
       onPatchPoint,
       errorAskedShotId,
+      errorWalking,
       onPatchShot,
       operations: editable ? operations : undefined,
       onRemoveShotsAfter: editable ? onRemoveShotsAfter : undefined,
@@ -560,6 +567,7 @@ export function LabelBlackRail({
       onExitReview,
       onPatchPoint,
       errorAskedShotId,
+      errorWalking,
       onPatchShot,
       operations,
       onRemoveShotsAfter,
@@ -613,6 +621,9 @@ export function LabelBlackRail({
       },
       get errorAskedShotId() {
         return latestEdit.current.errorAskedShotId;
+      },
+      get errorWalking() {
+        return latestEdit.current.errorWalking;
       },
       get openGhostIds() {
         return latestEdit.current.openGhostIds;
@@ -1049,14 +1060,16 @@ export function LabelBlackRail({
     [stepCheck, onGoToPoint],
   );
   // Where the video starts: the prompt above point 1 while set 1 does not
-  // add up and nothing is saved, the editor in its place once asked, and the
-  // saved line under the header (label-start-score.tsx).
+  // add up and nothing is saved, and under the header the saved line, which the
+  // editor opens in place of (label-start-score.tsx). A 0–0 start draws no
+  // line: ⋯ still opens it.
   const [startEditing, setStartEditing] = useState(false);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const canSetStart = editable && onSaveStartScore !== undefined;
   const firstGame = scores.games[0];
   const firstGameType = firstGame?.gameType ?? "game";
-  const firstServer: LabelSide = firstGame?.server ?? "p1";
+  const firstServer: LabelSide =
+    firstGame?.server ?? startScore?.server ?? "p1";
   const firstPointId =
     points.find((point) => point.status !== "deleted")?.id ?? null;
   const startPrompt =
@@ -1074,10 +1087,7 @@ export function LabelBlackRail({
         })
       : null;
   useShotRowMotion(scrollerRef);
-  const editStartScore = () => {
-    setStartEditing(true);
-    scrollerRef?.current?.scrollTo({ top: 0 });
-  };
+  const editStartScore = () => setStartEditing(true);
 
   // The ⋯'s two occasional actions, each absent when it has nothing to do.
   const bulkAdd = missingShots > 0 ? onAddMissingShots : undefined;
@@ -1218,9 +1228,13 @@ export function LabelBlackRail({
             >
               <RailSessionMenuRows
                 close={() => setSessionMenuOpen(false)}
-                startScore={startScore}
+                startScore={
+                  startScore && { ...startScore, server: firstServer }
+                }
                 gameType={firstGameType}
                 onShowShortcuts={onShowShortcuts}
+                onShowNews={onShowNews}
+                onShowTour={onShowTour}
                 missingShots={missingShots}
                 onAddMissingShots={bulkAdd}
                 onEditStartScore={canSetStart ? editStartScore : undefined}
@@ -1312,10 +1326,22 @@ export function LabelBlackRail({
 
         {errorStrip}
 
-        {startScore !== null ? (
+        {canSetStart && startEditing ? (
+          <LabelStartScoreEditor
+            initial={startScore}
+            server={firstServer}
+            names={names}
+            gameType={firstGameType}
+            onCancel={() => setStartEditing(false)}
+            onSave={(start) => {
+              setStartEditing(false);
+              onSaveStartScore?.(start);
+            }}
+          />
+        ) : startScore !== null && !isZeroStart(startScore) ? (
           <LabelStartScoreLine
             start={startScore}
-            names={names}
+            server={firstServer}
             gameType={firstGameType}
             onEdit={canSetStart ? editStartScore : undefined}
           />
@@ -1329,7 +1355,14 @@ export function LabelBlackRail({
             <div
               ref={scrollerRef}
               data-label-rail-scroller=""
-              className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-2"
+              // While the errors are stepped through, everything but the point
+              // asked about steps back; pointing at a row brings it up again.
+              data-asking={errorWalking ? "" : undefined}
+              className={cn(
+                "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-2",
+                errorWalking &&
+                  "[&>*:not([data-open],[data-shots-for])]:opacity-40 [&>*:not([data-open],[data-shots-for])]:focus-within:opacity-100 [&>*:not([data-open],[data-shots-for])]:hover:opacity-100",
+              )}
               onDragOver={
                 bandDrag
                   ? (event) => {
@@ -1356,21 +1389,7 @@ export function LabelBlackRail({
                   : undefined
               }
             >
-              {canSetStart && startEditing ? (
-                <LabelStartScoreEditor
-                  initial={startScore}
-                  defaultServer={firstServer}
-                  names={names}
-                  gameType={firstGameType}
-                  onCancel={() => setStartEditing(false)}
-                  onSave={(start) => {
-                    setStartEditing(false);
-                    onSaveStartScore?.(start);
-                  }}
-                />
-              ) : (
-                startPrompt
-              )}
+              {startPrompt}
               {points.map((point) => {
                 if (point.status === "deleted") {
                   if (isWithdrawnPointAdd(point)) return null;
@@ -1513,7 +1532,6 @@ export function LabelBlackRail({
                       edit={edit}
                       rowEdit={rowEdit}
                       marks={marks}
-                      errorToMark={errorPointIds?.has(point.id) ?? false}
                     >
                       {open ? (
                         <BlackShotsWell
@@ -1569,7 +1587,7 @@ export function LabelBlackRail({
 /**
  * The rail header's ⋯, hook-free so a spec can read it: what a match needs
  * once, out of the way of the count and Undo. "Video starts mid-match…" opens
- * the start-score editor above point 1, whether or not the prompt is showing.
+ * the start-score editor under the header, whether or not the prompt is showing.
  */
 export function RailSessionMenuRows({
   close,
@@ -1577,6 +1595,8 @@ export function RailSessionMenuRows({
   gameType = "game",
   missingShots = 0,
   onShowShortcuts,
+  onShowNews,
+  onShowTour,
   onAddMissingShots,
   onEditStartScore,
   onClearEnteredScore,
@@ -1586,6 +1606,9 @@ export function RailSessionMenuRows({
   gameType?: LabelGameType;
   missingShots?: number;
   onShowShortcuts?: () => void;
+  /** What's new and the tour, again (`LabelFirstRun`). */
+  onShowNews?: () => void;
+  onShowTour?: () => void;
   onAddMissingShots?: () => void;
   onEditStartScore?: () => void;
   onClearEnteredScore?: () => void;
@@ -1611,6 +1634,8 @@ export function RailSessionMenuRows({
   return (
     <>
       {row("Keyboard shortcuts", onShowShortcuts, undefined, "⌘/")}
+      {row("What’s new", onShowNews)}
+      {row("Take the tour", onShowTour)}
       {row(
         missingShots === 1
           ? "Add the missing shot"

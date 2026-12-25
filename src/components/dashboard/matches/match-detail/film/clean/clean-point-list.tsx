@@ -567,7 +567,7 @@ export function useCleanTools({
             <div className={RAIL_TONE_CLASS.dark}>
               <LabelStartScoreLine
                 start={startScore}
-                names={names}
+                server={first?.server ?? startScore.server}
                 gameType={firstType}
                 onEdit={canDrag ? () => setStartEditing(true) : undefined}
               />
@@ -577,7 +577,7 @@ export function useCleanTools({
             <div className={RAIL_TONE_CLASS.dark}>
               <LabelStartScoreEditor
                 initial={startScore}
-                defaultServer={first?.server ?? "p1"}
+                server={first?.server ?? startScore?.server ?? "p1"}
                 names={names}
                 gameType={firstType}
                 onCancel={() => setStartEditing(false)}
@@ -2197,8 +2197,9 @@ function checkAnswer(
       };
     case "last_ball":
       return {
-        detail:
-          check.by !== null
+        detail: check.short
+          ? "It came down before the net."
+          : check.by !== null
             ? `It landed ${check.by.toFixed(1)} m out of the court.`
             : `The ball tracking first called it ${check.call === "net" ? "in the net" : "out"}.`,
         actions: [

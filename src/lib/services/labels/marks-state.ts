@@ -65,8 +65,10 @@ import {
   hasUntouchedMissLanding,
   inServeLandingMiss,
   isServeByReceiver,
+  missCall,
   pastNet,
   type ResultReadableShot,
+  type ShotEnds,
 } from "./shot-derived";
 import {
   addedPointBetween,
@@ -375,11 +377,28 @@ export function hoverLine({ name, detail }: MarkHoverParts): string {
 
 /** What the roll-up reads off a label point. A `LabelPoint` satisfies it. */
 export type MarkListPoint = Pick<LabelPoint, "id"> & {
-  shots: readonly Pick<
+  shots: readonly (Pick<
     LabelShot,
     "id" | "status" | "siteRemoval" | "siteRemovalRestoredAt"
-  >[];
+  > &
+    Partial<Pick<LabelShot, "eventId">> &
+    ShotEnds)[];
 };
+
+/**
+ * "Was the last ball out?" put as net where that ball came down before the
+ * net (`missCall`): the vendor's out says it missed, and the bounce says how.
+ */
+function asLanded(mark: LabelMark, shots: MarkListPoint["shots"]): LabelMark {
+  if (mark.code !== "last_call_overruled") return mark;
+  const { vendorCall, eventId } = mark.params;
+  const ball = shots.find((shot) => shot.eventId === eventId);
+  if (vendorCall !== "out" || !ball || missCall(ball) === "out") return mark;
+  return {
+    ...mark,
+    params: { ...mark.params, vendorCall: "net", short: true },
+  };
+}
 
 /** What a point shows of the session's marks, by tier. */
 export interface PointRowMarkList {
@@ -412,10 +431,9 @@ export function pointRowMarkList(
     hints.push(mark);
   }
   return {
-    count: [
-      ...own,
-      ...live.flatMap((shot) => marks.shots[shot.id] ?? []),
-    ].filter((mark) => mark.tier === "count"),
+    count: [...own, ...live.flatMap((shot) => marks.shots[shot.id] ?? [])]
+      .filter((mark) => mark.tier === "count")
+      .map((mark) => asLanded(mark, live)),
     hints,
   };
 }
@@ -1303,7 +1321,8 @@ export function lastCallAnswer(
  * (game-boundary.ts `lockedGameNeeds`). Raised only when the point's last
  * ball — the last live stroke, lets aside, as `deriveEnding` reads it — has a
  * result, the strokes do not already give the point to `gameWinner`, and the
- * opposite call on that ball would: In to Out for a ball the other side hit
+ * opposite call on that ball would: In to Out, or to Net where it came down
+ * before the net (`missCall`), for a ball the other side hit
  * in, Out or Net to In for one `gameWinner` missed. A dragged boundary is the
  * labeller's word, so the winner the game needs is likelier right than the
  * call on the last ball — unless that call is the labeller's own, or the
@@ -1350,7 +1369,7 @@ export function lastBallAgainstGame(
   ) {
     return null;
   }
-  const call: "in" | "out" = isMissedResult(last.result) ? "in" : "out";
+  const call = isMissedResult(last.result) ? "in" : missCall(last);
   const flipped = deriveEnding(
     {
       winner: point.winner,

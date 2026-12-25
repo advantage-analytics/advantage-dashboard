@@ -1,5 +1,6 @@
 "use client";
 
+import type { LabelFirstRunKind } from "@/lib/labels/first-run";
 import { useState } from "react";
 import {
   LabelConsole,
@@ -399,7 +400,8 @@ function memory(start: LabelPoint[]) {
       write(rows.map((p) => next.get(p.id) ?? p));
       return { ok: true, points: [...next.values()] };
     },
-    updateSessionFields: no,
+    // Kept on the page alone, so the start score can be tried.
+    updateSessionFields: async (_id, patch) => ({ ok: true, fields: patch }),
   };
   // Every write waits its turn, as the server takes them.
   const queued = Object.fromEntries(
@@ -465,12 +467,15 @@ export function ConsoleTry({
   rows,
   score = null,
   marks: given,
+  show,
 }: {
   /** Another match than the made-up game, and the score it was entered with. */
   rows?: LabelPoint[];
   score?: LabelSession["finalScore"];
   /** Its flags, for a match that is not the made-up game. */
   marks?: LabelMarks;
+  /** The first-login tour or What's new, open on arrival. */
+  show?: LabelFirstRunKind;
 } = {}) {
   const [{ session, marks, saves }] = useState(() => {
     const game = missingShotGame();
@@ -519,12 +524,17 @@ export function ConsoleTry({
     };
     return { session, marks, saves: memory(points) };
   });
+  const [firstRun] = useState(() =>
+    // A new viewer each visit, so the once-a-session guard never holds it.
+    show ? { viewerId: `try-${Date.now()}`, show } : null,
+  );
   return (
     <LabelConsole
       session={session}
       marks={marks}
       video={{ url: FILM_URL, startTimeSeconds: 605 }}
       initialLayoutMode="black"
+      firstRun={firstRun}
       {...saves}
     />
   );

@@ -125,11 +125,6 @@ function startModule() {
     LabelStartScoreEditor: (props: Props) => React.ReactElement;
     startScorePrompt: (props: Props) => React.ReactElement;
     startScoreError: (start: LabelStartScore, type: string) => string | null;
-    startScoreLine: (
-      start: LabelStartScore,
-      names: Record<string, string>,
-      type?: string,
-    ) => string;
     formatStartScore: (start: LabelStartScore, type?: string) => string;
   };
 }
@@ -294,14 +289,6 @@ test.describe("the rail header's session menu", () => {
 
 // ── The editor ─────────────────────────────────────────────────────────────
 
-/** The markup from the element carrying `from` to the one carrying `to`. */
-function between(html: string, from: string, to: string): string {
-  return html.slice(
-    html.lastIndexOf("<", html.indexOf(from)),
-    html.lastIndexOf("<", html.indexOf(to)),
-  );
-}
-
 /** The editor's tree as one render returns it, and its markup. */
 function editor(props: Props): { save: () => void; html: string } {
   const { LabelStartScoreEditor } = startModule();
@@ -320,35 +307,29 @@ function editor(props: Props): { save: () => void; html: string } {
 
 const EDITOR = {
   initial: null,
-  defaultServer: "p2",
+  server: "p2",
   names: NAMES,
   gameType: "game",
   onCancel: () => {},
 };
 
 test.describe("the inline editor", () => {
-  test("sets, games, 0/15/30/40 points per player and the server", () => {
+  test("sets, games, 0/15/30/40 points per player; nobody is asked who serves", () => {
     const { html } = editor({ ...EDITOR, onSave: () => {} });
-    expect(text(html)).toContain("Score before the first point on video");
+    expect(tag(html, "data-start-score-editor")).toContain(
+      'aria-label="Score before the first point on video"',
+    );
     for (const side of ["p1", "p2"]) {
       expect(html).toContain(`data-start-sets-${side}="0"`);
       expect(html).toContain(`data-start-games-${side}="0"`);
     }
-    const points = between(
-      html,
-      "data-start-points-p1",
-      "data-start-points-p2",
+    const points = html.slice(
+      html.indexOf("data-start-points-p1"),
+      html.indexOf("Vargas</span>"),
     );
-    expect(text(points)).toBe("0 15 30 40");
-    const server = between(
-      html,
-      "data-start-server",
-      "data-start-score-summary",
-    );
-    expect(text(server)).toBe("Lee Vargas");
-    // Nothing saved: the first game's server is pressed.
-    expect(server).toMatch(/aria-pressed="true"[^>]*>Vargas</);
-    expect(text(html)).toContain("Starts at 0–0 · 0–0");
+    expect(text(points)).toContain("0 15 30 40");
+    expect(html).not.toMatch(/serv/i);
+    expect(text(html)).toContain("Video starts at 0–0 · 0–0");
     expect(html).toContain(">Cancel<");
     expect(tag(html, "data-start-score-save")).not.toContain(`disabled=""`);
   });
@@ -370,6 +351,8 @@ test.describe("the inline editor", () => {
       },
     });
     expect(won.html).toContain("data-start-score-error");
+    // The reason stands where the score did.
+    expect(won.html).not.toContain("data-start-score-text");
     expect(tag(won.html, "data-start-score-save")).toContain(`disabled=""`);
     won.save();
   });
@@ -378,12 +361,26 @@ test.describe("the inline editor", () => {
     const saved: unknown[] = [];
     const { save } = editor({
       ...EDITOR,
+      server: "p1",
       initial: START,
       onSave: (start: unknown) => saved.push(start),
     });
     save();
     expect(saved).toEqual([START]);
     expect(saved[0]).not.toBe(START);
+  });
+
+  test("the start is saved with the first game's server, whoever it held", () => {
+    const saved: LabelStartScore[] = [];
+    const { save, html } = editor({
+      ...EDITOR,
+      initial: START,
+      onSave: (start: LabelStartScore) => saved.push(start),
+    });
+    save();
+    expect(saved[0].server).toBe("p2");
+    // The call reads the server's points first.
+    expect(text(html)).toContain("Video starts at 2–0 · 0–15");
   });
 
   test("the console's save calls updateSessionFields with start_score", async () => {
@@ -466,14 +463,15 @@ test.describe("the inline editor", () => {
 // ── The saved line ─────────────────────────────────────────────────────────
 
 test.describe("the saved line", () => {
-  test("replaces the prompt: “Video starts at 2–0 · 15–0, Lee serving”, with Edit", () => {
+  test("replaces the prompt: “Video starts at 2–0 · 15–0”, with Edit", () => {
     const html = black(withStart());
     expect(html).not.toContain("data-start-score-prompt");
     const at = html.indexOf("data-start-score-line");
     expect(at).toBeGreaterThan(html.indexOf("data-label-rail-header"));
     expect(at).toBeLessThan(html.indexOf("data-label-rail-scroller"));
     const line = html.slice(at, html.indexOf("data-label-rail-scroller"));
-    expect(text(line)).toContain("Video starts at 2–0 · 15–0, Lee serving");
+    expect(text(line)).toContain("Video starts at 2–0 · 15–0");
+    expect(text(line)).not.toContain("serving");
     expect(tag(line, "data-start-score-edit")).toContain(
       'aria-label="Edit where the video starts"',
     );
@@ -483,17 +481,27 @@ test.describe("the saved line", () => {
     expect(readOnly).not.toContain("data-start-score-edit");
   });
 
+  test("a 0–0 start draws no line, and still answers the prompt", () => {
+    const html = black({
+      ...labelSessionFixture(),
+      startScore: { sets: [0, 0], games: [0, 0], points: [0, 0], server: "p1" },
+    });
+    expect(html).not.toContain("data-start-score-line");
+    expect(html).not.toContain("data-start-score-prompt");
+    expect(html).toContain("data-label-rail-session-menu");
+  });
+
   test("the line's words: sets lead once one is played, and the receiver can lead the call", () => {
-    const { startScoreLine, formatStartScore } = startModule();
-    expect(startScoreLine(START, NAMES)).toBe(
-      "Video starts at 2–0 · 15–0, Lee serving",
-    );
+    const { formatStartScore } = startModule();
+    expect(formatStartScore(START)).toBe("2–0 · 15–0");
     expect(
-      startScoreLine(
-        { sets: [1, 0], games: [3, 4], points: [2, 3], server: "p2" },
-        NAMES,
-      ),
-    ).toBe("Video starts at sets 1–0 · 3–4 · 40–30, Vargas serving");
+      formatStartScore({
+        sets: [1, 0],
+        games: [3, 4],
+        points: [2, 3],
+        server: "p2",
+      }),
+    ).toBe("sets 1–0 · 3–4 · 40–30");
     expect(
       formatStartScore(
         { sets: [0, 0], games: [6, 6], points: [3, 2], server: "p2" },

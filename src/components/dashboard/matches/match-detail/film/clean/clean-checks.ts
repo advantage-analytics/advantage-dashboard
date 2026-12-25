@@ -28,6 +28,7 @@ import {
   type LabelSide,
 } from "@/lib/services/labels/session";
 import { groundstrokeAtNet } from "@/lib/services/labels/marks-state";
+import { landedOnOwnSide, missCall } from "@/lib/services/labels/shot-derived";
 import { hintDismissKey, volleyKey } from "@/lib/services/labels/suggestions";
 import { lastPlayed, playedOffVideo } from "@/lib/services/labels/unseen";
 import { SINGLES_HALF_WIDTH_M } from "@/lib/services/splitstep/derivation/court";
@@ -53,6 +54,8 @@ export type EndingCheck =
       call: "out" | "net";
       /** How far out it landed (m), when it landed well out. */
       by: number | null;
+      /** It came down before the net: a net, whatever it was called. */
+      short: boolean;
     }
   | { kind: "missed_but_won"; shotId: string; missedBy: LabelSide }
   /** No ending, and the last ball does not settle one (`settledEnding`). */
@@ -127,7 +130,7 @@ export function endingCheck(
       return {
         kind: "double_fault",
         shotId: serve.id,
-        call: call === "net" ? "net" : "out",
+        call: call === "net" ? "net" : missCall(serve),
       };
     }
   }
@@ -152,11 +155,13 @@ export function endingCheck(
     const by = beyond(last);
     const wellOut = by !== null && by >= WELL_OUT_M;
     if (missed(call) || wellOut) {
+      const short = landedOnOwnSide(last);
       return {
         kind: "last_ball",
         shotId: last.id,
-        call: call === "net" ? "net" : "out",
+        call: call === "net" ? "net" : missCall(last),
         by: wellOut ? by : null,
+        short,
       };
     }
   }

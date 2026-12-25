@@ -207,14 +207,14 @@ export function letKeyPatch(
     : { result: "let", result_called: true };
 }
 
-/** What the Forced | Unforced pair and E read off a point. */
+/** What the tray's error toggle and E read off a point. */
 export type ErrorKindPoint = Pick<
   LabelPoint,
   "winner" | "shots" | "ending" | "endedBy" | "status" | "errorKind"
 >;
 
 /**
- * The stroke the Forced | Unforced pair sits on, and the one E answers on:
+ * The stroke the tray's error toggle sits on, and the one E answers on:
  * the last stroke the publish writes (a let aside), while the point will
  * publish as an error (`isMarkableError`, the Mark complete warning's reading).
  * Null on any other point. Never read off a stored `errorKind`: a kind stays
@@ -241,6 +241,15 @@ export function flagKeyShot<T extends { id: string }>(
   return shotId ? (live.find((shot) => shot.id === shotId) ?? null) : null;
 }
 
+/** An error's two kinds, in order, with their words. */
+export const ERROR_KIND_CHOICES: readonly {
+  kind: LabelErrorKind;
+  label: string;
+}[] = [
+  { kind: "forced", label: "Forced" },
+  { kind: "unforced", label: "Unforced" },
+];
+
 /** E's next kind: forced when unmarked, then unforced, then forced again. */
 export function nextErrorKind(current: LabelErrorKind | null): LabelErrorKind {
   return current === "forced" ? "unforced" : "forced";
@@ -258,7 +267,7 @@ export function isUnforcedKey(key: string): boolean {
 
 /**
  * E on `shotId`: the point patch that moves its kind on (`nextErrorKind`),
- * or null when the stroke is not the one the pair sits on
+ * or null when the stroke is not the one the toggle sits on
  * (`errorKindShotId`) — E anywhere else writes nothing.
  */
 export function errorKindKeyPatch(
