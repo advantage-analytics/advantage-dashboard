@@ -48,6 +48,7 @@ import {
   matchListStatusLabel,
 } from "@/lib/data/match-analysis";
 import { VERIFIED_BY_ADVANTAGE } from "@/lib/data/match-verification";
+import { RowCheck, saysCheck } from "@/components/dashboard/matches/row-state";
 import type {
   AdminMatchBucket,
   AdminMatchRow,
@@ -646,7 +647,7 @@ function MatchRow({
 export function MatchStatus({
   row,
 }: {
-  row: Pick<AdminMatchRow, "analysis" | "verification">;
+  row: Pick<AdminMatchRow, "analysis" | "verification" | "checked">;
 }) {
   const { analysis, verification } = row;
   const { status } = analysis;
@@ -694,6 +695,8 @@ export function MatchStatus({
       </span>
     );
   }
+  const check = { toCheck: null, checked: row.checked };
+  if (saysCheck(analysis, check)) return <RowCheck check={check} />;
   return (
     <AnalysisStatusLine
       mark={analysis.recovery === "stats_unavailable" ? "none" : "done"}

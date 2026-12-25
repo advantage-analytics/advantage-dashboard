@@ -965,16 +965,14 @@ export function FilmRoom({
   );
 
   /*
-   * Opening a playlist shows its cover and pauses the film (Cj, 2026-12-16).
-   * The rail's All points row does the same for the whole match. The selected
-   * point stays selected, its row open, when the new list holds it; otherwise
-   * the film waits on the list's first point, so the card never sits on a
-   * point the list does not hold. In two steps like the landing above: the
-   * open sets `cueFor`, and once the list is the playlist's alone (every layer the open cleared is
-   * clear, so `walkStops[0]` is its first point) and the film can seek, the
-   * card is asked for the cover over that point.
-   * The cover then gives way when another point plays or the viewer steps.
-   * A playlist with no points just shows its cover.
+   * Opening a playlist, or All points from the rail, shows its cover and pauses
+   * the film (Cj, 2026-12-16). The selected point stays selected if the new
+   * list holds it; otherwise the film waits on the list's first point, so the
+   * card never sits on a point the list does not hold. In two steps like the
+   * landing above: the open sets `cueFor`, and the cover is asked for once the
+   * list is clean (so `walkStops[0]` is its first point) and the film can seek.
+   * The cover gives way when another point plays or the viewer steps. A
+   * playlist with no points just shows its cover.
    */
   const playlistPointIds = playlist?.pointIds;
   useEffect(() => {
@@ -1292,10 +1290,10 @@ export function FilmRoom({
     pointReaders,
   ]);
   /*
-   * The fullscreen room's two overlays: the open playlist's opening (O1a)
-   * and the playing point's notes. Both read what this
-   * tab already holds — the notes above with their authors' roles (read in
-   * the same breath as the names), and the open playlist.
+   * The fullscreen room's two overlays: the open playlist's opening (O1a) and
+   * the playing point's notes. Both read what this tab already holds — the
+   * notes above with their authors' roles (read in the same breath as the
+   * names), and the open playlist.
    */
   const workspaceViewer = useOptionalWorkspace()?.viewer ?? null;
   const viewerId = workspaceViewer?.id ?? pointNotes.viewerId;

@@ -243,11 +243,11 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 /**
  * The newest job for the match, in the shared status vocabulary, or null —
- * with the read's error beside it. Row security shows a user only the jobs
- * they made, so for film an owner manages but did not upload the caller passes
- * the service role, after `loadManagedMatch` admitted them. A failed read must not pass for "not
- * analysed": PATCH would then unlock the format and player edits that an
- * analysed match keeps fixed.
+ * with the read's error beside it, because a failed read must not pass for
+ * "not analysed": PATCH would then unlock the format and player edits that an
+ * analysed match keeps fixed. Row security shows a user only the jobs they
+ * made, so an owner managing film they did not upload reads with the service
+ * role, and only once `loadManagedMatch` has admitted them.
  */
 async function analysisFor(supabase: Supabase, matchId: string) {
   const { data, error } = await supabase

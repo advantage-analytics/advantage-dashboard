@@ -972,6 +972,7 @@ export const PointList = memo(function PointList({
                             const flag = cleaning
                               ? (tools.flags.get(point.id) ?? null)
                               : null;
+                            const out = cleaning && isNotAPoint(point);
                             const unseen =
                               unseenGame?.detail ??
                               (point.offVideo
@@ -1011,12 +1012,12 @@ export const PointList = memo(function PointList({
                                   detail={
                                     flag ??
                                     unseen ??
-                                    (cleaning && isNotAPoint(point)
+                                    (out
                                       ? NOT_COUNTED
                                       : pointDetail(point, labelContext.hands))
                                   }
                                   flagged={flag !== null}
-                                  out={cleaning && isNotAPoint(point)}
+                                  out={out}
                                   replayed={
                                     cleaning &&
                                     (point.letReplayed === true ||

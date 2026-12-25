@@ -3,6 +3,19 @@ import type { ReactNode } from "react";
 import { SlashMark } from "@/components/dashboard/matches/match-detail/slash-mark";
 
 /**
+ * What a control over the film answers the pointer with: the box every other
+ * icon button on the site has, in white. It is drawn round the icon, so the
+ * bar keeps its spacing, and the icon itself never changes: fading it on hover
+ * had the browser redraw it, which moved it and made its lines look heavier.
+ * An open menu holds its trigger's box.
+ */
+export const FILM_CONTROL_HOVER =
+  "relative isolate before:pointer-events-none before:absolute before:-inset-1.5 before:-z-10 before:rounded-[var(--radius-element)] before:transition-colors before:duration-[var(--duration-hover)] hover:before:bg-white/[0.16] data-[state=open]:before:bg-white/[0.16]";
+
+/** A tooltip's usual 6px, from the box rather than the icon inside it. */
+export const FILM_TIP_OFFSET = 12;
+
+/**
  * The film controls' on and off icons, in the tab's player and the room's bar.
  * Every one says off the same way, by the slash `SlashMark` draws across it.
  * The shapes are Lucide's (`timer`, `repeat`, `volume-2`,

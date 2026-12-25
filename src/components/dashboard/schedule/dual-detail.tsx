@@ -674,6 +674,7 @@ function LineTableRow({
             analysis={{ status: played.status, providerId: null }}
             label={`line ${slot}`}
             verificationPending={played.verificationPending}
+            check={{ toCheck: null, checked: played.checked === true }}
           />
         ) : (
           <EmptyMark label="No analysis" />

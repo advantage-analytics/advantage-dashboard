@@ -111,9 +111,14 @@ export function MainIdea({
     field.current?.setSelectionRange(words.length, words.length);
   }
 
-  function stop() {
+  /** Puts the field away, and what was typed in it. */
+  function close() {
     setOpen(false);
     onUnsaved(null);
+  }
+
+  function stop() {
+    close();
     // The field goes, or lets go: the next Tab starts from the box.
     box.current?.focus({ preventScroll: true });
   }
@@ -154,10 +159,8 @@ export function MainIdea({
           note === null &&
           draft === "" &&
           !e.currentTarget.contains(e.relatedTarget)
-        ) {
-          setOpen(false);
-          onUnsaved(null);
-        }
+        )
+          close();
       }}
       className="relative mt-3.5 flex min-h-[132px] flex-1 flex-col outline-none"
     >
@@ -223,8 +226,8 @@ export function MainIdea({
 
       {/* Read and written in one place: the words measure the field, and the
           field lies exactly over them, so nothing moves between the two. Its
-          edge stands 10px outside the words, which start under the title. */}
-      {/* The growing line is laid over the card, so a long one scrolls in it
+          edge stands 10px outside the words, which start under the title.
+          The growing line is laid over the card, so a long one scrolls in it
           rather than stretching it. */}
       <div
         className={

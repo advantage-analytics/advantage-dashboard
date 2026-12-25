@@ -1,7 +1,7 @@
 /**
- * Notes that show the moment they are sent. Pure steps over a list of notes,
- * of a point's notes: one on its way, one the
- * database took, one it did not, and "Try again".
+ * Notes that show the moment they are sent. Pure steps over a list of a
+ * point's notes: one on its way, one the database took, one it did not, and
+ * "Try again".
  */
 
 /** `sent` is for a moment only, while the chat says so under the note. */

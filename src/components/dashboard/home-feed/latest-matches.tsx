@@ -170,7 +170,7 @@ export function LatestMatches({
                     size container, and one sized by its own content collapses
                     to nothing — which hid every status here. */}
                 <span className="flex w-[148px] shrink-0 items-center overflow-hidden">
-                  <MatchStatus match={match} />
+                  <MatchStatus match={match} scope={scope} />
                 </span>
                 <RowChevron />
               </IntentLink>

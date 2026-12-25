@@ -1008,10 +1008,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
 
   // The playlist's opening (O1a), until a point starts (`useRoomOpening`).
   const opening = p.playlistOpening ?? null;
-  // Started: the film playing, or the playhead in a listed point — except
-  // the point the tab's card had its cover over, where opening a playlist
-  // parks the film (`coverPointId`). A step on from there, or
-  // Play, starts it.
+  // Started: see `roomPointStarted`.
   const pointStarted = roomPointStarted({
     playing,
     activePointId: activePoint?.id ?? null,

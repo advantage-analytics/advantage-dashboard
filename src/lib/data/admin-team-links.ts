@@ -115,6 +115,8 @@ export interface AdminTeamLatestMatch {
   bucket: AdminTeamMatchBucket;
   /** Verified by Advantage, as Admin › Matches reads it; null when not. */
   verification: MatchVerification | null;
+  /** Checked by its own people, with nothing left. */
+  checked: boolean;
 }
 
 /** A match with everything `adminTeamLatestMatches` reads, before trimming. */
@@ -125,6 +127,8 @@ export interface AdminTeamMatchFacts extends UploadOrderKey {
   analysis: MatchAnalysis;
   bucket: AdminTeamMatchBucket;
   verification: MatchVerification | null;
+  /** Checked by its own people, with nothing left. */
+  checked: boolean;
 }
 
 /**
@@ -146,5 +150,6 @@ export function adminTeamLatestMatches(
     analysis: row.analysis,
     bucket: row.bucket,
     verification: row.verification,
+    checked: row.checked,
   }));
 }

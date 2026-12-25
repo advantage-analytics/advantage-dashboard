@@ -23,6 +23,8 @@ import { cn } from "@/lib/utils";
 import { FilmDarkMenu, FilmDarkMenuItem } from "./film-dark-menu";
 import {
   CourtGlyph,
+  FILM_CONTROL_HOVER,
+  FILM_TIP_OFFSET,
   LoopGlyph,
   NotesGlyph,
   SkipDeadGlyph,
@@ -44,7 +46,7 @@ export const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
  * wherever two of its lines cross.
  */
 const GLYPH =
-  "block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-white focus-visible:shadow-[var(--focus-ring)] [&>svg]:opacity-90 [&>svg]:transition-opacity [&>svg]:duration-[var(--duration-hover)] hover:[&>svg]:opacity-100 focus-visible:outline-none touch:hit-area";
+  "block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-white focus-visible:shadow-[var(--focus-ring)] [&>svg]:opacity-90 focus-visible:outline-none touch:hit-area";
 
 /** The two 14px point chevrons in the title row. */
 const CHEVRON =
@@ -78,13 +80,23 @@ function Glyph({
   children: React.ReactNode;
 }) {
   return (
-    <ChromeTooltip label={label} shortcut={shortcut} side="top">
+    <ChromeTooltip
+      label={label}
+      shortcut={shortcut}
+      side="top"
+      sideOffset={FILM_TIP_OFFSET}
+    >
       <button
         type="button"
         aria-label={label}
         aria-pressed={pressed}
         onClick={onClick}
-        className={cn(GLYPH, pressed && "[&>svg]:opacity-100", className)}
+        className={cn(
+          GLYPH,
+          FILM_CONTROL_HOVER,
+          pressed && "[&>svg]:opacity-100",
+          className,
+        )}
       >
         {children}
       </button>
@@ -254,12 +266,17 @@ export function FilmTransport(p: FilmTransportProps) {
               Point {p.position.index} / {p.position.total}
             </span>
           )}
-          <ChromeTooltip label="Previous point" shortcut="←" side="top">
+          <ChromeTooltip
+            label="Previous point"
+            shortcut="←"
+            side="top"
+            sideOffset={FILM_TIP_OFFSET}
+          >
             <button
               type="button"
               aria-label="Previous point"
               onClick={stepBack}
-              className={CHEVRON}
+              className={cn(CHEVRON, FILM_CONTROL_HOVER)}
             >
               <ChevronLeft
                 className="h-3.5 w-3.5"
@@ -268,12 +285,17 @@ export function FilmTransport(p: FilmTransportProps) {
               />
             </button>
           </ChromeTooltip>
-          <ChromeTooltip label="Next point" shortcut="→" side="top">
+          <ChromeTooltip
+            label="Next point"
+            shortcut="→"
+            side="top"
+            sideOffset={FILM_TIP_OFFSET}
+          >
             <button
               type="button"
               aria-label="Next point"
               onClick={stepOn}
-              className={CHEVRON}
+              className={cn(CHEVRON, FILM_CONTROL_HOVER)}
             >
               <ChevronRight
                 className="h-3.5 w-3.5"
@@ -406,6 +428,7 @@ export function FilmTransport(p: FilmTransportProps) {
           label={`Playback speed, ${p.rate}×`}
           shortcut="< >"
           side="top"
+          sideOffset={FILM_TIP_OFFSET}
         >
           <button
             type="button"
@@ -414,7 +437,10 @@ export function FilmTransport(p: FilmTransportProps) {
             // optional direction, and a bare `onClick={p.onCycleRate}` would
             // hand it the click event.
             onClick={() => p.onCycleRate()}
-            className="mono cursor-pointer rounded-[2px] text-[11px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+            className={cn(
+              "mono cursor-pointer rounded-[2px] text-[11px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+              FILM_CONTROL_HOVER,
+            )}
           >
             {p.rate}×
           </button>
@@ -476,7 +502,12 @@ export function FilmTransport(p: FilmTransportProps) {
         {shown("more") && p.onCleanMatch ? (
           <MoreMenu onCleanMatch={p.onCleanMatch} onUndoSave={p.onUndoSave} />
         ) : shown("more") ? (
-          <ChromeTooltip label="More" detail="Not wired up yet" side="top">
+          <ChromeTooltip
+            label="More"
+            detail="Not wired up yet"
+            side="top"
+            sideOffset={FILM_TIP_OFFSET}
+          >
             <button
               type="button"
               aria-disabled="true"
@@ -522,7 +553,10 @@ function MoreMenu({
           type="button"
           aria-label="More"
           data-film-more=""
-          className="block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+          className={cn(
+            "block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+            FILM_CONTROL_HOVER,
+          )}
         >
           <MoreVertical
             className="h-full w-full"

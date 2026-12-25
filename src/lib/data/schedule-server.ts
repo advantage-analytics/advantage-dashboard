@@ -43,7 +43,7 @@ const ENTRY_COLUMNS =
   "id, event_id, discipline, slot, position, draw, seed, player_user_ids, player_labels, opponent_labels, opponent_school, opponent_program_id, forfeit";
 
 const MATCH_COLUMNS =
-  "id, event_entry_id, round, date, score, result, player2_name, source_provider, duration";
+  "id, event_entry_id, round, date, score, result, player2_name, source_provider, duration, cleaned_at";
 
 const OUTCOME_COLUMNS =
   "id, entry_id, event_id, program_id, round, kind, side, actor_user_id, recorded_at";
@@ -95,6 +95,8 @@ interface DbEntryMatch {
   source_provider?: string | null;
   /** Milliseconds, as the matches list reads it. */
   duration?: number | null;
+  /** When its people's own check was saved. */
+  cleaned_at?: string | null;
 }
 
 interface DbEntryOutcome {
@@ -310,6 +312,7 @@ export async function readScheduleWithClient(
         pending: pending.has(match.id),
         analysis,
       }),
+      checked: Boolean(match.cleaned_at),
     };
     const list = matchesByEntry.get(match.event_entry_id);
     if (list) list.push(entryMatch);

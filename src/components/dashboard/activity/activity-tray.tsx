@@ -99,14 +99,16 @@ import { cn } from "@/lib/utils";
  * An unread note from Advantage staff is the other such row and takes the
  * same dot; once read, its row stays (the newest note, for the "Open match"
  * link and the way back into the thread) with the column left empty, and
- * stops lighting the trigger. The Roster's ink-400 `Users` marks a staff-only "joined the team" row,
- * which is news rather than a task. Nothing renders without one.
+ * stops lighting the trigger. The Roster's ink-400 `Users` marks a staff-only
+ * "joined the team" row, which is news rather than a task. Nothing renders
+ * without one.
  *
  * ── Row order ──────────────────────────────────────────────────────────────
  * Getting set up (grey, its own section) · a staff note · invitations ·
- * playlists and notes not yet opened · in-flight work · failures · joins (behind a hairline) · other workspaces'
- * uploads (behind a hairline). The staff note leads the feed: a person at
- * Advantage wrote to this reader, which no other row can say.
+ * playlists and notes not yet opened · in-flight work · failures · joins
+ * (behind a hairline) · other workspaces' uploads (behind a hairline). The
+ * staff note leads the feed: a person at Advantage wrote to this reader, which
+ * no other row can say.
  *
  * ── Actions are always visible ─────────────────────────────────────────────
  * A popover cannot be hovered on touch, and the rows with an action are the

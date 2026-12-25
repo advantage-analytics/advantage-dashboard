@@ -725,6 +725,7 @@ function MatchTableRow({
             analysis={{ status: played.status, providerId: null }}
             label={`${label} match`}
             verificationPending={played.verificationPending}
+            check={{ toCheck: null, checked: played.checked === true }}
           />
         ) : (
           <EmptyMark label="No analysis" />

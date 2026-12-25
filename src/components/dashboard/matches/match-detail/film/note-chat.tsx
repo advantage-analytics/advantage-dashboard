@@ -574,6 +574,8 @@ export interface NoteFieldProps {
   onSend: (body: string) => void;
   /** "film" over the video in full screen. */
   tone?: "card" | "film";
+  /** Ready to type in as it appears: it opened on a press. */
+  autoFocus?: boolean;
 }
 
 /**
@@ -586,6 +588,7 @@ export function NoteField({
   maxLength,
   onSend,
   tone = "card",
+  autoFocus = false,
 }: NoteFieldProps) {
   const [draft, setDraft] = useState("");
   const ref = useGrow(draft, 5);
@@ -617,6 +620,7 @@ export function NoteField({
         // The bordered form is the field and draws the ring; without this the
         // global field ring draws a second one inside it.
         data-focus-ring="none"
+        autoFocus={autoFocus}
         value={draft}
         maxLength={maxLength}
         placeholder={placeholder}

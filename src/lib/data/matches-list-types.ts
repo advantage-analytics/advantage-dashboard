@@ -76,7 +76,7 @@ export interface DisplayMatch {
   /**
    * Check match, for the row's Analysis cell: how much is left to check
    * (`matches.to_check`, null until counted) and whether a check that left
-   * nothing was saved. Read only on an unverified match its viewer filed.
+   * nothing was saved. Read only on an unverified match.
    */
   toCheck?: number | null;
   checked?: boolean;

@@ -2,7 +2,11 @@ import { Flag, UserRoundCheck } from "lucide-react";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { AnalysisProgressTrack } from "./analysis-progress-track";
 import { StepMark } from "@/components/dashboard/shared/vertical-steps";
-import { sinceLabel, type MatchChange } from "@/lib/data/match-change";
+import {
+  sinceLabel,
+  type MatchChange,
+  type RowCheckFacts,
+} from "@/lib/data/match-change";
 import {
   AnalysisStatusLine,
   STATUS_LINE_INDENT,
@@ -19,6 +23,7 @@ import {
   type MatchAnalysis,
 } from "@/lib/data/match-analysis";
 import {
+  CLEANED,
   VERIFICATION_PENDING,
   VERIFIED_BY_ADVANTAGE,
   type MatchVerification,
@@ -27,7 +32,7 @@ import {
 const CHANGE_WORD: Record<Exclude<MatchChange["kind"], "job">, string> = {
   report: "Report ready",
   verified: "Verified",
-  checked: "Checked",
+  checked: CLEANED,
 };
 
 /** A settled row's line: its mark, then the words. */
@@ -96,6 +101,44 @@ export function RowChange({
   );
 }
 
+/** Whether Check match has a word for this row, on a settled video match. */
+export function saysCheck(
+  analysis: MatchAnalysis,
+  check: RowCheckFacts | undefined,
+): check is RowCheckFacts {
+  return (
+    check !== undefined &&
+    analysis.status === "completed" &&
+    !analysis.recovery &&
+    (check.checked || (check.toCheck ?? 0) > 0)
+  );
+}
+
+/**
+ * What is left to check, or that it was all checked. Grey, like "Analyzed": on
+ * a list it informs; the report's flag is where it asks.
+ */
+export function RowCheck({
+  check,
+}: {
+  check: RowCheckFacts;
+}): React.JSX.Element {
+  const Icon = check.checked ? UserRoundCheck : Flag;
+  return (
+    <RowLine
+      mark={
+        <Icon
+          className="size-3.5 shrink-0"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      }
+    >
+      {check.checked ? CLEANED : `${check.toCheck} to check`}
+    </RowLine>
+  );
+}
+
 /**
  * Analysis status in the Matches table. Settled rows name their outcome;
  * provider details belong in the drawer. Only measured upload progress gets
@@ -116,11 +159,11 @@ export function RowLifecycle({
   check,
 }: {
   /**
-   * Check match's word for this row, where its viewer may check the match:
-   * how much is left, or that a check left nothing. Left out everywhere else
-   * (a team's rows, somebody else's match).
+   * Check match's word for this row: that a check left nothing, or how much
+   * is left where its viewer is the one to check it (`rowCheck`). Left out
+   * where the list says neither.
    */
-  check?: { toCheck: number | null; checked: boolean };
+  check?: RowCheckFacts;
   analysis?: MatchAnalysis;
   label: string;
   /** Verified by Advantage: a settled row says so in place of its outcome. */
@@ -240,27 +283,8 @@ export function RowLifecycle({
       </RowLine>
     );
   }
-  // Check match, on a settled video match its viewer filed and nobody has
-  // verified: what is left to check, or that it was all checked. Grey, like
-  // "Analyzed": on a list it informs; the report's flag is where it asks.
-  if (check && analysis.status === "completed" && !analysis.recovery) {
-    if (check.checked || (check.toCheck ?? 0) > 0) {
-      const Icon = check.checked ? UserRoundCheck : Flag;
-      return (
-        <RowLine
-          mark={
-            <Icon
-              className="size-3.5 shrink-0"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          }
-        >
-          {check.checked ? "Checked" : `${check.toCheck} to check`}
-        </RowLine>
-      );
-    }
-  }
+  // Check match, on a settled video match nobody has verified.
+  if (saysCheck(analysis, check)) return <RowCheck check={check} />;
   const word = matchListStatusLabel(analysis);
   return (
     <AnalysisStatusLine

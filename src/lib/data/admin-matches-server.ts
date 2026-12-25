@@ -107,6 +107,8 @@ export interface AdminMatchRow {
   views: number | null;
   analysis: MatchAnalysis;
   verification: MatchVerification | null;
+  /** Its own people checked it, with nothing left (`matches.cleaned_at`). */
+  checked: boolean;
   bucket: AdminMatchBucket;
   /** New since this admin last looked. */
   fresh: boolean;
@@ -168,6 +170,7 @@ interface DbListMatch {
   source_provider: string | null;
   verified: boolean | null;
   verified_at: string | null;
+  cleaned_at: string | null;
 }
 
 /** The job columns the list reads beyond `OWN_JOB_COLUMNS`. */
@@ -178,7 +181,7 @@ const FILE_COLUMNS = "match_id, uploaded_at";
 const STATS_COLUMNS = "match_id, created_at";
 
 const LIST_COLUMNS =
-  "id, player1_id, player2_id, player1_name, player2_name, created_by, program_id, tournament_name, date, score, source_provider, verified, verified_at";
+  "id, player1_id, player2_id, player1_name, player2_name, created_by, program_id, tournament_name, date, score, source_provider, verified, verified_at, cleaned_at";
 
 /** The seen-store key for one match row. */
 export function matchSeenKey(matchId: string): string {
@@ -674,6 +677,7 @@ export async function listAdminMatches(
       views: views ? (views.get(m.id) ?? 0) : null,
       analysis,
       verification,
+      checked: m.cleaned_at !== null,
       bucket,
       fresh: isFresh(seen, matchSeenKey(m.id), uploadedAt),
       labelHref: labelHrefFor(session?.id, m.source_provider, analysis),
@@ -705,6 +709,7 @@ type DbProgramMatch = Pick<
   | "source_provider"
   | "verified"
   | "verified_at"
+  | "cleaned_at"
 >;
 
 /**
@@ -737,7 +742,7 @@ export async function latestMatchesForPrograms(
         db
           .from("matches")
           .select(
-            "id, program_id, player2_id, player1_name, player2_name, created_by, date, source_provider, verified, verified_at",
+            "id, program_id, player2_id, player1_name, player2_name, created_by, date, source_provider, verified, verified_at, cleaned_at",
           )
           .in("program_id", chunk)
           .order("id")
@@ -787,6 +792,7 @@ export async function latestMatchesForPrograms(
             analysis,
             bucket: bucketFor(analysis),
             verification: verificationFor(m),
+            checked: m.cleaned_at !== null,
           },
         ];
       }),

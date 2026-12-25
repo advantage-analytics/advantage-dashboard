@@ -417,13 +417,6 @@ function NewPlaylistField({
 }
 
 /**
- * The card's icon-row glyph and its menu, for one point (board 1). Drawn
- * only where the viewer may write this match's playlists — staff in a team,
- * the owner of a personal workspace (`useManagesPlaylists`, the rail's rule)
- * — and never on a read-only report or where no playlists are loaded (the
- * share page, the sample, the admin report).
- */
-/**
  * The playlists context, when the viewer may write this match's playlists
  * here — staff in a team, the owner of a personal workspace
  * (`useManagesPlaylists`, the rail's rule) — on a report that is not
@@ -572,6 +565,10 @@ function PlaylistAddGlyph() {
   );
 }
 
+/**
+ * The card's icon-row glyph and its menu, for one point (board 1). Drawn under
+ * `usePlaylistWrites`'s rule.
+ */
 export function AddToPlaylistButton({
   pointId,
   className,

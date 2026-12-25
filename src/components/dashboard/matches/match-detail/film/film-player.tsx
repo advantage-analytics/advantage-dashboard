@@ -28,7 +28,13 @@ import { cn } from "@/lib/utils";
 
 import { useFilmClockVars } from "./film-clock";
 import { usePlaybackFailedReport } from "./use-playback-failed-report";
-import { LoopGlyph, SkipDeadGlyph, SoundGlyph } from "./film-glyphs";
+import {
+  FILM_CONTROL_HOVER,
+  FILM_TIP_OFFSET,
+  LoopGlyph,
+  SkipDeadGlyph,
+  SoundGlyph,
+} from "./film-glyphs";
 import type { Rect } from "./film-motion";
 import { FILM_REFUSAL_COPY } from "./film-refusal-copy";
 import { playbackFailure, type PlaybackFailure } from "./playback-failure";
@@ -257,7 +263,7 @@ export const PROBLEM_TITLES: Record<
 
 /** `touch:hit-area`: a 44px tap area on touch, the 13px glyph unchanged. */
 const GLYPH =
-  "block h-[13px] w-[13px] cursor-pointer rounded-[2px] text-white focus-visible:shadow-[var(--focus-ring)] [&>svg]:opacity-90 [&>svg]:transition-opacity [&>svg]:duration-[var(--duration-hover)] hover:[&>svg]:opacity-100 focus-visible:outline-none disabled:cursor-default disabled:opacity-35 touch:hit-area";
+  "block h-[13px] w-[13px] cursor-pointer rounded-[2px] text-white focus-visible:shadow-[var(--focus-ring)] [&>svg]:opacity-90 focus-visible:outline-none disabled:cursor-default disabled:opacity-35 touch:hit-area";
 
 /**
  * An icon-only control: `aria-label` plus the design system's dark tooltip
@@ -286,7 +292,12 @@ function Glyph({
   children: React.ReactNode;
 }) {
   return (
-    <ChromeTooltip label={label} shortcut={shortcut} side="top">
+    <ChromeTooltip
+      label={label}
+      shortcut={shortcut}
+      side="top"
+      sideOffset={FILM_TIP_OFFSET}
+    >
       <button
         type="button"
         aria-label={label}
@@ -294,7 +305,12 @@ function Glyph({
         disabled={disabled}
         onClick={onClick}
         data-tour={dataTour}
-        className={cn(GLYPH, pressed && "[&>svg]:opacity-100", className)}
+        className={cn(
+          GLYPH,
+          FILM_CONTROL_HOVER,
+          pressed && "[&>svg]:opacity-100",
+          className,
+        )}
       >
         {children}
       </button>
@@ -997,12 +1013,19 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 <SkipDeadGlyph on={skipDead} />
               </Glyph>
 
-              <ChromeTooltip label={`Playback speed, ${rate}×`} side="top">
+              <ChromeTooltip
+                label={`Playback speed, ${rate}×`}
+                side="top"
+                sideOffset={FILM_TIP_OFFSET}
+              >
                 <button
                   type="button"
                   aria-label={`Playback speed, ${rate}×`}
                   onClick={() => cycleRate()}
-                  className="mono cursor-pointer rounded-[2px] text-[10px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+                  className={cn(
+                    "mono cursor-pointer rounded-[2px] text-[10px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+                    FILM_CONTROL_HOVER,
+                  )}
                 >
                   {rate}×
                 </button>

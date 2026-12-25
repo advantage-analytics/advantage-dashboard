@@ -34,7 +34,7 @@ import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-
 import { AddToPlaylistButton, usePlaylistWrites } from "./add-to-playlist-menu";
 import { lastNameOf } from "./film-list-filters";
 import { readPointScore, UNREAD_SCORE, youFirstScore } from "./film-score";
-import { rallyNumbering } from "./film-shots";
+import { decidingShot, pointFlags, rallyNumbering } from "./film-shots";
 import { NoteChat, type NoteChatProps } from "./note-chat";
 import { MainIdea, type UnsavedIdea } from "./main-idea";
 import { useViewerMark } from "./use-viewer-mark";
@@ -46,9 +46,9 @@ import { useViewerMark } from "./use-viewer-mark";
  * - **A point**: who won it and how, its score and shots, with the icons
  *   beside (bookmark, add to playlist, copy link, and Edit or Flag for who has
  *   them), over the point's notes as a chat.
- * - **A cover**, a playlist's or All points', before one of its points plays: its name, how long
- *   it runs and what the player won of it, and Play, over its main idea
- *   (`main-idea.tsx`). Play turns the card into the first point.
+ * - **A cover**, a playlist's or All points', before one of its points plays:
+ *   its name, how long it runs and what the player won of it, and Play, over
+ *   its main idea (`main-idea.tsx`). Play turns the card into the first point.
  *
  * It always shows the PLAYING point, like the scoreboard and the transport
  * counter beside it (T22) — only the list keeps follow-or-hold.
@@ -227,7 +227,7 @@ function CardHeader({
 }: {
   mark: ReactNode;
   title: string;
-  line: string;
+  line: ReactNode;
   children?: ReactNode;
   /** Fades the words in when it changes. */
   wordsKey?: string;
@@ -280,7 +280,14 @@ function PointHeader({
     raw === null
       ? UNREAD_SCORE
       : (youFirstScore(raw, point.serverIsPlayer1, youIsPlayer1) ?? raw);
-  const shots = useMemo(() => rallyNumbering(point.shots).count, [point]);
+  const [first, ...rest] = useMemo(() => {
+    const shot = decidingShot(point, filterContext.hands);
+    const flags = pointFlags(point);
+    if (shot !== null) return [shot, score, ...flags];
+    const { count } = rallyNumbering(point.shots);
+    if (count === 0) return [score, ...flags];
+    return [score, `${count} ${count === 1 ? "shot" : "shots"}`, ...flags];
+  }, [point, filterContext.hands, score]);
 
   return (
     <CardHeader
@@ -310,7 +317,18 @@ function PointHeader({
         </>
       }
       title={pointResultLabel(point, filterContext)}
-      line={`${score} · ${shots} ${shots === 1 ? "shot" : "shots"}`}
+      line={
+        // One line tall, so a part with no room left wraps out of sight whole
+        // rather than being cut mid-word. The points list says it too.
+        <span className="flex h-[18px] flex-wrap overflow-hidden">
+          <span className="max-w-full truncate">{first}</span>
+          {rest.map((part) => (
+            <span key={part} className="whitespace-pre">
+              {` · ${part}`}
+            </span>
+          ))}
+        </span>
+      }
     >
       {children}
     </CardHeader>
@@ -332,8 +350,8 @@ function playTimeLabel(seconds: number): string {
 
 /**
  * What the card shows when a playlist, or All points (`playlist` null), opens,
- * until one of its points plays. Talk about the points happens on the points; here is only
- * the one main idea.
+ * until one of its points plays. Talk about the points happens on the points;
+ * here is only the one main idea.
  */
 function Cover({
   playlist,
@@ -374,6 +392,20 @@ function Cover({
     .join(" · ");
 
   const listKey = playlist?.id ?? "all";
+  const idea = playlist
+    ? {
+        note: playlist.note,
+        writerId: playlist.noteBy ?? playlist.createdBy ?? null,
+        onSave:
+          writes &&
+          ((words: string, by: string | null) =>
+            writes.setPlaylistNote(playlist.id, words, by)),
+      }
+    : {
+        note: mainIdea?.body ?? null,
+        writerId: mainIdea?.writtenBy ?? null,
+        onSave: writes && writes.setMainIdea,
+      };
 
   return (
     <div
@@ -413,28 +445,12 @@ function Cover({
           </button>
         )}
       </CardHeader>
-      {playlist ? (
-        <MainIdea
-          key={listKey}
-          note={playlist.note}
-          writerId={playlist.noteBy ?? playlist.createdBy ?? null}
-          onSave={
-            writes &&
-            ((words, by) => writes.setPlaylistNote(playlist.id, words, by))
-          }
-          unsaved={unsaved[listKey] ?? null}
-          onUnsaved={(words) => onUnsaved(listKey, words)}
-        />
-      ) : (
-        <MainIdea
-          key={listKey}
-          note={mainIdea?.body ?? null}
-          writerId={mainIdea?.writtenBy ?? null}
-          onSave={writes && writes.setMainIdea}
-          unsaved={unsaved[listKey] ?? null}
-          onUnsaved={(words) => onUnsaved(listKey, words)}
-        />
-      )}
+      <MainIdea
+        key={listKey}
+        {...idea}
+        unsaved={unsaved[listKey] ?? null}
+        onUnsaved={(words) => onUnsaved(listKey, words)}
+      />
     </div>
   );
 }

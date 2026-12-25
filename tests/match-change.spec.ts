@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import {
   compareByLastChange,
   lastChange as lastChangeIn,
+  rowCheck,
   sinceLabel,
   uploadedAt,
   uploadedLabel,
@@ -70,8 +71,15 @@ test("a check counts only where the row may say so", () => {
     checkedAt: "2026-09-05T12:00:00Z",
   });
   expect(lastChangeIn(checked, "personal")?.kind).toBe("checked");
-  // A team's rows, and somebody else's match, never mention it.
-  expect(lastChangeIn(checked, "team")?.kind).toBe("report");
+  // Everyone on a team is told, whoever filed the match.
+  expect(lastChangeIn({ ...checked, canManage: false }, "team")?.kind).toBe(
+    "checked",
+  );
+  // Scouting film included: its staff are the ones who check it.
+  expect(lastChangeIn({ ...checked, scouting: true }, "team")?.kind).toBe(
+    "checked",
+  );
+  // Somebody else's match in a personal list never mentions it.
   expect(lastChange({ ...checked, canManage: false })?.kind).toBe("report");
 });
 
@@ -166,4 +174,23 @@ test("an import carries its added date to the list; a hand score does not", () =
     transformDbMatch({ ...row, source_provider }, "me")?.addedAt;
   expect(added("swing-vision")).toBe("2026-12-20T12:00:00Z");
   expect(added(null)).toBeUndefined();
+});
+
+test("a row says Checked for the team's film, and counts only the owner's own", () => {
+  const film = {
+    canManage: false,
+    scouting: true as const,
+    matchType: "Tournament",
+    toCheck: 4,
+    checked: true,
+  };
+  expect(rowCheck(film, "team")).toEqual({ toCheck: null, checked: true });
+  // Somebody else's match in a personal list says neither.
+  expect(rowCheck(film, "personal")).toBeUndefined();
+  expect(
+    rowCheck(
+      { ...film, canManage: true, scouting: undefined, checked: false },
+      "personal",
+    ),
+  ).toEqual({ toCheck: 4, checked: false });
 });

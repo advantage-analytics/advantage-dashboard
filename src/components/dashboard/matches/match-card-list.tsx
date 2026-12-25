@@ -20,7 +20,7 @@ import { StatePill } from "@/components/ui/state-pill";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import {
   lastChange,
-  showsCheck,
+  rowCheck,
   uploadedAt,
   uploadedLabel,
 } from "@/lib/data/match-change";
@@ -312,15 +312,7 @@ export function MatchCardList({
               analysis={match.analysis}
               verification={match.verification}
               verificationPending={match.verificationPending}
-              // Only the player who filed a personal match checks it.
-              check={
-                showsCheck(match, scope)
-                  ? {
-                      toCheck: match.toCheck ?? null,
-                      checked: match.checked === true,
-                    }
-                  : undefined
-              }
+              check={rowCheck(match, scope)}
               label={[match.player2.name, match.tournamentName]
                 .filter(Boolean)
                 .join(", ")}

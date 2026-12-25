@@ -228,9 +228,9 @@ export function FilmRoomOpening({
 /**
  * Whether a point has started, for the opening (`useRoomOpening`): the film
  * playing, or the playhead in a listed point — except the point the Video
- * tab's card had its cover over (`coverPointId`), where
- * opening a playlist parks the film (Cj 2026-12-16). Play, or a step on to
- * another point, starts it.
+ * tab's card had its cover over (`coverPointId`), where opening a playlist
+ * parks the film (Cj 2026-12-16). Play, or a step on to another point, starts
+ * it.
  */
 export function roomPointStarted({
   playing,

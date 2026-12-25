@@ -54,6 +54,7 @@ function row(overrides: Partial<AdminMatchRow> = {}): AdminMatchRow {
     views: null,
     analysis: { status: "completed", jobId: JOB } as AdminMatchRow["analysis"],
     verification: null,
+    checked: false,
     bucket: "settled",
     fresh: false,
     labelHref: null,

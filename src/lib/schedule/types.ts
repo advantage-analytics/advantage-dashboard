@@ -143,6 +143,8 @@ export interface EntryMatch {
    * need not state it; set by the reader's own schedule read.
    */
   verificationPending?: boolean;
+  /** Its people checked it, with nothing left (`matches.cleaned_at`). */
+  checked?: boolean;
   /** `matches.source_provider` — a `providers` id, or null for a hand score. */
   sourceProvider?: string | null;
   /** `processing_jobs.id` from the analysis map — what a retry acts on. */
