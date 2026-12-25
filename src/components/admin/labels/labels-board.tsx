@@ -240,7 +240,7 @@ function AdminMatchDialog({
   onChecked: () => void;
 }) {
   const router = useRouter();
-  const { start, isPending, error } = useStartLabelling(row.jobId, "label");
+  const { start, isPending, error } = useStartLabelling(row.jobId);
   const { sessionId, publishedAt } = row;
   const players = `${row.player1Name} vs ${row.player2Name}`;
   const timeliness = publishedAt
@@ -278,7 +278,7 @@ function AdminMatchDialog({
           ? { ago: agoText(row.sentBack.at, now), note: row.sentBack.note }
           : null
       }
-      href={`/admin/labels/${sessionId}?view=label`}
+      href={`/admin/labels/${sessionId}`}
       reportHref={`/admin/matches/${encodeURIComponent(row.matchId)}`}
       operations={operations}
       start={sessionId ? undefined : { run: start, pending: isPending, error }}

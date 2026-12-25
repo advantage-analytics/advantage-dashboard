@@ -560,7 +560,6 @@ type ConsoleProps = {
   session: LabelSession;
   video: null;
   marks?: LabelMarks | null;
-  initialLayoutMode?: "black";
   initialExpandedPointId?: string | null;
   operations?: Record<string, unknown>;
   onSaveShot?: () => Promise<unknown>;
@@ -618,7 +617,6 @@ function black(
     session,
     video: null,
     marks,
-    initialLayoutMode: "black",
     initialExpandedPointId: null,
     operations,
     ...SAVES,
@@ -660,7 +658,6 @@ test.describe("a suggested point on the black rail", () => {
         session,
         video: null,
         marks: { ...marksOf(), suggestions },
-        initialLayoutMode: "black",
         initialExpandedPointId: P2,
         operations: countingOperations().operations,
         ...SAVES,
@@ -863,7 +860,6 @@ test.describe("a suggested point on the black rail", () => {
       session: { ...session, status: "complete" },
       video: null,
       marks: marksOf(),
-      initialLayoutMode: "black",
       initialExpandedPointId: null,
     });
     expect(readOnly).toContain(`data-point-suggestion="${P2}"`);
@@ -916,7 +912,7 @@ test("an added empty point reads on the rail, with its menu, and can be deleted"
   // "New point" row — a "?" for the winner not yet labelled, no score yet,
   // the ⋯ menu — and, open, no strokes and the well's Add shot.
   const row = pointRow(html, NEW_ID);
-  expect(html).toContain('data-label-layout-mode="black"');
+  expect(html).toContain('data-label-black=""');
   expect(tag(row, "data-point-id")).toContain("data-point-new");
   expect(numberOf(html, NEW_ID)).toBe("3");
   expect(row).toContain('aria-label="Point 3 actions"');

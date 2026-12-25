@@ -670,7 +670,6 @@ test.describe("the console", () => {
     session: LabelSession;
     video: null;
     marks?: LabelMarks | null;
-    initialLayoutMode?: "black";
     initialExpandedPointId?: string | null;
     initialOpenGhostIds?: readonly string[];
     operations?: Record<string, unknown>;
@@ -697,7 +696,6 @@ test.describe("the console", () => {
       session,
       video: null,
       marks,
-      initialLayoutMode: "black",
       initialExpandedPointId: P4,
       initialOpenGhostIds: [GHOST],
       ...SAVES,
@@ -710,7 +708,6 @@ test.describe("the console", () => {
       session: { ...session, marksEnabled: false },
       video: null,
       marks: null,
-      initialLayoutMode: "black",
       initialExpandedPointId: P4,
       ...SAVES,
     });
@@ -721,7 +718,6 @@ test.describe("the console", () => {
       session,
       video: null,
       marks: null,
-      initialLayoutMode: "black",
       initialExpandedPointId: P4,
       ...SAVES,
     });

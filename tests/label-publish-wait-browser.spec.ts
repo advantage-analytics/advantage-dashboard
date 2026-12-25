@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
 
@@ -14,6 +15,11 @@ let close: () => Promise<void>;
 test.beforeAll(async () => {
   ({ origin, close } = await startStyledHarness(
     "tests/fixtures/label-publish-wait-harness.tsx",
+    {
+      alias: {
+        "next/link$": resolve("tests/fixtures/next-link-browser-mock.tsx"),
+      },
+    },
   ));
 });
 

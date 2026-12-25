@@ -57,8 +57,7 @@ import { cn } from "@/lib/utils";
  * at upload, drawn like the lines of what is left. A line with an arrow opens
  * what it holds, and a change there saves on its own.
  *
- * The editors and every rule about who may change what are the overview
- * card's (`label-upload-card.tsx`): the match record and the next analysis are
+ * The editors are `label-upload-card.tsx`'s. Who may change what: the match record and the next analysis are
  * an admin's, a scheduled line decides its own event, date and court, and a
  * verified match keeps its score. A published match only reads.
  */

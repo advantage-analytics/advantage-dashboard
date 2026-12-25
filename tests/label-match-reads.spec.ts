@@ -144,23 +144,11 @@ test("the route reads as a labeller unless asked for an admin's view", async () 
   });
 });
 
-test("the admin console's skeleton draws the points or the overview, by its link", () => {
-  const draw = (query: string) => {
-    const { default: Loading } = createLoader({
-      stubs: {
-        "next/navigation": {
-          useSearchParams: () => new URLSearchParams(query),
-        },
-        "@/components/admin/labels/label-dashboard": {
-          LabelSessionPageSkeleton: marker("Overview"),
-        },
-      },
-    }).load("src/app/admin/labels/[sessionId]/loading.tsx") as {
-      default: React.ComponentType;
-    };
-    return renderToStaticMarkup(React.createElement(Loading));
-  };
-  expect(draw("view=label")).toContain("data-label-session-loading");
-  expect(draw("view=label")).not.toContain("Overview");
-  expect(draw("")).toContain("Overview");
+test("both consoles load as the points, never another page first", () => {
+  const { default: Loading } = createLoader().load(
+    "src/app/admin/labels/[sessionId]/loading.tsx",
+  ) as { default: React.ComponentType };
+  expect(renderToStaticMarkup(React.createElement(Loading))).toContain(
+    "data-label-session-loading",
+  );
 });

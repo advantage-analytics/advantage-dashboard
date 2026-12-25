@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { advButton } from "@/lib/ui/adv-button";
 import {
   LABEL_MARK_META,
   type LabelMark,
@@ -21,8 +20,8 @@ import { createLoader } from "./fixtures/vm-modules";
 
 /**
  * The labeller's console (`/label/[sessionId]`), rendered offline: what a
- * labeller sees and does not, the admin header left exactly as it was, and
- * the point the page opens on. No database.
+ * labeller sees and does not, what the header offers each of them, and the
+ * point the page opens on. No database.
  */
 
 type Props = Record<string, unknown>;
@@ -53,42 +52,10 @@ const save = async () => ({ ok: true });
 /** Every operation, never called by a static render. */
 const OPERATIONS = new Proxy({}, { get: () => save });
 
-/** What the uploader entered: the program the admin header names. */
-const UPLOAD = {
-  playedAt: "2026-08-27T19:10:00Z",
-  event: "vs Columbia University",
-  round: null,
-  matchType: "singles",
-  courtType: "Indoor Hard Court",
-  bestOf: 3,
-  adScoring: false,
-  playOnLets: true,
-  enteredScore: "4–6, 6–0, 5–2",
-  score: { player1: [4, 6, 5], player2: [6, 0, 2] },
-  gamesTo: null,
-  onScheduledLine: false,
-  verified: false,
-  player1: { hand: "right", backhand: "two-handed" },
-  player2: { hand: null, backhand: null },
-  fixedCamera: true,
-  topPlayerIsPlayer1: false,
-  playersSwitched: false,
-  switchedBy: null,
-  nextAnalysis: {},
-  trim: { start: 26.3, end: 7044.2 },
-  submittedAt: "2026-08-29T19:02:36Z",
-  analysedAt: "2026-08-29T20:14:18Z",
-  uploadedBy: "Sam Uploader",
-  program: "Dartmouth College · Women’s",
-  programCrestUrl: null,
-  confidence: "low",
-};
-
 function consoleProps(overrides: Props = {}): Props {
   return {
     session: labelSessionFixture(),
     video: null,
-    initialLayoutMode: "overview",
     onSaveShot: save,
     onSavePoint: save,
     operations: OPERATIONS,
@@ -99,35 +66,25 @@ function consoleProps(overrides: Props = {}): Props {
 const NAMES = ["Jordan Lee", "Elena Vargas", "Lee", "Vargas"];
 
 test.describe("viewerKind=labeller", () => {
-  for (const mode of ["overview", "black"] as const) {
-    test(`no player, program, admin link or derivation; Player 1 and Player 2; Publish (${mode})`, () => {
-      const html = render(
-        consoleProps({
-          viewerKind: "labeller",
-          initialLayoutMode: mode,
-          // Even handed the upload, the labeller header names no program.
-          upload: mode === "overview" ? null : UPLOAD,
-        }),
-      );
-      for (const name of NAMES) expect(html).not.toContain(name);
-      expect(html).not.toContain("/admin");
-      expect(html).not.toContain("derivation");
-      expect(html).not.toContain("Dartmouth");
-      if (mode === "overview") {
-        expect(html).toContain("data-submit-review");
-        const header = divAt(html, "data-console-header");
-        expect(header).toMatch(/data-submit-review="[^>]*>Publish</);
-        expect(text(header)).not.toContain("Submit for review");
-      }
-      expect(html).not.toContain("data-mark-complete");
-      expect(html).not.toContain("data-reopen-session");
-    });
-  }
+  test("no player, admin link or derivation; Player 1 and Player 2; Publish", () => {
+    const html = render(
+      consoleProps({
+        viewerKind: "labeller",
+        exit: { href: "/label", label: "Back to my matches" },
+      }),
+    );
+    for (const name of NAMES) expect(html).not.toContain(name);
+    expect(html).not.toContain("/admin");
+    expect(html).not.toContain("derivation");
+    const header = divAt(html, "data-label-rail-header");
+    expect(header).toMatch(/data-submit-review="[^>]*>Publish</);
+    expect(header).toContain('href="/label"');
+    expect(html).not.toContain("data-mark-complete");
+    expect(html).not.toContain("data-reopen-session");
+  });
 
   test("the rail and the tray say Player 1 and Player 2, never an end of the court", () => {
-    const html = render(
-      consoleProps({ viewerKind: "labeller", initialLayoutMode: "black" }),
-    );
+    const html = render(consoleProps({ viewerKind: "labeller" }));
     expect(html).toMatch(/>Player 1</);
     expect(html).toMatch(/>Player 2</);
     expect(html).not.toMatch(/>Near</);
@@ -140,7 +97,6 @@ test.describe("viewerKind=labeller", () => {
     const html = render(
       consoleProps({
         viewerKind: "labeller",
-        initialLayoutMode: "black",
         session,
         initialExpandedPointId: point.id,
       }),
@@ -197,119 +153,52 @@ test.describe("viewerKind=labeller", () => {
           session: { ...labelSessionFixture(), kind: "practice" },
         }),
       ),
-      "data-console-header",
+      "data-label-rail-header",
     );
     expect(header).toMatch(/data-submit-review="[^>]*>Submit</);
     expect(text(header)).not.toContain("Publish");
   });
 
-  test("a submitted session is read-only and says Submitted", () => {
+  test("a submitted session is read only", () => {
     const html = render(
       consoleProps({
         viewerKind: "labeller",
         session: { ...labelSessionFixture(), status: "submitted" },
       }),
     );
-    const header = divAt(html, "data-console-header");
-    expect(text(header)).toContain("Submitted");
-    expect(text(header)).not.toContain("waiting for review");
+    const header = divAt(html, "data-label-rail-header");
+    expect(text(header)).toContain("Read only");
     expect(header).not.toContain("data-submit-review");
     expect(header).not.toContain("data-mark-complete");
     expect(header).not.toContain("data-reopen-session");
-    // Read-only: the rail offers no editors and no Undo.
-    const black = render(
-      consoleProps({
-        viewerKind: "labeller",
-        initialLayoutMode: "black",
-        session: { ...labelSessionFixture(), status: "submitted" },
-      }),
-    );
-    expect(black).not.toContain("data-select-editor");
+    // The rail offers no editors.
+    expect(html).not.toContain("data-select-editor");
   });
 });
 
 test.describe("viewerKind=admin", () => {
-  const OUTLINE = advButton("outline", "sm");
-  const PRIMARY = advButton("primary", "sm");
-  /**
-   * The admin header for the fixture's labelling session, as it rendered
-   * before `viewerKind` existed (captured from the commit before it). Byte
-   * for byte: the labeller work must not move a thing in the admin's header.
-   * Changed on purpose since, for the admin alone: "N of M points checked"
-   * left its meta (the body counts flags left). The header's wrapper is the
-   * labeller's again: both run the full width of the admin page (2026-11-13).
-   * "Mark complete" reads "Publish", as the labeller's does (T37). The meta
-   * names the day played and the event, after the program (2026-11-14).
-   */
-  const BEFORE = [
-    `<div data-console-header="" class="flex shrink-0 items-end justify-between gap-8">`,
-    `<div class="flex min-w-0 items-center gap-4">`,
-    `<span class="flex shrink-0">`,
-    `<span aria-hidden="true" class="flex shrink-0 items-center justify-center rounded-full bg-[var(--surface-subtle)] font-medium text-[var(--ink-700)] relative size-10 text-[12px]">JL`,
-    `</span>`,
-    `<span aria-hidden="true" class="flex shrink-0 items-center justify-center rounded-full bg-[var(--surface-subtle)] font-medium text-[var(--ink-700)] -ml-2.5 size-10 text-[12px] shadow-[0_0_0_2px_var(--surface-card)]">EV`,
-    `</span>`,
-    `</span>`,
-    `<div class="flex min-w-0 flex-col gap-1.5">`,
-    `<h1 class="text-display truncate">Jordan Lee vs Elena Vargas`,
-    `</h1>`,
-    `<p class="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--ink-600)]">`,
-    `<span aria-hidden="true" class="size-[26px] rounded-[var(--radius-element)] text-[9px] font-medium tracking-[0.2px] text-[var(--ink-600)] flex flex-none items-center justify-center overflow-hidden bg-[var(--surface-subtle)] leading-none whitespace-nowrap">DW`,
-    `</span>`,
-    `<span>Dartmouth College · Women’s`,
-    `</span>`,
-    `<span aria-hidden="true">·`,
-    `</span>`,
-    `<span class="tabular">Aug 27, 2026`,
-    `</span>`,
-    `<span aria-hidden="true">·`,
-    `</span>`,
-    `<span class="truncate">vs Columbia University`,
-    `</span>`,
-    `<span aria-hidden="true">·`,
-    `</span>`,
-    `<span class="mono text-[11px] text-[var(--ink-500)]">derivation 0.3.2`,
-    `</span>`,
-    `</p>`,
-    `</div>`,
-    `</div>`,
-    `<div class="flex shrink-0 items-center gap-5">`,
-    `<span data-save-status="idle" role="status" aria-live="polite">`,
-    `</span>`,
-    `<button type="button" data-mark-complete="" class="${OUTLINE}">Publish`,
-    `</button>`,
-    `<button type="button" data-open-labelling="" class="${PRIMARY}">Open labelling`,
-    `</button>`,
-    `<a href="/admin/labels">Back to Labels`,
-    `</a>`,
-    `</div>`,
-    `</div>`,
-  ].join("");
-
-  test("the header is byte-identical to before for a labelling session", () => {
-    const props = consoleProps({
-      upload: UPLOAD,
-      headerAction: React.createElement(
-        "a",
-        { href: "/admin/labels" },
-        "Back to Labels",
+  test("a labelling session: Publish, no Reopen, and the way back to Labels", () => {
+    const header = divAt(
+      render(
+        consoleProps({
+          exit: { href: "/admin/labels", label: "Back to Labels" },
+        }),
       ),
-    });
-    expect(divAt(render(props), "data-console-header")).toBe(BEFORE);
-    expect(
-      divAt(render({ ...props, viewerKind: "admin" }), "data-console-header"),
-    ).toBe(BEFORE);
+      "data-label-rail-header",
+    );
+    expect(header).toMatch(/data-mark-complete="[^>]*>Publish</);
+    expect(header).not.toContain("data-reopen-session");
+    expect(header).toContain('href="/admin/labels"');
+    expect(header).toContain('aria-label="Back to Labels"');
   });
 
-  test("a submitted session says so, with Reopen and Publish", () => {
+  test("a submitted session has Reopen and Publish", () => {
     const html = render(
       consoleProps({
         session: { ...labelSessionFixture(), status: "submitted" },
       }),
     );
-    const header = divAt(html, "data-console-header");
-    expect(header).toContain("data-session-submitted");
-    expect(text(header)).toContain("Submitted for review · derivation");
+    const header = divAt(html, "data-label-rail-header");
     expect(header).toContain("data-reopen-session");
     expect(header).toMatch(/data-mark-complete="[^>]*>Publish</);
     expect(header).not.toContain("data-submit-review");
@@ -380,7 +269,6 @@ test.describe("the point the labeller page opens on", () => {
     const html = render(
       consoleProps({
         viewerKind: "labeller",
-        initialLayoutMode: "black",
         session: s,
         marks: m,
         initialExpandedPointId: first,
@@ -392,27 +280,10 @@ test.describe("the point the labeller page opens on", () => {
     const plain = render(
       consoleProps({
         viewerKind: "labeller",
-        initialLayoutMode: "black",
         session: s,
         marks: m,
       }),
     );
     expect(plain).toContain('data-shots-for="q-2"');
-  });
-});
-
-test.describe("the overview checklist", () => {
-  test("a labeller's overview says Before you publish, never submit", () => {
-    const html = render(
-      consoleProps({ viewerKind: "labeller", initialLayoutMode: "overview" }),
-    );
-    expect(html).toContain("Before you publish");
-    expect(html).not.toContain("Before you submit");
-    expect(text(html)).not.toMatch(/\bsubmit/i);
-  });
-
-  test("the admin's overview says Before you publish", () => {
-    const html = render(consoleProps({ initialLayoutMode: "overview" }));
-    expect(html).toContain("Before you publish");
   });
 });

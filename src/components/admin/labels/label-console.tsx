@@ -1,6 +1,5 @@
 "use client";
 
-import { formatMatchDayMedium } from "@/lib/data/match-day";
 import {
   Fragment,
   useCallback,
@@ -15,7 +14,6 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
-import type { LabelUploadWriteResult } from "@/lib/services/labels/upload-edits-session";
 import {
   labelProgress,
   isLetServe,
@@ -316,12 +314,7 @@ import {
 } from "./label-review-inline";
 import { runReplay, type ReplayHandle } from "./review-replay";
 import { labelFilmStops } from "./label-film-stops";
-import {
-  DEFAULT_LAYOUT_MODE,
-  KEY_OWNER_SELECTOR,
-  layoutAfterFullscreenRequest,
-  type LabelLayoutMode,
-} from "./label-layout";
+import { KEY_OWNER_SELECTOR } from "./label-layout";
 import { labelHands, placementLabel, sideNames } from "./label-format";
 import {
   directionOptions,
@@ -387,11 +380,7 @@ import {
 } from "@/lib/services/labels/tiebreak-fold";
 import type { LabelRowOperations } from "./label-row-parts";
 import { LabelSaveStatus } from "./label-save-status";
-import { LabelDashboard } from "./label-dashboard";
-import { PersonAvatar } from "@/components/ui/person-avatar";
-import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { getInitials } from "@/lib/data/match-utils";
-import type { LabelUploadInfo } from "@/lib/data/label-overview-server";
 import type {
   LabelRedoResult,
   LabelUndoResult,
@@ -414,7 +403,6 @@ import {
   parsePlayingRowKey,
   playingRowKey,
 } from "./video-clock";
-import { useBrowserFullscreen } from "./use-browser-fullscreen";
 import {
   errorKindKeyPatch,
   errorKindShotId,
@@ -435,8 +423,6 @@ const WELL_UNFOLD_MS = 270;
 /** What is kept clear under an error's question: about one point's row. */
 const ERROR_QUESTION_ROOM_PX = 48;
 
-/** How long the overview's jump waits for full screen to settle. */
-const OPEN_JUMP_DELAY_MS = 450;
 /**
  * What a step's landing lets go of when it holds focus (`landOnStep`: a flag
  * jump, the auto-advance after an answer): a text field, a select, an
@@ -555,6 +541,10 @@ interface ArmedSlot {
   afterShotId: string;
 }
 
+/** Publish, Submit and Reopen, in the rail's dark header. */
+const STATUS_BUTTON =
+  "h-[26px] shrink-0 cursor-pointer rounded-[8px] bg-white/[0.1] px-2.5 text-[12px] font-medium whitespace-nowrap text-white transition-[background-color,scale] duration-200 hover:bg-white/[0.16] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none active:scale-[0.97] disabled:cursor-default disabled:bg-white/[0.05] disabled:text-white/40 disabled:active:scale-100 motion-reduce:active:scale-100";
+
 /** One frozen `follow`, so re-following while following changes no identity. */
 const FOLLOW: PointFocus = { mode: "follow" };
 
@@ -657,9 +647,9 @@ function removeFrom(set: Dispatch<SetStateAction<ReadonlySet<string>>>) {
  *   Escape lets go of the selected stroke, then folds the open point.
  *   ⌘Z is the header's Undo: the newest action rewound on the server. Space
  *   plays or pauses from anywhere but a text field, an open menu or a dialog.
- * - Two layouts (`label-layout.ts`) mount the same player, court panel and rail
- *   with the same callbacks. A switch remounts the `<video>`, so the console
- *   re-seeks it to the clock's time.
+ * - One view (`label-black-view.tsx`), over the whole window. What was entered
+ *   at upload is read and corrected in the board's match dialog, which is also
+ *   where `exit` leads. Publish, Submit and Reopen sit in the rail's header.
  */
 export function LabelConsole({
   session,
@@ -675,11 +665,10 @@ export function LabelConsole({
   initialOpenGhostIds,
   initialVideoTime = null,
   initialPointFocus,
-  initialLayoutMode,
   initialRailWidth,
   initialReviewMode = false,
-  headerAction,
-  upload = null,
+  exit,
+  links,
   viewerKind = "admin",
   firstRun = null,
   onFirstRunSeen,
@@ -709,8 +698,6 @@ export function LabelConsole({
   ) => Promise<LabelPointEditResult>;
   /** The row operations' server actions. Absent: the rows offer none. */
   operations?: LabelConsoleOperations;
-  /** What the uploader entered, for the overview (label-overview-server.ts). */
-  upload?: LabelUploadInfo | null;
   /** A confirm open on first render — for specs. */
   initialConfirm?: LabelConfirm | null;
   /** Site-removed strokes shown as their faint row on first render. */
@@ -719,14 +706,14 @@ export function LabelConsole({
   initialVideoTime?: number | null;
   /** Follow or hold on first render — for specs. Follows by default. */
   initialPointFocus?: PointFocus;
-  /** Docked side or full screen on first render — for specs. */
-  initialLayoutMode?: LabelLayoutMode;
   /** The rail's width on first render, in px — for specs. */
   initialRailWidth?: number;
   /** Start in review mode (`reviewMode`), as a flag jump would leave it. Specs only. */
   initialReviewMode?: boolean;
-  /** The header's trailing link, rendered by the page. */
-  headerAction?: ReactNode;
+  /** The way out: the board this match is on. */
+  exit?: { href: string; label: string };
+  /** More of this match's pages, in the rail header's ⋯. */
+  links?: readonly { href: string; label: string }[];
   /**
    * Who is looking. `"labeller"` (`/label/[sessionId]`) shows no player,
    * program or derivation, names the sides "Player 1" / "Player 2", and
@@ -778,7 +765,7 @@ export function LabelConsole({
   });
   // Where the video starts in the match: every scorer below counts from it.
   const startScore = sessionFields.startScore;
-  // Ad or no-ad, as this session counts it: the overview can change it.
+  // Ad or no-ad, as this session counts it.
   const adScoring = sessionFields.adScoring;
   // The scoreboard over the rows as they stand, once: the rail's scores and
   // bands and the player's readout and the score marks all read this.
@@ -946,140 +933,30 @@ export function LabelConsole({
   const pendingIds = useRef(0);
   const [clock] = useState(() => createVideoClock(initialVideoTime));
 
-  // The overview or full screen (label-layout.ts). Never stored: the full
-  // screen is the browser's own, which a reload cannot re-enter without a
-  // gesture, so the page always opens on the overview.
-  const [layoutMode, setLayoutMode] = useState<LabelLayoutMode>(
-    initialLayoutMode ?? DEFAULT_LAYOUT_MODE,
-  );
-  // A mode change remounts the `<video>`, which stops it: remember whether
-  // the film was running so the new element can carry on.
-  const resumeAfterLayout = useRef(false);
-  /** The one way the layout changes, whoever asked. */
-  // A view fades in only once the labeller has switched layouts — never the
-  // one the page loaded with (`arrive`, label-black-view).
-  const [layoutSwitched, setLayoutSwitched] = useState(false);
-  const switchLayout = useCallback((mode: LabelLayoutMode) => {
-    resumeAfterLayout.current = player.current?.isPlaying() ?? false;
-    setLayoutMode(mode);
-    setLayoutSwitched(true);
-  }, []);
-  // Leaving the browser's full screen by any road goes back to the overview:
-  // one state (use-browser-fullscreen.ts). Only while the layout is the full
-  // screen. The hook calls the latest of these.
-  const homeMode: LabelLayoutMode = "overview";
-  const leftWholeScreen = () => {
-    if (layoutMode === "black") switchLayout(homeMode);
-  };
-  const { enter: enterWholeScreen, leave: leaveWholeScreen } =
-    useBrowserFullscreen(leftWholeScreen);
-  const chooseLayout = useCallback(
-    (mode: LabelLayoutMode) => {
-      switchLayout(mode);
-      if (mode === "black") {
-        // Inside the click that chose it: the gesture the browser asks for. A
-        // refused request goes back to the overview; a browser with no
-        // Fullscreen API keeps the black layer.
-        void enterWholeScreen().then((outcome) => {
-          const settled = layoutAfterFullscreenRequest(outcome);
-          if (settled !== "black") switchLayout(homeMode);
-        });
-      } else {
-        // The exit button and the Layout menu leave the browser's too.
-        leaveWholeScreen();
-      }
-      // The menu hands focus back to its trigger once it has closed (some
-      // 400ms later), and a focused button swallows Space and the arrows the
-      // film is driven by. Let go of it as it arrives, so the keys work
-      // straight after a switch; stop waiting if it never does.
-      const release = (event: Event) => {
-        const target = event.target;
-        if (
-          target instanceof HTMLElement &&
-          target.closest("[data-label-layout]")
-        ) {
-          target.blur();
-          stop();
-        }
-      };
-      const stop = () => {
-        document.removeEventListener("focusin", release);
-        window.clearTimeout(giveUp);
-      };
-      const giveUp = window.setTimeout(stop, 1500);
-      document.addEventListener("focusin", release);
-    },
-    [switchLayout, enterWholeScreen, leaveWholeScreen, homeMode],
-  );
-  const fullScreen = layoutMode === "black";
   // The shortcut sheet: ⌘ / or ?, or the rail header's keyboard button.
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // The first-login tour or What's new: opened once by the page's word, on the
-  // first full screen view, and again from the rail header's ⋯.
+  // first view, and again from the rail header's ⋯.
   const [firstRunOpen, setFirstRunOpen] = useState<LabelFirstRunKind | null>(
     null,
   );
   const dueFirstRun = editable ? firstRun : null;
   useEffect(() => {
-    if (!fullScreen || !dueFirstRun) return;
+    if (!dueFirstRun) return;
     const { show, viewerId } = dueFirstRun;
     // The page may draw again before the stamp is read back.
     if (seenThisSession(`label-${show}`, viewerId)) return;
     const frame = requestAnimationFrame(() => setFirstRunOpen(show));
     return () => cancelAnimationFrame(frame);
-  }, [fullScreen, dueFirstRun]);
+  }, [dueFirstRun]);
   const closeFirstRun = (kind: LabelFirstRunKind) => {
     setFirstRunOpen(null);
     if (firstRun) rememberSeen(`label-${kind}`, firstRun.viewerId);
     // Closed either way; an unsaved stamp only means it is offered again.
     void onFirstRunSeen?.(`label-${kind}`).catch(() => undefined);
   };
-  // The overview has no film, court or rail: nothing is labelled on it, and
-  // the console's keys are not bound there.
-  const overview = layoutMode === "overview";
-  const overviewRef = useRef(overview);
-  useEffect(() => {
-    overviewRef.current = overview;
-  });
-  // A point the overview opened full screen on. The rail it scrolls is not
-  // mounted until the layout has switched, so the jump waits for that.
-  const openOnPointId = useRef<string | null>(null);
-  const jumpAfterOpen = useRef<(pointId: string) => void>(() => {});
-  // That open is the one that starts marking errors (`startMarkingErrors`).
-  const openToMarkError = useRef(false);
   const returnToRefusedError = useRef<(pointId: string) => void>(() => {});
-  useEffect(() => {
-    const pointId = openOnPointId.current;
-    if (!fullScreen || pointId === null) return;
-    openOnPointId.current = null;
-    // After the browser's own full-screen transition: the rail is measured
-    // for the jump's scroll, and mid-transition it is still the wrong height.
-    const timer = window.setTimeout(
-      () => jumpAfterOpen.current(pointId),
-      OPEN_JUMP_DELAY_MS,
-    );
-    return () => {
-      window.clearTimeout(timer);
-      // The jump it was for may never have run: the next open is a plain one.
-      openToMarkError.current = false;
-    };
-  }, [fullScreen]);
   const scrollerRef = blackScrollerRef;
-
-  // A mode change remounts the `<video>` at zero. Put the new element where the
-  // clock says the film was: `seekTo` before its metadata is in sets the
-  // element's default start position, which it takes up when the metadata
-  // lands. Not on mount.
-  const mountedLayout = useRef<LabelLayoutMode | null>(null);
-  useEffect(() => {
-    const previous = mountedLayout.current;
-    mountedLayout.current = layoutMode;
-    if (previous === null || previous === layoutMode) return;
-    const at = clock.get();
-    if (at !== null) player.current?.seekTo(at);
-    if (resumeAfterLayout.current) player.current?.play();
-    resumeAfterLayout.current = false;
-  }, [layoutMode, clock]);
 
   // Re-renders only when the video crosses into another row; a tick of the
   // clock only scans the spans.
@@ -2863,10 +2740,9 @@ export function LabelConsole({
    * point's review step (`reviewStep`, through `landOnStep`) — the labeller
    * clicks the court or an answer once and the console moves on. With no
    * step the point opens as it would otherwise. Nothing else sets `arm` — a
-   * row opened by a click, "Find the gap" or the overview's open-on-point
-   * leaves the court and focus as they were. `list` is the header list the
-   * jump came from: from the grey one, a point in both asks its placement first
-   * (`greyJumpFirstItem`).
+   * row opened by a click or "Find the gap" leaves the court and focus as
+   * they were. `list` is the header list the jump came from: from the grey
+   * one, a point in both asks its placement first (`greyJumpFirstItem`).
    */
   const jumpToPointId = useRef<string | null>(null);
   /** The next commit asks forced or unforced: bring the question into view. */
@@ -3633,9 +3509,6 @@ export function LabelConsole({
   }
 
   const operable = editable && operations !== undefined;
-  // The overview card's writes (label-upload-card.tsx).
-  const { switchSessionPlayers, saveUploadEdits, saveMatchFields } =
-    operations ?? {};
 
   /** A confirm's second way out: "Mark errors". */
   function confirmAlternative(question: LabelConfirm) {
@@ -4066,13 +3939,7 @@ export function LabelConsole({
     if (!first) return;
     // Only the publish question gets here with something still to fix.
     if (!errorsReady) setErrorsOpened(true);
-    if (overview) {
-      openToMarkError.current = true;
-      openOnPointId.current = first.pointId;
-      chooseLayout("black");
-    } else {
-      goToError(first.pointId);
-    }
+    goToError(first.pointId);
   }
 
   useEffect(() => {
@@ -4613,14 +4480,6 @@ export function LabelConsole({
       if (confirm || document.querySelector(OPEN_LAYER_SELECTOR)) return;
       goToError(pointId);
     };
-    jumpAfterOpen.current = (pointId) => {
-      if (openToMarkError.current) {
-        openToMarkError.current = false;
-        goToError(pointId);
-      } else {
-        findGap(pointId);
-      }
-    };
     foldOpenPoint.current = () => {
       if (confirm || !expanded || unfoldedPointId !== expanded.id) return false;
       setFoldedPointId(expanded.id);
@@ -4637,7 +4496,6 @@ export function LabelConsole({
   useEffect(() => {
     function onEscape(event: KeyboardEvent) {
       if (
-        overviewRef.current ||
         event.key !== "Escape" ||
         event.metaKey ||
         event.ctrlKey ||
@@ -4673,7 +4531,6 @@ export function LabelConsole({
   }, [selectedShotId]);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (overviewRef.current) return;
       const key = event.key;
       // ⌘ / (or ?) opens the shortcut sheet, from anywhere but a text field;
       // an open menu or dialog keeps the key.
@@ -4844,7 +4701,6 @@ export function LabelConsole({
     function onSpace(event: KeyboardEvent) {
       const arrow = event.key === "ArrowLeft" || event.key === "ArrowRight";
       if (
-        overviewRef.current ||
         (event.key !== " " && !arrow) ||
         event.metaKey ||
         event.ctrlKey ||
@@ -5036,7 +4892,7 @@ export function LabelConsole({
       onPause={onFilmPause}
       onStep={stepFilm}
       clockTargetRef={rootRef}
-      square={fullScreen}
+      square
     />
   );
   // The open point's review step (`reviewStep`), asked in the court panel.
@@ -5263,10 +5119,61 @@ export function LabelConsole({
             ),
           }
         : null;
+  // Every edit must have landed first: one still in flight would be refused
+  // once the session is complete, and its value put back.
+  const publishes =
+    labeller || practice
+      ? // An admin on a practice copy submits it, as its labeller would.
+        operable && operations?.submitSession !== undefined
+      : (operable || status === "submitted") &&
+        operations?.completeSession !== undefined;
+  const reopens =
+    !labeller &&
+    (status === "complete" || status === "submitted") &&
+    operations?.reopenSession !== undefined;
+  const statusActions =
+    publishes || reopens ? (
+      <>
+        {reopens ? (
+          <button
+            type="button"
+            data-reopen-session=""
+            className={STATUS_BUTTON}
+            disabled={statusSaving !== null}
+            onClick={() =>
+              setConfirm(
+                status === "submitted"
+                  ? { kind: "reopen-session", from: "submitted" }
+                  : { kind: "reopen-session" },
+              )
+            }
+          >
+            {statusSaving === "reopen" ? "Reopening…" : "Reopen"}
+          </button>
+        ) : null}
+        {publishes ? (
+          <button
+            type="button"
+            {...(labeller || practice
+              ? { "data-submit-review": "" }
+              : { "data-mark-complete": "" })}
+            className={STATUS_BUTTON}
+            disabled={saveStatus.pending > 0 || statusSaving !== null}
+            onClick={askComplete}
+          >
+            {practice
+              ? statusSaving === "publish"
+                ? "Submitting…"
+                : "Submit"
+              : statusSaving === "publish"
+                ? "Publishing…"
+                : "Publish"}
+          </button>
+        ) : null}
+      </>
+    ) : null;
   const rail = (
     <LabelBlackRail
-      tone={fullScreen ? "dark" : "light"}
-      showSession={fullScreen}
       scores={scores}
       player1Name={labeller ? LABELLER_SIDE_NAMES.p1 : session.player1Name}
       player2Name={labeller ? LABELLER_SIDE_NAMES.p2 : session.player2Name}
@@ -5276,9 +5183,9 @@ export function LabelConsole({
       onUndo={editable && operations?.undo ? () => void undoLast() : undefined}
       onRedo={editable && operations?.redo ? () => void redoNext() : undefined}
       canRedo={canRedo}
-      onShowShortcuts={fullScreen ? () => setShortcutsOpen(true) : undefined}
-      onShowNews={fullScreen ? () => setFirstRunOpen("news") : undefined}
-      onShowTour={fullScreen ? () => setFirstRunOpen("tour") : undefined}
+      onShowShortcuts={() => setShortcutsOpen(true)}
+      onShowNews={() => setFirstRunOpen("news")}
+      onShowTour={() => setFirstRunOpen("tour")}
       acceptRowRef={acceptRow}
       missingShots={missingShotAdds.length}
       onAddMissingShots={
@@ -5287,8 +5194,9 @@ export function LabelConsole({
           : undefined
       }
       canUndo={canUndo}
-      onExit={fullScreen ? () => chooseLayout(homeMode) : undefined}
-      onFullScreen={fullScreen ? undefined : () => chooseLayout("black")}
+      exit={exit}
+      links={links}
+      statusActions={statusActions}
       scrollerRef={scrollerRef}
       onFocusCapture={railHandlers.holdOnEditorFocus}
       affordance={affordance}
@@ -5393,283 +5301,25 @@ export function LabelConsole({
     <div
       ref={rootRef}
       data-label-console=""
-      data-label-layout-mode={layoutMode}
       className="flex min-h-0 flex-1 flex-col gap-6"
     >
-      {/* Not full screen: the layer covers the whole page, and a header
-          drawn under it is a row of Tab stops nobody can see. */}
-      {fullScreen ? null : (
-        <div
-          data-console-header=""
-          // Full width for both audiences: the admin's overview body runs the
-          // full width of the admin page (label-dashboard.tsx, the owner,
-          // 2026-11-13), so its header shares the body's left and right edge.
-          className="flex shrink-0 items-end justify-between gap-8"
-        >
-          {labeller ? (
-            // No players, program or derivation: a labeller labels the
-            // rally, never the people in it (labeller-view.ts).
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <h1 className="text-display truncate">Label match</h1>
-            </div>
-          ) : (
-            <div className="flex min-w-0 items-center gap-4">
-              {/* Both players, player 1 in front: the pair is the match. */}
-              <span className="flex shrink-0">
-                <PersonAvatar
-                  initials={getInitials(session.player1Name)}
-                  className="relative size-10 text-[12px]"
-                />
-                <PersonAvatar
-                  initials={getInitials(session.player2Name)}
-                  className="-ml-2.5 size-10 text-[12px] shadow-[0_0_0_2px_var(--surface-card)]"
-                />
-              </span>
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <h1 className="text-display truncate">
-                  {session.player1Name} vs {session.player2Name}
-                </h1>
-                {/* No "N of M points checked": the overview's body counts
-                    the work in flags left, and the two read as rivals. The
-                    header only draws on the overview (not full screen). */}
-                <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--ink-600)]">
-                  {[
-                    upload?.program ? (
-                      <Fragment key="program">
-                        <ProgramCrest
-                          name={upload.program}
-                          crestUrl={upload.programCrestUrl}
-                          size={26}
-                        />
-                        <span>{upload.program}</span>
-                      </Fragment>
-                    ) : null,
-                    // When and where it was played: a calendar day
-                    // (match-day.ts), never a moment.
-                    upload?.playedAt ? (
-                      <span key="played" className="tabular">
-                        {formatMatchDayMedium(upload.playedAt)}
-                      </span>
-                    ) : null,
-                    upload?.event?.trim() ? (
-                      <span key="event" className="truncate">
-                        {upload.event.trim()}
-                      </span>
-                    ) : null,
-                    status === "complete" ? (
-                      <span key="complete" data-session-complete="">
-                        Complete
-                      </span>
-                    ) : null,
-                    status === "submitted" ? (
-                      <span key="submitted" data-session-submitted="">
-                        Submitted for review
-                      </span>
-                    ) : null,
-                    <span
-                      key="derivation"
-                      className="mono text-[11px] text-[var(--ink-500)]"
-                    >
-                      derivation {session.derivationVersion}
-                    </span>,
-                  ]
-                    .filter((item) => item !== null)
-                    .map((item, at) => (
-                      <Fragment key={at}>
-                        {at > 0 ? <span aria-hidden="true">·</span> : null}
-                        {item}
-                      </Fragment>
-                    ))}
-                </p>
-              </div>
-            </div>
-          )}
-          <div className="flex shrink-0 items-center gap-5">
-            <LabelSaveStatus status={saveStatus} />
-            {operable && operations?.undo && !overview ? (
-              <button
-                type="button"
-                data-undo-last=""
-                className={advButton("outline", "sm")}
-                aria-label="Undo the last change"
-                aria-keyshortcuts="Meta+Z"
-                disabled={!canUndo}
-                onClick={() => void undoLast()}
-              >
-                Undo
-              </button>
-            ) : null}
-            {operable && operations?.redo && !overview ? (
-              <button
-                type="button"
-                data-redo-next=""
-                className={advButton("outline", "sm")}
-                aria-label="Redo the last undone change"
-                aria-keyshortcuts="Meta+Shift+Z"
-                disabled={!canRedo}
-                onClick={() => void redoNext()}
-              >
-                Redo
-              </button>
-            ) : null}
-            {labeller && status === "submitted" ? (
-              <span
-                data-submitted-waiting=""
-                className="text-[13px] text-[var(--ink-600)]"
-              >
-                Submitted
-              </span>
-            ) : labeller || practice ? (
-              // An admin on a practice copy submits it, as its labeller would.
-              operable && operations?.submitSession ? (
-                <button
-                  type="button"
-                  data-submit-review=""
-                  className={advButton("outline", "sm")}
-                  // Every edit must have landed first: one still in flight
-                  // would be refused once the session is published.
-                  disabled={saveStatus.pending > 0 || statusSaving !== null}
-                  onClick={askComplete}
-                >
-                  {statusSaving === "publish"
-                    ? practice
-                      ? "Submitting…"
-                      : "Publishing…"
-                    : practice
-                      ? "Submit"
-                      : "Publish"}
-                </button>
-              ) : null
-            ) : (operable || status === "submitted") &&
-              operations?.completeSession ? (
-              <button
-                type="button"
-                data-mark-complete=""
-                className={advButton("outline", "sm")}
-                // Every edit must have landed first: one still in flight
-                // would be refused once the session is complete, and its
-                // value put back.
-                disabled={saveStatus.pending > 0 || statusSaving !== null}
-                onClick={askComplete}
-              >
-                {statusSaving === "publish" ? "Publishing…" : "Publish"}
-              </button>
-            ) : null}
-            {!labeller &&
-            (status === "complete" || status === "submitted") &&
-            operations?.reopenSession ? (
-              <button
-                type="button"
-                data-reopen-session=""
-                className={advButton("outline", "sm")}
-                disabled={statusSaving !== null}
-                onClick={() =>
-                  setConfirm(
-                    status === "submitted"
-                      ? { kind: "reopen-session", from: "submitted" }
-                      : { kind: "reopen-session" },
-                  )
-                }
-              >
-                {statusSaving === "reopen" ? "Reopening…" : "Reopen"}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              data-open-labelling=""
-              className={advButton("primary", "sm")}
-              onClick={() => chooseLayout("black")}
-            >
-              {status === "labelling" ? "Open labelling" : "Open full screen"}
-            </button>
-            {/* Keyed: `headerAction` is built by the page (a Server
-                Component), and React's dev key check reads an element that
-                crossed that boundary as an unkeyed list child. */}
-            <Fragment key="header-action">{headerAction}</Fragment>
-          </div>
-        </div>
-      )}
+      {/* A child of this root so `--film-t` reaches the rail's rows. */}
+      <LabelBlackView
+        initialRailWidth={initialRailWidth}
+        video={videoPlayer}
+        court={courtPanel}
+        placing={placing}
+      >
+        {rail}
+      </LabelBlackView>
 
-      {/* The full-screen layer is a child of this root so `--film-t`
-          reaches the rail's rows. */}
-      {overview ? (
-        <LabelDashboard
-          points={points}
-          marks={liveMarks}
-          games={scores.games}
-          adScoring={adScoring}
-          startScore={startScore}
-          startOpenCounts={session.startOpenCounts ?? null}
-          openCounts={openCounts}
-          names={names}
-          audience={viewerKind}
-          finalScore={sessionFields.finalScore}
-          matchScore={session.matchScore}
-          videoEndsEarly={sessionFields.videoEndsEarly}
-          warnings={sessionWarnings}
-          errorsReady={errorsReady}
-          onMarkErrors={operable ? startMarkingErrors : undefined}
-          complete={status === "complete"}
-          upload={upload}
-          playerNames={{ p1: session.player1Name, p2: session.player2Name }}
-          video={video}
-          onSessionFields={
-            operable ? (patch) => void updateSessionFields(patch) : undefined
-          }
-          onSwitchPlayers={
-            // Only once the rows are known to be one way round.
-            operable &&
-            !practice &&
-            session.playersSwitched !== undefined &&
-            switchSessionPlayers
-              ? (to) =>
-                  // An edit in flight carries the players as they were.
-                  saveStatus.pending > 0
-                    ? Promise.resolve({
-                        error: "A change is still saving. Try again.",
-                      })
-                    : switchSessionPlayers(session.id, to)
-              : undefined
-          }
-          onSaveEdits={
-            operable && saveUploadEdits
-              ? (patch) => saveUploadEdits(session.id, patch)
-              : undefined
-          }
-          onSaveMatch={
-            operable && !practice && saveMatchFields
-              ? (patch) => saveMatchFields(session.id, patch)
-              : undefined
-          }
-          onOpen={(pointId) => {
-            // The gesture the browser's full screen asks for is this click.
-            openOnPointId.current = pointId ?? null;
-            chooseLayout("black");
-          }}
-        />
-      ) : (
-        <LabelBlackView
-          initialRailWidth={initialRailWidth}
-          video={videoPlayer}
-          court={courtPanel}
-          placing={placing}
-          arrive={layoutSwitched}
-        >
-          {rail}
-        </LabelBlackView>
-      )}
-
-      {fullScreen ? (
-        <LabelShortcutsDialog
-          dark
-          audience={viewerKind}
-          open={shortcutsOpen}
-          onOpenChange={setShortcutsOpen}
-        />
-      ) : null}
-      {fullScreen ? (
-        <LabelFirstRun kind={firstRunOpen} onClose={closeFirstRun} />
-      ) : null}
+      <LabelShortcutsDialog
+        dark
+        audience={viewerKind}
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+      />
+      <LabelFirstRun kind={firstRunOpen} onClose={closeFirstRun} />
       {/* A complete or submitted session is not operable, but its Reopen
           still asks — and a submitted one's Publish. */}
       {operable ||
@@ -5870,21 +5520,6 @@ export interface LabelConsoleOperations {
     sessionId: string,
     patch: LabelSessionFieldsPatch,
   ) => Promise<LabelSessionFieldsResult>;
-  /** The whole match's players, switched to the state asked for. */
-  switchSessionPlayers?: (
-    sessionId: string,
-    to: boolean,
-  ) => Promise<LabelUploadWriteResult>;
-  /** The overview card's corrections, kept with the session. */
-  saveUploadEdits?: (
-    sessionId: string,
-    patch: Record<string, unknown>,
-  ) => Promise<LabelUploadWriteResult>;
-  /** The card's match-record fields. Absent for a labeller. */
-  saveMatchFields?: (
-    sessionId: string,
-    patch: Record<string, unknown>,
-  ) => Promise<LabelUploadWriteResult>;
   /** `label_sessions.status` to `complete`. Absent: no admin "Publish". */
   completeSession?: (sessionId: string) => Promise<LabelSessionStatusResult>;
   /**

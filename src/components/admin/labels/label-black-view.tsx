@@ -144,11 +144,8 @@ export function LabelBlackView({
   video,
   court,
   placing = false,
-  arrive = false,
   children,
 }: {
-  /** Fade the layer in (`label-layer-in-full`). Off on first render. */
-  arrive?: boolean;
   /** The rail's width on first render, in px — for specs. */
   initialRailWidth?: number;
   /** The shared `LabelVideoPlayer`. */
@@ -164,10 +161,7 @@ export function LabelBlackView({
     <div
       ref={inertOutside}
       data-label-black=""
-      className={cn(
-        "fixed inset-0 z-50 flex bg-black text-white",
-        arrive && "label-layer-in-full",
-      )}
+      className="fixed inset-0 z-50 flex bg-black text-white"
     >
       {/* The stage: a size container, for the film's cap
           (`BLACK_VIDEO_WIDTH`). */}

@@ -302,6 +302,18 @@ export function thinTrackingDetail(missing: number, serves: number): string {
   return `${missing} of ${serves} serves in play came from the video with no landing. Serve placement counts only the ones with a landing.`;
 }
 
+/** The grey list's note on a match whose vendor game score hardly moved. */
+export const SCORE_STALLED_LABEL = "Score read off the video";
+
+/** Its hover: what did not move, and what to do about it. */
+export function scoreStalledDetail(gameChanges: number, points: number) {
+  const changes =
+    gameChanges === 0
+      ? "never changed"
+      : `changed ${gameChanges === 1 ? "once" : `${gameChanges} times`}`;
+  return `The vendor’s game score ${changes} over ${points} points. Check every game, not only the marked points.`;
+}
+
 // ── The score chip ──────────────────────────────────────────────────────────
 
 /**

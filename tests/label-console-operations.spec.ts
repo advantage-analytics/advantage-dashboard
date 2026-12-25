@@ -764,7 +764,6 @@ async function labellerPublish(
       session,
       video: null,
       viewerKind: "labeller",
-      initialLayoutMode: "overview",
       operations: {
         ...operations,
         submitSession: async (...args: unknown[]) => {

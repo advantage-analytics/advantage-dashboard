@@ -9,20 +9,21 @@ import {
   useRef,
   useState,
   type FocusEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import {
-  Maximize2,
   PanelRightClose,
-  Minimize2,
   MoreHorizontal,
   Scale,
   Redo2,
   Undo2,
+  X,
 } from "lucide-react";
 import { reducedMotionNow } from "@/components/dashboard/matches/match-detail/film/film-motion";
 import type { FollowAffordance } from "@/components/dashboard/matches/match-detail/film/film-timeline";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { combineNeighbour } from "@/lib/services/labels/point-combine";
@@ -41,6 +42,8 @@ import {
 import type { LabelMarks } from "@/lib/services/labels/marks";
 import {
   SCORE_MISMATCH_ANSWERS,
+  SCORE_STALLED_LABEL,
+  scoreStalledDetail,
   THIN_TRACKING_LABEL,
   thinTrackingDetail,
 } from "@/lib/services/labels/marks-copy";
@@ -187,11 +190,11 @@ export function LabelBlackRail({
   canUndo = false,
   canRedo = false,
   tone = "dark",
-  showSession = true,
   permissions,
   overflowOnBands = false,
-  onExit,
-  onFullScreen,
+  exit,
+  links,
+  statusActions,
   scrollerRef,
   onFocusCapture,
   affordance,
@@ -286,8 +289,6 @@ export function LabelBlackRail({
   canUndo?: boolean;
   canRedo?: boolean;
   tone?: RailTone;
-  /** Title, checked count and save line. False where the page shows them. */
-  showSession?: boolean;
   /** `EditContext.permissions`: what this rail may change. Absent: everything. */
   permissions?: ReadonlySet<RailAction>;
   /**
@@ -296,9 +297,12 @@ export function LabelBlackRail({
    * room's review.
    */
   overflowOnBands?: boolean;
-  /** Leave the full-screen view. Absent, there is no exit button. */
-  onExit?: () => void;
-  onFullScreen?: () => void;
+  /** The way out of the console. Absent, there is no button for it. */
+  exit?: { href: string; label: string };
+  /** More of this match's pages, in the ⋯. */
+  links?: readonly { href: string; label: string }[];
+  /** Publish, Submit and Reopen, by the console. */
+  statusActions?: ReactNode;
   /** Lands on the scroller, for the console's follow scroll. */
   scrollerRef?: RefObject<HTMLDivElement | null>;
   /** The console's editor-focus hold, on the rows' frame. */
@@ -510,16 +514,30 @@ export function LabelBlackRail({
     () => openMarks.filter((flag) => flag.data),
     [openMarks],
   );
-  // A match whose tracking lost many serves says so once, beside the grey count.
+  // A match whose game score stalled, or whose tracking lost many serves, says
+  // so once, beside the grey count. The stalled score first: it asks for more.
   const trackingNotice = useMemo(() => {
     if (!marks) return null;
+    const notices: { label: string; detail: string }[] = [];
+    const stall = marks.scoreStalled;
+    if (stall) {
+      notices.push({
+        label: SCORE_STALLED_LABEL,
+        detail: scoreStalledDetail(stall.gameChanges, stall.points),
+      });
+    }
     const thin = thinTracking(points, drawsGhosts(marks));
-    return thin
-      ? {
-          label: THIN_TRACKING_LABEL,
-          detail: thinTrackingDetail(thin.missing, thin.serves),
-        }
-      : null;
+    if (thin) {
+      notices.push({
+        label: THIN_TRACKING_LABEL,
+        detail: thinTrackingDetail(thin.missing, thin.serves),
+      });
+    }
+    if (notices.length === 0) return null;
+    return {
+      label: notices[0].label,
+      detail: notices.map((notice) => notice.detail).join(" "),
+    };
   }, [points, marks]);
   // One object for every row, the same one until an input moves: the rows
   // are memoised, and a fresh context per render would re-render them all.
@@ -1115,7 +1133,7 @@ export function LabelBlackRail({
             data-label-rail-title=""
             className="shrink-0 text-[12px] font-medium text-white"
           >
-            {!showSession ? "Points" : editable ? "Checking" : "Read only"}
+            {editable ? "Checking" : "Read only"}
           </span>
           {marks !== null || mismatch ? (
             <LabelFlagSummary
@@ -1139,10 +1157,8 @@ export function LabelBlackRail({
             />
           ) : null}
           <span className="flex-1" />
-          {showSession ? (
-            <LabelSaveStatus status={saveStatus} tone={tone} />
-          ) : null}
-          {showSession && onUndo ? (
+          <LabelSaveStatus status={saveStatus} tone={tone} />
+          {onUndo ? (
             <ChromeTooltip
               label="Undo"
               detail="Takes back the last change"
@@ -1170,7 +1186,7 @@ export function LabelBlackRail({
               </button>
             </ChromeTooltip>
           ) : null}
-          {showSession && onRedo ? (
+          {onRedo ? (
             <ChromeTooltip
               label="Redo"
               detail="Puts back what Undo took back"
@@ -1235,6 +1251,7 @@ export function LabelBlackRail({
                 onShowShortcuts={onShowShortcuts}
                 onShowNews={onShowNews}
                 onShowTour={onShowTour}
+                links={links}
                 missingShots={missingShots}
                 onAddMissingShots={bulkAdd}
                 onEditStartScore={canSetStart ? editStartScore : undefined}
@@ -1242,25 +1259,23 @@ export function LabelBlackRail({
               />
             </FloatMenu>
           ) : null}
-          {showSession ? (
-            <ChromeTooltip
-              label={`${player1Name} vs ${player2Name}`}
-              detail={`${adScoring ? "Ad scoring" : "No-ad scoring"} · ${playOnLets ? "lets: play on" : "lets replayed"}`}
-              side="bottom"
-              align="end"
+          <ChromeTooltip
+            label={`${player1Name} vs ${player2Name}`}
+            detail={`${adScoring ? "Ad scoring" : "No-ad scoring"} · ${playOnLets ? "lets: play on" : "lets replayed"}`}
+            side="bottom"
+            align="end"
+          >
+            <span
+              role="img"
+              data-label-rail-progress=""
+              data-match-format={`${adScoring ? "Ad scoring" : "No-ad scoring"} · ${playOnLets ? "Lets: play on" : "Lets replayed"}`}
+              aria-label={`${checked} of ${total} points checked. ${player1Name} vs ${player2Name}`}
+              className="mono tabular shrink-0 text-[10px] whitespace-nowrap text-white/70"
             >
-              <span
-                role="img"
-                data-label-rail-progress=""
-                data-match-format={`${adScoring ? "Ad scoring" : "No-ad scoring"} · ${playOnLets ? "Lets: play on" : "Lets replayed"}`}
-                aria-label={`${checked} of ${total} points checked. ${player1Name} vs ${player2Name}`}
-                className="mono tabular shrink-0 text-[10px] whitespace-nowrap text-white/70"
-              >
-                {checked}
-                <span className="text-white/35"> / {total}</span>
-              </span>
-            </ChromeTooltip>
-          ) : null}
+              {checked}
+              <span className="text-white/35"> / {total}</span>
+            </span>
+          </ChromeTooltip>
           {onCollapse ? (
             <ChromeTooltip
               label="Hide the list"
@@ -1283,43 +1298,17 @@ export function LabelBlackRail({
               </button>
             </ChromeTooltip>
           ) : null}
-          {onFullScreen ? (
-            <ChromeTooltip
-              label="Full screen"
-              detail="Fills the whole screen"
-              side="bottom"
-              align="end"
-            >
-              <button
-                type="button"
-                data-label-rail-full-screen=""
-                aria-label="Full screen"
-                onClick={onFullScreen}
-                className={HEADER_BUTTON}
-              >
-                <Maximize2
-                  className="size-3.5"
-                  strokeWidth={1.6}
-                  aria-hidden="true"
-                />
-              </button>
-            </ChromeTooltip>
-          ) : null}
-          {onExit ? (
-            <ChromeTooltip label="Exit full screen" side="bottom" align="end">
-              <button
-                type="button"
+          {statusActions}
+          {exit ? (
+            <ChromeTooltip label={exit.label} side="bottom" align="end">
+              <IntentLink
+                href={exit.href}
                 data-label-black-exit=""
-                aria-label="Exit full screen"
-                onClick={onExit}
+                aria-label={exit.label}
                 className={HEADER_BUTTON}
               >
-                <Minimize2
-                  className="size-3.5"
-                  strokeWidth={1.6}
-                  aria-hidden="true"
-                />
-              </button>
+                <X className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+              </IntentLink>
             </ChromeTooltip>
           ) : null}
         </div>
@@ -1597,6 +1586,7 @@ export function RailSessionMenuRows({
   onShowShortcuts,
   onShowNews,
   onShowTour,
+  links,
   onAddMissingShots,
   onEditStartScore,
   onClearEnteredScore,
@@ -1609,6 +1599,7 @@ export function RailSessionMenuRows({
   /** What's new and the tour, again (`LabelFirstRun`). */
   onShowNews?: () => void;
   onShowTour?: () => void;
+  links?: readonly { href: string; label: string }[];
   onAddMissingShots?: () => void;
   onEditStartScore?: () => void;
   onClearEnteredScore?: () => void;
@@ -1655,6 +1646,16 @@ export function RailSessionMenuRows({
         onClearEnteredScore,
         "Forgets the score stored here",
       )}
+      {links?.map(({ href, label }) => (
+        <IntentLink
+          key={href}
+          href={href}
+          role="menuitem"
+          className="rounded-[var(--radius-element)] px-[9px] py-[7px] text-[12px] text-white transition-colors duration-100 hover:bg-white/[0.08] focus-visible:bg-white/[0.08] focus-visible:outline-none"
+        >
+          {label}
+        </IntentLink>
+      ))}
     </>
   );
 }

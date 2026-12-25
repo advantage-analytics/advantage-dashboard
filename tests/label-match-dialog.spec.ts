@@ -73,7 +73,7 @@ test("a card opens what is left, its lines only read", async ({ page }) => {
   await expect(page.locator("[data-match-left] a")).toHaveCount(0);
   await expect(page.locator("[data-match-open]")).toHaveAttribute(
     "href",
-    "/admin/labels/board-s4?view=label",
+    "/admin/labels/board-s4",
   );
   await expect(dialog(page)).toContainText("Lena Kovac, no work in 3 days.");
   await expect(

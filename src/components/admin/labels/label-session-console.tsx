@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-} from "react";
+import { useEffect, useMemo, useRef, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import { LabelConsole } from "@/components/admin/labels/label-console";
 
@@ -20,8 +14,7 @@ const TRUST_MS = 75_000;
 /**
  * The console as a page mounts it, remounted whenever the match's players are
  * switched: it holds its own copy of the rows, and the switch rewrites every
- * one of them on the server. It comes back on the overview, which is where the
- * switch was pressed, rather than where the page first opened.
+ * one of them on the server.
  *
  * A console open in another tab, or on someone else's screen, is asked too: it
  * still draws the players the old way round, and a save from it would put one
@@ -42,8 +35,6 @@ export function LabelSessionConsole({
   const sessionId = props.session.id;
   const known = props.session.playersSwitched;
   const switched = known === true;
-  const [seen, setSeen] = useState({ switched, moved: false });
-  if (seen.switched !== switched) setSeen({ switched, moved: true });
 
   const open = props.session.status === "labelling";
   /** When the players' order was last answered, by a check or a heartbeat. */
@@ -95,7 +86,6 @@ export function LabelSessionConsole({
       key={switched ? "switched" : "as-uploaded"}
       {...props}
       operations={operations}
-      initialLayoutMode={seen.moved ? "overview" : props.initialLayoutMode}
     />
   );
 }

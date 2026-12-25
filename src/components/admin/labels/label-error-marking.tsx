@@ -26,8 +26,7 @@ function ErrorGlyph() {
 
 /** Why the errors wait, under the greyed-out count. */
 export const ERRORS_WAIT_AMBER = "Fix the amber flags first";
-export const ERRORS_WAIT_POINTS =
-  "Finish the points the match overview lists first";
+export const ERRORS_WAIT_POINTS = "Finish the points Publish lists first";
 
 /**
  * The header's count: a jump to the next error to mark. With `waiting`, the
