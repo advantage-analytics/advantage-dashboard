@@ -43,6 +43,7 @@ import { setActiveWorkspace } from "@/lib/workspace/actions";
 import { messagesHref } from "@/components/dashboard/support/support-dialog-mount";
 import { STAFF_NAME_FALLBACK } from "@/lib/data/support-view";
 import { trayDetail } from "./tray-detail";
+import { newsRows, type NewsRow } from "./tray-news";
 import { setupOutstanding, type SetupStep } from "./tray-setup";
 import { trayStartedDay, trayStartedTitle } from "./tray-started";
 import {
@@ -67,7 +68,15 @@ import type { PendingInvite } from "@/lib/data/pending-invites-server";
 // Type-only for the same reason: `support-server.ts` is the server loader.
 import { NO_SUPPORT, type SupportUnread } from "@/lib/data/support-view";
 import { INVITE_REWARD_HOURS } from "@/lib/billing/plans";
-import { PROGRAM_ROLE_LABEL } from "@/lib/workspace/types";
+import { isProgramStaff, PROGRAM_ROLE_LABEL } from "@/lib/workspace/types";
+import { PersonAvatar } from "@/components/ui/person-avatar";
+import {
+  NEWS_READ_EVENT,
+  NO_NEWS,
+  withRead,
+  type MatchNews,
+  type NewsRead,
+} from "@/lib/data/match-news";
 import { cn } from "@/lib/utils";
 
 /**
@@ -100,7 +109,7 @@ import { cn } from "@/lib/utils";
  *
  * ── Row order ──────────────────────────────────────────────────────────────
  * Getting set up (grey, its own section) · a staff note · invitations ·
- * in-flight work · failures · joins (behind a hairline) · other workspaces'
+ * playlists and notes not yet opened · in-flight work · failures · joins (behind a hairline) · other workspaces'
  * uploads (behind a hairline). The staff note leads the feed: a person at
  * Advantage wrote to this reader, which no other row can say.
  *
@@ -549,6 +558,97 @@ function SupportNoteRow({
 }
 
 /**
+ * A coach shared a playlist, or someone wrote on a point (`tray-news.ts`).
+ *
+ * The one row led by a person's picture: who did it is the news. Its blue dot
+ * sits on the picture's top right corner while the thing it names is unopened;
+ * once opened, the row goes grey and leaves after a week. The match name is
+ * never cut short, the note is.
+ */
+function MatchNewsRow({ row, onOpen }: { row: NewsRow; onOpen: () => void }) {
+  return (
+    <Link
+      href={row.href}
+      onClick={onOpen}
+      data-row={`match-${row.kind}`}
+      className={cn(ROW_CLASS, ROW_INTERACTIVE_CLASS, "group")}
+    >
+      <span className="relative shrink-0 self-start">
+        <PersonAvatar
+          initials={row.actor.initials}
+          photoUrl={row.actor.avatarUrl}
+          className="size-[26px] text-[9px]"
+        />
+        {!row.read && (
+          <span
+            aria-hidden="true"
+            data-news-dot=""
+            className="absolute -top-px -right-px size-[7px] rounded-full bg-[var(--blue)] ring-2 ring-[var(--surface-card)] group-hover:ring-[var(--surface-subtle)]"
+          />
+        )}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-baseline gap-2">
+          <span
+            className={cn(
+              "min-w-0 flex-1 text-[12px] [text-wrap:pretty] text-[var(--ink-900)]",
+              row.read && "text-[var(--ink-600)]",
+            )}
+          >
+            <b className={row.read ? "font-normal" : "font-medium"}>
+              {row.actorName}
+            </b>{" "}
+            {row.verb}
+            {row.object && (
+              <>
+                {" "}
+                <b className={row.read ? "font-normal" : "font-medium"}>
+                  {row.object}
+                </b>
+              </>
+            )}
+            {!row.read && <span className="sr-only">, new</span>}
+          </span>
+          <span className="shrink-0 text-[11px] text-[var(--ink-600)] tabular-nums">
+            {trayStartedDay(row.at)}
+          </span>
+        </span>
+        <span className="mt-[3px] flex text-[11px] whitespace-nowrap text-[var(--ink-600)]">
+          <span
+            className={cn(
+              "min-w-0 truncate",
+              row.kind === "notes" && !row.read && "text-[var(--ink-700)]",
+            )}
+          >
+            {row.detail}
+          </span>
+          <span className="shrink-0 whitespace-pre"> · {row.match}</span>
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+/** The server's news, with what is opened in this tab marked read at once. */
+function useLiveNews(initial: MatchNews): MatchNews {
+  const [seeded, setSeeded] = useState(initial);
+  const [news, setNews] = useState(initial);
+  if (seeded !== initial) {
+    setSeeded(initial);
+    setNews(initial);
+  }
+  useEffect(() => {
+    const read = (event: Event) =>
+      setNews((prev) =>
+        withRead(prev, (event as CustomEvent<NewsRead>).detail),
+      );
+    window.addEventListener(NEWS_READ_EVENT, read);
+    return () => window.removeEventListener(NEWS_READ_EVENT, read);
+  }, []);
+  return news;
+}
+
+/**
  * Someone who joined the active program — staff see this, nobody else.
  *
  * News, not a task: the leading glyph is the Roster's own `Users` in ink-400
@@ -785,6 +885,7 @@ export function ActivityTray({
   setup = [],
   support = NO_SUPPORT,
   referrals = [],
+  news: serverNews = NO_NEWS,
 }: {
   feed: ActivityFeed;
   invites: PendingInvite[];
@@ -808,8 +909,21 @@ export function ActivityTray({
    * never counted toward the dot or the tooltip.
    */
   referrals?: ReferralNews[];
+  /**
+   * Playlists shared with the viewer and notes on the team's matches. Unopened
+   * ones count toward the dot; opened ones stay a week, in grey.
+   */
+  news?: MatchNews;
 }) {
-  const { viewer } = useWorkspace();
+  const { viewer, active } = useWorkspace();
+  const liveNews = useLiveNews(serverNews);
+  const people = useMemo(
+    () =>
+      newsRows(liveNews, { staff: isProgramStaff(active), now: new Date() }),
+    [liveNews, active],
+  );
+  const freshPeople = people.filter((row) => !row.read);
+  const readPeople = people.filter((row) => row.read);
   const [isOpen, setIsOpen] = useState(false);
   const pathname = usePathname();
   const armed = useActivityHintArmed(viewer.id);
@@ -876,11 +990,12 @@ export function ActivityTray({
   // read. `feedRows` is the feed alone, for the empty line beneath the note.
   const note = support.latestStaff;
   const unreadNotes = note && support.unreadStaff ? 1 : 0;
-  const feedRows = inFlight.length + invites.length + failed.length;
+  const feedRows =
+    inFlight.length + invites.length + failed.length + freshPeople.length;
   const unread = feedRows + unreadNotes;
   const elsewhereCount = elsewhere.reduce((sum, work) => sum + work.count, 0);
-  /** News rows: joins and referral hours. Neither lights the dot. */
-  const news = joins.length + referrals.length;
+  /** News rows: opened playlists and notes, joins, referral hours. None lights the dot. */
+  const news = readPeople.length + joins.length + referrals.length;
 
   // The trigger carries a dot, not a number: the chrome has no numeric badges,
   // so the count lives here — in the tooltip and, word for word, in the
@@ -892,6 +1007,11 @@ export function ActivityTray({
     failed.length,
     joins.length,
     unreadNotes,
+    freshPeople.filter((row) => row.kind === "playlist").length,
+    freshPeople.reduce(
+      (sum, row) => sum + (row.kind === "notes" ? row.unread : 0),
+      0,
+    ),
   );
   const approved = useMemo(
     () => new Set(approvedInviteIds),
@@ -984,6 +1104,13 @@ export function ActivityTray({
                   approved={approved.has(invite.id)}
                 />
               ))}
+              {freshPeople.map((row) => (
+                <MatchNewsRow
+                  key={row.key}
+                  row={row}
+                  onOpen={() => setIsOpen(false)}
+                />
+              ))}
               {inFlight.map((item) => (
                 <InFlightRow key={item.matchId} item={item} />
               ))}
@@ -995,6 +1122,13 @@ export function ActivityTray({
               {news > 0 && (feedRows > 0 || note) && (
                 <div className="mx-2.5 my-1.5 h-px bg-[var(--border-hairline)]" />
               )}
+              {readPeople.map((row) => (
+                <MatchNewsRow
+                  key={row.key}
+                  row={row}
+                  onOpen={() => setIsOpen(false)}
+                />
+              ))}
               {joins.map((join) => (
                 <JoinRow
                   key={`${join.userId}-${join.at}`}

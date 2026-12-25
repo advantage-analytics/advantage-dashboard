@@ -99,6 +99,7 @@ import {
   SHOT_WELL_CONTAINER,
 } from "./point-list-tone";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { useMatchNews } from "@/components/dashboard/matches/match-news-context";
 import { useViewerMark } from "./use-viewer-mark";
 
 // The keep-in-view and hold-intent constants moved with their effects into
@@ -1424,6 +1425,8 @@ export const PointRow = memo(function PointRow({
 }) {
   const t = ROW_TONE[tone];
   const readOnly = useFilmReadOnly();
+  // A note on this point the reader has not read yet.
+  const hasNews = useMatchNews().pointIds.has(point.id);
   const pointScore = pastScore ?? readPointScore(point);
   // Where a list can be cleaned, what an edit changed on the row fades in.
   const scoreWord =
@@ -1457,7 +1460,7 @@ export const PointRow = memo(function PointRow({
         seekable
           ? selectable
             ? `${title} — show on the court`
-            : `${title} — jump to this point`
+            : `${title} — jump to this point${hasNews ? ", new note" : ""}`
           : undefined
       }
       // A Shift-held press would otherwise extend the document's selection
@@ -1515,7 +1518,7 @@ export const PointRow = memo(function PointRow({
       data-not-a-point={out ? "" : undefined}
     >
       <span
-        className="inline-flex shrink-0 basis-[34px] items-center justify-center"
+        className="relative inline-flex shrink-0 basis-[34px] items-center justify-center"
         data-mark={isYou ? "you" : "opp"}
       >
         {/* The viewer's own mark, never the frame's white initials chip
@@ -1539,6 +1542,21 @@ export const PointRow = memo(function PointRow({
           <span aria-hidden="true" className={t.mark}>
             {initials}
           </span>
+        )}
+        {/* On the tile's top right corner, ringed in the row's own ground so
+            it reads on a crest as well as on a letter. */}
+        {hasNews && (
+          <>
+            <span
+              aria-hidden="true"
+              data-news-dot=""
+              className={cn(
+                "absolute top-[-3px] right-[-1px] size-[7px] rounded-full bg-[var(--blue)] ring-2",
+                t.newsRing,
+              )}
+            />
+            <span className="sr-only">New note. </span>
+          </>
         )}
       </span>
 

@@ -62,7 +62,7 @@ before(async () => {
     create table program_members(program_id uuid, user_id uuid, role text, primary key (program_id, user_id));
     create table program_players(id uuid primary key, program_id uuid, claimed_by_user_id uuid, merged_into_id uuid);
     create table matches(id uuid primary key, created_by uuid, program_id uuid, player1_id uuid, player2_id uuid,
-      player1_name text, player2_name text, scouting boolean not null default false);
+      player1_name text, player2_name text, scouting boolean not null default false, date timestamptz);
     create table match_player_settings(match_id uuid primary key, held_from_players boolean);
     create table points(id uuid primary key, match_id uuid references matches(id) on delete cascade, point_number int);
     create table point_notes(id uuid primary key default gen_random_uuid(), point_id uuid references points(id) on delete cascade,
@@ -179,6 +179,8 @@ test("the email waits ten minutes, and goes to the player alone", async () => {
   assert.equal(rows[0].email, "player@x.co");
   assert.equal(rows[0].sharer_name, "Dana Reid");
   assert.deepEqual(rows[0].playlist_names, ["Break points"]);
+  assert.equal(rows[0].point_count > 0, true);
+  assert.equal(rows[0].opponent_name, "Sam Ellis");
 
   await db.query(
     "insert into user_preferences(user_id, email_shared_playlists) values ($1, false)",

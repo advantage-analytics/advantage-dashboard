@@ -33,7 +33,8 @@ import { FilmEmptyState } from "./film-empty-state";
 import { FilmSkipDeadHint } from "./film-skip-dead-hint";
 import { FilmPlayer, type FilmPlayerHandle } from "./film-player";
 import { PointList } from "./point-list";
-import { roomParam } from "./film-room-prefs";
+import { useReadPointNotes } from "./use-read-point-notes";
+import { readNotesOn, roomParam } from "./film-room-prefs";
 import { scoreColumns } from "./film-score";
 import {
   activeShotAt,
@@ -1282,6 +1283,16 @@ export function FilmRoom({
    * scroll the pane, and on any key with a modifier, which is the browser's.
    */
   const roomOpen = room !== null;
+  // The point card shows a point's whole thread; the fullscreen room only the
+  // latest staff note, and only with "Show notes" on.
+  const notesOnScreen =
+    annotate &&
+    pointNotes.status === "ready" &&
+    (!roomOpen ||
+      (readNotesOn() &&
+        (forActive?.notes.some((note) => staffAuthors.has(note.authorId)) ??
+          false)));
+  useReadPointNotes(notesOnScreen ? activePointId : null);
   const [skipDeadAnswered, setSkipDeadAnswered] = useState(false);
   const markSkipDeadAnswered = useCallback(() => setSkipDeadAnswered(true), []);
   // ↑ ↓: the previous / next shot over the applied cut. A shot step is a step,

@@ -326,7 +326,10 @@ returns table (
   email text,
   playlist_id uuid,
   playlist_names text[],
-  sharer_name text
+  point_count integer,
+  sharer_name text,
+  opponent_name text,
+  match_date timestamptz
 )
 language sql
 stable
@@ -335,7 +338,20 @@ set search_path = ''
 as $$
   with due as (
     select pl.id, pl.name, pl.match_id, pl.shared_at,
-           coalesce(pl.shared_by, pl.created_by) as sharer_id, pm.user_id
+           coalesce(pl.shared_by, pl.created_by) as sharer_id, pm.user_id,
+           (select count(*)::integer from public.match_playlist_items i
+             where i.playlist_id = pl.id) as points,
+           -- The other player's name: the first one's when this player sits second.
+           case
+             when m.player1_id = pm.user_id or exists (
+               select 1 from public.program_players pp
+                where pp.id = m.player1_id
+                  and pp.claimed_by_user_id = pm.user_id
+                  and pp.merged_into_id is null
+             ) then m.player2_name
+             else m.player1_name
+           end as opponent_name,
+           m.date as match_date
       from public.match_playlists pl
       join public.matches m on m.id = pl.match_id
       join public.program_members pm
@@ -374,8 +390,10 @@ as $$
   select d.match_id, d.user_id, u.email,
          (array_agg(d.id order by d.shared_at desc))[1],
          array_agg(d.name order by d.shared_at desc),
+         (array_agg(d.points order by d.shared_at desc))[1],
          (array_agg(nullif(btrim(concat_ws(' ', a.first_name, a.last_name)), '')
-                    order by d.shared_at desc))[1]
+                    order by d.shared_at desc))[1],
+         min(d.opponent_name), min(d.match_date)
     from due d
     join public.users u on u.id = d.user_id and nullif(btrim(u.email), '') is not null
     left join public.users a on a.id = d.sharer_id

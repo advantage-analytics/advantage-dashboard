@@ -164,7 +164,13 @@ function builder(table: string) {
 export function createClient() {
   return {
     from: (table: string) => builder(table),
-    rpc: (_name: string, args: Record<string, unknown>) =>
-      enqueue("rpc", "rpc", args, {}),
+    rpc: (name: string, args: Record<string, unknown>) => {
+      // What someone opened: saved in the background, nothing waits on it.
+      if (name.startsWith("mark_")) {
+        sentLog.push({ table: name, op: "rpc", payload: args });
+        return Promise.resolve({ data: null, error: null });
+      }
+      return enqueue("rpc", "rpc", args, {});
+    },
   };
 }

@@ -1,6 +1,12 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   Eye,
   EyeOff,
@@ -18,6 +24,10 @@ import {
 } from "@/components/dashboard/matches/match-actions/menu-row-classes";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
+import {
+  NewsDot,
+  useMatchNews,
+} from "@/components/dashboard/matches/match-news-context";
 import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-playlists-context";
 import {
   ConfirmDialog,
@@ -134,8 +144,8 @@ function rowWash(open: boolean): string {
     : "hover:bg-[var(--surface-subtle)]";
 }
 
-function rowText(open: boolean): string {
-  return open
+function rowText(open: boolean, isNew = false): string {
+  return open || isNew
     ? "font-medium text-[var(--ink-900)]"
     : "text-[var(--ink-700)] group-hover/row:text-[var(--ink-900)]";
 }
@@ -223,6 +233,20 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
   const [quietFocus, setQuietFocus] = useState(false);
 
   const allOpen = state.openPlaylistId === null;
+
+  // Opening a playlist answers its dot, wherever it was opened from (a row, a
+  // link, the Activity tray).
+  const news = useMatchNews();
+  const opened =
+    state.view === "film" &&
+    state.openPlaylistId !== null &&
+    news.playlistIds.has(state.openPlaylistId)
+      ? state.openPlaylistId
+      : null;
+  const { markRead } = news;
+  useEffect(() => {
+    if (opened) markRead({ playlistId: opened });
+  }, [opened, markRead]);
 
   /** Puts the caret back on a row's own button once its field is gone. */
   function refocusRow(playlistId: string) {
@@ -331,6 +355,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
               }
               onFolded={() => setLeaving(null)}
               open={playlist.id === state.openPlaylistId}
+              isNew={news.playlistIds.has(playlist.id)}
               canManage={canManage}
               onChoose={() => actions.choosePlaylist(playlist.id)}
               onToggleEye={() => void toggleEye(playlist)}
@@ -448,6 +473,7 @@ function PlaylistRow({
   folding,
   onFolded,
   open,
+  isNew,
   canManage,
   onChoose,
   onToggleEye,
@@ -462,6 +488,8 @@ function PlaylistRow({
   folding: boolean;
   onFolded: () => void;
   open: boolean;
+  /** Shared and not opened yet, or holding a note not seen here (blue dot). */
+  isNew: boolean;
   canManage: boolean;
   onChoose: () => void;
   onToggleEye: () => void;
@@ -469,6 +497,8 @@ function PlaylistRow({
   onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The name does not fit, so its tip says it in full. */
+  const [cut, setCut] = useState(false);
   const pending = isPendingPlaylist(playlist.id);
   const count = playlist.pointIds.length;
   // The count rises into place when points are added; not on mount, and not
@@ -481,22 +511,37 @@ function PlaylistRow({
   }
 
   const choose = (
-    <button
-      type="button"
-      aria-current={open || undefined}
-      aria-disabled={pending || undefined}
-      data-playlist-choose=""
-      onClick={pending ? undefined : onChoose}
-      className={cn(
-        ROW_BUTTON,
-        canManage ? "pr-1" : "pr-2.5",
-        pending && "cursor-default",
-        rowText(open),
-      )}
-    >
-      <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
-      {!canManage && <span className={COUNT}>{count}</span>}
-    </button>
+    <ChromeTooltip label={playlist.name} side="top" hidden={!cut}>
+      <button
+        type="button"
+        aria-current={open || undefined}
+        aria-disabled={pending || undefined}
+        data-playlist-choose=""
+        onClick={pending ? undefined : onChoose}
+        className={cn(
+          ROW_BUTTON,
+          canManage ? "pr-1" : "pr-2.5",
+          pending && "cursor-default",
+          rowText(open, isNew),
+        )}
+      >
+        {/* The dot belongs to the name, so it sits right after it, not at the
+          row's far edge where the count and the eye are. */}
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span
+            className="truncate"
+            onPointerEnter={(event) => {
+              const name = event.currentTarget;
+              setCut(name.scrollWidth > name.clientWidth);
+            }}
+          >
+            {playlist.name}
+          </span>
+          {isNew && !open && <NewsDot />}
+        </span>
+        {!canManage && <span className={COUNT}>{count}</span>}
+      </button>
+    </ChromeTooltip>
   );
 
   if (!canManage) {

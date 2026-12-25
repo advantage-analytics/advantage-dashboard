@@ -6,10 +6,13 @@ import { AnalysisStepsPending } from "@/components/dashboard/loading/analysis-st
 import { MatchReportSkeleton } from "@/components/dashboard/loading/match-report-skeleton";
 import { ClearRetryOnSuccess } from "@/components/dashboard/matches/clear-retry-on-success";
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
+import { MatchNewsProvider } from "@/components/dashboard/matches/match-news-context";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { getMatchDetailData } from "@/lib/data/match-detail-server";
+import { loadMatchNews, NO_NEWS } from "@/lib/data/match-news";
 import { getMatchPlaylists } from "@/lib/data/match-playlists-server";
 import { getMatchPageHint } from "@/lib/data/match-page-hint-server";
+import { createClient } from "@/lib/supabase/server";
 
 interface MatchLayoutProps {
   children: React.ReactNode;
@@ -94,10 +97,13 @@ async function MatchData({
 }): Promise<React.JSX.Element> {
   // Playlists ride beside the match rather than after it. Their loader answers
   // `[]` on a failed read, and the catch covers a throw: a playlist problem
-  // must never take the report down.
-  const [data, playlists] = await Promise.all([
+  // must never take the report down. The news (the blue dots) is the same.
+  const [data, playlists, news] = await Promise.all([
     getMatchDetailData(matchId),
     getMatchPlaylists(matchId).catch(() => []),
+    createClient()
+      .then((supabase) => loadMatchNews(supabase, { matchId }))
+      .catch(() => NO_NEWS),
   ]);
 
   if (!data) {
@@ -138,8 +144,10 @@ async function MatchData({
         matchId={match.id}
         playlists={playlists}
       >
-        <ClearRetryOnSuccess matchId={matchId} />
-        {children}
+        <MatchNewsProvider news={news}>
+          <ClearRetryOnSuccess matchId={matchId} />
+          {children}
+        </MatchNewsProvider>
       </MatchPlaylistsProvider>
     </MatchDataProvider>
   );

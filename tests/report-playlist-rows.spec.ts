@@ -489,3 +489,69 @@ test("every control is reached by keyboard, and the menu opens from it", async (
   await expect(eye(page, "pl-hidden")).toHaveAttribute("aria-checked", "true");
   await settle(page, "ok");
 });
+
+/* ── Blue dots: what has not been opened (`match-news-context.tsx`) ─────── */
+
+const dot = (page: Page, id: string) =>
+  row(page, id).locator("[data-news-dot]");
+
+test("a new playlist has a dot after its name, and opening it saves and clears it", async ({
+  page,
+}) => {
+  await open(page, "?tab=film&news=1");
+  await expect(dot(page, "pl-shown")).toBeVisible();
+  await expect(dot(page, "pl-hidden")).toBeVisible();
+
+  const name = await choose(page, "pl-shown")
+    .locator("span.truncate")
+    .boundingBox();
+  const at = await dot(page, "pl-shown").boundingBox();
+  expect(Math.round(at!.x - (name!.x + name!.width))).toBe(8);
+
+  await choose(page, "pl-shown").click();
+  await expect(dot(page, "pl-shown")).toHaveCount(0);
+  await expect(dot(page, "pl-hidden")).toBeVisible();
+  expect(await page.evaluate(() => window.__playlistsSent())).toEqual([
+    {
+      table: "mark_playlist_opened",
+      op: "rpc",
+      payload: { p_playlist_id: "pl-shown" },
+    },
+  ]);
+});
+
+test("folded away on another tab, the dot is said by Video", async ({
+  page,
+}) => {
+  await open(page, "?tab=statistics&news=1");
+  await expect(
+    page.getByRole("tab", { name: /Video/ }).locator("[data-news-dot]"),
+  ).toBeVisible();
+  await page.getByRole("tab", { name: /Video/ }).click();
+  await expect(
+    page.getByRole("tab", { name: /Video/ }).locator("[data-news-dot]"),
+  ).toHaveCount(0);
+});
+
+test("nothing new, no dots", async ({ page }) => {
+  await open(page);
+  await expect(page.locator("[data-news-dot]")).toHaveCount(0);
+});
+
+for (const tone of ["light", "dark"]) {
+  test(`the ${tone} points list marks the point with the new note`, async ({
+    page,
+  }) => {
+    await open(page, `?tab=film&news=1&list=${tone}`);
+    const list = page.getByTestId("points");
+    await expect(list.locator("[data-news-dot]")).toHaveCount(1);
+    const at = await list.locator("[data-news-dot]").boundingBox();
+    const slot = await list
+      .locator("[data-mark]")
+      .filter({ has: page.locator("[data-news-dot]") })
+      .boundingBox();
+    // On the tile's top right corner.
+    expect(at!.x + at!.width).toBeGreaterThan(slot!.x + slot!.width - 3);
+    expect(at!.y).toBeLessThan(slot!.y);
+  });
+}

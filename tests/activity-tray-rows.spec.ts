@@ -75,7 +75,10 @@ const loader = createLoader({
       HintRunner: marker("HintRunner"),
     },
     "@/components/dashboard/workspace-provider": {
-      useWorkspace: () => ({ viewer: { id: "viewer-1" } }),
+      useWorkspace: () => ({
+        viewer: { id: "viewer-1" },
+        active: { kind: "team", role: "player" },
+      }),
     },
     "@/hooks/use-live-match-analysis": {
       useLiveMatchAnalysis: () => new Map(),

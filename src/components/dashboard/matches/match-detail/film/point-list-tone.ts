@@ -94,6 +94,9 @@ export const ROW_TONE = {
       "cursor-pointer hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
     playing: "bg-[var(--surface-subtle)]",
     mark: "flex h-[30px] w-[30px] items-center justify-center rounded-[var(--radius-button)] bg-[var(--surface-subtle)] text-[11px] font-medium tracking-[0.3px] text-[var(--ink-700)]",
+    /** The new-note dot's ring: the ground it sits on, resting and washed. */
+    newsRing:
+      "ring-[var(--surface-card)] group-hover/row:ring-[var(--surface-subtle)]",
     title: "truncate text-[12px] font-medium text-[var(--ink-900)]",
     // `.text-micro` is unlayered and would win on colour, so the detail spells
     // its own 11px and takes the ink inline, as the dark branch does.
@@ -114,6 +117,7 @@ export const ROW_TONE = {
       "cursor-pointer hover:bg-white/[0.06] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
     playing: "bg-white/[0.08]",
     mark: "flex h-[30px] w-[30px] items-center justify-center rounded-[var(--radius-button)] bg-white/[0.14] text-[11px] font-medium tracking-[0.3px] text-[var(--on-dark-strong)]",
+    newsRing: "ring-[#0d0d0d]",
     title: "truncate text-[12px] font-medium text-white",
     // `.text-micro` would win on colour here (unlayered DS class), so the dark
     // detail spells its own 11px and takes the ink inline.

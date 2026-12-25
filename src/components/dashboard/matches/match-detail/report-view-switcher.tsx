@@ -11,6 +11,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import {
+  NewsDot,
+  useMatchNews,
+} from "@/components/dashboard/matches/match-news-context";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import {
   ReportPlaylistRows,
@@ -126,6 +130,8 @@ export function MatchReportViewSwitcher({
 } = {}) {
   const { state, actions, meta } = useMatchReport();
   const nested = usePlaylistRowsShown();
+  const news = useMatchNews();
+  const videoNews = news.playlistIds.size > 0 || news.pointIds.size > 0;
   const staff = playerViews?.kind === "staff" ? playerViews : null;
   const locked = playerViews?.kind === "player" ? playerViews.locked : [];
 
@@ -210,8 +216,11 @@ export function MatchReportViewSwitcher({
               </span>
               {/* `text-left`: a button centres its label by default, and this
                 one fills the row. */}
-              <span className="min-w-0 flex-1 truncate text-left">
-                {view.label}
+              <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                <span className="truncate">{view.label}</span>
+                {/* Its rows are folded away on another tab, so the dot one of
+                    them carries is said here. */}
+                {view.value === "film" && !isActive && videoNews && <NewsDot />}
               </span>
             </>
           );
