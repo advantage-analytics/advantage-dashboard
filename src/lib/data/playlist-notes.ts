@@ -13,7 +13,7 @@ import { normalizeNoteBody } from "./point-notes-logic";
 /**
  * The replies on playlists' covers, and who has seen what the viewer wrote,
  * read and written with the BROWSER client as `point-notes.ts` is. RLS is the
- * boundary (`20261224230000_match_news.sql`): everyone in the match's
+ * boundary (`20261225161204_match_news.sql`): everyone in the match's
  * workspace who can open a playlist reads and replies; authors delete their
  * own, program staff any. The author is never sent.
  */

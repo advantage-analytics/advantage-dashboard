@@ -103,7 +103,7 @@ before(async () => {
   await db.exec(
     `insert into match_playlists(match_id, name, visible_to_players, created_by) values ('${MATCH}', 'Old', true, '${COACH}');`,
   );
-  await run("20261224230000_match_news.sql");
+  await run("20261225161204_match_news.sql");
   await db.exec(
     `insert into match_playlists(id, match_id, name, created_by) values ('${LIST}', '${MATCH}', 'Break points', '${COACH}');
      insert into match_playlist_items(playlist_id, point_id, added_by) values ('${LIST}', '${T1}', '${COACH}');`,

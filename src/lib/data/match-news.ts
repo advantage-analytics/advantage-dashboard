@@ -6,7 +6,7 @@ import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
 /**
  * What is new on a match for the signed-in person: playlists shared with them
  * and notes they have not read (`match_news()`,
- * `supabase/migrations/20261224230000_match_news.sql`, which states the rule).
+ * `supabase/migrations/20261225161204_match_news.sql`, which states the rule).
  *
  * One read feeds two places: the match report's blue dots (`match-news-context
  * .tsx`) and the Activity tray's rows (`activity/tray-news.ts`).

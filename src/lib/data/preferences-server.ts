@@ -17,7 +17,7 @@ import {
  * 20260818040318_user_preferences.sql, 20260913230000_notification_prefs_team.sql,
  * 20260921120000_user_preferences_unit.sql,
  * 20260924120000_report_opens_at_views.sql,
- * 20261025042516_first_upload_nudges.sql and 20261224230000_match_news.sql.
+ * 20261025042516_first_upload_nudges.sql and 20261225161204_match_news.sql.
  */
 
 export type DefaultWorkspace = "last_used" | "personal" | "team";
