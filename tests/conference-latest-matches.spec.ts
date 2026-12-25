@@ -66,7 +66,7 @@ function match(
     player: `Player ${id}`,
     opponent: `Opponent ${id}`,
     verification: null,
-    checked: false,
+    checkedBy: null,
     uploadedAt: "2026-11-10T12:00:00Z",
     analysis: {
       kind: "none",

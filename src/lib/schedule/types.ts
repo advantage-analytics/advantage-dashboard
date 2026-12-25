@@ -9,6 +9,7 @@
  */
 
 import type { AnalysisStatus, RecoveryClass } from "@/lib/data/match-analysis";
+import type { CleanedBy } from "@/lib/data/match-verification";
 
 export type EventKind = "dual" | "tournament";
 export type EventSite = "home" | "away" | "neutral";
@@ -144,7 +145,7 @@ export interface EntryMatch {
    */
   verificationPending?: boolean;
   /** Its people checked it, with nothing left (`matches.cleaned_at`). */
-  checked?: boolean;
+  checkedBy?: CleanedBy;
   /** `matches.source_provider` — a `providers` id, or null for a hand score. */
   sourceProvider?: string | null;
   /** `processing_jobs.id` from the analysis map — what a retry acts on. */

@@ -306,6 +306,7 @@ export function MatchCardList({
             <RowChange
               change={{ kind: change.kind, at: change.at }}
               verificationPending={match.verificationPending}
+              checkedBy={match.checkedBy}
             />
           ) : (
             <RowLifecycle

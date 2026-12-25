@@ -647,7 +647,7 @@ function MatchRow({
 export function MatchStatus({
   row,
 }: {
-  row: Pick<AdminMatchRow, "analysis" | "verification" | "checked">;
+  row: Pick<AdminMatchRow, "analysis" | "verification" | "checkedBy">;
 }) {
   const { analysis, verification } = row;
   const { status } = analysis;
@@ -695,7 +695,11 @@ export function MatchStatus({
       </span>
     );
   }
-  const check = { toCheck: null, checked: row.checked };
+  const check = {
+    toCheck: null,
+    checked: row.checkedBy != null,
+    by: row.checkedBy,
+  };
   if (saysCheck(analysis, check)) return <RowCheck check={check} />;
   return (
     <AnalysisStatusLine

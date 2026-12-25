@@ -113,6 +113,27 @@ export type CleanedBy =
   | null
   | undefined;
 
+/**
+ * `matches.cleaned_*` as this reader may be told it: "you" to the one who
+ * checked it, their name to everyone else, null on a match with no finished
+ * check. The report and every list read it here.
+ */
+export function cleanedByFor(
+  row: {
+    cleaned_at?: string | null;
+    cleaned_by?: string | null;
+    cleaned_by_name?: string | null;
+  },
+  viewerId: string | null | undefined,
+): NonNullable<CleanedBy> | null {
+  if (!row.cleaned_at) return null;
+  if (!row.cleaned_by) return { you: false, name: null };
+  return {
+    you: viewerId != null && row.cleaned_by === viewerId,
+    name: row.cleaned_by_name ?? null,
+  };
+}
+
 /** "Checked by you", "Checked by Kim Lee", or "Checked" where no name is told. */
 export function cleanedLabel(by: CleanedBy): string {
   if (by?.you) return `${CLEANED} by you`;

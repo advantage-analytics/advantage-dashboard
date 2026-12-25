@@ -1,5 +1,6 @@
 import { isAnalysisReady } from "@/lib/data/match-analysis";
 import { compareMatchDays, matchDayTime } from "@/lib/data/match-day";
+import type { CleanedBy } from "@/lib/data/match-verification";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { isScoutingMatch } from "@/lib/matches/match-type";
 
@@ -59,13 +60,17 @@ export function showsChecked(
 }
 
 /** Check match's word for a row: `RowLifecycle`'s `check`. */
-export type RowCheckFacts = { toCheck: number | null; checked: boolean };
+export type RowCheckFacts = {
+  toCheck: number | null;
+  checked: boolean;
+  by?: CleanedBy;
+};
 
 /** The row's `check` by the two rules above; undefined where it says neither. */
 export function rowCheck(
   match: Pick<
     DisplayMatch,
-    "canManage" | "scouting" | "matchType" | "toCheck" | "checked"
+    "canManage" | "scouting" | "matchType" | "toCheck" | "checked" | "checkedBy"
   >,
   scope: "personal" | "team",
 ): RowCheckFacts | undefined {
@@ -73,6 +78,7 @@ export function rowCheck(
   return {
     toCheck: showsToCheck(match, scope) ? (match.toCheck ?? null) : null,
     checked: match.checked === true,
+    by: match.checkedBy,
   };
 }
 

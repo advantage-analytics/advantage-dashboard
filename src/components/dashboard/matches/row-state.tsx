@@ -24,6 +24,8 @@ import {
 } from "@/lib/data/match-analysis";
 import {
   CLEANED,
+  cleanedLabel,
+  type CleanedBy,
   VERIFICATION_PENDING,
   VERIFIED_BY_ADVANTAGE,
   type MatchVerification,
@@ -63,10 +65,12 @@ function RowLine({
 export function RowChange({
   change,
   verificationPending = false,
+  checkedBy,
 }: {
   change: MatchChange & { kind: keyof typeof CHANGE_WORD };
   /** Its numbers may still change: a finished report says that instead. */
   verificationPending?: boolean;
+  checkedBy?: CleanedBy;
 }): React.JSX.Element {
   const pending = change.kind === "report" && verificationPending;
   return (
@@ -96,7 +100,11 @@ export function RowChange({
         </span>
       }
     >
-      {pending ? VERIFICATION_PENDING : CHANGE_WORD[change.kind]}
+      {pending
+        ? VERIFICATION_PENDING
+        : change.kind === "checked"
+          ? cleanedLabel(checkedBy)
+          : CHANGE_WORD[change.kind]}
     </RowLine>
   );
 }
@@ -134,7 +142,7 @@ export function RowCheck({
         />
       }
     >
-      {check.checked ? CLEANED : `${check.toCheck} to check`}
+      {check.checked ? cleanedLabel(check.by) : `${check.toCheck} to check`}
     </RowLine>
   );
 }

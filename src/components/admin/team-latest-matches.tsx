@@ -140,7 +140,7 @@ export function TeamLatestMatches(props: TeamLatestMatchesProps) {
                     row={{
                       analysis: match.analysis,
                       verification: match.verification,
-                      checked: match.checked,
+                      checkedBy: match.checkedBy,
                     }}
                   />
                 </span>

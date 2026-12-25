@@ -1,3 +1,4 @@
+import type { RowCheckFacts } from "@/lib/data/match-change";
 import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,7 +22,7 @@ const { RowLifecycle } = loader.load(
     label: string;
     verification?: { verifiedAt: string } | null;
     verificationPending?: boolean;
-    check?: { toCheck: number | null; checked: boolean };
+    check?: RowCheckFacts;
   }>;
 };
 const { VERIFICATION_PENDING, VERIFIED_BY_ADVANTAGE } = loader.load(
@@ -209,7 +210,7 @@ test.describe("RowLifecycle: Verification pending", () => {
 test.describe("Check match in the Analysis cell", () => {
   const done: MatchAnalysis = { status: "completed", providerId: "splitstep" };
   const cell = (props: {
-    check?: { toCheck: number | null; checked: boolean };
+    check?: RowCheckFacts;
     verification?: { verifiedAt: string } | null;
     verificationPending?: boolean;
     analysis?: MatchAnalysis;
@@ -234,6 +235,10 @@ test.describe("Check match in the Analysis cell", () => {
   test("Checked once a check left nothing, whatever the count says", () => {
     expect(text(cell({ check: { toCheck: 0, checked: true } }))).toBe(
       "Checked",
+    );
+    const by = { you: false, name: "Cj Gimena" };
+    expect(text(cell({ check: { toCheck: 0, checked: true, by } }))).toBe(
+      "Checked by Cj Gimena",
     );
   });
 

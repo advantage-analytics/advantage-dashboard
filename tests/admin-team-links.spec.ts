@@ -57,7 +57,7 @@ function match(
     player: `Player ${id}`,
     opponent: `Opponent ${id}`,
     verification: null,
-    checked: false,
+    checkedBy: null,
     analysis: {
       status: "completed",
       providerId: "splitstep",
@@ -75,7 +75,7 @@ test("three matches come back newest upload first", () => {
       analysis: { status: "failed", providerId: "splitstep", jobId: "job-b" },
       bucket: "failed",
       verification: null,
-      checked: false,
+      checkedBy: null,
     }),
     match("c", "2026-11-03T10:00:00.000Z"),
   ];
@@ -91,7 +91,7 @@ test("three matches come back newest upload first", () => {
       analysis: { status: "failed", providerId: "splitstep", jobId: "job-b" },
       bucket: "failed",
       verification: null,
-      checked: false,
+      checkedBy: null,
     },
     {
       id: "c",
@@ -106,7 +106,7 @@ test("three matches come back newest upload first", () => {
       },
       bucket: "settled",
       verification: null,
-      checked: false,
+      checkedBy: null,
     },
     {
       id: "a",
@@ -121,7 +121,7 @@ test("three matches come back newest upload first", () => {
       },
       bucket: "settled",
       verification: null,
-      checked: false,
+      checkedBy: null,
     },
   ]);
   // The caller's array is left in the order it was given.
