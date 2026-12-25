@@ -1,20 +1,20 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Binoculars, Calendar, Swords } from "lucide-react";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { shortMonthDate } from "@/components/dashboard/matches/match-detail/format-clock";
 import { totalGames } from "@/components/dashboard/matches/match-detail/set-scope";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
+import {
+  FACT_ICONS,
+  type FactKind,
+} from "@/components/dashboard/matches/match-detail/report-fact-icons";
 import { StepMark } from "@/components/dashboard/shared/vertical-steps";
 import { CleanedFact } from "@/components/dashboard/matches/match-detail/cleaned-fact";
 import { PendingFact } from "@/components/dashboard/matches/match-detail/pending-fact";
 import { VerifiedFact } from "@/components/dashboard/matches/match-detail/verified-fact";
 import { savedViewsCountFact } from "@/lib/data/saved-views-logic";
 import { cn } from "@/lib/utils";
-
-/** 13px lucide glyph at stroke 1.5 in ink-700 — the frame's fact icon. */
-const FACT_ICON = "size-[13px] shrink-0 text-[var(--ink-700)]";
 
 /**
  * The facts line under the title (design 04 F1/F4/F5/F6): what was played,
@@ -55,34 +55,19 @@ export function MatchReportFacts() {
   const savedViewCount = meta.savedViews.length;
 
   return (
-    <div className="mt-[9px] flex min-h-[18px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1">
+    <div
+      data-report-facts=""
+      className="mt-[9px] flex min-h-[18px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1"
+    >
       {points.length > 0 ? (
-        <Fact
-          tabular
-          icon={
-            <Swords
-              className={FACT_ICON}
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          }
-        >
+        <Fact kind="points" tabular>
           {points.length} points · {games} games
           {savedViewsCountFact(savedViewCount)}
         </Fact>
       ) : null}
 
       {match.date ? (
-        <Fact
-          tabular
-          icon={
-            <Calendar
-              className={FACT_ICON}
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          }
-        >
+        <Fact kind="date" tabular>
           {shortMonthDate(match.date)}
         </Fact>
       ) : null}
@@ -90,31 +75,15 @@ export function MatchReportFacts() {
       {/* A practice session's event item reads "Practice" (canvas board 5),
           in the event's own slot and icon, in place of any event name. */}
       {match.isPractice || match.tournamentName ? (
-        <Fact truncate icon={<AssetIcon src="/icons/tournament-icon.svg" />}>
+        <Fact kind="event" truncate>
           {match.isPractice ? "Practice" : match.tournamentName}
         </Fact>
       ) : null}
 
-      {match.courtType ? (
-        <Fact icon={<AssetIcon src="/icons/tennis-court-icon.svg" />}>
-          {match.courtType}
-        </Fact>
-      ) : null}
+      {match.courtType ? <Fact kind="court">{match.courtType}</Fact> : null}
 
       {/* The film is of two players who are both somebody else's. */}
-      {match.isScouting ? (
-        <Fact
-          icon={
-            <Binoculars
-              className={FACT_ICON}
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          }
-        >
-          Scouting
-        </Fact>
-      ) : null}
+      {match.isScouting ? <Fact kind="scouting">Scouting</Fact> : null}
 
       {/* Verified by Advantage: the line's last fact, and the one place the
           report states it. */}
@@ -134,35 +103,24 @@ export function MatchReportFacts() {
       ) : match.sourceProvider && match.sourceProvider !== "splitstep" ? (
         /* The figures came in a file, not from our analysis of the video.
            The mark is the Matches list's own for the same word. */
-        <Fact icon={<StepMark state="done" size="compact" />}>Imported</Fact>
+        <Fact kind="status" icon={<StepMark state="done" size="compact" />}>
+          Imported
+        </Fact>
       ) : null}
     </div>
   );
 }
 
-/**
- * One of our own icons, drawn from its file as a mask so it takes the line's
- * ink: an `<img>` keeps the grey it was saved in, and read lighter than the
- * Lucide icons beside it.
- */
-function AssetIcon({ src }: { src: string }) {
-  const mask = `url("${src}") center / contain no-repeat`;
-  return (
-    <span
-      aria-hidden="true"
-      className="size-[13px] shrink-0 bg-[var(--ink-700)]"
-      style={{ mask, WebkitMask: mask }}
-    />
-  );
-}
-
 function Fact({
-  icon,
+  kind,
+  icon = kind === "status" ? null : FACT_ICONS[kind],
   tabular = false,
   truncate = false,
   children,
 }: {
-  icon: ReactNode;
+  kind: FactKind;
+  /** The kind's own unless given. */
+  icon?: ReactNode;
   /** Figures that should line up — counts and dates. */
   tabular?: boolean;
   /**
@@ -178,6 +136,7 @@ function Fact({
     // squeeze — they wrap. A truncating fact is `min-w-0 max-w-full`, so on
     // a line of its own it still fits the line.
     <span
+      data-fact={kind}
       className={cn(
         "inline-flex items-center gap-1.5",
         truncate ? "max-w-full min-w-0" : "shrink-0",

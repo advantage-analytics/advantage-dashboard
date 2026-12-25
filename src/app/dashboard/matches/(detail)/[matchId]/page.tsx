@@ -71,6 +71,7 @@ import {
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
 import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/report-facts";
+import { RememberReportFacts } from "@/components/dashboard/matches/match-detail/report-facts-memory";
 import { VerificationWatch } from "@/components/dashboard/matches/match-detail/verification-watch";
 import { MatchReportMoreMenu } from "@/components/dashboard/matches/match-detail/report-more-menu";
 import {
@@ -631,6 +632,7 @@ export default async function MatchDetailPage({
                   <div className="min-w-0">
                     <MatchReportTitle />
                     <MatchReportFacts />
+                    <RememberReportFacts />
                     {/* Redraws the report from the reviewed data if Advantage
                       verifies the match while it is open. Renders nothing. */}
                     <VerificationWatch />

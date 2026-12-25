@@ -55,6 +55,11 @@ server read or a guess from another list.
   players, numbers).
 - **Validate what you read.** Pass an `isShape` guard built on `isCount`, so a
   value written by an older build or edited by hand falls back to the default.
+- **A line of facts is remembered per item, not per workspace**, when each
+  item's line differs: the match report keeps each match's fact kinds and
+  widths (`match-detail/report-facts-memory.tsx`), so a return visit draws its
+  own icons in place. Draw a fact's icon only where it is the same whatever
+  the value; a check mark is a claim, so its fact loads as bars alone.
 - **The default is a mid-sized list**, used on a device that has never
   rendered the page. A hard load renders the default on the server and swaps
   to the remembered shape at hydration.
