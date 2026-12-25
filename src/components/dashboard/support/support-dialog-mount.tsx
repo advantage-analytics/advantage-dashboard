@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import posthog from "posthog-js";
 import {
   loadSupportDialog,
@@ -21,8 +21,7 @@ export const MESSAGES_PARAM = "messages";
 
 /**
  * The current URL with `?messages=open` set or removed, every other param
- * kept. The account menu's row, T8's tray row and closing the dialog all go
- * through this, so there is one way in and one way out.
+ * kept.
  */
 export function messagesHref(
   pathname: string,
@@ -37,13 +36,27 @@ export function messagesHref(
 }
 
 /**
+ * Opens or closes the dialog over the page already on screen.
+ *
+ * `history.replaceState`, not `router.replace`: the App Router reads a changed
+ * param as a navigation and renders the whole page on the server again, and
+ * the dialog waited two seconds on a match page for it. Next keeps
+ * `useSearchParams()` in step with this call. Pass no state of our own: Next
+ * ignores a write that carries its own.
+ */
+export function showMessages(open: boolean): void {
+  const { pathname, search } = window.location;
+  window.history.replaceState(null, "", messagesHref(pathname, search, open));
+}
+
+/**
  * "Message Advantage", mounted once in `DashboardShell` so it opens over any
  * dashboard page in either workspace.
  *
  * Its open state is the URL: `?messages=open` opens it — a deep link, the
  * account menu's row, the activity tray's row — and closing removes the
- * param with `router.replace`. A local `dismissed` flag closes it at once,
- * since `useSearchParams()` keeps the old params until the replace commits.
+ * param (`showMessages`). A local `dismissed` flag closes it at once, since
+ * `useSearchParams()` keeps the old params until the change commits.
  *
  * The data loads when it opens, through `loadSupportDialog()`, rather than on
  * every dashboard render: the dialog is closed on nearly every page view.
@@ -53,7 +66,6 @@ export function messagesHref(
  */
 export function SupportDialogMount() {
   const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
   const { active } = useWorkspace();
   const urlOpen = searchParams.get(MESSAGES_PARAM) === "open";
@@ -117,9 +129,7 @@ export function SupportDialogMount() {
   function onOpenChange(next: boolean) {
     if (next) return;
     setDismissed(true);
-    router.replace(messagesHref(pathname, searchParams, false), {
-      scroll: false,
-    });
+    showMessages(false);
   }
 
   async function onSend(input: {

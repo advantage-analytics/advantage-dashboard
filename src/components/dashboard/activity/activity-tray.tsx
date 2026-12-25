@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { unstable_rethrow, usePathname, useRouter } from "next/navigation";
+import { unstable_rethrow, usePathname } from "next/navigation";
 import {
   Activity,
   Check,
@@ -40,7 +40,7 @@ import { invitationHref } from "@/lib/services/programs/join-links";
 import { acceptPendingInvite } from "@/lib/services/programs/join-actions";
 import { inviteSubtitle } from "@/lib/services/programs/join-role";
 import { setActiveWorkspace } from "@/lib/workspace/actions";
-import { messagesHref } from "@/components/dashboard/support/support-dialog-mount";
+import { showMessages } from "@/components/dashboard/support/support-dialog-mount";
 import { STAFF_NAME_FALLBACK } from "@/lib/data/support-view";
 import { trayDetail } from "./tray-detail";
 import { newsRows, type NewsRow } from "./tray-news";
@@ -485,14 +485,13 @@ function InviteRow({
  *
  * Wash, 12px title, an 11px one-line preview, then the action line: a blue
  * "Read and reply" that opens the "Message Advantage" dialog over this page
- * (`?messages=open`, through the account menu row's own `messagesHref`), and
+ * (`?messages=open`, through the account menu row's own `showMessages`), and
  * a grey "Open match" when the note was written about a match. The dialog
  * stamps the thread read on open and refreshes, which is what clears this
  * row's dot and the trigger's — no "mark read" here.
  *
- * "Read and reply" is a button, not a link, for the same reason the account
- * menu's is: the search string is read at click time, so every other param on
- * the page survives without this component subscribing to `useSearchParams`.
+ * "Read and reply" is a button, not a link, as the account menu's is: it
+ * opens over this page rather than going anywhere.
  */
 function SupportNoteRow({
   note,
@@ -503,8 +502,6 @@ function SupportNoteRow({
   unread: boolean;
   onOpen: () => void;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
   const from =
     note.authorName === STAFF_NAME_FALLBACK
       ? STAFF_NAME_FALLBACK
@@ -530,10 +527,7 @@ function SupportNoteRow({
             type="button"
             onClick={() => {
               onOpen();
-              router.replace(
-                messagesHref(pathname, window.location.search, true),
-                { scroll: false },
-              );
+              showMessages(true);
             }}
             className={TEXT_ACTION_CLASS}
           >

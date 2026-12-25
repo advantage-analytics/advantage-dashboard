@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useHeaderStatus } from "@/components/dashboard/header-status";
 import { useHeaderSlot } from "@/components/dashboard/header-slot";
 import {
@@ -45,7 +45,7 @@ import { useRequestLogout } from "@/components/dashboard/logout-dialog";
 import { HeaderGreeting } from "@/components/dashboard/header-greeting";
 import { BetaHeaderMeter } from "@/components/dashboard/beta-header-meter";
 import { MENU_ROW_CLASS, MENU_RULE_CLASS } from "@/lib/ui/menu";
-import { messagesHref } from "@/components/dashboard/support/support-dialog-mount";
+import { showMessages } from "@/components/dashboard/support/support-dialog-mount";
 import { FloatMenuLabel } from "@/components/ui/float-menu";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 import { RolePill } from "@/components/ui/role-pill";
@@ -153,7 +153,6 @@ function getStaticBreadcrumbs(
 
 export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const headerStatus = useHeaderStatus();
   const headerSlot = useHeaderSlot();
   const { active, available, viewer } = useWorkspace();
@@ -740,13 +739,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
                       type="button"
                       onClick={() => {
                         setIsProfileOpen(false);
-                        router.replace(
-                          // Read at click time rather than through
-                          // `useSearchParams()`, which would want this whole
-                          // header under a Suspense boundary.
-                          messagesHref(pathname, window.location.search, true),
-                          { scroll: false },
-                        );
+                        showMessages(true);
                       }}
                       className={MENU_ROW_CLASS}
                     >

@@ -210,11 +210,13 @@ export async function getRecentMatchesForSupport(
   supabase: SupabaseClient,
   workspace: Pick<Workspace, "id" | "kind">,
 ): Promise<SupportMatchOption[]> {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [
+    {
+      data: { user },
+    },
+    myPlayerIds,
+  ] = await Promise.all([supabase.auth.getUser(), readMyPlayerIds(supabase)]);
   if (!user) return [];
-  const myPlayerIds = await readMyPlayerIds(supabase);
   const ids = [...new Set([user.id, ...myPlayerIds])];
   const idList = ids.join(",");
 
