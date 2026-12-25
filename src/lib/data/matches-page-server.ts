@@ -17,6 +17,7 @@ import {
 } from "@/lib/data/player-identity-server";
 import { canonicalRosterIds, type RosterIdRow } from "@/lib/data/roster-ids";
 import { matchKeptFromViewer } from "@/lib/workspace/players-match-access";
+import { mayManageMatch } from "@/lib/matches/manage-match";
 import type { ProgramRole } from "@/lib/workspace/types";
 import { one } from "@/lib/data/embed";
 
@@ -105,6 +106,8 @@ export async function enrichMatches(
     created_by: string | null;
   })[],
   user: { id: string },
+  /** The team listed and the viewer's role on it; absent in the personal list. */
+  team?: { id: string; role: ProgramRole | null | undefined } | null,
 ): Promise<DisplayMatch[]> {
   // Collect unique opponent user IDs to fetch hand/backhand
   const opponentIds = [
@@ -161,7 +164,15 @@ export async function enrichMatches(
       // (`withViewerSide`).
       const display = transformDbMatch(row, user.id);
       if (!display) return null;
-      display.canManage = row.created_by === user.id;
+      display.canManage = mayManageMatch(
+        user.id,
+        {
+          createdBy: row.created_by,
+          programId: team?.id,
+          scouting: row.scouting,
+        },
+        team?.role,
+      );
       const opp = row.player2_id ? opponentMap.get(row.player2_id) : undefined;
       if (opp) {
         display.player2Hand = opp.hand ?? undefined;

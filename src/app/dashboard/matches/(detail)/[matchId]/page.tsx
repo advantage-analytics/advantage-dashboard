@@ -20,6 +20,7 @@ import { getPreferences } from "@/lib/data/preferences-server";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canEditBandsFor } from "@/lib/workspace/types";
+import { mayManageMatch } from "@/lib/matches/manage-match";
 import { canTagErrors } from "@/lib/data/point-error-tags-logic";
 import {
   isStatsUnavailable,
@@ -366,6 +367,17 @@ export default async function MatchDetailPage({
   // `firstReportTourEligible`'s, below, from the same facts.
   const viewerId = workspace?.viewer.id ?? null;
   const isCreator = viewerId !== null && match.createdBy === viewerId;
+  // Edit and delete, on the viewer's role on the match's own team: the match
+  // can be open from another workspace.
+  const canManage = mayManageMatch(
+    viewerId,
+    {
+      createdBy: match.createdBy,
+      programId: match.programId,
+      scouting: match.isScouting,
+    },
+    workspace?.available.find((w) => w.id === match.programId)?.role,
+  );
   const firstReportTourCandidate =
     activeWorkspace?.kind === "personal" &&
     viewerId !== null &&
@@ -442,7 +454,7 @@ export default async function MatchDetailPage({
       <AnalysisSteps
         analysis={analysis}
         canAct={canAct}
-        canDelete={isCreator}
+        canDelete={canManage}
         showSampleLink={workspaceKind === "personal" && neverSeenAReport}
         matchId={matchId}
         match={{
@@ -544,6 +556,7 @@ export default async function MatchDetailPage({
           workspaceName={workspaceName}
           bandSettings={bandSettings}
           canEditBands={canEditBands}
+          canManage={canManage}
           // Check match: an admin or the personal match's owner (`mayClean`), on an
           // analysed match with a video, and never while the match waits on
           // Advantage's review (`cleaningOffered`).

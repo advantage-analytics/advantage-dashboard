@@ -215,6 +215,11 @@ export interface MatchReportMeta {
    */
   canEditBands: boolean;
   /**
+   * Edit and delete this match (`mayManageMatch`): who filed it, and the
+   * program's owner on its scouting film. The server decides again.
+   */
+  canManage: boolean;
+  /**
    * Check match gate: an admin, or the personal match's owner, on an analysed
    * match with a playable video. Done saves the edits (`saveCleanMatch`).
    */
@@ -326,12 +331,15 @@ export interface MatchReportProviderProps extends Omit<
   | "statsUnavailable"
   | "foldUnreconciled"
   | "views"
+  | "canManage"
   | "canClean"
   | "canTagErrors"
   | "verifyOffer"
 > {
   /** See `MatchReportMeta.canTagErrors`. Defaults to `false`. */
   canTagErrors?: boolean;
+  /** See `MatchReportMeta.canManage`. Defaults to `false`. */
+  canManage?: boolean;
   /** See `MatchReportMeta.canClean`. Defaults to `false`. */
   canClean?: boolean;
   /** See `MatchReportMeta.verifyOffer`. Defaults to `null`. */
@@ -405,6 +413,7 @@ export function MatchReportProvider({
   workspaceName,
   bandSettings,
   canEditBands,
+  canManage = false,
   canClean = false,
   canTagErrors = false,
   verifyOffer = null,
@@ -686,6 +695,7 @@ export function MatchReportProvider({
       workspaceName,
       bandSettings,
       canEditBands,
+      canManage,
       canClean,
       canTagErrors,
       verifyOffer,
@@ -710,6 +720,7 @@ export function MatchReportProvider({
       workspaceName,
       bandSettings,
       canEditBands,
+      canManage,
       canClean,
       canTagErrors,
       verifyOffer,

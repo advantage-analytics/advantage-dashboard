@@ -71,6 +71,9 @@ const NOT_AVAILABLE = () => undefined;
  * draws none: a `FloatMenuItem` without an `icon` is a `menuitemradio` with a
  * check slot, which an action menu is not.
  *
+ * Review score and Delete are for who may manage the match
+ * (`mayManageMatch`); the server refuses everyone else.
+ *
  * Delete follows the DS rather than F6's standing red label: it rests grey
  * and turns `--danger` on hover or focus, the same classes `MatchActionsMenu`
  * ships for the same row. The dialog names the match through
@@ -88,9 +91,12 @@ export function MatchReportMoreMenu() {
   // sits out here so the menu's own hooks below are never called conditionally.
   const { meta, actions } = useMatchReport();
   if (meta.readOnly) return null;
+  // Export and Re-run do nothing yet: a menu of those two alone is not one.
+  if (!meta.canManage && !meta.canClean && !meta.verifyOffer) return null;
   return (
     <MoreMenu
       matchId={meta.matchId}
+      canManage={meta.canManage}
       canClean={meta.canClean}
       verifyOffer={meta.verifyOffer}
       openCleaning={actions.openCleaning}
@@ -100,11 +106,13 @@ export function MatchReportMoreMenu() {
 
 function MoreMenu({
   matchId,
+  canManage,
   canClean,
   verifyOffer,
   openCleaning,
 }: {
   matchId: string;
+  canManage: boolean;
   canClean: boolean;
   verifyOffer: { seconds: number; plan: string } | null;
   openCleaning: () => void;
@@ -176,25 +184,27 @@ function MoreMenu({
               }
               onSelect={NOT_AVAILABLE}
             />
-            <FloatMenuItem
-              label="Review score"
-              // Verified by Advantage (D1): the row still opens Edit match,
-              // where the score shows locked beside "Tell us".
-              description={
-                verified ? "Locked · Verified by Advantage" : undefined
-              }
-              icon={
-                <Pencil
-                  className={MENU_ROW_ICON}
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              }
-              onSelect={() => {
-                setOpen(false);
-                setEditOpen(true);
-              }}
-            />
+            {canManage && (
+              <FloatMenuItem
+                label="Review score"
+                // Verified by Advantage (D1): the row still opens Edit match,
+                // where the score shows locked beside "Tell us".
+                description={
+                  verified ? "Locked · Verified by Advantage" : undefined
+                }
+                icon={
+                  <Pencil
+                    className={MENU_ROW_ICON}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                }
+                onSelect={() => {
+                  setOpen(false);
+                  setEditOpen(true);
+                }}
+              />
+            )}
 
             {canClean && (
               <FloatMenuItem
@@ -232,23 +242,27 @@ function MoreMenu({
               />
             )}
 
-            <FloatMenuDivider />
+            {canManage && (
+              <>
+                <FloatMenuDivider />
 
-            <FloatMenuItem
-              label="Delete match"
-              icon={
-                <Trash2
-                  className={cn(MENU_ROW_ICON, DESTRUCTIVE_ICON)}
-                  strokeWidth={1.5}
-                  aria-hidden="true"
+                <FloatMenuItem
+                  label="Delete match"
+                  icon={
+                    <Trash2
+                      className={cn(MENU_ROW_ICON, DESTRUCTIVE_ICON)}
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                  }
+                  className={DESTRUCTIVE_ROW}
+                  onSelect={() => {
+                    setOpen(false);
+                    setDeleteOpen(true);
+                  }}
                 />
-              }
-              className={DESTRUCTIVE_ROW}
-              onSelect={() => {
-                setOpen(false);
-                setDeleteOpen(true);
-              }}
-            />
+              </>
+            )}
 
             <FloatMenuNote>
               Export and re-run analysis aren&apos;t available yet.

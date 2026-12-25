@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { isUuid } from "@/lib/services/match-video/access";
 import { isPlainObject } from "@/lib/services/match-video/http";
+import { loadManagedMatch } from "@/lib/matches/manage-match";
 import { isScoutingMatch } from "@/lib/matches/match-type";
 import {
   BACKHANDS,
@@ -49,6 +50,7 @@ const personalMatch = {
   match_type: null,
   round: null,
   player1_id: "owner",
+  created_by: "owner",
 };
 
 function harness(
@@ -59,6 +61,8 @@ function harness(
     allJobs?: Read;
     roster?: Read;
     program?: Read;
+    /** The viewer is the match's program's owner (`is_program_owner`). */
+    ownsProgram?: boolean;
     /** The viewer runs the schedule of this program, in its workspace. */
     runsScheduleOf?: string;
     /** `mayChangeScoring`: may check the match, and nobody is reviewing it. */
@@ -80,6 +84,10 @@ function harness(
         Promise.resolve(scenario.allJobs ?? { data: [], error: null }).then(
           done,
         ),
+      delete: () => {
+        calls.push(`delete:${table}`);
+        return q;
+      },
       update: (payload: Record<string, unknown>) => {
         calls.push(`update:${table}`);
         updates.push(payload);
@@ -114,6 +122,9 @@ function harness(
     rpc: async (name: string, args?: unknown) => {
       calls.push(`rpc:${name}`);
       rpcArgs.push(args);
+      if (name === "is_program_owner") {
+        return { data: scenario.ownsProgram ?? false, error: null };
+      }
       return scenario.roster ?? { data: [], error: null };
     },
   };
@@ -156,6 +167,7 @@ function harness(
       },
     },
     "@/lib/data/match-analysis": { resolveAnalysisStatus, retryWouldRun },
+    "@/lib/matches/manage-match": { loadManagedMatch },
     "@/lib/matches/match-type": { isScoutingMatch },
     "@/lib/matches/patch-match": { BACKHANDS, HANDS, normalizeMatchPatch },
     "@/lib/matches/round-options": { takenRoundCodes },
@@ -254,6 +266,43 @@ test("a well-formed id still reaches the lookup", async () => {
   expect(response.status).toBe(200);
   expect(h.calls).toContain("from:matches");
 });
+
+/* ------------------------------------------------- who manages a match */
+
+const FILM = {
+  ...personalMatch,
+  program_id: PROGRAM_ID,
+  scouting: true,
+  created_by: "coach",
+};
+
+for (const [who, scenario, allowed] of [
+  ["the owner on a coach's film", { match: FILM, ownsProgram: true }, true],
+  ["other staff on a coach's film", { match: FILM }, false],
+  [
+    "the owner on a coach's team match",
+    { match: { ...FILM, scouting: false }, ownsProgram: true },
+    false,
+  ],
+  [
+    "anyone on another person's match",
+    { match: { ...personalMatch, created_by: "coach" }, ownsProgram: true },
+    false,
+  ],
+] as const) {
+  test(`${who} ${allowed ? "may" : "may not"} read, save and delete it`, async () => {
+    const read = harness(scenario);
+    expect((await read.GET()).status).toBe(allowed ? 200 : 404);
+    const save = harness(scenario);
+    const saved = await save.PATCH({ tournament_name: "Open" });
+    expect(saved.status).toBe(allowed ? 200 : 404);
+    expect(save.calls.includes("update:matches")).toBe(allowed);
+    const remove = harness(scenario);
+    await remove.DELETE();
+    expect(remove.calls.includes("purge")).toBe(allowed);
+    expect(remove.calls.includes("delete:matches")).toBe(allowed);
+  });
+}
 
 /* ------------------------------------------------------------- bodies */
 
