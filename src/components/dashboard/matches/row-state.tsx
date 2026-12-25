@@ -1,4 +1,4 @@
-import { Flag, ListChecks } from "lucide-react";
+import { Flag, UserRoundCheck } from "lucide-react";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { AnalysisProgressTrack } from "./analysis-progress-track";
 import { StepMark } from "@/components/dashboard/shared/vertical-steps";
@@ -74,7 +74,7 @@ export function RowChange({
         ) : change.kind === "verified" ? (
           <VerifiedMark size={14} />
         ) : (
-          <ListChecks
+          <UserRoundCheck
             className="size-3.5 shrink-0"
             strokeWidth={1.5}
             aria-hidden="true"
@@ -218,12 +218,12 @@ export function RowLifecycle({
   // Every settled row leads with a mark. Only a real analysis (or an import)
   // earns the check; a cancelled job reads as stopped, and a match with no
   // analysis behind it — hand-scored, or stats our derivation refused — gets
-  // the solid "nothing coming" ring.
+  // the same solid ring: nothing is coming.
   if (status === "cancelled") {
     return <AnalysisStatusLine mark="stopped">Cancelled</AnalysisStatusLine>;
   }
   if (status === "manual") {
-    return <AnalysisStatusLine mark="none">Not analyzed</AnalysisStatusLine>;
+    return <AnalysisStatusLine mark="none">Score only</AnalysisStatusLine>;
   }
   // Verified by Advantage outranks "Analyzed": a person checked every point.
   // The product's verified-check takes the mark's slot, at the mark's size.
@@ -245,7 +245,7 @@ export function RowLifecycle({
   // "Analyzed": on a list it informs; the report's flag is where it asks.
   if (check && analysis.status === "completed" && !analysis.recovery) {
     if (check.checked || (check.toCheck ?? 0) > 0) {
-      const Icon = check.checked ? ListChecks : Flag;
+      const Icon = check.checked ? UserRoundCheck : Flag;
       return (
         <RowLine
           mark={

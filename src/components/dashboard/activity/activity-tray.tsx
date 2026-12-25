@@ -92,7 +92,7 @@ import { cn } from "@/lib/utils";
  * ── The leading column carries state, not air ──────────────────────────────
  * 14px, always present, so every row's text starts on the same x. Work rows
  * lead with the match page's own stepper marks at their compact size — the
- * ink spinner on a row that is moving, the loss-red cross on a failure — so
+ * ink spinner on a row that is moving, the red triangle on a failure — so
  * the tray and the page it opens say "running" and "failed" in one glyph. The
  * blue dot is left to the one row waiting on the reader, an invitation: blue
  * in the chrome means "this needs you", on the row and on the trigger alike.

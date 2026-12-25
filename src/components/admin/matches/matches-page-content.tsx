@@ -684,7 +684,7 @@ export function MatchStatus({
     return <AnalysisStatusLine mark="stopped">Cancelled</AnalysisStatusLine>;
   }
   if (status === "manual") {
-    return <AnalysisStatusLine mark="none">Not analyzed</AnalysisStatusLine>;
+    return <AnalysisStatusLine mark="none">Score only</AnalysisStatusLine>;
   }
   if (verification && analysis.recovery !== "stats_unavailable") {
     return (
