@@ -95,5 +95,10 @@ test("every Help topic in the rail has its section", () => {
   const ids = [...toc.matchAll(/\{ id: "([a-z-]+)"/g)].map((m) => m[1]);
   expect(ids).toContain("checking");
   expect(ids).toContain("playlists");
+  expect(ids).toContain("plans");
+  expect(ids).toContain("deleting");
   for (const id of ids) expect(page).toContain(`id="${id}"`);
+  // The report shows no confidence grade, and the ratings are not 0–100.
+  expect(page).not.toContain("Reading confidence");
+  expect(page).not.toContain("Composite 0–100");
 });
