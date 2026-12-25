@@ -1,6 +1,13 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { ListPlus, Plus } from "lucide-react";
 
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
@@ -56,17 +63,21 @@ import { useFilmReadOnly } from "./film-read-only";
 
 export const ADD_TO_PLAYLIST_COPY = {
   button: "Add to playlist",
-  /** The filter strip's action (board 2): the cut's points, all at once. */
-  stripAction: (n: number) => `Add ${n} to playlist…`,
+  /** The filter strip's action, once the points are in. */
+  addedTo: "Added to",
+  openAdded: "Open",
   menu: "Add to a playlist",
   headerOne: "Add to a playlist in this match",
-  headerMany: (n: number) => `Add these ${n} points to`,
+  headerMany: (n: number) => `Add ${pointsWord(n)} to`,
   newPlaylist: "New playlist",
   newField: "New playlist name",
   create: "Create",
-  helperOne: "Starts with this point, hidden from players.",
-  helperMany: (n: number) =>
-    `Starts with these ${n} points, hidden from players.`,
+  /** `team`: only a team has players a playlist can be hidden from. */
+  helperOne: (team: boolean) =>
+    team
+      ? "Starts with this point, hidden from players."
+      : "Starts with this point.",
+  hidden: "Hidden from players until you show it.",
   addFailed: (n: number) =>
     n === 1
       ? "This point could not be added. Try again."
@@ -82,7 +93,7 @@ export const ADD_TO_PLAYLIST_COPY = {
       : "The playlist was made, but these points could not be added. Try again.",
 } as const;
 
-/** The row's second line: its size, and for many points how many are new. */
+/** The row's second line: its size, or for many points what a pick changes. */
 function rowDescription(
   playlist: MatchPlaylist,
   pointIds: readonly string[],
@@ -91,9 +102,9 @@ function rowDescription(
   if (pointIds.length <= 1) return `${pointsWord(size)} in this match`;
   const fresh = newPointCount(pointIds, playlist.pointIds);
   const total = new Set(pointIds).size;
-  if (fresh === total) return `${pointsWord(size)} · All ${total} new`;
-  if (fresh === 0) return `${pointsWord(size)} · All already in it`;
-  return `${pointsWord(size)} · ${fresh} new, ${total - fresh} already in it`;
+  if (fresh === total) return `Adds all ${total}`;
+  if (fresh === 0) return `All ${total} already in it`;
+  return `Adds ${fresh} · ${total - fresh} already in it`;
 }
 
 /** Does the playlist hold every one of the points? Then its row is checked. */
@@ -121,6 +132,8 @@ export function AddToPlaylistMenu({
   suggestedName = "",
   align = "end",
   batch = false,
+  team = true,
+  onAdded,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -139,6 +152,10 @@ export function AddToPlaylistMenu({
    * field is drawn open from the start, prefilled with `suggestedName`.
    */
   batch?: boolean;
+  /** A team's match, which has players to hide a new playlist from. */
+  team?: boolean;
+  /** Batch only: the points are in this playlist. The menu closes itself. */
+  onAdded?: (playlistId: string) => void;
 }) {
   // "shown": drawn open with the menu (batch); "asked": opened from the row,
   // so it takes focus.
@@ -161,6 +178,13 @@ export function AddToPlaylistMenu({
     onOpenChange(next);
   }
 
+  /** The cut is in: put the menu away and let its trigger say so. */
+  function finish(playlistId: string) {
+    if (!batch) return;
+    setOpen(false);
+    onAdded?.(playlistId);
+  }
+
   async function toggle(playlist: MatchPlaylist) {
     if (isPendingPlaylist(playlist.id)) return;
     if (inFlight.current.has(playlist.id)) return;
@@ -171,7 +195,8 @@ export function AddToPlaylistMenu({
         // Adding only: a row with nothing new adds nothing.
         if (newPointCount(pointIds, playlist.pointIds) === 0) return;
         const result = await writes.addPlaylistPoints(playlist.id, pointIds);
-        if (!result.ok) setNotice(ADD_TO_PLAYLIST_COPY.addFailed(count));
+        if (result.ok) finish(playlist.id);
+        else setNotice(ADD_TO_PLAYLIST_COPY.addFailed(count));
       } else if (holdsAll(playlist, pointIds)) {
         const results = await Promise.all(
           [...new Set(pointIds)].map((id) =>
@@ -199,7 +224,8 @@ export function AddToPlaylistMenu({
       return;
     }
     const added = await writes.addPlaylistPoints(created.data.id, pointIds);
-    if (!added.ok) setNotice(ADD_TO_PLAYLIST_COPY.createdNotAdded(count));
+    if (added.ok) finish(created.data.id);
+    else setNotice(ADD_TO_PLAYLIST_COPY.createdNotAdded(count));
   }
 
   /** Up and Down walk the rows; Home and End jump. The field keeps its keys. */
@@ -240,11 +266,15 @@ export function AddToPlaylistMenu({
         data-add-to-playlist-menu=""
         className="flex flex-col"
       >
-        <FloatMenuCaption>
-          {count === 1
-            ? ADD_TO_PLAYLIST_COPY.headerOne
-            : ADD_TO_PLAYLIST_COPY.headerMany(count)}
-        </FloatMenuCaption>
+        {batch ? (
+          <MenuTitle>
+            {playlists.length > 0
+              ? ADD_TO_PLAYLIST_COPY.headerMany(count)
+              : ADD_TO_PLAYLIST_COPY.newPlaylist}
+          </MenuTitle>
+        ) : (
+          <FloatMenuCaption>{ADD_TO_PLAYLIST_COPY.headerOne}</FloatMenuCaption>
+        )}
 
         {playlists.map((playlist) => (
           <FloatMenuItem
@@ -266,10 +296,17 @@ export function AddToPlaylistMenu({
           <NewPlaylistField
             initial={suggestedName}
             autoFocus={naming === "asked"}
+            // With no playlists the menu's title already says New playlist.
+            caption={!batch || playlists.length > 0}
             helper={
-              count === 1
-                ? ADD_TO_PLAYLIST_COPY.helperOne
-                : ADD_TO_PLAYLIST_COPY.helperMany(count)
+              !batch
+                ? ADD_TO_PLAYLIST_COPY.helperOne(team)
+                : [
+                    playlists.length === 0 ? `${pointsWord(count)}.` : null,
+                    team ? ADD_TO_PLAYLIST_COPY.hidden : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
             }
             onCreate={(name) => void create(name)}
           />
@@ -309,6 +346,15 @@ export function AddToPlaylistMenu({
   );
 }
 
+/** The strip menu's one heading. */
+function MenuTitle({ children }: { children: ReactNode }) {
+  return (
+    <span className="px-[9px] pt-2 pb-[7px] text-[12px] font-medium text-[var(--ink-900)]">
+      {children}
+    </span>
+  );
+}
+
 /**
  * The New playlist row opened in place (board 2b's foot): a caption, the
  * name field beside a blue Create, and what the new playlist starts as.
@@ -318,13 +364,17 @@ export function AddToPlaylistMenu({
 function NewPlaylistField({
   initial,
   autoFocus,
+  caption,
   helper,
   onCreate,
 }: {
   initial: string;
+  /** Its own "New playlist" line; off where the menu's title says it. */
+  caption: boolean;
   /** Opened from its row: take focus. Drawn open with the menu: the menu's
    *  first row keeps it (or the field, with no playlists to list). */
   autoFocus: boolean;
+  /** What it starts as, or "" for nothing to add. */
   helper: string;
   onCreate: (name: string) => void;
 }) {
@@ -332,13 +382,15 @@ function NewPlaylistField({
   const name = normalizePlaylistName(value);
   return (
     <div data-add-to-playlist-naming="" className="flex flex-col">
-      <FloatMenuCaption>{ADD_TO_PLAYLIST_COPY.newPlaylist}</FloatMenuCaption>
+      {caption && (
+        <FloatMenuCaption>{ADD_TO_PLAYLIST_COPY.newPlaylist}</FloatMenuCaption>
+      )}
       <form
         onSubmit={(event) => {
           event.preventDefault();
           if (name) onCreate(name);
         }}
-        className="flex items-center gap-2 px-2"
+        className={cn("flex items-center gap-2 px-2", !helper && "pb-2")}
       >
         <input
           autoFocus={autoFocus}
@@ -358,7 +410,7 @@ function NewPlaylistField({
           {ADD_TO_PLAYLIST_COPY.create}
         </button>
       </form>
-      <p className="text-micro px-[9px] pt-[7px] pb-2">{helper}</p>
+      {helper && <p className="text-micro px-[9px] pt-[7px] pb-2">{helper}</p>}
     </div>
   );
 }
@@ -388,46 +440,149 @@ export function usePlaylistWrites(): MatchPlaylistsContextValue | null {
   return playlists;
 }
 
+/** How long the strip says where the points went before it offers again. */
+const ADDED_MS = 6000;
+
 /**
- * The filter strip's "Add N to playlist…" and its menu (board 2): every
- * point the cut lists, into a playlist in one write, or into a new one named
- * after the filter. Right-aligned under the blue word. Drawn under the same
- * rule as the card's glyph (`usePlaylistWrites`), and not at all for an
- * empty cut — there is nothing to add.
+ * The filter strip's "Add to playlist" and its menu (board 2): every point
+ * the cut lists, into a playlist in one write, or into a new one named after
+ * the filter. The strip's own "N of M points" is the count, so the action
+ * does not repeat it. Drawn under the same rule as the card's glyph
+ * (`usePlaylistWrites`), and not at all for an empty cut.
+ *
+ * Once the points are in, the same button says so for a few seconds: its plus
+ * slides into the list and the tick draws in its place (globals.css,
+ * `.playlist-add`, the sister of `.copy-link`), its words read "Added to
+ * <name>", and Open shows the playlist. It stays the menu's trigger
+ * throughout, so the points can still go into a second playlist and focus has
+ * somewhere to come back to. The strip is a live region, so the words are
+ * read out where they stand.
  */
 export function AddCutToPlaylist({
   pointIds,
   suggestedName,
 }: {
-  /** The points the cut lists, in list order — the strip's N. */
+  /** The points the cut lists, in list order. Keep it referentially stable:
+   *  another cut's ids let go of what was added. */
   pointIds: readonly string[];
   /** The New playlist field's start: the filter's description. */
   suggestedName: string;
 }) {
   const playlists = usePlaylistWrites();
+  const report = useOptionalMatchReport();
   const [open, setOpen] = useState(false);
-  if (!playlists || pointIds.length === 0) return null;
+  const [added, setAdded] = useState<{
+    playlistId: string;
+    pointIds: readonly string[];
+  } | null>(null);
+  const root = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!added) return;
+    // Never pulled from under a pointer, or from a keyboard on Open.
+    const inUse = () =>
+      root.current?.matches(":hover") ||
+      root.current?.querySelector(":focus-visible, [aria-expanded='true']");
+    const since = Date.now();
+    const timer = window.setInterval(() => {
+      if (Date.now() - since >= ADDED_MS && !inUse()) setAdded(null);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [added]);
+
+  if (!playlists || !report || pointIds.length === 0) return null;
+  const into =
+    added?.pointIds === pointIds
+      ? (playlists.playlists.find((p) => p.id === added.playlistId) ?? null)
+      : null;
   return (
-    <AddToPlaylistMenu
-      batch
-      open={open}
-      onOpenChange={setOpen}
-      pointIds={pointIds}
-      playlists={playlists.playlists}
-      writes={playlists}
-      suggestedName={suggestedName}
-      trigger={
+    <span ref={root} className="inline-flex min-w-0 items-center gap-3">
+      <AddToPlaylistMenu
+        batch
+        team={report.meta.workspaceKind === "team"}
+        open={open}
+        onOpenChange={setOpen}
+        pointIds={pointIds}
+        playlists={playlists.playlists}
+        writes={playlists}
+        suggestedName={suggestedName}
+        onAdded={(playlistId) => setAdded({ playlistId, pointIds })}
+        trigger={
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            data-add-cut-to-playlist=""
+            data-added={into ? "" : undefined}
+            className={cn(
+              TEXT_ACTION_CLASS,
+              "playlist-add inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap",
+            )}
+          >
+            <PlaylistAddGlyph />
+            {into ? (
+              <span
+                key={into.id}
+                className="card-swap flex min-w-0 gap-1 font-normal text-[var(--ink-700)]"
+              >
+                {ADD_TO_PLAYLIST_COPY.addedTo}{" "}
+                <span className="max-w-[200px] truncate font-medium text-[var(--ink-900)]">
+                  {into.name}
+                </span>
+              </span>
+            ) : (
+              ADD_TO_PLAYLIST_COPY.button
+            )}
+          </button>
+        }
+      />
+      {into && (
         <button
           type="button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          data-add-cut-to-playlist=""
-          className={`${TEXT_ACTION_CLASS} whitespace-nowrap`}
+          onClick={() => {
+            setAdded(null);
+            report.actions.choosePlaylist(into.id);
+          }}
+          aria-label={`${ADD_TO_PLAYLIST_COPY.openAdded} ${into.name}`}
+          className={cn(TEXT_ACTION_CLASS, "card-swap shrink-0")}
         >
-          {ADD_TO_PLAYLIST_COPY.stripAction(pointIds.length)}
+          {ADD_TO_PLAYLIST_COPY.openAdded}
         </button>
-      }
-    />
+      )}
+    </span>
+  );
+}
+
+/** Lucide's ListPlus in parts, so the plus can move, with the tick it becomes. */
+function PlaylistAddGlyph() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-3.5 shrink-0 overflow-visible"
+      aria-hidden="true"
+    >
+      <g data-list="">
+        <path d="M16 5H3" />
+        <path d="M11 12H3" />
+        <path d="M16 19H3" />
+      </g>
+      <g data-plus="">
+        <path d="M18 9v6" />
+        <path d="M21 12h-6" />
+      </g>
+      <path
+        data-tick=""
+        d="M14.5 12.5l2.7 2.7L22.5 9.5"
+        pathLength={1}
+        stroke="var(--success)"
+        strokeWidth={2.2}
+      />
+    </svg>
   );
 }
 
@@ -440,6 +595,7 @@ export function AddToPlaylistButton({
   className: string;
 }) {
   const playlists = usePlaylistWrites();
+  const report = useOptionalMatchReport();
   const [open, setOpen] = useState(false);
 
   if (!playlists) return null;
@@ -449,6 +605,7 @@ export function AddToPlaylistButton({
       {/* Tooltip and popover each want the trigger's props, so the tooltip anchors to this span. */}
       <span className="inline-flex">
         <AddToPlaylistMenu
+          team={report?.meta.workspaceKind === "team"}
           open={open}
           onOpenChange={setOpen}
           pointIds={[pointId]}

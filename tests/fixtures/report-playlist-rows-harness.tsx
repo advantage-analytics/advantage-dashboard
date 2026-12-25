@@ -19,7 +19,7 @@ import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
  * aliased to the playlists mock (every write waits for
  * `window.__playlistsSettle`). `?role=player` mounts a team player; the
  * default is a team coach. `?video=0` mounts a match with no playable video.
- * `?add=1` draws the filter strip's "Add N to playlist…" beside the rail.
+ * `?add=1` draws the filter strip's "Add to playlist" beside the rail.
  *
  * The app router keeps `useSearchParams` in step with `pushState` and
  * `replaceState`; the harness's navigation mock only hears `popstate`, so

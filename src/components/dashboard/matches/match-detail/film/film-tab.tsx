@@ -755,7 +755,7 @@ export function FilmRoom({
     () => filmListPoints(sharedPoints, local, filterContext),
     [sharedPoints, local, filterContext],
   );
-  // The strip's "Add N to playlist…": the listed points' ids, kept stable
+  // The strip's "Add to playlist": the listed points' ids, kept stable
   // across playback renders so the memoised strip skips them.
   const filteredPointIds = useMemo(
     () => filteredPoints.map((p) => p.id),

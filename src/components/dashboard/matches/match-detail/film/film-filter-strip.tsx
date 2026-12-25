@@ -39,7 +39,7 @@ const noop = () => {};
  * Filters inside it clear from the list's menu (and its zero state).
  *
  * While a filter is applied, staff (and a personal workspace's owner) get a
- * second quiet action before the clear, "Add N to playlist…" (playlists
+ * second quiet action before the clear, "Add to playlist" (playlists
  * board 2): N is the points the list shows, the strip's own count, and its
  * menu adds them all in one write or starts a playlist named after the
  * filter. Inside an open playlist it is offered only once a filter is
@@ -68,8 +68,8 @@ export const FilmFilterStrip = memo(function FilmFilterStrip({
   shown: number;
   /** Every point on the match. */
   total: number;
-  /** The ids of the points the list shows (`shown` of them), for "Add N to
-   *  playlist…". Keep it referentially stable: the strip is memoised. */
+  /** The ids of the points the list shows (`shown` of them), for "Add to
+   *  playlist". Keep it referentially stable: the strip is memoised. */
   pointIds?: readonly string[];
   /** Focus the point list's filters trigger (`useFilterRail().focusTrigger`):
    *  it sits after the strip, so the strip's default would miss it. */
