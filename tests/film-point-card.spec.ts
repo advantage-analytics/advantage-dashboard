@@ -300,9 +300,11 @@ test.describe("a playlist's cover", () => {
       /Kim won \d of 4/,
     );
     await expect(idea(page)).toContainText(NOTE_TEXT);
-    // Signed at the foot, under the words.
-    await expect(idea(page).locator("[data-main-idea-foot]")).toContainText(
-      "Gia Revelli",
+    // Signed above the words.
+    const by = idea(page).locator("[data-main-idea-by]");
+    await expect(by).toContainText("Gia Revelli");
+    expect((await by.boundingBox())!.y).toBeLessThan(
+      (await idea(page).getByText(NOTE_TEXT).boundingBox())!.y,
     );
     // Talk about points is on the points: there is no chat here.
     await expect(field(page)).toHaveCount(0);
@@ -440,23 +442,24 @@ test.describe("a playlist's cover", () => {
     await expect(ideaField(page)).toHaveValue("");
   });
 
-  test("a long one scrolls in the box; the name stays under it", async ({
+  test("a long one scrolls between the name and Edit, and its last line clears the fade", async ({
     page,
   }) => {
     await open(page, "?pl=pl-long&opened=1");
-    const foot = idea(page).locator("[data-main-idea-foot]");
-    await expect(foot).toBeInViewport();
     const box = (await idea(page).boundingBox())!;
-    const footBox = (await foot.boundingBox())!;
-    expect(footBox.y + footBox.height).toBeLessThan(box.y + box.height);
-    const scrolls = await idea(page)
-      .locator("p")
-      .first()
-      .evaluate((el) => {
-        const scroller = el.closest<HTMLElement>("[data-main-idea-scroll]")!;
-        return scroller.scrollHeight > scroller.clientHeight;
-      });
-    expect(scrolls).toBe(true);
+    const foot = (await idea(page)
+      .locator("[data-main-idea-foot]")
+      .boundingBox())!;
+    expect(foot.y + foot.height).toBeLessThan(box.y + box.height);
+    await expect(idea(page).locator("[data-main-idea-by]")).toBeInViewport();
+    const scroller = idea(page).locator("[data-main-idea-scroll]");
+    const clear = await scroller.evaluate((el) => {
+      if (el.scrollHeight <= el.clientHeight) return null;
+      el.scrollTop = el.scrollHeight;
+      const words = el.querySelector("p")!.getBoundingClientRect();
+      return el.getBoundingClientRect().bottom - words.bottom;
+    });
+    expect(clear).toBeGreaterThanOrEqual(23.5);
   });
 
   test("a player reads it, or that it is not there yet, and writes nothing", async ({

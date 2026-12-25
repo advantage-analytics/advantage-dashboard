@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import {
   PLAYLIST_NOTE_MAX_LENGTH,
@@ -45,9 +45,9 @@ const WORDS =
 
 /**
  * A playlist's main idea (`match_playlists.note`): one text for the whole
- * playlist, in a grey box that fills its cover, signed at the foot by who
- * wrote it. For staff an empty box is a field; Edit turns a written one white
- * and keeps its size and its words' places. Everyone else reads it.
+ * playlist, in a grey box that fills its cover, under the picture and name of
+ * who wrote it. For staff an empty box is a field; Edit turns a written one
+ * white and keeps its size and its words' places. Everyone else reads it.
  */
 export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
   const writes = usePlaylistWrites();
@@ -60,6 +60,7 @@ export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const savedTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(savedTimer.current), []);
 
@@ -108,6 +109,9 @@ export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
     viewer && writerId === viewer.id
       ? viewer
       : ((writerId && names?.people.get(writerId)) ?? null);
+  // A share link names nobody, and a name that did not load leaves no gap.
+  const signed =
+    note !== null && names && (writer !== null || names.status === "loading");
 
   return (
     <div
@@ -138,14 +142,58 @@ export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
         writable && "cursor-text",
       )}
     >
+      {signed && (
+        <div
+          data-main-idea-by=""
+          className="note-word-in flex h-6 shrink-0 items-center gap-2.5 text-[12px] font-medium text-[var(--ink-900)]"
+        >
+          {writer ? (
+            <>
+              <PersonAvatar
+                initials={writer.initials}
+                photoUrl={writer.avatarUrl}
+                className={cn(
+                  "size-6 text-[9px]",
+                  !editing && "bg-[var(--surface-card)]",
+                )}
+                eager
+              />
+              <span className="min-w-0 truncate">{writer.name}</span>
+            </>
+          ) : (
+            <PendingRegion
+              label="who wrote this"
+              innerClassName="flex items-center gap-2.5"
+            >
+              <PendingBar className="size-6 rounded-full" />
+              <PendingBar className="h-2.5 w-20" />
+            </PendingRegion>
+          )}
+        </div>
+      )}
+
       {/* Read and written in one place: the words measure the box, and the
           field lies exactly over them, so nothing moves between the two. */}
-      <div className="relative flex-1">
+      <div className={cn("relative flex-1", signed && "ml-[34px]")}>
         <div
           data-main-idea-scroll=""
-          className="@min-[720px]:absolute @min-[720px]:inset-0 @min-[720px]:overflow-y-auto @min-[720px]:overscroll-contain"
+          onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+          // Lines fade where they pass the box's edges. The space under the
+          // last one clears the fade; a field being typed in has neither.
+          style={
+            {
+              "--fade-top": scrolled ? "16px" : "0px",
+              "--fade-bottom": editing ? "0px" : "24px",
+            } as CSSProperties
+          }
+          className="@min-[720px]:absolute @min-[720px]:inset-0 @min-[720px]:overflow-y-auto @min-[720px]:overscroll-contain @min-[720px]:[mask-image:linear-gradient(to_bottom,transparent,black_var(--fade-top),black_calc(100%-var(--fade-bottom)),transparent)]"
         >
-          <div className="relative min-h-full">
+          <div
+            className={cn(
+              "relative min-h-full",
+              note !== null && !editing && "@min-[720px]:pb-6",
+            )}
+          >
             {writable ? (
               <>
                 <p aria-hidden="true" className={cn(WORDS, "invisible")}>
@@ -232,53 +280,28 @@ export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
         </div>
       ) : (
         note !== null &&
-        names && (
+        writes && (
           <div
-            key="signed"
+            key="written"
             data-main-idea-foot=""
-            className="note-word-in mt-2 flex min-h-7 shrink-0 items-center gap-2 text-[12px] leading-[18px] text-[var(--ink-700)]"
+            className="note-word-in mt-2 flex min-h-7 shrink-0 items-center justify-end gap-3 text-[12px] leading-[18px]"
           >
-            {writer ? (
-              <>
-                <PersonAvatar
-                  initials={writer.initials}
-                  photoUrl={writer.avatarUrl}
-                  className="size-[22px] bg-[var(--surface-card)] text-[9px]"
-                  eager
-                />
-                <span className="min-w-0 truncate">{writer.name}</span>
-              </>
-            ) : (
-              names.status === "loading" && (
-                <PendingRegion
-                  label="who wrote this"
-                  innerClassName="flex items-center gap-2"
-                >
-                  <PendingBar className="size-[22px] rounded-full" />
-                  <PendingBar className="h-2.5 w-20" />
-                </PendingRegion>
-              )
+            {saved && (
+              <span
+                role="status"
+                className="note-word-in text-[var(--ink-600)]"
+              >
+                {MAIN_IDEA_COPY.saved}
+              </span>
             )}
-            <span className="ml-auto flex shrink-0 items-center gap-3">
-              {saved && (
-                <span
-                  role="status"
-                  className="note-word-in text-[var(--ink-600)]"
-                >
-                  {MAIN_IDEA_COPY.saved}
-                </span>
-              )}
-              {writes && (
-                <button
-                  type="button"
-                  aria-label={MAIN_IDEA_COPY.editLabel}
-                  onClick={() => edit(note)}
-                  className={TEXT_ACTION_CLASS}
-                >
-                  {MAIN_IDEA_COPY.edit}
-                </button>
-              )}
-            </span>
+            <button
+              type="button"
+              aria-label={MAIN_IDEA_COPY.editLabel}
+              onClick={() => edit(note)}
+              className={TEXT_ACTION_CLASS}
+            >
+              {MAIN_IDEA_COPY.edit}
+            </button>
           </div>
         )
       )}
