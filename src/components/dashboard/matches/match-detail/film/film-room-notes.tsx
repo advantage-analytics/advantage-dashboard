@@ -15,6 +15,7 @@ import {
   type BoardSize,
 } from "./board-position";
 import { NOTE_CHAT_COPY, NoteField } from "./note-chat";
+import { SnugText } from "./snug-text";
 
 /**
  * A point's notes in the fullscreen room (Cj 2026-12-25): dark bubbles that
@@ -216,16 +217,16 @@ export function FilmRoomNotes({
                     {mine ? "You" : (author?.name ?? "Teammate")}
                   </p>
                   {/* The whole of a long one is on the This point card. */}
-                  <p
+                  <SnugText
                     className={cn(
-                      "line-clamp-4 text-[13px] leading-5 text-pretty break-words whitespace-pre-line",
+                      "line-clamp-4 max-w-full text-[13px] leading-5 break-words whitespace-pre-line",
                       note.delivery === "failed"
                         ? "text-[var(--on-dark-muted)]"
                         : "text-white",
                     )}
                   >
                     {note.body}
-                  </p>
+                  </SnugText>
                   {note.delivery === "failed" && (
                     <button
                       type="button"

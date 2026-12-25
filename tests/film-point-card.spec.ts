@@ -134,6 +134,39 @@ test.describe("a point", () => {
     await expect(notes(page).last()).toContainText("Sent");
   });
 
+  test("a bubble ends where its lines do, with no strip beside them", async ({
+    page,
+  }) => {
+    await open(page);
+    await field(page).fill(
+      "Tendency to return down the line with the backhand. Loses most points due to errors and gives control to the opponent, so take it early and go crosscourt",
+    );
+    await field(page).press("Enter");
+    const gaps = () =>
+      notes(page)
+        .last()
+        .locator("[data-note-bubble]")
+        .evaluate((bubble) => {
+          const range = document.createRange();
+          range.selectNodeContents(bubble.querySelector("span.block")!);
+          const box = bubble.getBoundingClientRect();
+          const lines = [...range.getClientRects()];
+          const pad = lines[0].left - box.left;
+          const gap = (line: DOMRect) => box.right - line.right - pad;
+          return {
+            lines: new Set(lines.map((line) => Math.round(line.top))).size,
+            longest: Math.min(...lines.map(gap)),
+            last: gap(lines.at(-1)!),
+          };
+        });
+    // Past the slide in, which draws it slightly small.
+    await expect.poll(async () => (await gaps()).longest).toBeLessThan(5);
+    const { lines, last } = await gaps();
+    expect(lines).toBeGreaterThan(1);
+    // The last line is of a length with the rest, not one word on its own.
+    expect(last).toBeLessThan(90);
+  });
+
   test("a note that did not send says only Try again", async ({ page }) => {
     await open(page, "?state=empty");
     await field(page).fill("fail");

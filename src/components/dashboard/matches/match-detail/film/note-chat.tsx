@@ -34,6 +34,8 @@ import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 
+import { SnugText } from "./snug-text";
+
 /**
  * Notes as a chat: a point's notes, a playlist cover's message and replies,
  * and the replies shown before a playlist is turned on for players.
@@ -393,7 +395,7 @@ function NoteRow({
     <div
       data-note-bubble=""
       className={cn(
-        "w-fit max-w-[calc(100%-64px)] rounded-[var(--radius-card)] bg-[var(--ink-100)] px-3 py-[7px] text-[13px] leading-[1.5] text-pretty break-words whitespace-pre-wrap",
+        "w-fit max-w-[calc(100%-64px)] rounded-[var(--radius-card)] bg-[var(--ink-100)] px-3 py-[7px] text-[13px] leading-[1.5] break-words whitespace-pre-wrap",
         note.delivery === "failed"
           ? "text-[var(--ink-500)]"
           : "text-[var(--ink-900)]",
@@ -403,7 +405,7 @@ function NoteRow({
       )}
     >
       {mine && <span className="sr-only">You: </span>}
-      {note.body}
+      <SnugText className="block max-w-full">{note.body}</SnugText>
     </div>
   );
   const menu = instead ? null : menuFor?.(note, mine);
