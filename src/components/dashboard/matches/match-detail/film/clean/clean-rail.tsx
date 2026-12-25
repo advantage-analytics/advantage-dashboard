@@ -45,6 +45,7 @@ import {
 } from "@/lib/services/labels/flag-nav";
 import { sessionScoreMismatch } from "@/lib/services/labels/set-scores";
 import { drawsGhosts } from "@/lib/services/labels/marks-state";
+import { shotToLandOn, type EditPlace } from "@/lib/services/labels/undo-diff";
 import {
   nextLiveStroke,
   withFilledLanding,
@@ -82,31 +83,41 @@ import { nextCall } from "./next-call";
 import type { CleanSession } from "./use-clean-session";
 
 /**
- * The session, with Undo and Redo that also go to the point the edit was made
+ * The session, with Undo and Redo that also go to the shot the edit was made
  * on: ⌘↩ moves on to the next, so what an undo gave back was off the screen.
- * On that point already, the film stays where it is.
+ * An edit of no shot (a check, a server) goes to its point; on that one
+ * already, the film stays where it is.
  */
 function useUndoInPlace(
   session: CleanSession,
   openPointId: string | null,
+  selectedShotId: string | null,
   onGoToPoint: (pointId: string) => void,
+  onSelectShot: (shotId: string) => void,
   onChecked: (pointId: string, checked: boolean) => void,
 ): CleanSession {
-  const { undo, redo, undoAt, redoAt, rows, setOpenPoint } = session;
-  const goingTo = useRef<string | null>(null);
+  const { undo, redo, undoAt, redoAt, rows, setOpen } = session;
+  const goingTo = useRef<{
+    place: EditPlace | null;
+    was: readonly LabelPoint[];
+  } | null>(null);
   useEffect(() => {
-    setOpenPoint(openPointId);
-  }, [setOpenPoint, openPointId]);
+    setOpen(openPointId, selectedShotId);
+  }, [setOpen, openPointId, selectedShotId]);
   // Once the rows are the ones before the edit: a point it had taken out is
   // only then back in the list.
   useEffect(() => {
-    const id = goingTo.current;
+    const to = goingTo.current;
     goingTo.current = null;
+    const id = to?.place?.pointId;
     const point = rows.find((p) => p.id === id);
-    if (!point || point.status === "deleted") return;
+    if (!to || !point || point.status === "deleted") return;
     if (point.id !== openPointId) onGoToPoint(point.id);
     // Folded as it was ticked: open again, still to check.
     else if (point.checkedAt === null) onChecked(point.id, false);
+    const was = to.was.find((p) => p.id === id);
+    const shotId = shotToLandOn(was, point, to.place?.shotId);
+    if (shotId !== null) onSelectShot(shotId);
     // Only new rows: the film moving on is not an undo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
@@ -114,15 +125,15 @@ function useUndoInPlace(
     () => ({
       ...session,
       undo: () => {
-        goingTo.current = undoAt;
+        goingTo.current = { place: undoAt, was: rows };
         undo();
       },
       redo: () => {
-        goingTo.current = redoAt;
+        goingTo.current = { place: redoAt, was: rows };
         redo();
       },
     }),
-    [session, undo, redo, undoAt, redoAt],
+    [session, undo, redo, undoAt, redoAt, rows],
   );
 }
 
@@ -202,7 +213,14 @@ export function CleanRail({
   /** The room's drawer, in both states: its list takes the tools. */
   children: (tools: PointListTools) => React.ReactNode;
 }) {
-  const session = useUndoInPlace(given, openPointId, onGoToPoint, onChecked);
+  const session = useUndoInPlace(
+    given,
+    openPointId,
+    selectedShotId,
+    onGoToPoint,
+    onSelectShot,
+    onChecked,
+  );
   const { match } = useMatchData();
   const verified = Boolean(match.verification) && session.compare === null;
   const permissions = cleanPermissions(verified);

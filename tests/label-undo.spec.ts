@@ -18,7 +18,12 @@ import {
   type LabelPointRow,
 } from "@/lib/services/labels/rows";
 import type { LabelPoint } from "@/lib/services/labels/session";
-import { applyUndoDiff, undoLanding } from "@/lib/services/labels/undo-diff";
+import {
+  applyUndoDiff,
+  editedShotId,
+  shotToLandOn,
+  undoLanding,
+} from "@/lib/services/labels/undo-diff";
 import {
   fakeLabelClient,
   labelPoint,
@@ -598,9 +603,11 @@ test("an undo lands on the point the action was made on, not one its fixes touch
   const before = [row("a", 0, "x"), row("b", 1, null), row("c", 2, null)];
   const undone = [row("b", 1, null), row("a", 0, null)];
   // Edited b, then a; a's tick switched b's server and moved on to c.
-  expect(undoLanding(["b", "a"], before, undone, "c")).toEqual({
-    pointId: "a",
-    trail: ["b"],
+  const b = { pointId: "b", shotId: "b2" };
+  const a = { pointId: "a", shotId: "a3" };
+  expect(undoLanding([b, a], before, undone, "c")).toEqual({
+    ...a,
+    trail: [b],
   });
   // After a reload: the point whose tick moved, even with b open.
   expect(undoLanding([], before, undone, "b").pointId).toBe("a");
@@ -609,10 +616,44 @@ test("an undo lands on the point the action was made on, not one its fixes touch
   expect(undoLanding([], before, plain, "c").pointId).toBe("c");
   expect(undoLanding([], before, plain, "a").pointId).toBe("b");
   // Nothing left to go to: stay, and keep the trail.
-  expect(undoLanding(["z"], before, [], "a")).toEqual({
+  expect(undoLanding([{ pointId: "z" }], before, [], "a")).toEqual({
     pointId: null,
-    trail: ["z"],
+    trail: [{ pointId: "z" }],
   });
+});
+
+test("an undo lands on the shot that was edited, or the one before it", () => {
+  const shot = (id: string, videoTime: number, over = {}) =>
+    ({ id, videoTime, eventId: null, status: "unchanged", ...over }) as never;
+  const point = (shots: never[], server = "p1") =>
+    ({ id: "a", server, shots }) as unknown as LabelPoint;
+  const plain = point([shot("s1", 1), shot("s2", 2), shot("s3", 3)]);
+  // Shot 2 marked out took shot 3 with it: the first one changed.
+  const out = point([
+    shot("s1", 1),
+    shot("s2", 2, { result: "out" }),
+    shot("s3", 3, { status: "deleted" }),
+  ]);
+  expect(editedShotId(out, plain)).toBe("s2");
+  // A volley's hit moves the landing before it: the selected one is the edit.
+  const linked = point([
+    shot("s1", 1),
+    shot("s2", 2, { landingY: 1 }),
+    shot("s3", 3, { contactY: 1 }),
+  ]);
+  expect(editedShotId(linked, plain, "s3")).toBe("s3");
+  // A selected shot the edit left alone is not it; nor is any with the server.
+  expect(editedShotId(out, plain, "s1")).toBe("s2");
+  expect(editedShotId(plain, plain, "s1")).toBeNull();
+  const served = point([shot("s1", 1, { hitter: "p2" })], "p2");
+  expect(editedShotId(plain, served)).toBeNull();
+
+  expect(shotToLandOn(out, plain, "s2")).toBe("s2");
+  // An added shot taken back, or a delete brought back: the one before it.
+  const added = point([shot("s1", 1), shot("new", 1.5), shot("s2", 2)]);
+  expect(shotToLandOn(added, plain, editedShotId(added, plain))).toBe("s1");
+  expect(shotToLandOn(plain, out, "s3")).toBe("s2");
+  expect(shotToLandOn(plain, plain, null)).toBeNull();
 });
 
 test.describe("an undo pressed while a change is still saving", () => {

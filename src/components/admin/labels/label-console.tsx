@@ -404,7 +404,13 @@ import type {
   LabelRedoResult,
   LabelUndoResult,
 } from "@/lib/services/labels/undo-session";
-import { applyUndoDiff, undoLanding } from "@/lib/services/labels/undo-diff";
+import {
+  applyUndoDiff,
+  editedShotId,
+  shotToLandOn,
+  undoLanding,
+  type EditPlace,
+} from "@/lib/services/labels/undo-diff";
 import {
   nextHistoryStep,
   type HistoryStep,
@@ -1482,7 +1488,7 @@ export function LabelConsole({
       setPoints((current) => follow.apply(change(current)));
       const turn = ownerRead && restoring.current.get(ownerRead.id);
 
-      if (!follows) noteEdit(pointOfShot(rows, shotId)?.id);
+      if (!follows) noteEdit(pointOfShot(rows, shotId)?.id, shotId);
       dispatchSave({ type: "start" });
       // An added stroke is drawn and edited at once (`addShot`); its row is
       // written when its add lands, and this edit only after that.
@@ -1745,15 +1751,19 @@ export function LabelConsole({
   ) {
     setGestureSteps(1);
   }
-  // The points edited in this visit, newest last, and those undone since: an
+  // The places edited in this visit, newest last, and those undone since: an
   // Undo or a Redo goes back to the point it changes (`undoLanding`), which a
-  // check or an answer has usually moved on from.
-  const editTrail = useRef<string[]>([]);
-  const redoTrail = useRef<string[]>([]);
+  // check or an answer has usually moved on from, and to the shot edited.
+  const editTrail = useRef<EditPlace[]>([]);
+  const redoTrail = useRef<EditPlace[]>([]);
   const fixing = useRef(0);
-  const landing = useRef<{ pointId: string; unmarked: boolean } | null>(null);
+  const landing = useRef<{
+    pointId: string;
+    shotId: string | null;
+    unmarked: boolean;
+  } | null>(null);
   /** An edit of the labeller's begins; the console's own fixes are not one. */
-  function noteEdit(pointId: string | undefined) {
+  function noteEdit(pointId: string | undefined, shotId?: string) {
     // A new change made by hand while an Undo waits: that Undo was for the
     // one before, and would now take back this one. A gesture's own second
     // write comes after its first is answered, outside any event.
@@ -1763,16 +1773,16 @@ export function LabelConsole({
       setWaitingSteps([]);
     }
     if (!pointId || fixing.current > 0) return;
-    editTrail.current = [...editTrail.current.slice(-199), pointId];
+    editTrail.current = [...editTrail.current.slice(-199), { pointId, shotId }];
     redoTrail.current = [];
   }
-  /** Go to the point these answers changed, once its rows are drawn. */
+  /** Go to the shot these answers changed, once its point's rows are drawn. */
   function landOn(
-    from: React.RefObject<string[]>,
-    to: React.RefObject<string[]>,
+    from: React.RefObject<EditPlace[]>,
+    to: React.RefObject<EditPlace[]>,
     changed: LabelPoint[],
   ) {
-    const { pointId, trail } = undoLanding(
+    const { pointId, shotId, trail } = undoLanding(
       from.current,
       points,
       changed,
@@ -1780,11 +1790,12 @@ export function LabelConsole({
     );
     from.current = trail;
     if (pointId === null) return;
-    to.current = [...to.current, pointId];
+    to.current = [...to.current, { pointId, shotId }];
     const was = points.find((point) => point.id === pointId);
     const now = changed.findLast((point) => point.id === pointId);
     landing.current = {
       pointId,
+      shotId: shotToLandOn(was, now, shotId ?? editedShotId(was, now)),
       unmarked: Boolean(was?.errorKind) && !now?.errorKind,
     };
   }
@@ -3076,9 +3087,9 @@ export function LabelConsole({
    * (`greyJumpFirstItem`).
    */
   const jumpToPointId = useRef<string | null>(null);
-  /** The next commit asks forced or unforced: bring the question into view. */
-  const jumpToErrorQuestion = useRef(false);
-  const errorQuestionTimer = useRef<number | undefined>(undefined);
+  /** What the next commit brings into view: a question, or a shot's row. */
+  const jumpToRow = useRef<string | null>(null);
+  const jumpToRowTimer = useRef<number | undefined>(undefined);
   function findGap(
     pointId: string | null,
     { arm = false, list = "score" }: { arm?: boolean; list?: FlagList } = {},
@@ -3160,16 +3171,17 @@ export function LabelConsole({
     }
   });
   // An error's question sits under its rally's last stroke, so a long rally
-  // puts it off the bottom of the rail. Once the well has unfolded (until then
+  // puts it off the bottom of the rail, as it does the shot an Undo goes to. Once the well has unfolded (until then
   // the list is too short to scroll there), the rail moves just enough to show
   // the question, with its point's row too where both fit. A ref, as above.
   useEffect(() => {
-    if (!jumpToErrorQuestion.current) return;
-    jumpToErrorQuestion.current = false;
-    window.clearTimeout(errorQuestionTimer.current);
-    errorQuestionTimer.current = window.setTimeout(() => {
+    const target = jumpToRow.current;
+    if (target === null) return;
+    jumpToRow.current = null;
+    window.clearTimeout(jumpToRowTimer.current);
+    jumpToRowTimer.current = window.setTimeout(() => {
       const scroller = scrollerRef.current;
-      const question = scroller?.querySelector("[data-error-question]");
+      const question = scroller?.querySelector(target);
       if (!scroller || !question) return;
       const box = scroller.getBoundingClientRect();
       const asked = question.getBoundingClientRect();
@@ -3195,7 +3207,7 @@ export function LabelConsole({
       }
     }, WELL_UNFOLD_MS);
   });
-  useEffect(() => () => window.clearTimeout(errorQuestionTimer.current), []);
+  useEffect(() => () => window.clearTimeout(jumpToRowTimer.current), []);
 
   function deletePoint(pointId: string) {
     const before = points.find((point) => point.id === pointId);
@@ -4210,7 +4222,7 @@ export function LabelConsole({
     findGap(pointId);
     // The question is what has to be in view, not the top of its point.
     jumpToPointId.current = null;
-    jumpToErrorQuestion.current = true;
+    jumpToRow.current = "[data-error-question]";
     setFoldedPointId(null);
     selectShot(shotId, undefined, { seek: false });
     const ghosts = drawsGhosts(liveMarks);
@@ -5348,9 +5360,10 @@ export function LabelConsole({
       force: true,
     };
   }
-  // Back on the point an Undo or a Redo changed, its row opened: in the flag
-  // walk on its question again, in the errors on the mark taken back. On that
-  // point already, the film stays where it is.
+  // Back on the shot an Undo or a Redo changed, its point's row opened and the
+  // film on it: in the flag walk on its question again, in the errors on the
+  // mark taken back. A change to no shot (a check, a server) goes to its
+  // point; on that one already, the film stays where it is.
   const landRef = useRef(landAfterUndo);
   landRef.current = landAfterUndo;
   useEffect(() => {
@@ -5368,10 +5381,17 @@ export function LabelConsole({
       return;
     }
     if (!point.checkedAt) setFoldedPointId(null);
-    if (point.id === expanded?.id) return;
-    lastFlagPointId.current = point.id;
     const list = reviewMode ? flagWalk.current : null;
-    findGap(point.id, list ? { arm: true, list } : {});
+    if (point.id !== expanded?.id) {
+      lastFlagPointId.current = point.id;
+      findGap(point.id, list ? { arm: true, list } : {});
+      // Its question is about that shot, and is playing it already.
+      if (list && landedShotId.current === to.shotId) return;
+    }
+    if (to.shotId === null) return;
+    setFoldedPointId(null);
+    selectShot(to.shotId, undefined, { review: list !== null });
+    jumpToRow.current = `[data-shot-id="${to.shotId}"]`;
   }
 
   // Auto-advance, in review mode: once a write made here has changed the

@@ -127,6 +127,7 @@ import {
   matchTiebreakSet,
 } from "@/lib/services/labels/set-scores";
 import { positionPatch } from "@/lib/services/labels/shot-derived";
+import { editedShotId, type EditPlace } from "@/lib/services/labels/undo-diff";
 
 import {
   endingCheck,
@@ -241,11 +242,11 @@ export interface CleanSession {
   undo(): void;
   redo(): void;
   /** Where the edit Undo takes back was made; null for the scoring alone. */
-  undoAt: string | null;
+  undoAt: EditPlace | null;
   /** Where the edit Redo brings back was made. */
-  redoAt: string | null;
-  /** The point open in the list, which the next edit is made from. */
-  setOpenPoint(pointId: string | null): void;
+  redoAt: EditPlace | null;
+  /** The point and shot open in the list, which the next edit is made from. */
+  setOpen(pointId: string | null, shotId: string | null): void;
   patchShot(shotId: string, patch: LabelShotPatch): void;
   /**
    * In, out, net or a let, called by the cleaner. A miss takes the one or two
@@ -390,8 +391,9 @@ export interface CleanSession {
 interface Step {
   rows: LabelPoint[];
   adScoring: boolean;
-  /** The point the cleaner was on for the edit that made this step. */
+  /** Where the edit that made this step was made. */
   at?: string | null;
+  shot?: string | null;
 }
 
 interface History {
@@ -483,6 +485,10 @@ export function editedAt(
   const touched = edited.filter((p) => was.get(p.id) !== p);
   if (touched.some((p) => p.id === open)) return open;
   return touched[0]?.id ?? null;
+}
+
+function placeOf(step: Step | undefined): EditPlace | null {
+  return step?.at ? { pointId: step.at, shotId: step.shot ?? undefined } : null;
 }
 
 /** A history with nothing to undo. */
@@ -1861,7 +1867,10 @@ export function useCleanSession(
 
   // The point whose tick waits on its question; any other step lets it go.
   const waitingRef = useRef<string | null>(null);
-  const openRef = useRef<string | null>(null);
+  const openRef = useRef<{ point: string | null; shot: string | null }>({
+    point: null,
+    shot: null,
+  });
   const commit = useCallback(
     (
       next: (rows: LabelPoint[]) => LabelPoint[],
@@ -1897,12 +1906,16 @@ export function useCleanSession(
           carryServerRows(h.now.rows, served, ad, matchScore, startScore),
           startScore,
         );
+        const at = editedAt(h.now.rows, edited, open.point);
+        const on = (rows: readonly LabelPoint[]) =>
+          rows.find((p) => p.id === at);
         return {
           past: [...h.past, h.now],
           now: {
             rows: after,
             adScoring: ad,
-            at: editedAt(h.now.rows, edited, open),
+            at,
+            shot: editedShotId(on(h.now.rows), on(edited), open.shot),
           },
           future: [],
         };
@@ -2282,10 +2295,10 @@ export function useCleanSession(
     ),
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
-    undoAt: lastStep ? (history.now.at ?? null) : null,
-    redoAt: history.future[0]?.at ?? null,
-    setOpenPoint: useCallback((pointId) => {
-      openRef.current = pointId;
+    undoAt: lastStep ? placeOf(history.now) : null,
+    redoAt: placeOf(history.future[0]),
+    setOpen: useCallback((point, shot) => {
+      openRef.current = { point, shot };
     }, []),
     undo: useCallback(
       () =>

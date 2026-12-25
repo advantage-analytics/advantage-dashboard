@@ -38,15 +38,20 @@ function Room() {
     null,
   );
   const [open, setOpen] = useState<string | null>("g1p1");
+  const [shot, setShot] = useState<string | null>(null);
   useEffect(() => {
     document.documentElement.dataset.openPoint = open ?? "";
-  }, [open]);
+    document.documentElement.dataset.openShot = shot ?? "";
+  }, [open, shot]);
   const points = session.points;
   const guide = useMemo(
     () => cleanGuide(session, null, { p1: "Johnson", p2: "Sharipov" }, open),
     [session, open],
   );
-  const pick = useCallback((id: string) => setOpen(id), []);
+  const pick = useCallback((id: string) => {
+    setOpen(id);
+    setShot(null);
+  }, []);
   return (
     <CleanRail
       on
@@ -55,14 +60,14 @@ function Room() {
       openPointId={open}
       playingPointId={null}
       playingShotId={null}
-      selectedShotId={null}
+      selectedShotId={shot}
       guide={guide}
       onCheckedOn={(id) =>
-        setOpen(points[points.findIndex((p) => p.id === id) + 1]?.id ?? id)
+        pick(points[points.findIndex((p) => p.id === id) + 1]?.id ?? id)
       }
       onSelectPoint={pick}
       onGoToPoint={pick}
-      onSelectShot={noop}
+      onSelectShot={setShot}
       onChecked={noop}
       onToggleTarget={noop}
       onLetGo={null}

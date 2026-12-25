@@ -12,7 +12,7 @@
  * stroke never appears under two points or none.
  */
 
-import type { LabelPoint } from "./session";
+import { orderLabelShots, type LabelPoint } from "./session";
 
 export function applyUndoDiff(
   rows: readonly LabelPoint[],
@@ -39,25 +39,78 @@ export function applyUndoDiff(
   );
 }
 
+/** Where an edit was made: its point, and its shot where it was one shot's. */
+export interface EditPlace {
+  pointId: string;
+  shotId?: string;
+}
+
+/**
+ * The shot an edit of a point was made on: `held`, the one selected, where the
+ * edit changed it, else the first it did. Null where it changed no shot, or
+ * the point's server with them, which gives every shot to the other player.
+ */
+export function editedShotId(
+  was: LabelPoint | undefined,
+  now: LabelPoint | undefined,
+  held: string | null = null,
+): string | null {
+  if (!was || !now) return null;
+  const before = new Map(was.shots.map((s) => [s.id, JSON.stringify(s)]));
+  const after = new Map(now.shots.map((s) => [s.id, JSON.stringify(s)]));
+  const differs = (id: string) => before.get(id) !== after.get(id);
+  if (held !== null && differs(held)) return held;
+  if (was.server !== now.server) return null;
+  const all = new Map([...was.shots, ...now.shots].map((s) => [s.id, s]));
+  return (
+    orderLabelShots([...all.values()]).find((s) => differs(s.id))?.id ?? null
+  );
+}
+
+/**
+ * The shot to go back to for an edit made on `shotId`: that one, or the one
+ * before it where the Undo or Redo took it out. Null for none.
+ */
+export function shotToLandOn(
+  was: LabelPoint | undefined,
+  now: LabelPoint | undefined,
+  shotId: string | null | undefined,
+): string | null {
+  if (!shotId || !now) return null;
+  const live = new Set(
+    now.shots.filter((s) => s.status !== "deleted").map((s) => s.id),
+  );
+  if (live.has(shotId)) return shotId;
+  const all = new Map(
+    [...(was?.shots ?? []), ...now.shots].map((s) => [s.id, s]),
+  );
+  const order = orderLabelShots([...all.values()]).map((s) => s.id);
+  return (
+    order.slice(0, order.indexOf(shotId) + 1).findLast((id) => live.has(id)) ??
+    null
+  );
+}
+
 /**
  * Where an Undo or a Redo should leave the labeller: the point the action was
- * made on. `trail` holds the points edited in this visit, oldest first. The
+ * made on, and the shot where the trail has it. `trail` holds the places
+ * edited in this visit, oldest first. The
  * newest of them the answer touched is it: a fix the action brought to another
  * game is touched too, but was never edited. After a reload the trail is
  * empty: the point whose tick moved, then the open one, then the first.
  * Null where no point is left to go to.
  */
 export function undoLanding(
-  trail: readonly string[],
+  trail: readonly EditPlace[],
   before: readonly LabelPoint[],
   changed: readonly LabelPoint[],
   openId: string | null,
-): { pointId: string | null; trail: string[] } {
+): { pointId: string | null; shotId?: string; trail: EditPlace[] } {
   const live = changed.filter((point) => point.status !== "deleted");
   const ids = new Set(live.map((point) => point.id));
-  const at = trail.findLastIndex((id) => ids.has(id));
+  const at = trail.findLastIndex((place) => ids.has(place.pointId));
   if (at !== -1) {
-    return { pointId: trail[at], trail: trail.toSpliced(at, 1) };
+    return { ...trail[at], trail: trail.toSpliced(at, 1) };
   }
   const was = new Map(before.map((point) => [point.id, point]));
   const ticked = live.find((point) => {

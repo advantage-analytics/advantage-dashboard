@@ -158,7 +158,7 @@ test.describe("while it asks", () => {
     expect(goTo.indexOf("jumpToPointId.current = null;")).toBeGreaterThan(
       goTo.indexOf("findGap(pointId);"),
     );
-    expect(goTo).toContain("jumpToErrorQuestion.current = true;");
+    expect(goTo).toContain('jumpToRow.current = "[data-error-question]";');
   });
 
   test("the list dims while the errors are stepped through, and leaving ends it", () => {
