@@ -12,7 +12,7 @@ import { ListPlus, Plus } from "lucide-react";
 
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { useOptionalMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
-import { canManagePlaylists } from "@/components/dashboard/matches/match-detail/report-playlist-rows";
+import { useManagesPlaylists } from "@/components/dashboard/matches/match-detail/report-playlist-rows";
 import {
   useOptionalMatchPlaylists,
   type MatchPlaylistsContextValue,
@@ -418,26 +418,23 @@ function NewPlaylistField({
 /**
  * The card's icon-row glyph and its menu, for one point (board 1). Drawn
  * only where the viewer may write this match's playlists — staff in a team,
- * the owner of a personal workspace (`canManagePlaylists`, the rail's rule)
+ * the owner of a personal workspace (`useManagesPlaylists`, the rail's rule)
  * — and never on a read-only report or where no playlists are loaded (the
  * share page, the sample, the admin report).
  */
 /**
  * The playlists context, when the viewer may write this match's playlists
  * here — staff in a team, the owner of a personal workspace
- * (`canManagePlaylists`, the rail's rule) — on a report that is not
+ * (`useManagesPlaylists`, the rail's rule) — on a report that is not
  * read-only and has playlists loaded. Null otherwise: players, the share
  * page, the sample, the admin report. A host that draws a separator beside
  * `AddCutToPlaylist` asks this first, so it never separates nothing.
  */
 export function usePlaylistWrites(): MatchPlaylistsContextValue | null {
   const playlists = useOptionalMatchPlaylists();
-  const report = useOptionalMatchReport();
   const readOnly = useFilmReadOnly();
-  if (!playlists || !report || readOnly || report.meta.readOnly) return null;
-  if (!canManagePlaylists(report.meta.workspaceKind, report.meta.workspaceRole))
-    return null;
-  return playlists;
+  const manages = useManagesPlaylists();
+  return manages && !readOnly ? playlists : null;
 }
 
 /** How long the strip says where the points went before it offers again. */

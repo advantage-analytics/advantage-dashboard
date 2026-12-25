@@ -1,5 +1,5 @@
 -- A match's main idea: the one text on the All points cover in the Video tab,
--- the counterpart of match_playlists.note for the whole match. Three parts:
+-- the counterpart of match_playlists.note for the whole match. Four parts:
 --
 --   1. match_main_ideas: at most one row per match. No row means nothing is
 --      written; clearing it deletes the row.
@@ -8,6 +8,9 @@
 --      text, so it must be the name of whoever wrote what is there. Before,
 --      the first writer's name stayed over somebody else's edit.
 --   3. match_playlist_people() also names who wrote the match's main idea.
+--   4. match_note_readers() answers only while the caller can still open what
+--      they wrote on. Before, somebody seated on a match but no longer in its
+--      program went on learning who opened its points and playlists.
 --
 -- Who may do what (every policy `to authenticated`), as for match_playlists
 -- (20261215120000), except that there is no eye:
@@ -23,8 +26,8 @@
 -- admits a user who claimed the opponent's player profile, so it is not used.
 -- Not on `anon`, and a share link does not carry it.
 --
--- One-shot, not re-runnable. Rollback: restore match_playlist_people(uuid) and
--- match_playlists_note_stamp() from 20261225161204, then drop the table
+-- One-shot, not re-runnable. Rollback: restore match_playlist_people(uuid),
+-- match_note_readers(uuid) and match_playlists_note_stamp() from 20261225161204, then drop the table
 -- match_main_ideas and the function match_main_ideas_stamp().
 
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -230,4 +233,71 @@ as $$
     join public.users u on u.id = p.id
     left join public.program_members pm
       on pm.program_id = p.program_id and pm.user_id = u.id;
+$$;
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 4. Who has seen the caller's words
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- 20261225161204's function behind match_playlist_people()'s read rule: the
+-- match's workspace, and for a player only playlists they are shown. `mine` is
+-- empty for everyone else, so nothing is read.
+create or replace function public.match_note_readers(p_match_id uuid)
+returns table (
+  point_id uuid, playlist_id uuid, user_id uuid, display_name text, avatar_path text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with mine as (
+    select m.id, coalesce(me.role = 'player', false) as as_player
+      from public.matches m
+      left join public.program_members me
+        on me.program_id = m.program_id and me.user_id = (select auth.uid())
+     where m.id = p_match_id
+       and m.id in (select public.visible_match_ids())
+       and case
+             when m.program_id is null then m.created_by = (select auth.uid())
+             else me.role is not null
+           end
+  ),
+  on_points as (
+    select n.point_id, max(n.created_at) as at
+      from mine
+      join public.points p on p.match_id = mine.id
+      join public.point_notes n on n.point_id = p.id
+     where n.author_id = (select auth.uid())
+     group by n.point_id
+  ),
+  on_covers as (
+    select pl.id as playlist_id,
+           greatest(
+             (select max(n.created_at) from public.match_playlist_notes n
+               where n.playlist_id = pl.id and n.author_id = (select auth.uid())),
+             case when pl.note_by = (select auth.uid()) then pl.note_at end
+           ) as at
+      from mine
+      join public.match_playlists pl on pl.match_id = mine.id
+     where pl.visible_to_players or not mine.as_player
+  ),
+  seen as (
+    select o.point_id, null::uuid as playlist_id, v.user_id, v.read_at as at
+      from on_points o
+      join public.point_note_views v
+        on v.point_id = o.point_id and v.opened and v.read_at >= o.at
+    union all
+    select null::uuid, o.playlist_id, v.user_id, v.opened_at
+      from on_covers o
+      join public.match_playlist_views v
+        on v.playlist_id = o.playlist_id and v.opened_at >= o.at
+  )
+  select s.point_id, s.playlist_id, u.id,
+         nullif(btrim(concat_ws(' ', u.first_name, u.last_name)), ''),
+         u.avatar_path
+    from seen s
+    join public.users u on u.id = s.user_id
+   where s.user_id <> (select auth.uid())
+   order by s.at;
 $$;

@@ -996,6 +996,12 @@ test.describe("All points' cover", () => {
     // Another point takes the card back.
     await seekTo(page, REPORT, 0.37);
     await expect(coverOf(page)).toHaveCount(0);
+
+    // So does the first point's own row, though the film is already there.
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    await page.locator('[data-point-id="a"][role="button"]').first().click();
+    await expect(coverOf(page)).toHaveCount(0);
   });
 
   test("a playlist has its own, and All points comes back to this one", async ({

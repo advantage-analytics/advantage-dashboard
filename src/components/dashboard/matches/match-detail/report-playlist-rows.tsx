@@ -17,7 +17,11 @@ import {
 } from "@/components/dashboard/matches/match-actions/menu-row-classes";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { PlayersEyeMark } from "@/components/dashboard/matches/match-detail/players-eye-mark";
-import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
+import {
+  useMatchReport,
+  useOptionalMatchReport,
+} from "@/components/dashboard/matches/match-detail/match-report-context";
+import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import {
   NewsDot,
   useMatchNews,
@@ -80,6 +84,24 @@ export function canManagePlaylists(
 ): boolean {
   if (kind === "personal") return true;
   return isProgramStaff({ kind, role });
+}
+
+/**
+ * `canManagePlaylists` for the match on screen. A team's match can be opened
+ * from a personal workspace (a shared playlist's email does), where the
+ * viewer's say comes from their role on that team, not from owning the
+ * personal one.
+ */
+export function useManagesPlaylists(): boolean {
+  const { match } = useMatchData();
+  const available = useOptionalWorkspace()?.available;
+  const meta = useOptionalMatchReport()?.meta;
+  if (!meta || meta.readOnly) return false;
+  if (meta.workspaceKind === "personal" && match.programId) {
+    const team = available?.find((w) => w.id === match.programId);
+    return team !== undefined && canManagePlaylists(team.kind, team.role);
+  }
+  return canManagePlaylists(meta.workspaceKind, meta.workspaceRole);
 }
 
 export const PLAYLIST_ROWS_COPY = {
@@ -186,9 +208,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
   const { points } = useMatchData();
   // A read-only report (a share link) writes nothing, whatever its meta
   // says about the workspace — the share page passes a placeholder one.
-  const canManage =
-    !meta.readOnly &&
-    canManagePlaylists(meta.workspaceKind, meta.workspaceRole);
+  const canManage = useManagesPlaylists();
   // Row security already leaves a player only the playlists turned on; the
   // filter says the same thing on screen, should a read ever carry more.
   const playlists = canManage

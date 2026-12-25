@@ -128,8 +128,9 @@ export const FEATURE_TOURS: Record<Feature, readonly FeatureStep[]> = {
   playlists: [
     {
       targets: ["[data-add-to-playlist-button]"],
-      // A video not started has no point open, so nothing to add.
-      reach: "[data-go-to-first-point]",
+      // A video not started has no point open, so nothing to add: the list's
+      // first row opens one, from the cover as from an empty card.
+      reach: '[data-point-id][role="button"]',
       title: "Add a point",
       body: "Open any point and put it in a playlist. New playlist is in the same menu.",
       side: "bottom",

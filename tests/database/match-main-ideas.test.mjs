@@ -79,6 +79,7 @@ before(async () => {
       select m.id from public.matches m
         left join public.program_members pm on pm.program_id = m.program_id and pm.user_id = auth.uid()
        where (m.program_id is null and m.created_by = auth.uid())
+          or (m.player1_id = auth.uid() and not m.scouting)
           or pm.role <> 'player'
           or (pm.role = 'player' and not m.scouting and not exists (
                select 1 from public.match_player_settings s where s.match_id = m.id and s.held_from_players)) $$;
@@ -186,6 +187,56 @@ test("signed out reads nothing", async () => {
   } finally {
     await db.exec("reset role");
   }
+});
+
+test("who has seen your words is told only while you can still open them", async () => {
+  const POINT = id(31);
+  const SHOWN = id(62);
+  await db.query("update matches set player1_id = $1 where id = $2", [
+    PLAYER,
+    MATCH,
+  ]);
+  await db.query(
+    "insert into points(id, match_id, point_number) values ($1, $2, 1)",
+    [POINT, MATCH],
+  );
+  await db.query(
+    "insert into point_notes(point_id, author_id, body, created_at) values ($1, $2, 'Hi', now() - interval '1 hour')",
+    [POINT, PLAYER],
+  );
+  await db.query(
+    "insert into match_playlists(id, match_id, name, visible_to_players, created_by) values ($1, $2, 'Shown', true, $3)",
+    [SHOWN, MATCH, COACH],
+  );
+  await db.query(
+    "insert into match_playlist_notes(playlist_id, author_id, body, created_at) values ($1, $2, 'Hi', now() - interval '1 hour')",
+    [SHOWN, PLAYER],
+  );
+  await db.query(
+    "insert into point_note_views(user_id, point_id, opened) values ($1, $2, true) on conflict do nothing",
+    [COACH, POINT],
+  );
+  await db.query(
+    "insert into match_playlist_views(user_id, playlist_id) values ($1, $2) on conflict do nothing",
+    [COACH, SHOWN],
+  );
+  const readers = async () =>
+    (await as(PLAYER, "select * from match_note_readers($1)", [MATCH])).map(
+      (r) => (r.point_id ? "point" : "playlist"),
+    );
+  assert.deepEqual((await readers()).sort(), ["playlist", "point"]);
+  await db.query(
+    "update match_playlists set visible_to_players = false where id = $1",
+    [SHOWN],
+  );
+  assert.deepEqual(await readers(), ["point"]);
+  // Off the team, still seated on the match.
+  await db.query("delete from program_members where user_id = $1", [PLAYER]);
+  assert.deepEqual(await readers(), []);
+  await db.query("insert into program_members values ($1, $2, 'player')", [
+    HOME,
+    PLAYER,
+  ]);
 });
 
 test("a playlist's message carries its last writer too", async () => {

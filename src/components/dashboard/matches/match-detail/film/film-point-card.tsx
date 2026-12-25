@@ -331,14 +331,10 @@ function Cover({
   playlist: MatchPlaylist | null;
   onPlayFirst?: () => void;
 }) {
-  const { match, points } = useMatchData();
+  const { points } = useMatchData();
   const { you } = useMatchSides();
   const mainIdea = useOptionalMatchPlaylists()?.mainIdea ?? null;
   const writes = usePlaylistWrites();
-  // A team match opened from a player's personal workspace is the team's to
-  // write about, not theirs.
-  const personal = useOptionalMatchReport()?.meta.workspaceKind === "personal";
-  const writesIdea = writes !== null && !(personal && match.programId);
   const playlistPointIds = playlist?.pointIds;
   const { seconds, played, won } = useMemo(() => {
     const ids = playlistPointIds && new Set(playlistPointIds);
@@ -413,7 +409,7 @@ function Cover({
         <MainIdea
           note={mainIdea?.body ?? null}
           writerId={mainIdea?.writtenBy ?? null}
-          onSave={writesIdea ? writes.setMainIdea : null}
+          onSave={writes && writes.setMainIdea}
         />
       )}
     </div>
@@ -455,7 +451,6 @@ function NoPointYet({
       </div>
       {onStart && (
         <button
-          data-go-to-first-point=""
           type="button"
           onClick={onStart}
           className={`${TEXT_ACTION_CLASS} mt-3 w-fit shrink-0`}

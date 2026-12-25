@@ -26,7 +26,7 @@ import {
   usePlaylistNotes,
 } from "@/components/dashboard/matches/playlist-notes-context";
 import { WorkspaceProvider } from "@/components/dashboard/workspace-provider";
-import type { WorkspaceContextValue } from "@/lib/workspace/types";
+import type { Workspace, WorkspaceContextValue } from "@/lib/workspace/types";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import type { Match } from "@/lib/data/types";
@@ -71,6 +71,7 @@ const viewerId = role === "player" ? PLAYER : COACH;
 
 const match = {
   id: MATCH_ID,
+  programId: "team-1",
   tournamentName: "Test match",
   date: "2026-09-23",
   matchType: "Singles",
@@ -150,9 +151,13 @@ seedPlaylistPeople({
 });
 window.__peopleFail = params.get("peopleFail") === "1";
 
+// `?from=personal`: the team's match opened from the viewer's own workspace.
+const fromPersonal = params.get("from") === "personal";
 const WORKSPACE = {
   active: { id: "team-1", kind: "team", name: "Test team", mark: "TT" },
-  available: [],
+  available: fromPersonal
+    ? [{ id: "team-1", kind: "team", role } as Workspace]
+    : [],
   viewer: {
     id: viewerId,
     name: role === "player" ? "Jordan Avery" : "Gia Revelli",
@@ -379,8 +384,8 @@ createRoot(document.getElementById("root")!).render(
               statsPublished={false}
               hasPlayableVideo
               savedViews={[]}
-              workspaceRole={role}
-              workspaceKind="team"
+              workspaceRole={fromPersonal ? "owner" : role}
+              workspaceKind={fromPersonal ? "personal" : "team"}
               workspaceName="Test team"
               bandSettings={DEFAULT_BANDS}
               canEditBands={role !== "player"}

@@ -1039,9 +1039,13 @@ export function FilmRoom({
   // Only the shell list and the room drawer keep follow-or-hold — and the
   // list's well is where this point's shots now live.
 
-  const handleSelectShot = useCallback((stop: ShotStop) => {
-    playerRef.current?.seekTo(stop.start);
-  }, []);
+  const handleSelectShot = useCallback(
+    (stop: ShotStop) => {
+      clearCoverAsk();
+      playerRef.current?.seekTo(stop.start);
+    },
+    [clearCoverAsk],
+  );
 
   /** The card's "Go to the first point": the applied cut's first stop, seeked
    * the way a list click seeks — not a step, whose cushion skips a point
@@ -1093,9 +1097,12 @@ export function FilmRoom({
   const handleSelect = useCallback(
     (point: MatchPoint) => {
       const stop = stops.find((s) => s.point.id === point.id);
-      if (stop) playerRef.current?.seekTo(stop.start);
+      if (!stop) return;
+      // The cover waits over the first point, whose row must open it too.
+      clearCoverAsk();
+      playerRef.current?.seekTo(stop.start);
     },
-    [stops],
+    [stops, clearCoverAsk],
   );
 
   /**

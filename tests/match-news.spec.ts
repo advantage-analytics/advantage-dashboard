@@ -83,6 +83,10 @@ test("an answer says so; notes outside this person's Activity make no row", () =
   expect(
     rows({ playlists: [], notes: [note("a", { replied: true })] })[0].verb,
   ).toBe("replied to your note");
+  // It may be on a teammate's match, so neither player is called theirs.
+  expect(
+    rows({ playlists: [], notes: [note("a", { replied: true })] })[0].match,
+  ).toMatch(/^\S+ vs \S+$/);
   expect(
     rows({ playlists: [], notes: [note("a", { for_me: false })] }),
   ).toEqual([]);

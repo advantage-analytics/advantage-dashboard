@@ -113,7 +113,8 @@ export function newsRows(
       verb: notesVerb(shown),
       object: null,
       detail: `“${latest.body.replace(/\s+/g, " ").trim()}”`,
-      match: newsMatchLabel(latest, staff),
+      // A reply can be on a teammate's match, so it names both players.
+      match: newsMatchLabel(latest, staff || latest.replied),
       at: latest.at,
       read: unread.length === 0,
       unread: unread.length,
