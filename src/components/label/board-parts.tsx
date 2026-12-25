@@ -125,13 +125,22 @@ export function FlagBar({
 /**
  * A card that opens something: all of it is the button, and all of it lifts.
  * A card that lifts always opens; one that does nothing stays flat.
+ *
+ * It rises on the long deceleration and settles back a little quicker.
+ * `translate` is named because Tailwind's `-translate-y` sets that property,
+ * not `transform`. `z-index` waits out the way down, so the fading shadow is
+ * not cut off by the next card.
  */
-export const CARD_RAISE =
-  "group relative transition-[transform,box-shadow] duration-200 ease-out hover:z-10 hover:shadow-[var(--shadow-card-emphasis)] motion-safe:hover:-translate-y-0.5 motion-safe:active:translate-y-0 motion-safe:active:duration-75";
+export const CARD_RAISE = cn(
+  "group relative z-0 [transition:translate_var(--duration-hover)_var(--ease-out-expo),box-shadow_var(--duration-hover)_var(--ease-out-expo),z-index_0s_var(--duration-hover)]",
+  "hover:z-10 hover:shadow-[var(--shadow-card-emphasis)] hover:[transition:translate_var(--duration-enter)_var(--ease-out-expo),box-shadow_var(--duration-enter)_var(--ease-out-expo),z-index_0s]",
+  "active:[transition:translate_75ms_ease-out] motion-safe:hover:-translate-y-0.5 motion-safe:active:translate-y-0",
+);
 
 /**
  * The button that covers a card. Whatever else on the card can be pressed is
- * `relative`, so it sits above this.
+ * `relative`, so it sits above this. While the card is up, the strip under it
+ * keeps the 2px it left, or a cursor on the bottom edge makes it flutter.
  */
 export function OpenCard({
   label,
@@ -147,7 +156,7 @@ export function OpenCard({
       aria-label={label}
       aria-haspopup="dialog"
       onClick={onOpen}
-      className="absolute inset-0 cursor-pointer rounded-[var(--radius-element)] outline-none focus-visible:shadow-[var(--focus-ring)]"
+      className="absolute inset-0 cursor-pointer rounded-[var(--radius-element)] outline-none after:absolute after:inset-x-0 after:top-full after:h-0.5 focus-visible:shadow-[var(--focus-ring)] motion-safe:group-hover:after:content-['']"
     />
   );
 }

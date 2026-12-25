@@ -843,7 +843,7 @@ export function AdminLaneRow({
             <span className="text-[var(--ink-600)]">· {row.programName}</span>
           </span>
           <ChevronRight
-            className="size-[13px] shrink-0 text-[var(--ink-300)] transition-colors duration-200 group-hover:text-[var(--ink-700)]"
+            className="size-[13px] shrink-0 text-[var(--ink-300)] transition-colors duration-[var(--duration-hover)] ease-[var(--ease-out-expo)] group-hover:text-[var(--ink-700)] group-hover:duration-[var(--duration-enter)]"
             strokeWidth={1.5}
             aria-hidden="true"
           />
