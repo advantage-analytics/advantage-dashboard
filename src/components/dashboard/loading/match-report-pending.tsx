@@ -133,11 +133,11 @@ function SwitcherPending({ active }: { active: ReportView }) {
  */
 function TitleRowPending({
   view,
-  action = true,
+  actions = <PendingBar className="size-7 rounded-[var(--radius-element)]" />,
 }: {
   view: ReportView;
-  /** False on the read-only report, which draws no ⋯ menu. */
-  action?: boolean;
+  /** The admin's read-only report has two of its own. */
+  actions?: ReactNode;
 }) {
   const label =
     REPORT_VIEWS.find((v) => v.value === view)?.label ?? REPORT_VIEWS[0].label;
@@ -156,11 +156,7 @@ function TitleRowPending({
           <PendingBar className="w-32" />
         </div>
       </div>
-      {action ? (
-        <MatchReportTitleActions>
-          <PendingBar className="size-7 rounded-[var(--radius-element)]" />
-        </MatchReportTitleActions>
-      ) : null}
+      <MatchReportTitleActions>{actions}</MatchReportTitleActions>
     </MatchReportTitleRow>
   );
 }
@@ -834,16 +830,16 @@ export function FilmPanePending() {
 
 /**
  * The report's frame, pending: the rail and the pane for `view`, with no box
- * around it — the caller bounds it. `readOnlyFooter` is the read-only
- * report's (the admin's, `admin/matches/[matchId]`): its rail closes on that
- * line instead of the Share/Ask action, and its title row has no ⋯ menu.
+ * around it — the caller bounds it. `readOnly` is the admin's report
+ * (`admin/matches/[matchId]`): its rail closes on that line instead of the
+ * Share/Ask action, and its title row draws the admin's actions.
  */
 export function MatchReportPendingFrame({
   view,
-  readOnlyFooter,
+  readOnly,
 }: {
   view: ReportView;
-  readOnlyFooter?: ReactNode;
+  readOnly?: { footer: ReactNode; actions: ReactNode };
 }) {
   return (
     <MatchReportFrame>
@@ -853,14 +849,14 @@ export function MatchReportPendingFrame({
         </PendingRegion>
         <SwitcherPending active={view} />
         <MatchReportSpacer />
-        {readOnlyFooter ?? (
+        {readOnly?.footer ?? (
           <MatchReportRailFooter>
             <PendingBar className="h-8 rounded-[var(--radius-element)]" />
           </MatchReportRailFooter>
         )}
       </MatchReportRail>
       <MatchReportPane>
-        <TitleRowPending view={view} action={readOnlyFooter === undefined} />
+        <TitleRowPending view={view} actions={readOnly?.actions} />
         {view === "statistics" ? (
           <StatisticsPanePending />
         ) : view === "shots" ? (
