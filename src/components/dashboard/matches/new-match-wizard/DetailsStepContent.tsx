@@ -152,6 +152,7 @@ import {
   teammatesMatching,
 } from "./teammates";
 import { ScoreCheckNotice } from "./ScoreCheckNotice";
+import { knownOpponentNamed, splitKnownOpponents } from "./known-opponents";
 import { ScoutingPlayers } from "./ScoutingPlayers";
 import { SCOUTING_SEAT_FALLBACK } from "./court-end-question";
 import {
@@ -1031,6 +1032,8 @@ function provenanceFor(
       return ctx.isSelf ? "from your profile" : "from their profile";
     case "history":
       return "from your last match";
+    case "scouted":
+      return "from your scouting";
     case "export":
       return "from the export";
     case "event":
@@ -1224,7 +1227,8 @@ function DetailsStepContentImpl({
 
   const [offers, setOffers] = useState<LineOffer[]>([]);
   const [declined, setDeclined] = useState<Set<string>>(() => new Set());
-  const [played, setPlayed] = useState<OpponentPlayed[]>([]);
+  const [knownRows, setKnownRows] = useState<OpponentPlayed[]>([]);
+  const known = useMemo(() => splitKnownOpponents(knownRows), [knownRows]);
   const [roster, setRoster] = useState<OpponentRosterRow[]>([]);
   const [events, setEvents] = useState<YourEvent[]>([]);
 
@@ -1233,7 +1237,7 @@ function DetailsStepContentImpl({
     if (isScouting) return;
     let cancelled = false;
     void opponentsPlayed(lookupScope).then((rows) => {
-      if (!cancelled) setPlayed(rows);
+      if (!cancelled) setKnownRows(rows);
     }, actionRejected);
     return () => {
       cancelled = true;
@@ -1515,7 +1519,7 @@ function DetailsStepContentImpl({
   const pickPlayed = useCallback(
     (row: OpponentPlayed) => {
       onInputChange("opponentName", row.name);
-      onInputChange("opponentSource", "history");
+      onInputChange("opponentSource", row.scouted ? "scouted" : "history");
       onInputChange("opponentPlayerId", row.playerId);
       rememberTeam(row);
       const style = applyOpponentStyle(row);
@@ -1532,16 +1536,14 @@ function DetailsStepContentImpl({
       onInputChange("opponentSource", "roster");
       onInputChange("opponentPlayerId", row.playerId);
       // What this program last recorded against them, if anything.
-      const seen = played.find(
-        (p) => normalizedPersonName(p.name) === normalizedPersonName(row.name),
-      );
+      const seen = knownOpponentNamed(known, row.name);
       rememberTeam(seen);
       const style = applyOpponentStyle(seen);
       setNamingOpponent(false);
       setNameOpen(false);
       return style;
     },
-    [onInputChange, played, rememberTeam, applyOpponentStyle],
+    [onInputChange, known, rememberTeam, applyOpponentStyle],
   );
 
   // A teammate: their roster profile is the record, style included, and their
@@ -1567,14 +1569,9 @@ function DetailsStepContentImpl({
       onInputChange("opponentName", name);
       onInputChange("opponentSource", "new");
       onInputChange("opponentPlayerId", null);
-      // A typed name that IS someone already played — the list had not loaded
+      // A typed name that IS someone already known — the list had not loaded
       // or the row was not the one clicked — still gets their remembered team.
-      const typedKey = normalizedPersonName(name);
-      rememberTeam(
-        typedKey
-          ? played.find((p) => normalizedPersonName(p.name) === typedKey)
-          : undefined,
-      );
+      rememberTeam(knownOpponentNamed(known, name));
       const style = applyOpponentStyle();
       setNamingOpponent(false);
       setNameOpen(false);
@@ -1598,7 +1595,7 @@ function DetailsStepContentImpl({
       lineSchool,
       onInputChange,
       admin,
-      played,
+      known,
       rememberTeam,
       applyOpponentStyle,
     ],
@@ -1623,15 +1620,15 @@ function DetailsStepContentImpl({
 
   const needle = normalizedPersonName(nameTerm);
   const teammatePlayers = teammates?.players;
-  // A teammate is listed once, under Teammates — never again as someone played.
-  const playedShown = useMemo(() => {
-    const others = playedWithoutTeammates(played, teammatePlayers ?? []);
-    return (
-      needle
-        ? others.filter((p) => normalizedPersonName(p.name).includes(needle))
-        : others
-    ).slice(0, 5);
-  }, [played, needle, teammatePlayers]);
+  // A teammate is listed once, under Teammates — never again as someone played
+  // or scouted. Everyone else is offered; the menu scrolls.
+  const [playedShown, scoutedShown] = useMemo(() => {
+    const offered = (rows: readonly OpponentPlayed[]) =>
+      playedWithoutTeammates(rows, teammatePlayers ?? []).filter((p) =>
+        normalizedPersonName(p.name).includes(needle),
+      );
+    return [offered(known.played), offered(known.scouted)];
+  }, [known, needle, teammatePlayers]);
   const teammatesShown = useMemo(
     () => teammatesMatching(teammatePlayers ?? [], needle),
     [teammatePlayers, needle],
@@ -1645,6 +1642,7 @@ function DetailsStepContentImpl({
   );
   const exactKnown =
     playedShown.some((p) => normalizedPersonName(p.name) === needle) ||
+    scoutedShown.some((p) => normalizedPersonName(p.name) === needle) ||
     rosterShown.some((p) => normalizedPersonName(p.name) === needle) ||
     teammatesShown.some((p) => normalizedPersonName(p.name) === needle);
   const isTeammate = opponentIsTeammate(formData);
@@ -1679,10 +1677,11 @@ function DetailsStepContentImpl({
       (p) => normalizedPersonName(p.name) === key,
     );
     if (hitTeammate) return pickTeammate(hitTeammate);
-    const hitPlayed = playedShown.find(
-      (p) => normalizedPersonName(p.name) === key,
+    const hitKnown = knownOpponentNamed(
+      { played: playedShown, scouted: scoutedShown },
+      term,
     );
-    if (hitPlayed) return pickPlayed(hitPlayed);
+    if (hitKnown) return pickPlayed(hitKnown);
     return createOpponent(term);
   }, [
     nameTerm,
@@ -1692,6 +1691,7 @@ function DetailsStepContentImpl({
     rosterShown,
     teammatesShown,
     playedShown,
+    scoutedShown,
     pickRoster,
     pickTeammate,
     pickPlayed,
@@ -2120,7 +2120,11 @@ function DetailsStepContentImpl({
                     // field's blur never settles the typed text first and
                     // swallows the pick.
                     onMouseDown={(e) => e.preventDefault()}
-                    className={cn(floatMenuCls, OPPONENT_MENU_WIDTH_CLS)}
+                    className={cn(
+                      floatMenuCls,
+                      OPPONENT_MENU_WIDTH_CLS,
+                      "max-h-[min(420px,var(--radix-popover-content-available-height))] overflow-y-auto *:shrink-0",
+                    )}
                   >
                     <OpponentMenuBody
                       inDual={inDual}
@@ -2128,6 +2132,7 @@ function DetailsStepContentImpl({
                       lineSlot={lineSlot}
                       rosterShown={rosterShown}
                       playedShown={playedShown}
+                      scoutedShown={scoutedShown}
                       teammates={
                         teammates
                           ? { label: teammates.label, players: teammatesShown }

@@ -414,3 +414,39 @@ test("admin event lines use scoped service reads and canonical claimed-player ID
   expect(h.calls).not.toContain("session:program_roster_full");
   expect(h.calls.filter((c) => c.startsWith("admin-guard"))).toHaveLength(1);
 });
+
+test("opponentsPlayed adds the team's scouted players, for staff only", async () => {
+  const film = {
+    program_id: target,
+    first_name: "Spencer",
+    last_name: "Johnson",
+    hand: "left",
+    backhand: "two-handed",
+    school: "Baylor",
+    school_program: null,
+  };
+  const h = harness();
+  h.tables.scouted_players = [film, { ...film, program_id: "someone-else" }];
+  const rows = (await h.actions.opponentsPlayed(adminScope)) as {
+    scouted?: true;
+  }[];
+  // The id of a scouted player is never offered as a pooled `playerId`.
+  expect(rows.filter((row) => row.scouted)).toEqual([
+    {
+      name: "Spencer Johnson",
+      scouted: true,
+      matches: 0,
+      lastDate: "",
+      hand: "left",
+      backhand: "two-handed",
+      playerId: null,
+      opponentProgram: null,
+      opponentSchool: "Baylor",
+    },
+  ]);
+
+  const player = harness("player");
+  await player.actions.opponentsPlayed();
+  expect(player.calls).toContain("session:matches");
+  expect(player.calls).not.toContain("session:scouted_players");
+});

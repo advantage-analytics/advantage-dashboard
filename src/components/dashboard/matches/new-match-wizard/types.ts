@@ -27,6 +27,8 @@ export type ValueSource =
   | "event"
   | "profile"
   | "history"
+  /** `opponentSource` only: a player the team has film of (`scouted_players`). */
+  | "scouted"
   | "roster"
   | "new"
   /**

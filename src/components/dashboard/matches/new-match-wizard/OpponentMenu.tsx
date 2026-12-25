@@ -11,7 +11,8 @@
  *   - a dual: the opponent school's roster (this line's holders, then the
  *     rest), then Teammates;
  *   - otherwise: "People you've played", then Teammates — or Teammates first
- *     when Match type is Practice (`teammatesFirst()` in `teammates.ts`);
+ *     when Match type is Practice (`teammatesFirst()` in `teammates.ts`) —
+ *     then "Players you've scouted", last because it is the longest;
  *   - the New opponent row, while the typed term names nobody listed.
  */
 
@@ -53,6 +54,7 @@ export function OpponentMenuBody({
   lineSlot,
   rosterShown,
   playedShown,
+  scoutedShown,
   teammates,
   teammatesFirst,
   chosenTeammateId,
@@ -68,8 +70,10 @@ export function OpponentMenuBody({
   lineSlot: string | null;
   /** The dual opponent school's roster, already filtered by the term. */
   rosterShown: readonly OpponentRosterRow[];
-  /** "People you've played", filtered, capped and without any teammate. */
+  /** "People you've played", filtered and without any teammate. */
   playedShown: readonly OpponentPlayed[];
+  /** Players the team only has film of, filtered; unused in a dual. */
+  scoutedShown: readonly OpponentPlayed[];
   /** The Teammates section, filtered by the term; null where it never shows. */
   teammates: { label: string; players: readonly RosterMenuPlayer[] } | null;
   teammatesFirst: boolean;
@@ -153,7 +157,9 @@ export function OpponentMenuBody({
     ) : null;
   const between =
     matesShown && othersShown ? <span className={floatMenuDividerCls} /> : null;
-  const anyShown = othersShown || matesShown;
+  // A dual names the other school's players, so its roster is the list there.
+  const film = inDual ? [] : scoutedShown;
+  const anyShown = othersShown || matesShown || film.length > 0;
 
   return (
     <>
@@ -168,6 +174,29 @@ export function OpponentMenuBody({
           {others}
           {between}
           {mates}
+        </>
+      )}
+      {film.length > 0 && (
+        <>
+          {(othersShown || matesShown) && (
+            <span className={floatMenuDividerCls} />
+          )}
+          <span className={floatMenuLabelCls} data-menu-section="scouted">
+            Players you&apos;ve scouted
+          </span>
+          {film.map((p) => (
+            <OpponentMenuRow
+              // One name at two schools is two people.
+              key={`${p.name}:${p.opponentProgram?.id ?? p.opponentSchool}`}
+              name={p.name}
+              onPick={() => onPickPlayed(p)}
+              meta={
+                p.opponentProgram?.shortCode ??
+                p.opponentProgram?.schoolName ??
+                p.opponentSchool
+              }
+            />
+          ))}
         </>
       )}
       {nameTerm && !exactKnown && (

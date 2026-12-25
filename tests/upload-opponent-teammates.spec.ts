@@ -91,6 +91,7 @@ function body(props: Record<string, unknown>) {
       lineSlot: null,
       rosterShown: [],
       playedShown: [played("Pat Rival")],
+      scoutedShown: [],
       teammates: { label: LABEL, players: [BEN, CAL] },
       teammatesFirst: false,
       chosenTeammateId: null,
@@ -353,7 +354,65 @@ test("a teammate is not also listed under People you've played", () => {
   expect(rules.playedWithoutTeammates(rows, [])).toHaveLength(3);
 
   const src = read(`${WIZARD}/DetailsStepContent.tsx`);
-  expect(src).toContain(
-    "playedWithoutTeammates(played, teammatePlayers ?? [])",
+  expect(src).toContain("playedWithoutTeammates(rows, teammatePlayers ?? [])");
+});
+
+// ---- Players the team has film of ------------------------------------------
+
+const knownRules = loader.load(`${WIZARD}/known-opponents.ts`) as {
+  splitKnownOpponents: (rows: unknown[]) => {
+    played: { name: string }[];
+    scouted: { name: string }[];
+  };
+  knownOpponentNamed: (
+    known: unknown,
+    name: string,
+  ) => { opponentSchool: string | null } | undefined;
+};
+const known = (name: string, school: string | null, scouted?: true) => ({
+  ...played(name),
+  scouted,
+  opponentProgram: null,
+  opponentSchool: school,
+});
+
+test("scouted players come last, with their school, and never in a dual", () => {
+  const scoutedShown = [known("Spencer Johnson", "Baylor", true)];
+  const html = body({ scoutedShown });
+  expect(at(html, "Pat Rival")).toBeLessThan(at(html, "Ben Okafor"));
+  expect(at(html, "Ben Okafor")).toBeLessThan(at(html, "ve scouted"));
+  expect(at(html, "Spencer Johnson")).toBeLessThan(at(html, "Baylor"));
+  expect(body({ scoutedShown, inDual: true })).not.toContain("Spencer Johnson");
+});
+
+test("someone played and scouted is offered once, unless the schools differ", () => {
+  const split = knownRules.splitKnownOpponents([
+    known("Pat Rival", null),
+    known("Sam Two", "Baylor"),
+    known("pat  rival", "Duke", true),
+    known("Sam Two", "Duke", true),
+    known("Only Film", null, true),
+  ]);
+  expect(split.played.map((p) => p.name)).toEqual(["Pat Rival", "Sam Two"]);
+  expect(split.scouted.map((p) => p.name)).toEqual(["Sam Two", "Only Film"]);
+});
+
+test("a typed name two scouted players share picks neither of them", () => {
+  const both = {
+    played: [known("Sam Two", "Baylor")],
+    scouted: [
+      known("Sam Two", "Duke", true),
+      known("Lee One", "Duke", true),
+      known("Lee One", "Yale", true),
+      known("Only Film", "Yale", true),
+    ],
+  };
+  expect(knownRules.knownOpponentNamed(both, "sam two")?.opponentSchool).toBe(
+    "Baylor",
   );
+  expect(knownRules.knownOpponentNamed(both, "Lee One")).toBeUndefined();
+  expect(knownRules.knownOpponentNamed(both, "only film")?.opponentSchool).toBe(
+    "Yale",
+  );
+  expect(knownRules.knownOpponentNamed(both, "")).toBeUndefined();
 });

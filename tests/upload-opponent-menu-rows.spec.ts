@@ -70,7 +70,7 @@ test("the New opponent row's trailing hint does not wrap", () => {
 test("the menu is 360px in every branch and 320px is gone", () => {
   expect(mod.OPPONENT_MENU_WIDTH_CLS).toBe("w-[360px]");
   const src = read(`${WIZARD}/DetailsStepContent.tsx`);
-  expect(src).toContain("floatMenuCls, OPPONENT_MENU_WIDTH_CLS");
+  expect(src).toMatch(/floatMenuCls,\s+OPPONENT_MENU_WIDTH_CLS/);
   expect(src).not.toContain("w-[320px]");
   expect(src).not.toMatch(/inDual \? "w-\[/);
 });
