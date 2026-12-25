@@ -209,7 +209,8 @@ export function reviewItemThenLabel(item: ReviewItem): string {
         ? "place the last bounce"
         : "say how the last ball ended";
     case 5:
-      return "pick the winner";
+      // A guessed winner is there already, and often right.
+      return has("pick_winner") ? "pick the winner" : "check who won";
     case 6:
       return "check the game and serve order";
     case 7:

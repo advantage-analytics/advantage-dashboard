@@ -44,6 +44,7 @@ import {
   servingShot,
 } from "@/lib/services/labels/player-swap";
 import { combineNeighbour } from "@/lib/services/labels/point-combine";
+import { shownSetNumber } from "@/lib/services/labels/score";
 import { sharesVendorRally } from "@/lib/services/labels/point-split";
 import { pointResetScope } from "@/lib/services/labels/reset";
 import {
@@ -142,6 +143,12 @@ export function pointMenuActions(
   remove: () => void;
 } {
   const number = point.pointIndex + 1;
+  // The set the video opens in, as the rows store it.
+  const openingSet =
+    context.points.find(
+      (p) =>
+        p.status !== "deleted" && p.setNumber !== null && p.gameNumber !== null,
+    )?.setNumber ?? undefined;
   const above = combineNeighbour(context.points, point.id, "above");
   const below = combineNeighbour(context.points, point.id, "below");
   const contradicts = rowsContradictServer(point);
@@ -197,7 +204,7 @@ export function pointMenuActions(
         label:
           game.setNumber === point.setNumber
             ? `Move to game ${gameInSetOf(context.points, game)}`
-            : `Move to set ${game.setNumber}, game ${gameInSetOf(context.points, game)}`,
+            : `Move to set ${shownSetNumber(game.setNumber, openingSet, context.startScore ?? null)}, game ${gameInSetOf(context.points, game)}`,
         tag:
           server === null || !moveNeedsServerSwitch(point, server)
             ? undefined

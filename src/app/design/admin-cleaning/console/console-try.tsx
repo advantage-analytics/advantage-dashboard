@@ -62,6 +62,7 @@ import { FILM_URL } from "./film";
 import { FULL_NAMES, NET_HEIGHT, missingShotGame } from "../fixture";
 
 const NOT_HERE = "Not on this test page.";
+const SESSION_ID = "admin-cleaning-try";
 const no = async () => ({ error: NOT_HERE });
 
 /** The rows as a server would hold them, and the console's writes to them. */
@@ -69,8 +70,18 @@ function memory(start: LabelPoint[]) {
   let rows = start;
   let past: LabelPoint[][] = [];
   let future: LabelPoint[][] = [];
+  let joining = false;
+  /** Run a write, filed under the newest undo step where `joins`. */
+  const inStep = <T,>(joins: boolean, run: () => T): T => {
+    joining = joins && past.length > 0;
+    try {
+      return run();
+    } finally {
+      joining = false;
+    }
+  };
   const write = (next: LabelPoint[]) => {
-    past = [...past, rows];
+    if (!joining) past = [...past, rows];
     future = [];
     rows = next;
   };
@@ -192,6 +203,7 @@ function memory(start: LabelPoint[]) {
   };
 
   const operations: LabelConsoleOperations = {
+    completeSession: async () => ({ ok: true, status: "complete" }),
     deleteShot: async (id, reason) => {
       const was = ownerOf(id);
       const { status } = setShot(id, (s) => applyShotDelete(s, reason));
@@ -408,44 +420,63 @@ function memory(start: LabelPoint[]) {
     Object.entries(operations).map(([name, run]) => [
       name,
       (...args: unknown[]) =>
-        inTurn(() => (run as (...args: unknown[]) => unknown)(...args)),
+        inTurn(() =>
+          inStep(args.length > 1 && args.at(-1) === SESSION_ID, () =>
+            (run as (...args: unknown[]) => unknown)(...args),
+          ),
+        ),
     ]),
   ) as unknown as LabelConsoleOperations;
+  const saveShot = (
+    id: string,
+    patch: Parameters<typeof applyLabelShotPatch>[1],
+  ) => {
+    const before = shotOf(id)!;
+    const was = ownerOf(id);
+    const { status, stroke } = setShot(id, (s) =>
+      applyLabelShotPatch(s, patch),
+    );
+    // A ball called out takes the strokes after it, as on the server.
+    const point = rows.find((p) => p.shots.some((s) => s.id === id))!;
+    const removedAfter = deadBallsAfterMiss(
+      point.shots,
+      id,
+      before,
+      patch,
+      true,
+    ).map((s) => ({
+      id: s.id,
+      statusBeforeDelete: s.status as "kept" | "edited" | "added",
+    }));
+    if (removedAfter.length === 0) {
+      return { ok: true as const, status, ...settled(was) };
+    }
+    const reason = deadBallReason(stroke);
+    rows = rows.map((p) =>
+      p === point
+        ? { ...p, shots: applyShotsRemoved(p.shots, removedAfter, reason) }
+        : p,
+    );
+    return { ok: true as const, status, removedAfter, ...settled(was) };
+  };
   return {
     operations: queued,
     onSaveShot: (
       id: string,
       patch: Parameters<typeof applyLabelShotPatch>[1],
+      joins?: string,
+    ) => inTurn(() => inStep(joins !== undefined, () => saveShot(id, patch))),
+    onSaveShots: (
+      writes: {
+        shotId: string;
+        patch: Parameters<typeof applyLabelShotPatch>[1];
+      }[],
     ) =>
-      inTurn(() => {
-        const before = shotOf(id)!;
-        const was = ownerOf(id);
-        const { status, stroke } = setShot(id, (s) =>
-          applyLabelShotPatch(s, patch),
-        );
-        // A ball called out takes the strokes after it, as on the server.
-        const point = rows.find((p) => p.shots.some((s) => s.id === id))!;
-        const removedAfter = deadBallsAfterMiss(
-          point.shots,
-          id,
-          before,
-          patch,
-          true,
-        ).map((s) => ({
-          id: s.id,
-          statusBeforeDelete: s.status as "kept" | "edited" | "added",
-        }));
-        if (removedAfter.length === 0) {
-          return { ok: true as const, status, ...settled(was) };
-        }
-        const reason = deadBallReason(stroke);
-        rows = rows.map((p) =>
-          p === point
-            ? { ...p, shots: applyShotsRemoved(p.shots, removedAfter, reason) }
-            : p,
-        );
-        return { ok: true as const, status, removedAfter, ...settled(was) };
-      }),
+      inTurn(() =>
+        writes.map(({ shotId, patch }, i) =>
+          inStep(i > 0, () => saveShot(shotId, patch)),
+        ),
+      ),
     onSavePoint: (
       id: string,
       patch: Parameters<typeof applyLabelPointPatch>[1],
@@ -481,7 +512,7 @@ export function ConsoleTry({
     const game = missingShotGame();
     const points = rows ?? game.points;
     const session: LabelSession = {
-      id: "admin-cleaning-try",
+      id: SESSION_ID,
       jobId: null,
       matchId: "admin-cleaning-try",
       status: "labelling",

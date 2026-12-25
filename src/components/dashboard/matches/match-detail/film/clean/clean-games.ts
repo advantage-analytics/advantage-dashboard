@@ -176,7 +176,7 @@ export function gameGuide(
 
   const entered = enteredScore(null, matchScore);
   const sets = labelSetScores(rows, scores.games, startScore);
-  const mismatch = scoreMismatch(sets, entered);
+  const mismatch = scoreMismatch(sets, entered, startScore);
   if (!mismatch) return { issues, short: null, mismatch: null };
   const have = sets.find((s) => s.setNumber === mismatch.setNumber)?.games;
   const want = entered?.[mismatch.setNumber - 1];

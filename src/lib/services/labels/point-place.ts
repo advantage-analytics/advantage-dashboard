@@ -8,7 +8,7 @@
  * Pure, no I/O.
  */
 
-import { labelScores } from "./score";
+import { labelScores, shownSetNumber } from "./score";
 import type { LabelPoint, LabelStartScore } from "./session";
 
 /**
@@ -23,13 +23,13 @@ export function pointPlace(
   pointId: string,
 ): string {
   const row = rows.find((p) => p.id === pointId);
-  const score = labelScores(rows as LabelPoint[], adScoring, start).points.get(
-    pointId,
-  );
+  const scores = labelScores(rows as LabelPoint[], adScoring, start);
+  const score = scores.points.get(pointId);
   if (!row || row.setNumber === null || !score || score.gameInSet === null) {
     return "a point";
   }
-  const game = `Set ${row.setNumber}, Game ${score.gameInSet}`;
+  const set = shownSetNumber(row.setNumber, scores.games[0]?.setNumber, start);
+  const game = `Set ${set}, Game ${score.gameInSet}`;
   return score.scoreBefore === null
     ? `a point in ${game}`
     : `the point at ${score.scoreBefore} in ${game}`;

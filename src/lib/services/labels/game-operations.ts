@@ -31,6 +31,7 @@ import {
 import { livePointStatusAfter, type LivePointStatus } from "./edit";
 import type { LabelGame } from "./operations";
 import {
+  liveSwapShots,
   planPlayerFlip,
   planPlayerSwap,
   rowsContradictServer,
@@ -216,7 +217,19 @@ export function planGameServer(
 function planRestore(point: GameServerPoint): PlayerSwap | null {
   if (!rowsContradictServer(point)) return null;
   const flipped = planPlayerFlip(point);
-  if (point.winner === null || point.winner !== point.seed?.winner) {
+  // A switch takes the winner with the strokes. One still the analysis's did
+  // not go with them, and one off it where the strokes never moved was picked
+  // by hand: both stand.
+  const seeded = liveSwapShots(point.shots).filter(
+    (shot) => shot.hitter !== null && shot.seed,
+  );
+  const strokesMoved =
+    seeded.length === 0 ||
+    seeded.some((shot) => shot.hitter !== shot.seed?.hitter);
+  if (
+    point.winner === null ||
+    (point.winner !== point.seed?.winner && strokesMoved)
+  ) {
     return flipped;
   }
   return {

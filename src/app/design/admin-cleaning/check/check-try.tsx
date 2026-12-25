@@ -143,9 +143,17 @@ const POINTS: MatchPoint[] = GAME.map((p, i) => {
   };
 });
 
-/** What the analysis measured: how high each lone serve crossed the net. */
+/**
+ * What the analysis measured: a rally's last ball it called out though the
+ * point says in, so "Last ball out?" is asked, and how high each lone serve
+ * crossed the net.
+ */
 const loadCalls = async () => ({
-  calls: {},
+  calls: Object.fromEntries(
+    GAME.filter(
+      (p) => p.shots.length > 2 && p.shots.at(-1)?.result === "in",
+    ).map((p) => [p.shots.at(-1)!.id, "out" as const]),
+  ),
   netHeights: Object.fromEntries(
     GAME.filter((p) => p.id in NET_HEIGHT).map((p) => [
       p.shots[0].id,

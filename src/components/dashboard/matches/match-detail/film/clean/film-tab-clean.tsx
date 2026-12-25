@@ -6,6 +6,7 @@ import { useWorkBeat } from "@/components/admin/labels/use-work-beat";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 
 import { FilmRoom, type FilmRoomProps } from "../film-tab";
+import { checkWindow } from "./check-window";
 import { CleanBar } from "./clean-bar";
 import type { VendorBalls } from "./clean-checks";
 import { CleanCourtOverlay } from "./clean-court-overlay";
@@ -26,6 +27,7 @@ const CLEAN_UI: CleanUi = {
   permissions: cleanPermissions,
   guide: cleanGuide,
   nextAfterCheck,
+  checkWindow,
   callOf: cleanCallOf,
   listWidth: CLEAN_LIST_WIDTH,
 };

@@ -75,7 +75,7 @@ export const LABEL_TOUR_STEPS: readonly LabelTourStep[] = [
     side: "bottom",
     align: "end",
     title: "Check each point",
-    body: "When every point is checked, leave full screen and press Publish.",
+    body: "When no flag is left, Publish shows at the top of this list.",
     keys: [{ label: "This point is right", keys: "⌘↵" }],
   },
 ];

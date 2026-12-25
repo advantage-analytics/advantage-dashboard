@@ -295,3 +295,92 @@ export function settleEnds(
   }
   return next.size === 0 ? rows : rows.map((p) => next.get(p.id) ?? p);
 }
+
+/**
+ * For the label console, which writes each shot on its own: what follows in
+ * the game when `shotId`'s hit is moved across the net. `rows` hold the move.
+ * The later shots at the wrong end, turned as `settleEnds` turns them, up to
+ * the next hit the labeller placed, which speaks for the shots after it. A
+ * checked point keeps its places.
+ *
+ * Only a move across the net: a hit nudged on its own side says nothing the
+ * analysis had not measured, and where its game's shots disagree with it, it
+ * is the names that are the wrong way round ("Players at the wrong end").
+ */
+export function turnedAfterPlacing(
+  rows: readonly LabelPoint[],
+  shotId: string,
+  beforeY: number | null,
+  startScore: LabelStartScore | null = null,
+): { shotId: string; patch: LabelShotPatch }[] {
+  const point = rows.find((p) => p.shots.some((s) => s.id === shotId));
+  const placed = point?.shots.find((s) => s.id === shotId);
+  if (!point || !placed || placed.hitter === null) return [];
+  const [was, now] = [farSide(beforeY), farSide(placed.contactY)];
+  if (was === null || now === null || was === now) return [];
+
+  const game = gameOf(rows, point, startScore).map((g) => g.point);
+  const from = game.findIndex((p) => p.id === point.id);
+  const shots = orderLabelShots(point.shots);
+  const later = [
+    {
+      ...point,
+      shots: shots.slice(shots.findIndex((s) => s.id === shotId)),
+    },
+    ...game.slice(from + 1),
+  ];
+  const marked = new Map(
+    later.map((p) => [
+      p.id,
+      {
+        ...p,
+        shots: p.shots.map((s): RoomShot =>
+          s.id === shotId || placedByHand(s) ? { ...s, hitPlaced: true } : s,
+        ),
+      },
+    ]),
+  );
+  // The start score counts only in the game the video opens on, which these
+  // rows alone cannot say.
+  const opensVideo = !rows.some(
+    (p) => p.status !== "deleted" && p.pointIndex < game[0].pointIndex,
+  );
+  // The whole game, for a tiebreak's changes of end; its earlier points are
+  // read and never moved.
+  const settled = settleEnds(
+    game.map((p) => marked.get(p.id) ?? { ...p, shots: [] }),
+    opensVideo ? startScore : null,
+  );
+  return settled.flatMap((p) => {
+    if (p.checkedAt !== null) return [];
+    const before = new Map(marked.get(p.id)?.shots.map((s) => [s.id, s]));
+    return p.shots.flatMap((s) => {
+      const old = before.get(s.id);
+      if (!old || old === s || s.status === "deleted") return [];
+      return [
+        {
+          shotId: s.id,
+          patch: {
+            ...(old.contactY !== s.contactY || old.contactX !== s.contactX
+              ? { contact_x: s.contactX, contact_y: s.contactY }
+              : {}),
+            ...(old.landingY !== s.landingY || old.landingX !== s.landingX
+              ? { landing_x: s.landingX, landing_y: s.landingY }
+              : {}),
+          },
+        },
+      ];
+    });
+  });
+}
+
+/** A stored hit that is neither the measured one nor that one turned. */
+function placedByHand(shot: LabelShot): boolean {
+  if (shot.contactY === null) return false;
+  const from = measured(shot, "contact");
+  if (from === null) return shot.status === "added";
+  return (
+    (shot.contactX !== from.x || shot.contactY !== from.y) &&
+    !isTurned(shot, "contact")
+  );
+}
