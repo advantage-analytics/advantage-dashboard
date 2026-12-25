@@ -25,12 +25,17 @@ import {
 } from "@/lib/services/credits/packs";
 import {
   AI_EXTRA_HOUR_PRICE,
+  CODE_DISCOUNT_MONTHS,
+  CODE_DISCOUNT_PERCENT,
   EXTRA_HOUR_VALIDITY_MONTHS,
   FREE_MATCH_HOURS,
+  INVITE_REWARDS_PER_YEAR,
+  INVITE_REWARD_HOURS,
   VERIFIED_HOUR_PRICE,
   VERIFY_HOUR_PRICE,
   VERIFY_MIN_HOURS,
   personalPlan,
+  plansBeginMonth,
   plansHaveBegun,
   usd,
 } from "@/lib/billing/plans";
@@ -91,22 +96,6 @@ const INTELLIGENCE_REQUIREMENTS = [
   "Trim covers complete games",
 ];
 
-const CONFIDENCE_LEVELS: { level: string; meaning: string }[] = [
-  {
-    level: "High",
-    meaning: "Derived score matches yours — nothing to note.",
-  },
-  {
-    level: "Medium",
-    meaning: "One quiet line on the report: reconciled within one game.",
-  },
-  {
-    level: "Low",
-    meaning:
-      "Stats labeled as estimates, plus a “Review score” path to correct and re-run.",
-  },
-];
-
 const TEAM_VISIBILITY: {
   icon: typeof Eye;
   title: string;
@@ -115,7 +104,8 @@ const TEAM_VISIBILITY: {
   {
     icon: Eye,
     title: "Matches uploaded in the team workspace",
-    detail: "Visible to everyone on the team: coaches, staff and teammates.",
+    detail:
+      "Visible to coaches, staff and teammates, unless staff hide a match, or its statistics, from players. Scouting film is only for the owner, coaches and staff.",
   },
   {
     icon: EyeOff,
@@ -213,27 +203,6 @@ type GlossaryEntry = { term: string; definition: string };
 type GlossaryGroup = { id: string; label: string; entries: GlossaryEntry[] };
 
 const GLOSSARY: GlossaryGroup[] = [
-  {
-    id: "glossary-ratings",
-    label: "Ratings",
-    entries: [
-      {
-        term: "Serve Rating",
-        definition:
-          "Composite 0–100 score summarizing serving performance — combines first-serve %, ace rate, double-fault rate, and points won on serve.",
-      },
-      {
-        term: "Return Rating",
-        definition:
-          "Composite 0–100 score summarizing return performance — combines return-in-play rate, depth, and points won on return.",
-      },
-      {
-        term: "Under Pressure Rating",
-        definition:
-          "Performance score in high-leverage moments, weighted toward break points and tiebreaks.",
-      },
-    ],
-  },
   {
     id: "glossary-serve",
     label: "Serve",
@@ -417,6 +386,17 @@ export default function HelpCenterPage() {
                     Every point as a video clip, on a match sent as video
                   </FeatureRow>
                 </div>
+              </div>
+
+              <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
+                <span className={blockLabelClass}>
+                  If you manage a junior&apos;s account
+                </span>
+                <p className={proseClass}>
+                  Your personal workspace is about your junior. A new match
+                  names them as the player, so when the wizard asks which end
+                  they started at, answer for them.
+                </p>
               </div>
 
               <div
@@ -622,25 +602,6 @@ export default function HelpCenterPage() {
                   failure. The video is watchable the moment it is processed,
                   even while stats are finalizing.
                 </p>
-              </div>
-
-              <div className={`${blockDividerClass} flex flex-col gap-1`}>
-                <span className={`${blockLabelClass} pb-1.5`}>
-                  Reading confidence
-                </span>
-                {CONFIDENCE_LEVELS.map((row) => (
-                  <div
-                    key={row.level}
-                    className="flex items-start gap-3 border-b border-[var(--border-hairline)] py-2 last:border-b-0"
-                  >
-                    <span className="w-[60px] shrink-0 text-[11px] text-[var(--ink-600)]">
-                      {row.level}
-                    </span>
-                    <span className="text-[12px] leading-[1.5] text-[var(--ink-700)]">
-                      {row.meaning}
-                    </span>
-                  </div>
-                ))}
               </div>
 
               <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
@@ -855,10 +816,13 @@ export default function HelpCenterPage() {
                       {personalPlan("player-pro").name}.{" "}
                     </>
                   )}
-                  A match marked Verified by Advantage has had every point
-                  checked by a person, so there is nothing left for you to
-                  check. Team matches can&apos;t be edited this way; flag a
-                  point for us instead.
+                  We email you when the check is done; until then the statistics
+                  come from the automatic analysis and may change. A match
+                  marked Verified by Advantage has had every point checked by a
+                  person. If one still looks wrong, press the flag on that point
+                  in the Video tab to tell us. That is also how to report a
+                  point on a verified team match, which can&apos;t be edited
+                  here.
                 </p>
               </div>
             </section>
@@ -946,6 +910,16 @@ export default function HelpCenterPage() {
               </div>
 
               <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
+                <span className={blockLabelClass}>Scouting film</span>
+                <p className={proseClass}>
+                  The owner, coaches and staff can upload a match between two
+                  players from other teams: choose Scouting under For when you
+                  start a new match. Players never see it, and it doesn&apos;t
+                  count in any record.
+                </p>
+              </div>
+
+              <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
                 <span className={blockLabelClass}>Joining</span>
                 <p className={proseClass}>
                   Coaches invite you by email, or share the team&apos;s join
@@ -990,6 +964,63 @@ export default function HelpCenterPage() {
                 <p className={proseClass}>
                   Set Who can open it back to Only you. The link stops working
                   for everyone who has it; turning it on again makes a new one.
+                </p>
+              </div>
+            </section>
+
+            {/* ══════════ Plans and billing ══════════ */}
+            <section
+              id="plans"
+              className={`flex flex-col gap-[26px] ${sectionScrollMt}`}
+            >
+              <h2 className={topicHeadingClass}>Plans and billing</h2>
+              <p className={`${proseClass} max-w-[560px]`}>
+                {!plansHaveBegun() && <>Plans begin in {plansBeginMonth()}. </>}
+                Choose, change or cancel your own plan on{" "}
+                <Link href={PLAN_HREF} className={linkClass}>
+                  Settings › Plan
+                </Link>
+                . For a team&apos;s plan, write to{" "}
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}?subject=Team%20plan`}
+                  className={linkClass}
+                >
+                  {SUPPORT_EMAIL}
+                </a>
+                .
+              </p>
+
+              <div className="flex flex-col gap-2.5">
+                <span className={blockLabelClass}>Changing plan</span>
+                <p className={proseClass}>
+                  A bigger plan and its hours start the same day, with credit
+                  for the unused part of your old plan. A smaller plan, or a
+                  move from yearly to monthly, starts when the period you paid
+                  for ends.
+                </p>
+              </div>
+
+              <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
+                <span className={blockLabelClass}>Canceling</span>
+                <p className={proseClass}>
+                  Press Cancel plan. You keep the plan until the period you paid
+                  for ends, then move to {personalPlan("free").name}. Your
+                  matches, reports and extra hours stay, and you can come back
+                  any time.
+                </p>
+              </div>
+
+              <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
+                <span className={blockLabelClass}>Codes and invites</span>
+                <p className={proseClass}>
+                  A code from a coach, a creator or a friend takes{" "}
+                  {CODE_DISCOUNT_PERCENT}% off your first plan for{" "}
+                  {CODE_DISCOUNT_MONTHS} months, and off your first verified
+                  match. Press Have a code? at checkout. Your own invite link is
+                  on Settings › Plan: you get {INVITE_REWARD_HOURS} verified
+                  hours when a friend&apos;s first subscription payment goes
+                  through, for up to {INVITE_REWARDS_PER_YEAR} friends in any 12
+                  months.
                 </p>
               </div>
             </section>
@@ -1105,6 +1136,42 @@ export default function HelpCenterPage() {
               </div>
             </section>
 
+            {/* ══════════ Deleting ══════════ */}
+            <section
+              id="deleting"
+              className={`flex flex-col gap-[26px] ${sectionScrollMt}`}
+            >
+              <h2 className={topicHeadingClass}>
+                Deleting a match or your account
+              </h2>
+
+              <div className="flex flex-col gap-2.5">
+                <span className={blockLabelClass}>A match</span>
+                <p className={proseClass}>
+                  Choose Delete match from its ⋯ menu. The statistics, every
+                  point and the video go for good, and the hours it used
+                  aren&apos;t returned.
+                </p>
+              </div>
+
+              <div className={`${blockDividerClass} flex flex-col gap-2.5`}>
+                <span className={blockLabelClass}>Your account</span>
+                <p className={proseClass}>
+                  Delete account is at the bottom of{" "}
+                  <Link
+                    href="/dashboard/settings/account"
+                    className={linkClass}
+                  >
+                    Settings › Account
+                  </Link>
+                  . It ends a paid plan and removes your personal matches,
+                  statistics and reports. Team matches stay with the team. If
+                  you own a team, hand it to someone else first. This can&apos;t
+                  be undone.
+                </p>
+              </div>
+            </section>
+
             {/* ══════════ Keyboard shortcuts ══════════ */}
             <section
               id="shortcuts"
@@ -1153,9 +1220,8 @@ export default function HelpCenterPage() {
             >
               <h2 className={topicHeadingClass}>Glossary</h2>
               <p className={`${proseClass} max-w-[560px]`}>
-                What every stat, zone and rating means. The same definitions
-                power the hover cards on stat labels across the app — turn those
-                off in{" "}
+                What every stat and zone means. The same definitions power the
+                hover cards on stat labels across the app — turn those off in{" "}
                 <Link
                   href="/dashboard/settings/preferences"
                   className={linkClass}
