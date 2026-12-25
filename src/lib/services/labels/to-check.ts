@@ -98,3 +98,32 @@ export async function recountToCheck(
     return null;
   }
 }
+
+/**
+ * The count of a match that has none: one published before the site counted.
+ * Kept only while the match still has none, so a check saved meanwhile keeps
+ * its newer number. Never throws.
+ */
+export async function fillToCheck(
+  db: AdminClient,
+  matchId: string,
+): Promise<number | null> {
+  try {
+    const { left } = await countToCheck(db, matchId);
+    if (left === null) return null;
+    const { error } = await db
+      .from("matches")
+      .update({ to_check: left })
+      .eq("id", matchId)
+      .is("to_check", null);
+    if (error)
+      console.warn(`${LOG} not stored`, { matchId, error: error.message });
+    return left;
+  } catch (error) {
+    console.warn(`${LOG} fill threw`, {
+      matchId,
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}

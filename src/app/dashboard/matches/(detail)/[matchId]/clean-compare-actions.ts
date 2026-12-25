@@ -6,6 +6,8 @@ import { analysisRows } from "@/lib/services/labels/compare";
 import type { LabelPoint } from "@/lib/services/labels/session";
 import { requireAdmin } from "@/lib/services/programs/admin-guard";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
+import { fillToCheck } from "@/lib/services/labels/to-check";
+import { UUID_RE } from "@/lib/admin/validation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   VendorBalls,
@@ -41,6 +43,19 @@ export async function loadVendorCalls(matchId: string): Promise<VendorBalls> {
   if (typeof matchId !== "string") return none;
   if (!(await requireMatchChecker(matchId))) return none;
   return readVendorBalls(createAdminClient(), matchId);
+}
+
+/**
+ * How much of a match is left to check, for one published before the site
+ * counted (`matches.to_check` null): counted once, on its first open by
+ * somebody who may check it, and kept for the report and the Matches list.
+ */
+export async function countLeftToCheck(
+  matchId: string,
+): Promise<number | null> {
+  if (typeof matchId !== "string" || !UUID_RE.test(matchId)) return null;
+  if (!(await requireMatchChecker(matchId))) return null;
+  return fillToCheck(createAdminClient(), matchId);
 }
 
 /**

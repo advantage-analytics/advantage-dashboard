@@ -1,9 +1,8 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Flag, MessageSquare } from "lucide-react";
-import { gamesNeedingLook } from "@/lib/data/games-needing-look";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
@@ -100,36 +99,40 @@ export function MatchReportAskLink() {
  * (`match.toCheck`): a circle for one digit, an oval for two. Clicking it opens the Video
  * view with the film room in clean mode. Admins and internal accounts only
  * (`meta.canClean`), and absent at 0 — the ⋯ menu's "Clean match" row is
- * always there for them. A count of 0 never means the match is clean: the
- * rule catches about a quarter of the wrong games.
+ * always there for them.
  */
-export function MatchReportCleanFlag() {
+export function MatchReportCleanFlag({
+  countLeft,
+}: {
+  /** Counts a match nobody has counted yet, and keeps the number. */
+  countLeft?: (matchId: string) => Promise<number | null>;
+}) {
   const { meta, actions } = useMatchReport();
-  const { match, points } = useMatchData();
-  const count = useMemo(
-    () =>
-      !meta.canClean
-        ? 0
-        : // The server's own count, which is the list's "N to check" and
-          // falls to zero as the room's does. Before it has counted, the
-          // games that don't add up.
-          (match.toCheck ??
-          gamesNeedingLook(points, {
-            // The match's own format; null (not recorded) accepts either rule.
-            adScoring: match.adScoring ?? null,
-            enteredSets: match.score.sets,
-          })),
-    [meta.canClean, points, match.adScoring, match.score.sets, match.toCheck],
+  const { match } = useMatchData();
+  const counted = match.toCheck ?? null;
+  const [fetched, setFetched] = useState<{ id: string; left: number } | null>(
+    null,
   );
+  const missing = meta.canClean && counted === null;
+  useEffect(() => {
+    if (!missing || !countLeft) return;
+    let live = true;
+    countLeft(match.id)
+      .then((left) => {
+        if (live && left !== null) setFetched({ id: match.id, left });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [missing, countLeft, match.id]);
   if (!meta.canClean) return null;
+  // No number until there is a true one: points and games together, as the
+  // room and the Matches list count them.
+  const count = counted ?? (fetched?.id === match.id ? fetched.left : 0);
   // Shown at 0 too while this is a prototype, so a cleaner can always reach
   // it; the count badge alone is what 0 hides.
-  const label =
-    count === 0
-      ? "Check match"
-      : match.toCheck != null
-        ? `${count} to check. Check match`
-        : `${count} ${count === 1 ? "game doesn't" : "games don't"} add up. Check match`;
+  const label = count === 0 ? "Check match" : `${count} to check. Check match`;
   return (
     <ChromeTooltip label={label}>
       <button

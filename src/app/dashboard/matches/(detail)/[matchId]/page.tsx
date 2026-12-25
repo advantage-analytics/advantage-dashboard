@@ -1,5 +1,9 @@
 import { recordCheckMinute } from "./check-minute-actions";
-import { loadCleanCompare, loadVendorCalls } from "./clean-compare-actions";
+import {
+  countLeftToCheck,
+  loadCleanCompare,
+  loadVendorCalls,
+} from "./clean-compare-actions";
 import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
 import {
   cleaningOffered,
@@ -632,7 +636,7 @@ export default async function MatchDetailPage({
                     <VerificationWatch />
                   </div>
                   <MatchReportTitleActions>
-                    <MatchReportCleanFlag />
+                    <MatchReportCleanFlag countLeft={countLeftToCheck} />
                     <MatchReportAskLink />
                     <MatchReportMoreMenu />
                   </MatchReportTitleActions>
