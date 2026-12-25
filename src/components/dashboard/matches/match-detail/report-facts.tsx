@@ -1,12 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
-import Image from "next/image";
-import { Binoculars, Calendar, Import, Swords } from "lucide-react";
+import { Binoculars, Calendar, Swords } from "lucide-react";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { shortMonthDate } from "@/components/dashboard/matches/match-detail/format-clock";
 import { totalGames } from "@/components/dashboard/matches/match-detail/set-scope";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
+import { StepMark } from "@/components/dashboard/shared/vertical-steps";
 import { CleanedFact } from "@/components/dashboard/matches/match-detail/cleaned-fact";
 import { PendingFact } from "@/components/dashboard/matches/match-detail/pending-fact";
 import { VerifiedFact } from "@/components/dashboard/matches/match-detail/verified-fact";
@@ -87,40 +87,16 @@ export function MatchReportFacts() {
         </Fact>
       ) : null}
 
-      {/* The two asset icons carry their own stroke colour; an <img> cannot
-          take `currentColor`, so they draw as `match-rail.tsx` drew them. */}
       {/* A practice session's event item reads "Practice" (canvas board 5),
           in the event's own slot and icon, in place of any event name. */}
       {match.isPractice || match.tournamentName ? (
-        <Fact
-          truncate
-          icon={
-            <Image
-              src="/icons/tournament-icon.svg"
-              width={13}
-              height={13}
-              alt=""
-              aria-hidden="true"
-              className="shrink-0"
-            />
-          }
-        >
+        <Fact truncate icon={<AssetIcon src="/icons/tournament-icon.svg" />}>
           {match.isPractice ? "Practice" : match.tournamentName}
         </Fact>
       ) : null}
 
       {match.courtType ? (
-        <Fact
-          icon={
-            <Image
-              src="/icons/tennis-court-icon.svg"
-              width={13}
-              height={13}
-              alt=""
-              aria-hidden="true"
-            />
-          }
-        >
+        <Fact icon={<AssetIcon src="/icons/tennis-court-icon.svg" />}>
           {match.courtType}
         </Fact>
       ) : null}
@@ -156,20 +132,27 @@ export function MatchReportFacts() {
            verified: said as that. A cleaning part-way says nothing. */
         <CleanedFact by={match.cleanedBy} />
       ) : match.sourceProvider && match.sourceProvider !== "splitstep" ? (
-        /* The figures came in a file, not from our analysis of the video. */
-        <Fact
-          icon={
-            <Import
-              className={FACT_ICON}
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          }
-        >
-          Imported
-        </Fact>
+        /* The figures came in a file, not from our analysis of the video.
+           The mark is the Matches list's own for the same word. */
+        <Fact icon={<StepMark state="done" size="compact" />}>Imported</Fact>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * One of our own icons, drawn from its file as a mask so it takes the line's
+ * ink: an `<img>` keeps the grey it was saved in, and read lighter than the
+ * Lucide icons beside it.
+ */
+function AssetIcon({ src }: { src: string }) {
+  const mask = `url("${src}") center / contain no-repeat`;
+  return (
+    <span
+      aria-hidden="true"
+      className="size-[13px] shrink-0 bg-[var(--ink-700)]"
+      style={{ mask, WebkitMask: mask }}
+    />
   );
 }
 
