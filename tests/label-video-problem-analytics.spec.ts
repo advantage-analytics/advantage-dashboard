@@ -66,6 +66,7 @@ test("a refused film sends one error event, with no URL in it", async ({
     reason: "error",
     error_code: 4,
     ready: false,
+    hidden: false,
     route: "/label/[id]",
   });
   const serialized = JSON.stringify(sent);
@@ -102,6 +103,7 @@ test("a film that never becomes playable sends one slow event, once", async ({
     reason: "slow",
     error_code: null,
     ready: false,
+    hidden: false,
     route: "/label/[id]",
   });
   expect(properties.waited_ms).toBeGreaterThanOrEqual(LABEL_VIDEO_SLOW_MS);

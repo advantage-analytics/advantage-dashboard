@@ -350,6 +350,8 @@ export interface AnalyticsEvents {
     waited_ms: number;
     /** Whether the film had become playable before this event. */
     ready: boolean;
+    /** The page was in a background tab, where Chrome defers media loads. */
+    hidden: boolean;
     /** The path with every id and token collapsed (`mobileGateRoute`). */
     route: string;
   };

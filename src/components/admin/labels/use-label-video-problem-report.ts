@@ -16,16 +16,17 @@ export const LABEL_VIDEO_SLOW_MS = 15_000;
  *
  * At most one event per source per mount, re-armed when the URL changes.
  * `slow` fires once `LABEL_VIDEO_SLOW_MS` pass after the source is set with
- * the element still short of `canplay`. Never the URL, its signature or an
- * id: only the path with every id collapsed (`mobileGateRoute`). Returns the
- * reporter the element's `onError` calls with its `MediaError.code`.
+ * the element still short of `canplay`; `hidden` marks a page in a background
+ * tab, where Chrome defers loading media, so the report can set those aside.
+ * Never the URL, its signature or an id: only the path with every id
+ * collapsed (`mobileGateRoute`). Returns the reporter the element's
+ * `onError` calls with its `MediaError.code`.
  */
 export function useLabelVideoProblemReport(
   url: string | null,
   ready: boolean,
 ): (errorCode: number | null | undefined) => void {
   const pathname = usePathname() ?? "";
-  const route = mobileGateRoute(pathname);
   const source = useRef<{
     url: string | null;
     since: number;
@@ -43,10 +44,11 @@ export function useLabelVideoProblemReport(
         error_code: errorCode,
         waited_ms: Math.max(0, Math.round(Date.now() - current.since)),
         ready: current.ready,
-        route,
+        hidden: document.visibilityState === "hidden",
+        route: mobileGateRoute(pathname),
       });
     },
-    [route],
+    [pathname],
   );
 
   // A new source starts its own clock and may report again.
