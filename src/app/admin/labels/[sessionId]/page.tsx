@@ -48,6 +48,9 @@ import {
   addMissingShotsAction,
   recordLabelOpenCountsAction,
   recordLabelWorkBeatAction,
+  saveLabelMatchFieldsAction,
+  saveLabelUploadEditsAction,
+  switchLabelSessionPlayersAction,
   updateLabelPoint,
   updateLabelSessionFieldsAction,
   updateLabelShot,
@@ -177,6 +180,12 @@ export default async function AdminLabelSessionPage({
         addMissingShots: addMissingShotsAction,
         recordOpenCounts: recordLabelOpenCountsAction,
         recordWorkBeat: recordLabelWorkBeatAction,
+      }}
+      details={{
+        saveFields: updateLabelSessionFieldsAction,
+        saveEdits: saveLabelUploadEditsAction,
+        saveMatch: saveLabelMatchFieldsAction,
+        switchPlayers: switchLabelSessionPlayersAction,
       }}
       exit={{ href: "/admin/labels", label: "Back to Labels" }}
       links={[

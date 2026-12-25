@@ -162,11 +162,9 @@ import type { SaveStatus } from "./save-status";
  * identity-stable callbacks, and the playhead only as each row's own `playing`
  * / `playingWindow` and the open well's `playingShotId`.
  *
- * `tone` (label-rail-tone.ts) is `dark` (full screen) or `light` (docked card):
- * the rail wears the palette on a `display: contents` wrapper and passes the
- * tone to its rows (`edit.tone`) and to every menu it portals. `showSession`
- * off swaps title, progress and save line for "Points" where the page header
- * has them.
+ * `tone` (label-rail-tone.ts) is `dark`, the console's, or `light`: the rail
+ * wears the palette on a `display: contents` wrapper and passes the tone to its
+ * rows (`edit.tone`) and to every menu it portals.
  */
 
 const HEADER_BUTTON =
@@ -181,6 +179,7 @@ export function LabelBlackRail({
   onUndo,
   onRedo,
   onShowShortcuts,
+  onShowDetails,
   onShowNews,
   onShowTour,
   onCollapse,
@@ -270,6 +269,8 @@ export function LabelBlackRail({
   onShowShortcuts?: () => void;
   /** Open What's new and the tour again, from the same ⋯. */
   onShowNews?: () => void;
+  /** The upload's details, to read and change (`LabelDetailsDialog`). */
+  onShowDetails?: () => void;
   onShowTour?: () => void;
   /**
    * Hide the rail (the film room's drawer, which it fills in clean mode).
@@ -1249,6 +1250,7 @@ export function LabelBlackRail({
                 }
                 gameType={firstGameType}
                 onShowShortcuts={onShowShortcuts}
+                onShowDetails={onShowDetails}
                 onShowNews={onShowNews}
                 onShowTour={onShowTour}
                 links={links}
@@ -1584,6 +1586,7 @@ export function RailSessionMenuRows({
   gameType = "game",
   missingShots = 0,
   onShowShortcuts,
+  onShowDetails,
   onShowNews,
   onShowTour,
   links,
@@ -1598,6 +1601,8 @@ export function RailSessionMenuRows({
   onShowShortcuts?: () => void;
   /** What's new and the tour, again (`LabelFirstRun`). */
   onShowNews?: () => void;
+  /** The upload's details, to read and change (`LabelDetailsDialog`). */
+  onShowDetails?: () => void;
   onShowTour?: () => void;
   links?: readonly { href: string; label: string }[];
   onAddMissingShots?: () => void;
@@ -1625,6 +1630,7 @@ export function RailSessionMenuRows({
   return (
     <>
       {row("Keyboard shortcuts", onShowShortcuts, undefined, "⌘/")}
+      {row("Match details", onShowDetails)}
       {row("What’s new", onShowNews)}
       {row("Take the tour", onShowTour)}
       {row(

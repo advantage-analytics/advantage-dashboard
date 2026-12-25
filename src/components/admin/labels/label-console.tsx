@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -11,7 +10,6 @@ import {
   useSyncExternalStore,
   type Dispatch,
   type FocusEvent,
-  type ReactNode,
   type SetStateAction,
 } from "react";
 import {
@@ -231,7 +229,6 @@ import {
   labelSessionSubmittedProperties,
 } from "@/lib/services/labels/session-submitted";
 import { track } from "@/lib/analytics";
-import { advButton } from "@/lib/ui/adv-button";
 import { applySiteRemovalRestore } from "@/lib/services/labels/site-removal";
 import type { LabelSiteRemovalRestoreResult } from "@/lib/services/labels/site-removal-session";
 import {
@@ -387,8 +384,6 @@ import {
   tiebreakFolds,
 } from "@/lib/services/labels/tiebreak-fold";
 import type { LabelRowOperations } from "./label-row-parts";
-import { LabelSaveStatus } from "./label-save-status";
-import { getInitials } from "@/lib/data/match-utils";
 import type {
   LabelRedoResult,
   LabelUndoResult,
@@ -714,6 +709,7 @@ export function LabelConsole({
   initialReviewMode = false,
   exit,
   links,
+  onShowDetails,
   viewerKind = "admin",
   firstRun = null,
   onFirstRunSeen,
@@ -761,6 +757,8 @@ export function LabelConsole({
   exit?: { href: string; label: string };
   /** More of this match's pages, in the rail header's ⋯. */
   links?: readonly { href: string; label: string }[];
+  /** ⋯'s "Match details"; absent, the item is not there. */
+  onShowDetails?: () => void;
   /**
    * Who is looking. `"labeller"` (`/label/[sessionId]`) shows no player,
    * program or derivation, names the sides "Player 1" / "Player 2", and
@@ -5454,6 +5452,7 @@ export function LabelConsole({
       }
       canRedo={canRedo}
       onShowShortcuts={() => setShortcutsOpen(true)}
+      onShowDetails={onShowDetails}
       onShowNews={() => setFirstRunOpen("news")}
       onShowTour={() => setFirstRunOpen("tour")}
       acceptRowRef={acceptRow}
