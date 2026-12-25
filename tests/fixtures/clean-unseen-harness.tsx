@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
@@ -38,6 +38,9 @@ function Room() {
     null,
   );
   const [open, setOpen] = useState<string | null>("g1p1");
+  useEffect(() => {
+    document.documentElement.dataset.openPoint = open ?? "";
+  }, [open]);
   const points = session.points;
   const guide = useMemo(
     () => cleanGuide(session, null, { p1: "Johnson", p2: "Sharipov" }, open),
@@ -54,8 +57,11 @@ function Room() {
       playingShotId={null}
       selectedShotId={null}
       guide={guide}
-      onCheckedOn={noop}
+      onCheckedOn={(id) =>
+        setOpen(points[points.findIndex((p) => p.id === id) + 1]?.id ?? id)
+      }
       onSelectPoint={pick}
+      onGoToPoint={pick}
       onSelectShot={noop}
       onChecked={noop}
       onToggleTarget={noop}

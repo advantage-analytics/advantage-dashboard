@@ -287,6 +287,27 @@ test.describe("on screen", () => {
   });
   test.afterAll(() => close());
 
+  test("Undo goes back to the point it changes, and Redo to it again", async ({
+    page,
+  }) => {
+    await page.goto(origin);
+    await expect(page.locator("[data-point-id]")).toHaveCount(8);
+    const at = () => page.locator("html").getAttribute("data-open-point");
+    await expect.poll(at).toBe("g1p1");
+    await page.keyboard.press("Meta+Enter");
+    await expect.poll(at).toBe("g1p2");
+    await page.keyboard.press("Meta+Enter");
+    await expect.poll(at).toBe("g1p3");
+    await page.keyboard.press("Meta+z");
+    await expect.poll(at).toBe("g1p2");
+    await page.keyboard.press("Meta+z");
+    await expect.poll(at).toBe("g1p1");
+    await page.keyboard.press("Meta+Shift+z");
+    await expect.poll(at).toBe("g1p1");
+    await page.keyboard.press("Meta+Shift+z");
+    await expect.poll(at).toBe("g1p2");
+  });
+
   test("both menus have a glyph on every row; a game folds to one row and back", async ({
     page,
   }) => {

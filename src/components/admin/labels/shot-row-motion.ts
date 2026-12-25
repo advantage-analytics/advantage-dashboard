@@ -3,7 +3,7 @@ import { reducedMotionNow } from "@/components/dashboard/matches/match-detail/fi
 
 /**
  * The shots well's motion when the selection moves (↑ ↓, a click) or a stroke
- * is added. One idea: the lit block, the row and its tray, travels from the
+ * is added or deleted. One idea: the lit block, the row and its tray, travels from the
  * old stroke to the new one, and the rows it passes make room.
  *
  * Read and played on the elements (FLIP, Web Animations), so the rows stay
@@ -23,6 +23,17 @@ const BLOCK_PART =
 
 /** The element that travels, drawn once in the well (`BlackShotsWell`). */
 export const SHOT_GLIDER = "data-shot-glider";
+
+/** A deleted row's stand-in while it shuts; never one of the rows. */
+const GONE_ROW = "data-shot-gone";
+/** A changed word's fade: `film-changed-word`, as Check match has it. */
+const WORD_FADE: KeyframeAnimationOptions = {
+  duration: 260,
+  easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)", // --ease-primary
+};
+/** What an edit can change the words of: a shot's cells, a point's lines. */
+const WORDS =
+  "[data-cell]:not([data-cell='']), [data-calculated], [data-winner-mark], [data-point-sentence], [data-point-detail], [data-point-score], [data-game-outcome]";
 
 interface Span {
   top: number;
@@ -47,7 +58,10 @@ export function movesRows(
 ): boolean {
   if (before.rows !== after.rows) return false;
   if (before.selectedId !== after.selectedId) return true;
-  return [...after.shotIds].some((id) => !before.shotIds.has(id));
+  return (
+    [...after.shotIds].some((id) => !before.shotIds.has(id)) ||
+    [...before.shotIds].some((id) => !after.shotIds.has(id))
+  );
 }
 
 /**
@@ -65,7 +79,7 @@ function readWell(scroller: HTMLElement): WellLayout | null {
   const shotIds = new Set<string>();
   let selected: HTMLElement | null = null;
   for (const el of rows.children as HTMLCollectionOf<HTMLElement>) {
-    if (el.hasAttribute(SHOT_GLIDER)) continue;
+    if (el.hasAttribute(SHOT_GLIDER) || el.hasAttribute(GONE_ROW)) continue;
     tops.set(el, el.offsetTop);
     const id = el.dataset.shotId;
     if (id !== undefined) shotIds.add(id);
@@ -112,6 +126,83 @@ function slide(el: Element, by: number) {
 
 const at = ({ top, height }: Span) => `translateY(${top}px) scaleY(${height})`;
 
+/**
+ * A deleted shot shuts where it stood. React has already taken the row out,
+ * so a copy of it, with its tray, is drawn there: closed from its foot as the
+ * rows below come up over it, then thrown away.
+ */
+function shutGone(before: WellLayout, after: WellLayout) {
+  let gone: HTMLElement | null = null;
+  for (const [el, top] of before.tops) {
+    const id = (el as HTMLElement).dataset.shotId;
+    if (id !== undefined) {
+      gone = after.shotIds.has(id) ? null : shutter(after.rows, top);
+    } else if (!el.matches(BLOCK_PART)) gone = null;
+    if (!gone || after.tops.has(el)) continue;
+    const copy = el.cloneNode(true) as HTMLElement;
+    for (const node of [copy, ...copy.querySelectorAll("*")]) {
+      for (const { name } of [...node.attributes]) {
+        if (name === "id" || name.startsWith("data-")) {
+          node.removeAttribute(name);
+        }
+      }
+    }
+    copy.classList.remove("film-shot-row-in");
+    gone.append(copy);
+  }
+}
+
+/** What a deleted row and its tray shut in, as one. */
+function shutter(rows: HTMLElement, top: number): HTMLElement {
+  const box = document.createElement("div");
+  box.setAttribute(GONE_ROW, "");
+  box.setAttribute("aria-hidden", "true");
+  box.inert = true;
+  box.className = "pointer-events-none absolute inset-x-0";
+  box.style.top = `${top}px`;
+  rows.append(box);
+  const shut = box.animate(
+    [
+      { opacity: 1, clipPath: "inset(0 0 0 0)" },
+      { opacity: 0, clipPath: "inset(0 0 100% 0)" },
+    ],
+    { ...timing, fill: "forwards" },
+  );
+  shut.onfinish = () => box.remove();
+  shut.oncancel = () => box.remove();
+  return box;
+}
+
+/**
+ * A cell's words, whether it stands as text or as its editor: an empty one
+ * is a dash in both, with other words for a reader beside it.
+ */
+export function wordOf(text: string): string {
+  const word = text.trim();
+  return word.startsWith("—") ? "—" : word;
+}
+
+/**
+ * Words an edit changed fade in, wherever they are in the list: the shot's,
+ * and the server, score or ending it settled. A time being typed holds no
+ * words, so it is neither faded in nor out.
+ */
+function fadeChangedWords(
+  scroller: HTMLElement,
+  before: ReadonlyMap<Element, string>,
+): Map<Element, string> {
+  const now = new Map<Element, string>();
+  for (const el of scroller.querySelectorAll(WORDS)) {
+    const word = wordOf(el.textContent ?? "");
+    now.set(el, word);
+    const was = before.get(el);
+    if (was && word && was !== word) {
+      el.animate([{ opacity: 0 }, {}], WORD_FADE);
+    }
+  }
+  return now;
+}
+
 /** Everything drawn under the well, down to the scroller's foot. */
 function slideBelow(well: HTMLElement, scroller: HTMLElement, by: number) {
   const foot = scroller.getBoundingClientRect().bottom + Math.abs(by);
@@ -134,6 +225,7 @@ export function useShotRowMotion(
   scrollerRef: RefObject<HTMLElement | null> | undefined,
 ) {
   const last = useRef<WellLayout | null>(null);
+  const words = useRef<Map<Element, string>>(new Map());
   /** The block's own travel: its element, and the washes held off for it. */
   const travel = useRef<Animation[]>([]);
 
@@ -141,12 +233,24 @@ export function useShotRowMotion(
   useLayoutEffect(() => {
     const scroller = scrollerRef?.current;
     if (!scroller) return;
+    // An opacity fade alone, so reduced motion keeps it.
+    if (typeof scroller.animate === "function") {
+      words.current = fadeChangedWords(scroller, words.current);
+    }
     const before = last.current;
     const after = readWell(scroller);
     last.current = after;
     if (!before || !after || !movesRows(before, after)) return;
     if (reducedMotionNow() || typeof after.rows.animate !== "function") return;
 
+    shutGone(before, after);
+    // Shorter now: the last rows start below its foot and must still show.
+    if (before.height > after.height) {
+      after.rows.animate(
+        [{ overflow: "visible" }, { overflow: "visible" }],
+        timing,
+      );
+    }
     const moved = (el: Element) => {
       const was = before.tops.get(el);
       return was === undefined ? 0 : was - after.tops.get(el)!;

@@ -90,7 +90,7 @@ test.describe("LabelGuide", () => {
     expect(part("steps")).toContain(
       "The match is done when no amber flags are left and the score matches.",
     );
-    expect(GUIDE_STEPS.at(-1)!.body).toContain("Publish is at the top");
+    expect(GUIDE_STEPS.at(-1)!.body).toContain("once every flag is resolved");
     expect(markup).not.toMatch(/submit/i);
   });
 

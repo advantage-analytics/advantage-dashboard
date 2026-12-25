@@ -44,6 +44,8 @@ Object.assign(window, {
     draw();
   },
   __check: (id: string) => flushSync(() => session.setChecked(id, true)),
+  __undo: () => flushSync(() => session.undo()),
+  __servers: () => session.rows.map((p) => p.server),
   __saveStands: () =>
     session.beganFrom.exact === sourceKeysOf(served.points, served.ad).exact,
 });

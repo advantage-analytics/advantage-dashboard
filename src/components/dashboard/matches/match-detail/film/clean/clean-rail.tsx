@@ -82,6 +82,51 @@ import { nextCall } from "./next-call";
 import type { CleanSession } from "./use-clean-session";
 
 /**
+ * The session, with Undo and Redo that also go to the point the edit was made
+ * on: ⌘↩ moves on to the next, so what an undo gave back was off the screen.
+ * On that point already, the film stays where it is.
+ */
+function useUndoInPlace(
+  session: CleanSession,
+  openPointId: string | null,
+  onGoToPoint: (pointId: string) => void,
+  onChecked: (pointId: string, checked: boolean) => void,
+): CleanSession {
+  const { undo, redo, undoAt, redoAt, rows, setOpenPoint } = session;
+  const goingTo = useRef<string | null>(null);
+  useEffect(() => {
+    setOpenPoint(openPointId);
+  }, [setOpenPoint, openPointId]);
+  // Once the rows are the ones before the edit: a point it had taken out is
+  // only then back in the list.
+  useEffect(() => {
+    const id = goingTo.current;
+    goingTo.current = null;
+    const point = rows.find((p) => p.id === id);
+    if (!point || point.status === "deleted") return;
+    if (point.id !== openPointId) onGoToPoint(point.id);
+    // Folded as it was ticked: open again, still to check.
+    else if (point.checkedAt === null) onChecked(point.id, false);
+    // Only new rows: the film moving on is not an undo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+  return useMemo(
+    () => ({
+      ...session,
+      undo: () => {
+        goingTo.current = undoAt;
+        undo();
+      },
+      redo: () => {
+        goingTo.current = redoAt;
+        redo();
+      },
+    }),
+    [session, undo, redo, undoAt, redoAt],
+  );
+}
+
+/**
  * Clean match (prototype), around the film room's drawer in both states: the
  * drawer's one list gets its cleaning tools from here (`useCleanTools`) and
  * turns them on with `on`. The label console's session, checks and keys are
@@ -100,7 +145,7 @@ import type { CleanSession } from "./use-clean-session";
 export function CleanRail({
   on,
   keys,
-  session,
+  session: given,
   openPointId,
   playingPointId,
   playingShotId,
@@ -109,6 +154,7 @@ export function CleanRail({
   matchScore = null,
   onCheckedOn,
   onSelectPoint,
+  onGoToPoint,
   onSelectShot,
   onChecked,
   onToggleTarget,
@@ -133,6 +179,8 @@ export function CleanRail({
   /** ⌘↩ checked this point: go on to the next. */
   onCheckedOn: (pointId: string) => void;
   onSelectPoint: (pointId: string) => void;
+  /** As `onSelectPoint`, and a filter that hides the point gives way. */
+  onGoToPoint: (pointId: string) => void;
   onSelectShot: (
     shotId: string,
     target?: "contact" | "landing",
@@ -154,6 +202,7 @@ export function CleanRail({
   /** The room's drawer, in both states: its list takes the tools. */
   children: (tools: PointListTools) => React.ReactNode;
 }) {
+  const session = useUndoInPlace(given, openPointId, onGoToPoint, onChecked);
   const { match } = useMatchData();
   const verified = Boolean(match.verification) && session.compare === null;
   const permissions = cleanPermissions(verified);
@@ -270,7 +319,7 @@ export function CleanRail({
     openPointId,
     playingPointId,
     selectedShotId,
-    onSelectPoint,
+    onGoToPoint,
     onSelectShot,
     onToggleTarget,
     onLetGo,
@@ -289,7 +338,7 @@ export function CleanRail({
       openPointId,
       playingPointId,
       selectedShotId,
-      onSelectPoint,
+      onGoToPoint,
       onSelectShot,
       onToggleTarget,
       onLetGo,
@@ -427,7 +476,7 @@ export function CleanRail({
         const flags: readonly FlagStop[] = latest.current.guide?.walk ?? [];
         take();
         const next = stepFlag(flags, s.rows, openId, direction);
-        if (next) latest.current.onSelectPoint(next.pointId);
+        if (next) latest.current.onGoToPoint(next.pointId);
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;

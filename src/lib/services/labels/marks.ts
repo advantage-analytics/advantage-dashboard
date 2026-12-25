@@ -228,11 +228,12 @@ export const LABEL_ONLY_FLAGS = {
  *
  * 2026-12-07, on the 19 complete sessions seeded from the November 2026 ball
  * model (2,297 points; winner wrong or point taken away 29%, 11% with no
- * flag): two hints are hidden.
+ * flag): two hints were hidden.
  * - `reserve_after_in` ("Serve replayed"): the winner was wrong on 19% of its
  *   42 points and half of them had no winner, ending, server or game fix.
  * - `return_in_landing_out`: the labeller left the return as it was on 46 of
- *   69 points (67%). The publish note still counts them (session-status.ts).
+ *   69 points (67%). A grey hint again since 2026-12-24: Publish still listed
+ *   those points, so an analyst with no flag left met them there first.
  *
  * 2026-12-23: `let_or_fault` is new and counted. On the 52 finished sessions
  * it fires 99 times: the serve was a fault on 56, a let on 29, and stayed in
@@ -275,7 +276,7 @@ export const LABEL_MARK_META = {
   [LABEL_ONLY_FLAGS.FIRST_SERVE_AFTER_LET]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.SERVES_FROM_BOTH_SIDES]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.SERVE_IN_LANDING_OUT]: { tier: "hint", scope: "shot" },
-  [LABEL_ONLY_FLAGS.RETURN_IN_LANDING_OUT]: { tier: "hidden", scope: "shot" },
+  [LABEL_ONLY_FLAGS.RETURN_IN_LANDING_OUT]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.PLACEMENT_MISSING]: { tier: "hint", scope: "shot" },
   [LABEL_ONLY_FLAGS.GROUNDSTROKE_AT_NET]: { tier: "hint", scope: "shot" },
   [POINT_FLAGS.SECOND_SERVE_CALLED_OUT]: { tier: "count", scope: "point" },

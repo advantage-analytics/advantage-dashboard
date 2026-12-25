@@ -229,6 +229,76 @@ export function LabelErrorPrompt({
   );
 }
 
+/**
+ * Every flag resolved: the way to publish without leaving the point list. The
+ * button opens the same confirm as the match overview's Publish, which lists
+ * whatever is still open.
+ */
+export function LabelReadyToPublish({
+  unchecked,
+  total,
+  unmarked,
+  practice,
+  pending,
+  disabled,
+  onPublish,
+  onDismiss,
+}: {
+  /** Points not checked yet, of `total`. */
+  unchecked: number;
+  total: number;
+  /** Errors not marked forced or unforced. */
+  unmarked: number;
+  /** A practice copy is submitted, never published. */
+  practice: boolean;
+  /** The publish is on its way. */
+  pending: boolean;
+  /** An edit is still saving. */
+  disabled: boolean;
+  onPublish: () => void;
+  onDismiss: () => void;
+}) {
+  const left = [
+    unmarked > 0
+      ? `${unmarked} ${unmarked === 1 ? "error" : "errors"} left to mark`
+      : null,
+    unchecked > 0 ? `${unchecked} of ${total} points not checked` : null,
+  ].filter((part) => part !== null);
+  return (
+    <Strip
+      data-ready-to-publish=""
+      title="Every flag is resolved."
+      detail={
+        left.length > 0 ? `${left.join(", ")}.` : "Every point is checked."
+      }
+    >
+      <button
+        type="button"
+        data-ready-dismiss=""
+        onClick={onDismiss}
+        className={STRIP_QUIET}
+      >
+        Not now
+      </button>
+      <button
+        type="button"
+        data-ready-publish=""
+        disabled={disabled || pending}
+        onClick={onPublish}
+        className={advButton("primary", "sm")}
+      >
+        {practice
+          ? pending
+            ? "Submitting…"
+            : "Submit"
+          : pending
+            ? "Publishing…"
+            : "Publish"}
+      </button>
+    </Strip>
+  );
+}
+
 /** The moment it ends: every error marked, in this sitting. */
 export function LabelErrorsDone({
   total,

@@ -914,10 +914,10 @@ export function approachPlacementMissing(
  * played on — stored in, or with a stroke after it — whose own coordinates
  * read out or in the net (`deriveShotResult`). The Return placement chart
  * would draw a ball in play outside the court, so the landing (or the
- * contact, which decides which side of the net it reads) is wrong. Hidden
- * since 2026-12-07 (marks.ts): no flag asks it, and only Mark complete
- * counts it (session-status.ts), until the landing is re-placed or a
- * dismissal stored before then names its stroke. Not counted where the next stroke took the
+ * contact, which decides which side of the net it reads) is wrong. A grey
+ * flag until the landing is re-placed or its stroke's dismissal is stored:
+ * hidden from 2026-12-07 to 2026-12-24, when Publish still listed it and
+ * nothing in the rail had asked (marks.ts). Not counted where the next stroke took the
  * ball out of the air: that landing is where it was met, not a bounce, and
  * may well lie past the baseline. Nor while "Did the point end here?" asks
  * about that same return (`pointEndedEarly`): one bounce, one question, and
@@ -958,7 +958,7 @@ export function returnInLandingOut(
   }
   return {
     code: "return_in_landing_out",
-    tier: "hidden",
+    tier: "hint",
     scope: "shot",
     params: { shotId: shot.id, landing },
   };
@@ -967,13 +967,15 @@ export function returnInLandingOut(
 /**
  * A hint about graph data a check does not close: the publish would draw it
  * wrong or not at all, so it is placed or dismissed, never confirmed as it
- * stands. A serve in with the seed's landing outside the box, and an
- * approach with no placement.
+ * stands. A serve in with the seed's landing outside the box, a return in
+ * play landing outside the court, and an approach with no placement.
  */
 export function mustBePlaced(mark: LabelMark): boolean {
   switch (mark.code) {
     case "serve_in_landing_out":
       return mark.params.untouched === true;
+    case "return_in_landing_out":
+      return true;
     case "placement_missing":
       return mark.params.stroke === "approach";
     default:
@@ -1525,6 +1527,7 @@ export function openHintMarks(
     serveLandingHint(point, ghosts, marks.contactSlips),
     placementMissing(point, ghosts),
     approachPlacementMissing(point, ghosts),
+    returnInLandingOut(point, ghosts),
     groundstrokeAtNet(point, ghosts),
     // Not twice: the derivation's own "Into the net?" already asks.
     own.some((mark) => mark.code === "net_by_trajectory") ||
@@ -1766,7 +1769,7 @@ export const REVIEW_ITEMS: readonly ReviewItemDef[] = [
   {
     id: 7,
     question: REVIEW_ITEM_QUESTION[7],
-    codes: ["placement_missing"],
+    codes: ["placement_missing", "return_in_landing_out"],
   },
   {
     id: 8,
@@ -1866,12 +1869,13 @@ function memberDismissKey(mark: LabelMark): string | undefined {
 
 /**
  * The open member sets a grey flag is demoted for, when they are all it has.
- * A guessed winner with nothing else to ask was wrong on 13% of points, where
- * a point with no flag at all is on 12% (25 finished matches, 2026-12-24).
+ * Only hints: a counted mark is on Publish's list while it is open
+ * (session-status.ts), so it is always a flag first. "Winner guessed" was
+ * here for a day (2026-12-24) and Publish listed points nothing had asked
+ * about, though alone it is wrong no more often than a point with no flag.
  */
 const DEMOTED_SIGNATURES: readonly (readonly LabelMarkCode[])[] = [
   ["ending_suspect_line"],
-  ["winner_guessed"],
 ];
 
 /**

@@ -26,12 +26,7 @@ import {
   ownedEndingPhrase,
   type MarkNames,
 } from "./marks-copy";
-import {
-  drawsGhosts,
-  markSummary,
-  openHintMarks,
-  returnInLandingOut,
-} from "./marks-state";
+import { markSummary, openHintMarks } from "./marks-state";
 import { labelScores, type LabelGameBand } from "./score";
 import { enteredScore, labelSetScores, scoreMismatch } from "./set-scores";
 import type { MatchScore } from "@/lib/services/splitstep/derivation";
@@ -153,12 +148,13 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
         `${plural(approaches, "point")} with an approach shot that has no placement, not drawn on the Approaches chart`,
       );
     }
-    // No longer a flag (marks.ts, 2026-12-07), so read off the rows directly,
-    // and named by number: nothing in the rail points at them any more.
+    // Named by number: the publish draws the ball outside the court.
     const returns = points.filter(
       (point) =>
         point.status !== "deleted" &&
-        returnInLandingOut(point, drawsGhosts(marks)) !== null,
+        openHintMarks(point, marks).some(
+          (mark) => mark.code === "return_in_landing_out",
+        ),
     );
     if (returns.length > 0) {
       const numbers = returns.map((point) => point.pointIndex + 1).join(", ");

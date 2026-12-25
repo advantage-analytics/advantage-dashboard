@@ -223,7 +223,9 @@ test.describe("the console and the server", () => {
   test("the console runs the cut by itself, once per cut, on settled rows", () => {
     expect(consoleSource).toContain("const cutPending = useOncePerKey(");
     expect(consoleSource).toContain("return runGameShift(setCutPlan, () =>");
-    expect(consoleSource).toContain("cutSetAction(session.id, setNumber),");
+    expect(consoleSource).toContain(
+      "cutSetAction(session.id, setNumber, joins),",
+    );
     // Once per key, kept across a reload.
     expect(consoleSource).toContain(
       "const pending = key !== null && !tried.has(key);",

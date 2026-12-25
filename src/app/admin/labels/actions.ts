@@ -155,6 +155,7 @@ import {
   switchLabelSessionPlayers,
   type LabelUploadWriteResult,
 } from "@/lib/services/labels/upload-edits-session";
+import { newestLabelOp } from "@/lib/services/labels/joined-op";
 import { withLabelOp } from "@/lib/supabase/op-context";
 import type { LabelGame } from "@/lib/services/labels/operations";
 import type { LabelGameType, LabelSide } from "@/lib/services/labels/session";
@@ -180,8 +181,14 @@ export async function seedLabelSessionAction(
 export async function updateLabelShot(
   shotId: string,
   patch: Record<string, unknown>,
+  /** The console's own fix: the session whose newest step it joins. */
+  joins?: string,
 ): Promise<LabelShotEditResult> {
-  return withLabelOp("Edit shot", () => editLabelShot(shotId, patch));
+  return withLabelOp(
+    "Edit shot",
+    () => editLabelShot(shotId, patch),
+    await newestLabelOp(joins),
+  );
 }
 
 /**
@@ -311,9 +318,13 @@ export async function setLabelGameServerAction(
   sessionId: string,
   game: LabelGame,
   server: LabelSide,
+  /** The console's own fix: the session whose newest step it joins. */
+  joins?: string,
 ): Promise<LabelGameWriteResult> {
-  return withLabelOp("Set server", () =>
-    setLabelGameServer(sessionId, game, server),
+  return withLabelOp(
+    "Set server",
+    () => setLabelGameServer(sessionId, game, server),
+    await newestLabelOp(joins),
   );
 }
 
@@ -324,9 +335,13 @@ export async function setLabelGameServerAction(
 export async function setLabelGameServersAction(
   sessionId: string,
   games: { game: LabelGame; server: LabelSide }[],
+  /** The console's own fix: the session whose newest step it joins. */
+  joins?: string,
 ): Promise<LabelGameServersResult> {
-  return withLabelOp("Put players right", () =>
-    setLabelGameServers(sessionId, games),
+  return withLabelOp(
+    "Put players right",
+    () => setLabelGameServers(sessionId, games),
+    await newestLabelOp(joins),
   );
 }
 
@@ -446,9 +461,13 @@ export async function insertLabelPointAction(
 export async function shiftLabelGameOverflowAction(
   sessionId: string,
   fromPointId: string,
+  /** The console's own fix: the session whose newest step it joins. */
+  joins?: string,
 ): Promise<LabelGameShiftResult> {
-  return withLabelOp("Move points to next game", () =>
-    shiftLabelGameOverflow(sessionId, fromPointId),
+  return withLabelOp(
+    "Move points to next game",
+    () => shiftLabelGameOverflow(sessionId, fromPointId),
+    await newestLabelOp(joins),
   );
 }
 
@@ -475,9 +494,13 @@ export async function splitLabelGameAction(
 export async function pullLabelGamePointsAction(
   sessionId: string,
   gameKey: string,
+  /** The console's own fix: the session whose newest step it joins. */
+  joins?: string,
 ): Promise<LabelGameShiftResult> {
-  return withLabelOp("Pull points into game", () =>
-    pullLabelGamePoints(sessionId, gameKey),
+  return withLabelOp(
+    "Pull points into game",
+    () => pullLabelGamePoints(sessionId, gameKey),
+    await newestLabelOp(joins),
   );
 }
 
@@ -503,8 +526,14 @@ export async function combineLabelGamesAction(
 export async function cutLabelSetAction(
   sessionId: string,
   setNumber: number,
+  /** The console's own fix: the session whose newest step it joins. */
+  joins?: string,
 ): Promise<LabelGameShiftResult> {
-  return withLabelOp("Start next set", () => cutLabelSet(sessionId, setNumber));
+  return withLabelOp(
+    "Start next set",
+    () => cutLabelSet(sessionId, setNumber),
+    await newestLabelOp(joins),
+  );
 }
 
 /**
@@ -578,9 +607,14 @@ export async function switchLabelPointsPlayersAction(
   pointIds: string[],
   /** The console's own fix: skip a point already switched elsewhere. */
   onlyIfContradicts = false,
+  /** The console's own fix: the session whose newest step it joins. */
+  joins?: string,
 ): Promise<LabelPlayersSwitchResult> {
-  return withLabelOp("Switch players by court end", () =>
-    switchLabelPointsPlayers(pointIds, undefined, onlyIfContradicts === true),
+  return withLabelOp(
+    "Switch players by court end",
+    () =>
+      switchLabelPointsPlayers(pointIds, undefined, onlyIfContradicts === true),
+    await newestLabelOp(joins),
   );
 }
 

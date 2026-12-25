@@ -1,3 +1,4 @@
+import { nextHistoryStep } from "@/lib/services/labels/undo-queue";
 import { expect, test } from "@playwright/test";
 import { readLabelPointsByIds } from "@/lib/data/labels-server";
 import {
@@ -6,6 +7,7 @@ import {
   undoLabelOp,
 } from "@/lib/services/labels/undo-session";
 import type { AdminClient } from "@/lib/supabase/admin";
+import { newestLabelOp } from "@/lib/services/labels/joined-op";
 import { opHeaders, withLabelOp } from "@/lib/supabase/op-context";
 import { writeLabelPointEdit } from "@/lib/services/labels/edit-session";
 import { applyLabelPointPatch } from "@/lib/services/labels/edit";
@@ -15,7 +17,7 @@ import {
   type LabelPointRow,
 } from "@/lib/services/labels/rows";
 import type { LabelPoint } from "@/lib/services/labels/session";
-import { applyUndoDiff } from "@/lib/services/labels/undo-diff";
+import { applyUndoDiff, undoLanding } from "@/lib/services/labels/undo-diff";
 import {
   fakeLabelClient,
   labelPoint,
@@ -346,6 +348,42 @@ test("an action's requests carry one op id and its name; outside one, nothing", 
   expect(opHeaders()).toBeUndefined();
 });
 
+test("a fix of the console's own is filed under the edit it follows from", async () => {
+  const session = "11111111-1111-4111-8111-111111111111";
+  const asked: string[] = [];
+  const client = (data: unknown, error: unknown = null) =>
+    (() => {
+      const query = {
+        select: () => query,
+        eq: (_column: string, id: string) => (asked.push(id), query),
+        order: () => query,
+        limit: () => query,
+        maybeSingle: async () => ({ data, error }),
+      };
+      return { from: () => query };
+    }) as unknown as () => AdminClient;
+  const step = await newestLabelOp(
+    session,
+    client({ op_id: "op-1", action: "Edit shot" }),
+  );
+  expect(asked).toEqual([session]);
+  await withLabelOp(
+    "Set server",
+    async () => {
+      expect(opHeaders()).toEqual({
+        "x-label-op": "op-1",
+        "x-label-action": "Edit shot",
+      });
+    },
+    step,
+  );
+  // Nothing to join, or nothing readable: a step of its own.
+  expect(await newestLabelOp(session, client(null))).toBeNull();
+  expect(await newestLabelOp(session, client(null, {}))).toBeNull();
+  expect(await newestLabelOp("nope", client({}))).toBeNull();
+  expect(await newestLabelOp(undefined, client({}))).toBeNull();
+});
+
 // ── error_kind round trip: patch, undo, redo ───────────────────────────────
 
 const ERROR_POINT = "e0000000-0000-4000-8000-000000000001";
@@ -518,4 +556,45 @@ test("the point read-back carries error_kind, null when the column is unset", ()
   expect(toLabelPoint({ ...base, error_kind: "forced" }).errorKind).toBe(
     "forced",
   );
+});
+
+test("an undo lands on the point the action was made on, not one its fixes touched", () => {
+  const row = (id: string, pointIndex: number, checkedAt: string | null) =>
+    ({ id, pointIndex, checkedAt, status: "unchanged" }) as LabelPoint;
+  const before = [row("a", 0, "x"), row("b", 1, null), row("c", 2, null)];
+  const undone = [row("b", 1, null), row("a", 0, null)];
+  // Edited b, then a; a's tick switched b's server and moved on to c.
+  expect(undoLanding(["b", "a"], before, undone, "c")).toEqual({
+    pointId: "a",
+    trail: ["b"],
+  });
+  // After a reload: the point whose tick moved, even with b open.
+  expect(undoLanding([], before, undone, "b").pointId).toBe("a");
+  // No tick moved: the open point where it was touched, else the first.
+  const plain = [row("c", 2, null), row("b", 1, null)];
+  expect(undoLanding([], before, plain, "c").pointId).toBe("c");
+  expect(undoLanding([], before, plain, "a").pointId).toBe("b");
+  // Nothing left to go to: stay, and keep the trail.
+  expect(undoLanding(["z"], before, [], "a")).toEqual({
+    pointId: null,
+    trail: ["z"],
+  });
+});
+
+test.describe("an undo pressed while a change is still saving", () => {
+  const now = { allowed: true, failed: false, undoEmpty: false, redoable: 0 };
+
+  test("runs once the save lands, in the order pressed", () => {
+    expect(nextHistoryStep(["undo", "redo"], now)).toBe("undo");
+    expect(nextHistoryStep(["redo"], { ...now, redoable: 1 })).toBe("redo");
+  });
+
+  test("is dropped when the change was refused, or nothing is left", () => {
+    expect(nextHistoryStep([], now)).toBeNull();
+    // The refused change is already put back: this would undo the one before.
+    expect(nextHistoryStep(["undo"], { ...now, failed: true })).toBeNull();
+    expect(nextHistoryStep(["undo"], { ...now, undoEmpty: true })).toBeNull();
+    expect(nextHistoryStep(["redo"], now)).toBeNull();
+    expect(nextHistoryStep(["undo"], { ...now, allowed: false })).toBeNull();
+  });
 });

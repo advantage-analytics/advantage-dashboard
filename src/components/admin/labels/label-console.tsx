@@ -294,6 +294,7 @@ import {
   LabelErrorPrompt,
   LabelErrorQuestion,
   LabelErrorsDone,
+  LabelReadyToPublish,
 } from "./label-error-marking";
 import {
   rememberSeen,
@@ -331,6 +332,7 @@ import {
 import {
   hitterFarAt,
   landingAcross,
+  turnedAfterPlacing,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-ends";
 import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/next-call";
 import { canSplitAtShot } from "@/lib/services/labels/point-split";
@@ -396,7 +398,11 @@ import type {
   LabelRedoResult,
   LabelUndoResult,
 } from "@/lib/services/labels/undo-session";
-import { applyUndoDiff } from "@/lib/services/labels/undo-diff";
+import { applyUndoDiff, undoLanding } from "@/lib/services/labels/undo-diff";
+import {
+  nextHistoryStep,
+  type HistoryStep,
+} from "@/lib/services/labels/undo-queue";
 import type {
   LabelAddMissingShotsResult,
   MissingShotAdd,
@@ -516,6 +522,32 @@ function useOncePerKey(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending, ready, key, name]);
   return pending;
+}
+
+/** Keys kept in this browser under `name`, and the way to add to them. */
+function useKeptKeys(
+  name: string,
+): [ReadonlySet<string>, (keys: readonly string[]) => void] {
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => {
+    try {
+      return new Set(readTriedKeys(window.localStorage, name));
+    } catch {
+      return new Set<string>();
+    }
+  });
+  return [
+    kept,
+    (keys) => {
+      setKept((current) => new Set([...current, ...keys]));
+      try {
+        for (const key of keys) {
+          keepAutoFixKey(window.localStorage, name, key, true);
+        }
+      } catch {
+        // No storage: kept for the visit only.
+      }
+    },
+  ];
 }
 
 /** The console that last wrote to each session, since the page was loaded. */
@@ -695,6 +727,8 @@ export function LabelConsole({
   onSaveShot?: (
     shotId: string,
     patch: LabelShotPatch,
+    /** The console's own fix: the session whose newest undo step it joins. */
+    joins?: string,
   ) => Promise<LabelShotEditResult>;
   /**
    * A click's linked writes, saved in order as one undo step. Absent: each goes
@@ -1297,6 +1331,7 @@ export function LabelConsole({
         ),
       );
 
+      noteEdit(pointId);
       dispatchSave({ type: "start" });
       await restoring.current.get(pointId);
       const result = await settle(onSavePoint(pointId, patch));
@@ -1438,6 +1473,7 @@ export function LabelConsole({
       setPoints((current) => follow.apply(change(current)));
       const turn = ownerRead && restoring.current.get(ownerRead.id);
 
+      noteEdit(pointOfShot(rows, shotId)?.id);
       dispatchSave({ type: "start" });
       // An added stroke is drawn and edited at once (`addShot`); its row is
       // written when its add lands, and this edit only after that.
@@ -1537,7 +1573,14 @@ export function LabelConsole({
     async (
       shotId: string,
       patch: LabelShotPatch,
-      options?: { landingOnly?: boolean },
+      options?: {
+        landingOnly?: boolean;
+        joins?: string;
+        /** The later shots of the game a hit placed across the net turns. */
+        turns?: (
+          rows: readonly LabelPoint[],
+        ) => { shotId: string; patch: LabelShotPatch }[];
+      },
     ) => {
       const before = findShot(points, shotId);
       const owner = pointOfShot(points, shotId);
@@ -1558,10 +1601,23 @@ export function LabelConsole({
               landingOnly: options?.landingOnly,
             })
           : [];
-      if (followers.length === 0 || !applied || !onSaveShot) {
-        return (await writeShot(points, shotId, patch)) !== null;
+      const written = new Set([shotId, ...followers.map((f) => f.shotId)]);
+      const turned =
+        applied && options?.turns
+          ? options
+              .turns(points.map((p) => (p.id === applied.id ? applied : p)))
+              .filter((turn) => !written.has(turn.shotId))
+          : [];
+      if (
+        (followers.length === 0 && turned.length === 0) ||
+        !applied ||
+        !onSaveShot
+      ) {
+        const { joins } = options ?? {};
+        const saving = joins ? onSaveShot?.(shotId, patch, joins) : undefined;
+        return (await writeShot(points, shotId, patch, saving)) !== null;
       }
-      const writes = [{ shotId, patch }, ...followers];
+      const writes = [{ shotId, patch }, ...followers, ...turned];
       const answers = Promise.all([
         restoring.current.get(applied.id),
         ...writes.map((write) => addsInFlight.current.get(write.shotId)),
@@ -1587,6 +1643,15 @@ export function LabelConsole({
             answers.then((all) => followerAnswer(all[0], all[i + 1])),
           ),
         ),
+        ...turned.map((turn, i) =>
+          writeShot(
+            points,
+            turn.shotId,
+            turn.patch,
+            // A batch refused whole answers once.
+            answers.then((all) => all[followers.length + 1 + i] ?? all[0]),
+          ),
+        ),
       ]);
       return own !== null;
     },
@@ -1610,6 +1675,7 @@ export function LabelConsole({
       const next = optimistic(rows);
       return follow ? follow.apply(next) : next;
     });
+    noteEdit(expanded?.id);
     dispatchSave({ type: "start" });
     const result = await settle(call());
     if ("error" in result) {
@@ -1637,42 +1703,96 @@ export function LabelConsole({
   // replace their rows, removed ones leave, and the rail's order is restored.
   // An undone split or combine moves strokes between two points; both come
   // back whole. Scores, marks and locks recompute from the merged rows as
-  // after any edit. Not while a write is in flight: its answer would land on
-  // rows that are gone. False once the server has said nothing is left, until
-  // the next write.
+  // after any edit. Pressed while a write is in flight, whose answer would
+  // land on rows that are gone, it waits for that write (`waitingSteps`).
+  // False once the server has said nothing is left, until the next write.
   const [undoing, setUndoing] = useState(false);
+  // How many of the console's own fixes (`runFix`) are saving.
+  const [fixesRunning, setFixesRunning] = useState(0);
   const [undoEmpty, setUndoEmpty] = useState(false);
   if (undoEmpty && saveStatus.pending > 0) setUndoEmpty(false);
-  const canUndo =
-    editable &&
-    Boolean(operations?.undo) &&
-    !undoing &&
-    !undoEmpty &&
-    !statusSaving &&
-    !confirm &&
-    saveStatus.pending === 0;
+  const [redoing, setRedoing] = useState(false);
+  const [waitingSteps, setWaitingSteps] = useState<HistoryStep[]>([]);
+  const historyOpen = editable && !statusSaving && !confirm;
+  const historyBusy =
+    undoing || redoing || fixesRunning > 0 || saveStatus.pending > 0;
+  const canUndo = historyOpen && Boolean(operations?.undo) && !undoEmpty;
   // One gesture the server journaled as several steps (a serve's hitter and
   // then its game's server): Undo takes back all of them, and Redo brings all
   // of them back, so a press never stops half-way through. Any other write to
   // the rows ends it, and its steps are undone one by one again.
   const [gestureSteps, setGestureSteps] = useState(1);
   const [redoSteps, setRedoSteps] = useState(1);
-  if (gestureSteps > 1 && saveStatus.pending > 0 && !undoing) {
+  // The console's own fixes are filed under the edit they follow from
+  // (joined-op.ts), so they add no step of their own; one with no edit to
+  // follow does, and `runFix` ends the gesture there.
+  if (
+    gestureSteps > 1 &&
+    saveStatus.pending > 0 &&
+    !undoing &&
+    fixesRunning === 0
+  ) {
     setGestureSteps(1);
   }
+  // The points edited in this visit, newest last, and those undone since: an
+  // Undo or a Redo goes back to the point it changes (`undoLanding`), which a
+  // check or an answer has usually moved on from.
+  const editTrail = useRef<string[]>([]);
+  const redoTrail = useRef<string[]>([]);
+  const fixing = useRef(0);
+  const landing = useRef<{ pointId: string; unmarked: boolean } | null>(null);
+  /** An edit of the labeller's begins; the console's own fixes are not one. */
+  function noteEdit(pointId: string | undefined) {
+    // A new change made by hand while an Undo waits: that Undo was for the
+    // one before, and would now take back this one. A gesture's own second
+    // write comes after its first is answered, outside any event.
+    // (React's own scheduling is a "message".)
+    const event = globalThis.event;
+    if (fixing.current === 0 && event && event.type !== "message") {
+      setWaitingSteps([]);
+    }
+    if (!pointId || fixing.current > 0) return;
+    editTrail.current = [...editTrail.current.slice(-199), pointId];
+    redoTrail.current = [];
+  }
+  /** Go to the point these answers changed, once its rows are drawn. */
+  function landOn(
+    from: React.RefObject<string[]>,
+    to: React.RefObject<string[]>,
+    changed: LabelPoint[],
+  ) {
+    const { pointId, trail } = undoLanding(
+      from.current,
+      points,
+      changed,
+      expanded?.id ?? null,
+    );
+    from.current = trail;
+    if (pointId === null) return;
+    to.current = [...to.current, pointId];
+    const was = points.find((point) => point.id === pointId);
+    const now = changed.findLast((point) => point.id === pointId);
+    landing.current = {
+      pointId,
+      unmarked: Boolean(was?.errorKind) && !now?.errorKind,
+    };
+  }
   async function undoLast() {
-    if (!canUndo || !operations?.undo) return;
+    if (!canUndo || historyBusy || !operations?.undo) return;
+    const touched: LabelPoint[] = [];
     setUndoing(true);
     dispatchSave({ type: "start" });
     let result = await settle(operations.undo(session.id));
     let taken = 0;
     while (!("error" in result)) {
       const { changed, removedPointIds } = result;
+      touched.push(...changed);
       setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
       taken += 1;
       if (taken >= gestureSteps || result.remaining === 0) break;
       result = await settle(operations.undo(session.id));
     }
+    landOn(editTrail, redoTrail, touched);
     setUndoing(false);
     // What is left of a gesture an undo stopped part-way is undone next.
     setGestureSteps(Math.max(1, "error" in result ? gestureSteps - taken : 1));
@@ -1696,7 +1816,6 @@ export function LabelConsole({
   // banner's writes go to `label_sessions`, which the journal never sees, so
   // they leave it alone (`fieldSaves`). A redo is a journaled action of its
   // own, so Undo is live again after one.
-  const [redoing, setRedoing] = useState(false);
   const [redoable, setRedoable] = useState(0);
   const [fieldSaves, setFieldSaves] = useState(0);
   if (redoable > 0 && saveStatus.pending > fieldSaves && !undoing && !redoing) {
@@ -1708,33 +1827,42 @@ export function LabelConsole({
   if (autoHeld && saveStatus.pending > fieldSaves && !undoing && !redoing) {
     setAutoHeld(false);
   }
+  // Whether the last thing the labeller did was a write to the rows, which a
+  // fix then belongs to. A score, an Undo or the page's opening is not on the
+  // journal, so a fix after one of those is a step of its own.
+  const [editIsLast, setEditIsLast] = useState(false);
+  const editNow =
+    fieldSaves > 0 || undoing || redoing
+      ? false
+      : saveStatus.pending > 0 && fixesRunning === 0
+        ? true
+        : editIsLast;
+  if (editNow !== editIsLast) setEditIsLast(editNow);
   // Whether the viewer has written to the rows in this visit: someone else's
   // session is theirs to work on from then, not one they are looking in on.
   const [worked, setWorked] = useState(false);
   if (!worked && saveStatus.pending > fieldSaves) setWorked(true);
   useReloadIfStale(session.id, worked);
   const canRedo =
-    editable &&
+    historyOpen &&
     Boolean(operations?.redo) &&
-    !undoing &&
-    !redoing &&
-    redoable > 0 &&
-    !statusSaving &&
-    !confirm &&
-    saveStatus.pending === 0;
+    (redoable > 0 || undoing || waitingSteps.includes("undo"));
   async function redoNext() {
-    if (!canRedo || !operations?.redo) return;
+    if (!canRedo || historyBusy || !operations?.redo) return;
+    const touched: LabelPoint[] = [];
     setRedoing(true);
     dispatchSave({ type: "start" });
     let result = await settle(operations.redo(session.id));
     let taken = 0;
     while (!("error" in result)) {
       const { changed, removedPointIds } = result;
+      touched.push(...changed);
       setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
       taken += 1;
       if (taken >= redoSteps || result.remaining === 0) break;
       result = await settle(operations.redo(session.id));
     }
+    landOn(redoTrail, editTrail, touched);
     setRedoing(false);
     setRedoSteps(Math.max(1, "error" in result ? redoSteps - taken : 1));
     setGestureSteps(Math.max(1, taken));
@@ -1749,6 +1877,39 @@ export function LabelConsole({
     if (result.redone !== null) setUndoEmpty(false);
     setAutoHeld(true);
   }
+
+  /**
+   * Undo or Redo, pressed: at once, or after what is saving. A held key only
+   * ever acts at once, so letting go of it leaves nothing still to undo.
+   */
+  function pressHistory(step: HistoryStep, held = false) {
+    if (!(step === "undo" ? canUndo : canRedo)) return;
+    if (historyBusy || waitingSteps.length > 0) {
+      if (!held) setWaitingSteps((steps) => [...steps, step]);
+      return;
+    }
+    void (step === "undo" ? undoLast() : redoNext());
+  }
+  // The steps that waited, one at a time as each save lands. A tick later, so
+  // a gesture's next write, sent as its last one is answered, goes first.
+  function runWaitingStep() {
+    const step = nextHistoryStep(waitingSteps, {
+      allowed: historyOpen,
+      failed: saveStatus.last?.kind === "error",
+      undoEmpty,
+      redoable,
+    });
+    setWaitingSteps((steps) => (step ? steps.slice(1) : []));
+    if (step) void (step === "undo" ? undoLast() : redoNext());
+  }
+  const runWaitingRef = useRef(runWaitingStep);
+  runWaitingRef.current = runWaitingStep;
+  const stepIsDue = waitingSteps.length > 0 && !historyBusy;
+  useEffect(() => {
+    if (!stepIsDue) return;
+    const timer = setTimeout(() => runWaitingRef.current(), 0);
+    return () => clearTimeout(timer);
+  }, [stepIsDue]);
 
   async function addAllMissingShots() {
     if (!operations?.addMissingShots || missingShotAdds.length === 0) return;
@@ -2088,7 +2249,7 @@ export function LabelConsole({
    * Move the rows left over past a game's end into the next game, and on down
    * the match (`game-shift.ts`).
    */
-  function shiftGameOverflow(fromPointId: string) {
+  function shiftGameOverflow(fromPointId: string, joins?: string) {
     if (!operations) return;
     const plan = planGameShift(
       points,
@@ -2099,7 +2260,7 @@ export function LabelConsole({
     );
     if ("error" in plan) return refuse(plan.error);
     return runGameShift(plan, () =>
-      operations.shiftGameOverflow(session.id, fromPointId),
+      operations.shiftGameOverflow(session.id, fromPointId, joins),
     );
   }
 
@@ -2143,30 +2304,21 @@ export function LabelConsole({
 
   // The games whose server the labeller picked in the band, by `gameKey`: kept
   // in the browser, so a reload does not overrule them either.
-  const pickedServersName = `label-picked-servers:${session.id}`;
-  const [pickedServers, setPickedServers] = useState<ReadonlySet<string>>(
-    () => {
-      try {
-        return new Set(readTriedKeys(window.localStorage, pickedServersName));
-      } catch {
-        return new Set<string>();
-      }
-    },
+  const [pickedServers, keepPicked] = useKeptKeys(
+    `label-picked-servers:${session.id}`,
   );
   function pickGameServer(
     game: LabelGame,
     server: LabelSide,
     rows?: readonly LabelPoint[],
   ) {
-    const key = gameKey(game);
-    setPickedServers((current) => new Set(current).add(key));
-    try {
-      keepAutoFixKey(window.localStorage, pickedServersName, key, true);
-    } catch {
-      // No storage: kept for the visit only.
-    }
+    keepPicked([gameKey(game)]);
     return setGameServer(game, server, rows);
   }
+  // And the points whose players they switched, so no fix switches them back.
+  const [switchedPoints, keepSwitched] = useKeptKeys(
+    `label-switched-points:${session.id}`,
+  );
 
   // The console's writes of its own, each on settled rows and each tried once
   // (`useOncePerKey`). Never on a practice copy, which is graded on what its
@@ -2186,7 +2338,23 @@ export function LabelConsole({
     !redoing &&
     !statusSaving &&
     !confirm &&
+    waitingSteps.length === 0 &&
     !autoHeld;
+  // The session whose newest undo step a fix joins: the labeller's edit it
+  // follows from, so one ⌘Z takes both back.
+  const joins = editIsLast ? session.id : undefined;
+  /** Run one of the fixes below, known as the console's own while it saves. */
+  async function runFix(run: () => Promise<boolean> | boolean) {
+    fixing.current += 1;
+    setFixesRunning((n) => n + 1);
+    if (!joins) setGestureSteps(1);
+    try {
+      return await run();
+    } finally {
+      fixing.current -= 1;
+      setFixesRunning((n) => n - 1);
+    }
+  }
 
   // A game whose checked points run past its end, or stop short of it
   // (game-auto-shift.ts): the rows move to the game the score says, with the
@@ -2210,14 +2378,15 @@ export function LabelConsole({
     gameFix ? autoGameFixKey(gameFix) : null,
     rowsSettled,
     // A plan refused here has nothing to send: settled, as far as a retry goes.
-    () => {
-      if (!gameFix) return true;
-      return (
-        (gameFix.kind === "shift"
-          ? shiftGameOverflow(gameFix.fromPointId)
-          : pullGamePoints(gameFix.gameKey)) ?? true
-      );
-    },
+    () =>
+      runFix(() => {
+        if (!gameFix) return true;
+        return (
+          (gameFix.kind === "shift"
+            ? shiftGameOverflow(gameFix.fromPointId, joins)
+            : pullGamePoints(gameFix.gameKey, joins)) ?? true
+        );
+      }),
   );
 
   // A set that reached its entered score with games still filed under it
@@ -2251,13 +2420,14 @@ export function LabelConsole({
     `${session.id}:set-cut`,
     setCutPlan ? setCutKey(setCutPlan.cut) : null,
     rowsSettled,
-    () => {
-      if (!setCutPlan || !cutSetAction) return true;
-      const { setNumber } = setCutPlan.cut;
-      return runGameShift(setCutPlan, () =>
-        cutSetAction(session.id, setNumber),
-      );
-    },
+    () =>
+      runFix(() => {
+        if (!setCutPlan || !cutSetAction) return true;
+        const { setNumber } = setCutPlan.cut;
+        return runGameShift(setCutPlan, () =>
+          cutSetAction(session.id, setNumber, joins),
+        );
+      }),
   );
 
   // Whole games left the wrong way round (game-end-fix.ts): given back their
@@ -2276,6 +2446,8 @@ export function LabelConsole({
       matchScore: session.matchScore,
       videoEndsEarly: sessionFields.videoEndsEarly,
       startScore,
+      picked: pickedServers,
+      switched: switchedPoints,
     });
     return fixes.length > 0 ? fixes : null;
   }, [
@@ -2289,12 +2461,17 @@ export function LabelConsole({
     sessionFields.videoEndsEarly,
     session.matchScore,
     startScore,
+    pickedServers,
+    switchedPoints,
   ]);
   const endFixPending = useOncePerKey(
     `${session.id}:end-fix`,
     endFixes ? gameEndFixKey(endFixes) : null,
     rowsSettled,
-    () => (endFixes ? (setGameServers(endFixes) ?? true) : true),
+    () =>
+      runFix(() =>
+        endFixes ? (setGameServers(endFixes, joins) ?? true) : true,
+      ),
   );
 
   // One player serves every point of an ordinary game (game-serve-fix.ts): a
@@ -2321,25 +2498,30 @@ export function LabelConsole({
     () => {
       if (!serveFix) return true;
       if (serveFix.kind === "server") {
-        return setGameServer(serveFix.game, serveFix.server) ?? true;
+        const { game, server } = serveFix;
+        return runFix(() => setGameServer(game, server, points, joins) ?? true);
       }
       if (serveFix.kind === "switch") {
         // Only where the rows as stored still contradict the server: a
         // second tab that already switched them is not switched back.
-        return (
-          switchPlayersByEnd(serveFix.pointIds, true)?.then(
-            (result) => result !== null,
-          ) ?? true
+        const { pointIds } = serveFix;
+        return runFix(
+          () =>
+            switchPlayersByEnd(pointIds, true, joins)?.then(
+              (result) => result !== null,
+            ) ?? true,
         );
       }
       const { shotIds, server } = serveFix;
-      return (async () => {
+      return runFix(async () => {
         // Every serve, or the fix is not done: one that failed is tried again.
         for (const shotId of shotIds) {
-          if (!(await patchShot(shotId, { hitter: server }))) return false;
+          if (!(await patchShot(shotId, { hitter: server }, { joins }))) {
+            return false;
+          }
         }
         return true;
-      })();
+      });
     },
   );
 
@@ -2383,7 +2565,10 @@ export function LabelConsole({
     `${session.id}:serve-order`,
     orderFix ? serveRepeatKey(orderFix, points) : null,
     rowsSettled,
-    () => (orderFix ? (answerServeRepeat(orderFix.run) ?? true) : true),
+    () =>
+      runFix(() =>
+        orderFix ? (answerServeRepeat(orderFix.run, joins) ?? true) : true,
+      ),
   );
 
   // The serve after a let is the let's own serve again, so a first one after a
@@ -2411,9 +2596,12 @@ export function LabelConsole({
     `${session.id}:let-replay`,
     letReplayFix,
     rowsSettled,
-    async () =>
-      letReplayFix === null ||
-      Boolean(await patchShot(letReplayFix, { stroke: "first_serve" })),
+    () =>
+      runFix(
+        async () =>
+          letReplayFix === null ||
+          (await patchShot(letReplayFix, { stroke: "first_serve" }, { joins })),
+      ),
   );
 
   // One of them is about to run: a question it answers would show for as long
@@ -2446,7 +2634,7 @@ export function LabelConsole({
    * the game is more likely missing a point writes nothing and says so
    * (`GAME_PULL_ADD_POINT`); the slot offers "Add point" for that.
    */
-  function pullGamePoints(gameKey: string) {
+  function pullGamePoints(gameKey: string, joins?: string) {
     if (!operations) return;
     const plan = planGamePull(
       points,
@@ -2458,7 +2646,7 @@ export function LabelConsole({
     if ("error" in plan) return refuse(plan.error);
     if ("kind" in plan) return refuse(GAME_PULL_ADD_POINT);
     return runGameShift(plan, () =>
-      operations.pullGamePoints(session.id, gameKey),
+      operations.pullGamePoints(session.id, gameKey, joins),
     );
   }
 
@@ -2567,6 +2755,7 @@ export function LabelConsole({
     if (pointId.startsWith(PENDING_POINT_PREFIX)) return;
     const plan = planPlayerSwitch(before);
     if ("error" in plan) return refuse(plan.error);
+    keepSwitched([pointId]);
     const shotsBefore = shotSwapsOf(before.shots);
     return runOperation(
       (rows) =>
@@ -2643,6 +2832,7 @@ export function LabelConsole({
   function switchPlayersByEnd(
     pointIds: readonly string[],
     onlyIfContradicts = false,
+    joins?: string,
   ) {
     const run = operations?.switchPlayersByEnd;
     if (!run) return;
@@ -2678,7 +2868,7 @@ export function LabelConsole({
           }),
           shots,
         ),
-      () => run([...plans.keys()], onlyIfContradicts),
+      () => run([...plans.keys()], onlyIfContradicts, joins),
       (rows, result) => {
         const saved = new Map(result.points.map((p) => [p.pointId, p]));
         const unsaved = [...plans.keys()].filter((id) => !saved.has(id));
@@ -2764,6 +2954,12 @@ export function LabelConsole({
     // 404 on a reload, so they go back to their matches.
     if (labeller && result.status === "complete") {
       window.location.replace("/label");
+      return;
+    }
+    // Published from the point list: the overview says it is done.
+    if (action === "publish" && fullScreen) {
+      switchLayout(homeMode);
+      leaveWholeScreen();
     }
   }
 
@@ -3247,6 +3443,7 @@ export function LabelConsole({
       pointMovePutBack(current, before);
     rows = lockApplied(rows);
     setPoints((current) => lockApplied(steps.reduce(moved, current)));
+    noteEdit(expanded?.id);
     dispatchSave({ type: "start" });
     if (operations.movePoints) {
       // One write for the whole run: it lands whole or not at all.
@@ -3353,17 +3550,18 @@ export function LabelConsole({
     game: LabelGame,
     server: LabelSide,
     rows: readonly LabelPoint[] = points,
+    joins?: string,
   ) {
     if (!operations) return;
     return runGameOperation(
       planGameServer(rows, game, server),
-      () => operations.setGameServer(session.id, game, server),
+      () => operations.setGameServer(session.id, game, server, joins),
       rows,
     );
   }
 
   /** Several games given their servers as one write, one ⌘Z (game-end-fix.ts). */
-  function setGameServers(fixes: GameEndFix[]) {
+  function setGameServers(fixes: GameEndFix[], joins?: string) {
     const run = operations?.setGameServers;
     if (!run) return;
     const writes: GamePointWrite[] = [];
@@ -3376,7 +3574,7 @@ export function LabelConsole({
     }
     let stopped: string | null = null;
     return runGameOperation({ ok: true, writes, shots }, async () => {
-      const result = await run(session.id, fixes);
+      const result = await run(session.id, fixes, joins);
       if (!("error" in result)) stopped = result.stopped;
       return result;
     })?.then((saved) => {
@@ -3388,10 +3586,10 @@ export function LabelConsole({
   }
 
   /** One answer to "Same server two games in a row", its whole run at once. */
-  function answerServeRepeat(run: GameEndFix[]) {
+  function answerServeRepeat(run: GameEndFix[], joins?: string) {
     if (run.length > 1 && operations?.setGameServers)
-      return setGameServers(run);
-    return setGameServer(run[0].game, run[0].server);
+      return setGameServers(run, joins);
+    return setGameServer(run[0].game, run[0].server, points, joins);
   }
 
   /**
@@ -3592,6 +3790,7 @@ export function LabelConsole({
     if (before.shots.some((shot) => shot.id === placement.shotId)) {
       setPlacement(NO_PLACEMENT);
     }
+    noteEdit(pointId);
     dispatchSave({ type: "start" });
     const result = await settle(operations.resetPoint(pointId, session.id));
     // Refused part-way, the server still answers the point as the writes
@@ -3662,7 +3861,7 @@ export function LabelConsole({
     onRestoreSiteRemoval: restoreSiteRemoval,
     onDismissSuggestion: dismissSuggestion,
     onInsertPoint: insertPoint,
-    onShiftGameOverflow: shiftGameOverflow,
+    onShiftGameOverflow: (pointId: string) => shiftGameOverflow(pointId),
     onStartGame: operations?.splitGame ? startGameAt : undefined,
     onFoldTiebreak: foldTiebreak,
     onSplitPoint: splitPoint,
@@ -3694,18 +3893,21 @@ export function LabelConsole({
     removeShotsAfter,
     restoreShots,
     setGameServer: pickGameServer,
-    answerServeRepeat,
+    answerServeRepeat: (run: GameEndFix[]) => answerServeRepeat(run),
     moveGameBoundary: requestMoveBoundary,
     fixTiebreakServe: async (game: LabelGame) =>
       setGestureSteps(Math.max(1, await fixTiebreakServe(game))),
-    switchPlayersByEnd,
+    switchPlayersByEnd: (pointIds: readonly string[]) => {
+      keepSwitched(pointIds);
+      return switchPlayersByEnd(pointIds);
+    },
     setGameType,
     goToFlag: (pointId: string, list: FlagList = "score") => {
       lastFlagPointId.current = pointId;
       flagWalk.current = list;
       findGap(pointId, { arm: true, list });
     },
-    pullGamePoints,
+    pullGamePoints: (key: string) => pullGamePoints(key),
     combineGames,
     addPointAfter: (pointId: string) => insertPoint(pointId, "after"),
     clearEnteredScore: () => void updateSessionFields({ final_score: null }),
@@ -3767,9 +3969,9 @@ export function LabelConsole({
   // Escape with no stroke selected: fold the open point's rows away.
   const foldOpenPoint = useRef<() => boolean>(() => false);
   // ⌘Z: the header's Undo.
-  const undoLastRef = useRef<() => void>(() => {});
+  const undoLastRef = useRef<(held: boolean) => void>(() => {});
   // ⌘⇧Z: the header's Redo.
-  const redoNextRef = useRef<() => void>(() => {});
+  const redoNextRef = useRef<(held: boolean) => void>(() => {});
   // Space and ← / →: the labeller driving the film lets a replay go.
   const cancelReplayRef = useRef<() => void>(() => {});
   const letGoOfShot = useRef<(shotId: string) => void>(() => {});
@@ -3943,6 +4145,7 @@ export function LabelConsole({
   const [errorsOpened, setErrorsOpened] = useState(false);
   const [errorPromptClosed, setErrorPromptClosed] = useState(false);
   const [errorsFinished, setErrorsFinished] = useState(false);
+  const [readyClosed, setReadyClosed] = useState(false);
   const [askedErrorPointId, setAskedErrorPointId] = useState<string | null>(
     null,
   );
@@ -4582,8 +4785,8 @@ export function LabelConsole({
       }
       return true;
     };
-    undoLastRef.current = () => void undoLast();
-    redoNextRef.current = () => void redoNext();
+    undoLastRef.current = (held) => pressHistory("undo", held);
+    redoNextRef.current = (held) => pressHistory("redo", held);
     cancelReplayRef.current = cancelReplay;
     // Esc on a selected stroke: the stroke goes, and the whole point plays
     // from its first stroke with the rail and the court following the film,
@@ -4706,8 +4909,8 @@ export function LabelConsole({
           return;
         }
         event.preventDefault();
-        if (event.shiftKey) redoNextRef.current();
-        else undoLastRef.current();
+        if (event.shiftKey) redoNextRef.current(event.repeat);
+        else undoLastRef.current(event.repeat);
         return;
       }
       // A stroke key reaches the selected stroke from a focused cell too (a
@@ -4970,6 +5173,12 @@ export function LabelConsole({
     setPlacedEnd({ shotId: shot.id, target: end });
     void patchShot(shot.id, patch, {
       landingOnly: landingOnly || across !== null,
+      // A practice copy is graded on what its labeller did.
+      turns:
+        end === "contact" && autoFixes
+          ? (rows) =>
+              turnedAfterPlacing(rows, shot.id, shot.contactY, startScore)
+          : undefined,
     });
   }
 
@@ -5128,6 +5337,32 @@ export function LabelConsole({
       force: true,
     };
   }
+  // Back on the point an Undo or a Redo changed, its row opened: in the flag
+  // walk on its question again, in the errors on the mark taken back. On that
+  // point already, the film stays where it is.
+  const landRef = useRef(landAfterUndo);
+  landRef.current = landAfterUndo;
+  useEffect(() => {
+    if (!undoing && !redoing) landRef.current();
+  }, [undoing, redoing, points]);
+  function landAfterUndo() {
+    const to = landing.current;
+    landing.current = null;
+    const point = points.find((p) => p.id === to?.pointId);
+    if (!to || !point || point.status === "deleted") return;
+    // The mark taken back is asked for again, whether or not it was the last
+    // one: by now the walk has ended, with its stroke let go (`undoLast`).
+    if (to.unmarked && errorsShown) {
+      goToError(point.id);
+      return;
+    }
+    if (!point.checkedAt) setFoldedPointId(null);
+    if (point.id === expanded?.id) return;
+    lastFlagPointId.current = point.id;
+    const list = reviewMode ? flagWalk.current : null;
+    findGap(point.id, list ? { arm: true, list } : {});
+  }
+
   // Auto-advance, in review mode: once a write made here has changed the
   // rows (the optimistic apply, in the same commit as the click), the open
   // point's step is read again. Another question still open on the point
@@ -5263,6 +5498,23 @@ export function LabelConsole({
             ),
           }
         : null;
+  // No flag left in either list, and the errors marked or put off: the point
+  // list offers Publish itself. Not while an error is being asked about, nor
+  // while a fix of the console's own may still raise one.
+  const readyToPublish =
+    fullScreen &&
+    operable &&
+    liveMarks !== null &&
+    Boolean(
+      labeller || practice
+        ? operations?.submitSession
+        : operations?.completeSession,
+    ) &&
+    flagStops.score.length === 0 &&
+    flagStops.data.length === 0 &&
+    askedErrorShotId === null &&
+    !fixComing &&
+    !readyClosed;
   const rail = (
     <LabelBlackRail
       tone={fullScreen ? "dark" : "light"}
@@ -5273,8 +5525,12 @@ export function LabelConsole({
       checked={checked}
       total={total}
       saveStatus={saveStatus}
-      onUndo={editable && operations?.undo ? () => void undoLast() : undefined}
-      onRedo={editable && operations?.redo ? () => void redoNext() : undefined}
+      onUndo={
+        editable && operations?.undo ? () => pressHistory("undo") : undefined
+      }
+      onRedo={
+        editable && operations?.redo ? () => pressHistory("redo") : undefined
+      }
       canRedo={canRedo}
       onShowShortcuts={fullScreen ? () => setShortcutsOpen(true) : undefined}
       onShowNews={fullScreen ? () => setFirstRunOpen("news") : undefined}
@@ -5375,6 +5631,17 @@ export function LabelConsole({
             count={errorsToMark.length}
             onStart={startMarkingErrors}
             onDismiss={() => setErrorPromptClosed(true)}
+          />
+        ) : readyToPublish ? (
+          <LabelReadyToPublish
+            unchecked={total - checked}
+            total={total}
+            unmarked={errorsToMark.length}
+            practice={practice}
+            pending={statusSaving === "publish"}
+            disabled={saveStatus.pending > 0}
+            onPublish={askComplete}
+            onDismiss={() => setReadyClosed(true)}
           />
         ) : errorsFinished && errorsToMark.length === 0 && errorTotal > 0 ? (
           <LabelErrorsDone
@@ -5494,7 +5761,7 @@ export function LabelConsole({
                 aria-label="Undo the last change"
                 aria-keyshortcuts="Meta+Z"
                 disabled={!canUndo}
-                onClick={() => void undoLast()}
+                onClick={() => pressHistory("undo")}
               >
                 Undo
               </button>
@@ -5507,7 +5774,7 @@ export function LabelConsole({
                 aria-label="Redo the last undone change"
                 aria-keyshortcuts="Meta+Shift+Z"
                 disabled={!canRedo}
-                onClick={() => void redoNext()}
+                onClick={() => pressHistory("redo")}
               >
                 Redo
               </button>
@@ -5714,6 +5981,10 @@ export function useLatestHandlers<
   return stable;
 }
 
+/**
+ * `joins`, where taken: the write is a fix of the console's own, filed under
+ * the newest undo step of that session (joined-op.ts).
+ */
 export interface LabelConsoleOperations {
   deleteShot: (
     shotId: string,
@@ -5770,6 +6041,7 @@ export interface LabelConsoleOperations {
     sessionId: string,
     game: LabelGame,
     server: LabelSide,
+    joins?: string,
   ) => Promise<LabelGameWriteResult>;
   /**
    * `setGameServer` on several games as one Undo step (game-end-fix.ts).
@@ -5778,6 +6050,7 @@ export interface LabelConsoleOperations {
   setGameServers?: (
     sessionId: string,
     games: GameEndFix[],
+    joins?: string,
   ) => Promise<LabelGameServersResult>;
   /** Game, tiebreak or match tiebreak, for a whole game. */
   setGameType: (
@@ -5804,11 +6077,13 @@ export interface LabelConsoleOperations {
   shiftGameOverflow: (
     sessionId: string,
     fromPointId: string,
+    joins?: string,
   ) => Promise<LabelGameShiftResult>;
   /** Pulls the next game's first rows into an unfinished game. Same answer. */
   pullGamePoints: (
     sessionId: string,
     gameKey: string,
+    joins?: string,
   ) => Promise<LabelGameShiftResult>;
   /** Combines a game with the one above or below it. Same answer. */
   combineGames?: (
@@ -5830,6 +6105,7 @@ export interface LabelConsoleOperations {
   cutSet?: (
     sessionId: string,
     setNumber: number,
+    joins?: string,
   ) => Promise<LabelGameShiftResult>;
   /** Splits `pointId` at `shotId`. Returns the new row and the anchor. */
   splitPoint: (
@@ -5864,6 +6140,7 @@ export interface LabelConsoleOperations {
     pointIds: string[],
     /** The console's own fix: leave a point that no longer contradicts. */
     onlyIfContradicts?: boolean,
+    joins?: string,
   ) => Promise<LabelPlayersSwitchResult>;
   /** Writes `final_score` and `video_ends_early` on `label_sessions` only. */
   updateSessionFields: (

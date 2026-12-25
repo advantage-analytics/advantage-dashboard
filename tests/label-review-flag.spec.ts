@@ -22,6 +22,7 @@ import {
 } from "@/lib/services/labels/review-step";
 import {
   acceptAsIs,
+  markSummary,
   REVIEW_ITEMS,
   reviewChip,
   reviewFlag,
@@ -451,7 +452,7 @@ test.describe("the item table", () => {
         "tiebreak_score_off_six_all",
         "segment_proposal_differs",
       ],
-      ["placement_missing"],
+      ["placement_missing", "return_in_landing_out"],
       ["groundstroke_at_net"],
     ]);
   });
@@ -591,12 +592,23 @@ test.describe("one question about the end of a point (2026-12-24)", () => {
     expect(ids(reviewFlag(p, marks, [p], "score"))).toEqual([2, 4]);
   });
 
-  test("a guessed winner alone is off the row and the lists, and still on the point", () => {
+  test("a guessed winner alone is a grey flag: Publish lists it, so the lists do too", () => {
     const flag = flagOf([sample("winner_guessed")])!;
-    expect(flag.demoted).toBe(true);
+    expect(flag.demoted).toBe(false);
+    expect(flag.tone).toBe("data");
     expect(ids(flag)).toEqual([5]);
-    expect(reviewChip(flag)).toBeNull();
-    expect(flagOf([sample("winner_guessed"), winner])!.demoted).toBe(false);
+    expect(reviewChip(flag)).not.toBeNull();
+  });
+
+  test("every counted mark Publish lists is in a flag list first", () => {
+    for (const code of Object.keys(LABEL_MARK_META) as LabelMarkCode[]) {
+      if (LABEL_MARK_META[code].tier !== "count") continue;
+      const p = point();
+      const marks = marksOf({ [POINT]: [sample(code)] });
+      expect(openFlags([p], marks).length > 0, code).toBe(
+        markSummary([p], marks).open > 0,
+      );
+    }
   });
 });
 

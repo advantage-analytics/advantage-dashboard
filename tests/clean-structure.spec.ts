@@ -31,6 +31,7 @@ import {
   placeShotRows,
   restoreShotRows,
   settleGameRows,
+  carryServerRows,
   settleServeOrderRows,
   settleServerRows,
   settleSetRows,
@@ -2016,5 +2017,62 @@ test.describe("a set that is over hands its extra games to the next one", () => 
     expect(settleSetRows(rows, true, tiebreak)).toBe(rows);
     // Without the count it is a set of games, and the join runs.
     expect(settleSetRows(rows, true, sets({}))).not.toBe(rows);
+  });
+});
+
+test.describe("Check match: the server carried on from a checked game", () => {
+  /** Games filed under `servers`, two points each, every serve theirs. */
+  const games = (...servers: ("p1" | "p2")[]) =>
+    toLabelPoints(
+      servers.flatMap((server, g) =>
+        [1, 2].map((n) => ({
+          ...ace(`g${g + 1}${n}`, g + 1, g * 2 + n, server === "p1"),
+          serverIsPlayer1: server === "p1",
+        })),
+      ),
+    );
+  const check = (rows: LabelPoint[], ...ids: string[]) =>
+    rows.map((p) =>
+      ids.includes(p.id) ? { ...p, checkedAt: "2026-12-24T00:00:00Z" } : p,
+    );
+  const servers = (rows: LabelPoint[]) =>
+    rows.filter((_, i) => i % 2 === 0).map((p) => p.server);
+  const carry = (before: LabelPoint[], after: LabelPoint[]) =>
+    carryServerRows(before, after, true);
+
+  test("the next game goes to the other player, and those after it follow", () => {
+    const before = check(games("p1", "p1", "p2", "p1"), "g11");
+    const after = carry(before, check(before, "g12"));
+    expect(servers(after)).toEqual(["p1", "p2", "p1", "p2"]);
+    // Whoever served it hit the serve, too.
+    expect(after.find((p) => p.id === "g21")?.shots[0].hitter).toBe("p2");
+  });
+
+  test("not before every point of the game is checked", () => {
+    const before = games("p1", "p1");
+    const after = check(before, "g11");
+    expect(carry(before, after)).toBe(after);
+  });
+
+  test("once: a server given back after stays, and so does a checked point's", () => {
+    const done = check(games("p1", "p1"), "g11", "g12");
+    expect(carry(done, done)).toBe(done);
+    const before = check(games("p1", "p1"), "g21");
+    const after = check(before, "g11", "g12");
+    expect(carry(before, after)).toBe(after);
+  });
+
+  test("a server the cleaner picked stands, and the games after it", () => {
+    const picked = switchGameServerRows(games("p1", "p2", "p1"), "g21");
+    if ("error" in picked) throw new Error(picked.error);
+    const after = check(picked, "g11", "g12");
+    expect(servers(carry(picked, after))).toEqual(["p1", "p1", "p1"]);
+  });
+
+  test("a checked game given its other server carries that on", () => {
+    const before = check(games("p1", "p2", "p1"), "g11", "g12");
+    const after = switchGameServerRows(before, "g11");
+    if ("error" in after) throw new Error(after.error);
+    expect(servers(carry(before, after))).toEqual(["p2", "p1", "p2"]);
   });
 });
