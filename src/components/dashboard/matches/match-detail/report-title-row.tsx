@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Flag, MessageSquare } from "lucide-react";
 import { gamesNeedingLook } from "@/lib/data/games-needing-look";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { ScoutingBadge } from "@/components/ui/scouting-badge";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { REPORT_VIEWS } from "@/components/dashboard/matches/match-detail/report-view";
@@ -42,32 +41,22 @@ export function MatchReportTitleRow({ children }: { children: ReactNode }) {
  * tracking to −0.3px inline (the class is unlayered, so a utility would lose),
  * and this does the same.
  *
- * A scouting match (`match.isScouting`) carries `ScoutingBadge` beside the
- * heading and outside it (design frame 3a), laid out as the scouting
- * profile's `ProfileTitle` lays out its own. Every other match gets the bare
- * `<h1>` it always had.
+ * The heading stands alone: "Scouting" is a fact of the line under it
+ * (`MatchReportFacts`), with the match's other words.
  */
 export function MatchReportTitle() {
   const { state } = useMatchReport();
-  const { match } = useMatchData();
   const label =
     REPORT_VIEWS.find((view) => view.value === state.view)?.label ??
     REPORT_VIEWS[0].label;
 
-  const heading = (
+  return (
     <h1
       className="text-title-lg whitespace-nowrap"
       style={{ letterSpacing: "-0.3px" }}
     >
       {label}
     </h1>
-  );
-  if (!match.isScouting) return heading;
-  return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      {heading}
-      <ScoutingBadge />
-    </div>
   );
 }
 

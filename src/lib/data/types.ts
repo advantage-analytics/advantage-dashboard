@@ -121,7 +121,7 @@ export interface Match {
    * Scouting film: two players who are both somebody else's
    * (`isScoutingMatch` over `matches.scouting`). Set by
    * `transformDbMatchToMatch`; absent reads as not scouting. The report reads
-   * it to draw `ScoutingBadge` beside its title.
+   * it to say Scouting in its facts line.
    */
   isScouting?: boolean;
   /**

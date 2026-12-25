@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import Image from "next/image";
-import { Calendar, Swords } from "lucide-react";
+import { Binoculars, Calendar, Import, Swords } from "lucide-react";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { shortMonthDate } from "@/components/dashboard/matches/match-detail/format-clock";
 import { totalGames } from "@/components/dashboard/matches/match-detail/set-scope";
@@ -23,6 +23,12 @@ const FACT_ICON = "size-[13px] shrink-0 text-[var(--ink-700)]";
  * ⋯ at 1024), a fact wraps whole to a second line rather than the venue
  * truncating to "Universit…". Only a tournament name longer than the whole
  * line still ends in an ellipsis.
+ *
+ * What the match is comes last, in the same type (Cj 2026-12-25): "Scouting",
+ * then at most one word for where its numbers stand: verified, pending,
+ * checked, or "Imported" for a file's. "Analyzed" is left to the lists, since
+ * the report being open already says it, and what is left to check to the
+ * flag beside Ask.
  *
  * Each fact draws only when the match carries it, so a sparse match gets a
  * shorter line rather than an icon beside nothing. Two of the frame's facts
@@ -119,6 +125,21 @@ export function MatchReportFacts() {
         </Fact>
       ) : null}
 
+      {/* The film is of two players who are both somebody else's. */}
+      {match.isScouting ? (
+        <Fact
+          icon={
+            <Binoculars
+              className={FACT_ICON}
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          }
+        >
+          Scouting
+        </Fact>
+      ) : null}
+
       {/* Verified by Advantage: the line's last fact, and the one place the
           report states it. */}
       {match.verification ? (
@@ -134,6 +155,19 @@ export function MatchReportFacts() {
         /* Cleaned by its own people, with nothing left to check, and not
            verified: said as that. A cleaning part-way says nothing. */
         <CleanedFact by={match.cleanedBy} />
+      ) : match.sourceProvider && match.sourceProvider !== "splitstep" ? (
+        /* The figures came in a file, not from our analysis of the video. */
+        <Fact
+          icon={
+            <Import
+              className={FACT_ICON}
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          }
+        >
+          Imported
+        </Fact>
       ) : null}
     </div>
   );
