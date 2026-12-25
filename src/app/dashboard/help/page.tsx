@@ -37,6 +37,7 @@ import {
   personalPlan,
   plansBeginMonth,
   plansHaveBegun,
+  plansOnSale,
   usd,
 } from "@/lib/billing/plans";
 import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
@@ -809,7 +810,7 @@ export default function HelpCenterPage() {
                 <p className={proseClass}>
                   A person at Advantage watches the video and checks every
                   point.{" "}
-                  {plansHaveBegun() ? (
+                  {plansOnSale() ? (
                     <>
                       Turn on Verify when you upload, or choose Get this match
                       verified from its ⋯ menu later. It costs{" "}
@@ -1026,7 +1027,8 @@ export default function HelpCenterPage() {
                   A code from a coach, a creator or a friend takes{" "}
                   {CODE_DISCOUNT_PERCENT}% off your first plan for{" "}
                   {CODE_DISCOUNT_MONTHS} months, and off your first verified
-                  match if the code is already on your account. An invite link
+                  match if the code is already on your account. It only works if
+                  you haven&apos;t bought a plan or hours before. An invite link
                   adds it when you sign up; otherwise press Have a code? when
                   you choose a plan. Your own invite link is on Settings › Plan:
                   you get {INVITE_REWARD_HOURS} verified hours when a
