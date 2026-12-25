@@ -190,6 +190,7 @@ export function useWizardGates(
     identityNoticeVisible,
     eligibilityNoticeVisible,
     continueDisabled,
+    rosterLoading,
     blockedReason,
   };
 }

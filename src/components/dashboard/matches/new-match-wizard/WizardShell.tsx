@@ -144,7 +144,10 @@ export function WizardShell({
           </span>
           <h1
             {...replayUnmask()}
-            className="max-w-[560px] text-[30px] leading-[1.15] font-light tracking-[-0.3px] text-[var(--ink-900)]"
+            // Focused by `useAutoAdvance`, never by Tab.
+            tabIndex={-1}
+            data-wizard-title=""
+            className="max-w-[560px] text-[30px] leading-[1.15] font-light tracking-[-0.3px] text-[var(--ink-900)] outline-none"
             style={{ textWrap: "pretty" }}
           >
             {title}

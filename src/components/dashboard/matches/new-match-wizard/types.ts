@@ -490,7 +490,7 @@ export const STEP_CONFIG: Record<Step, { title: string; description: string }> =
     trim: {
       title: "Keep every point.",
       description:
-        "Cut the warm-up and the handshake, nothing in between. The window has to match the score you enter next.",
+        "Cut the warm-up and the handshake, nothing in between. The window has to match the score you enter next. Nothing uploads until you save the match.",
     },
     // The import copy; the video copy is the processing override below.
     match: {

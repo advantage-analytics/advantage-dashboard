@@ -28,6 +28,7 @@ import {
   type DuplicateMatchCheck,
 } from "./useDuplicateMatch";
 import { useScoreCheck } from "./useScoreCheck";
+import { useAutoAdvance } from "./useAutoAdvance";
 import { useWizardGates, type WizardGates } from "./useWizardGates";
 import { useWizardKeys } from "./useWizardKeys";
 import { jumpToMissingField } from "./MissingFieldsPill";
@@ -228,6 +229,7 @@ export function UploadWizardProvider({
     scoreCheck.unanswered,
     duplicate.unanswered,
   );
+  useAutoAdvance(wizard, gates);
 
   const saveHandler =
     step === "provider"

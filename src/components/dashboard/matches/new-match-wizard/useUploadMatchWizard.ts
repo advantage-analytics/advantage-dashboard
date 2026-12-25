@@ -680,6 +680,11 @@ export interface UseUploadMatchWizardReturn {
   videoNotes: string[];
   /** What this tab will do to the video before it uploads — drawn grey. */
   videoNotices: string[];
+  /**
+   * Which pick the checked video came from, 0 before the first. A new number
+   * is a new pick; a resumed draft has none.
+   */
+  videoPick: number;
   isProbing: boolean;
   /** Provider-owned media rules, so the wizard never names a vendor. */
   minTrimSeconds: number;
@@ -1226,6 +1231,7 @@ export function useUploadMatchWizard({
   const [videoWarnings, setVideoWarnings] = useState<string[]>([]);
   const [videoNotes, setVideoNotes] = useState<string[]>([]);
   const [videoNotices, setVideoNotices] = useState<string[]>([]);
+  const [videoPick, setVideoPick] = useState(0);
   const [isProbing, setIsProbing] = useState(false);
   /**
    * True from the moment a window start moved far enough to drop the
@@ -3563,6 +3569,7 @@ export function useUploadMatchWizard({
         setVideoWarnings(result.warnings ?? []);
         setVideoNotes(result.notes ?? []);
         setVideoNotices(result.notices ?? []);
+        setVideoPick(generation);
         setUploadedFile({
           name: file.name,
           size: formatFileSize(file.size),
@@ -5406,6 +5413,7 @@ export function useUploadMatchWizard({
     videoWarnings,
     videoNotes,
     videoNotices,
+    videoPick,
     isProbing,
     minTrimSeconds: processingStrategy?.minTrimSeconds ?? 0,
     remainingQuotaSeconds,

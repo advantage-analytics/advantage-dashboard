@@ -21,11 +21,9 @@ import { TrimStepContent } from "./TrimStepContent";
 import { useAddSelfOffer } from "./useAddSelfOffer";
 import { useUploadWizard } from "./UploadWizardProvider";
 import { WizardNotice } from "./WizardNotice";
+import { wizardHoursNote } from "./wizard-view";
 import { ArrowRight, Info, XCircle } from "lucide-react";
-import {
-  fileStepHoursNote,
-  type FileStepHoursNote,
-} from "@/lib/billing/checkout-view";
+import type { FileStepHoursNote } from "@/lib/billing/checkout-view";
 import { formatHoursLong } from "@/lib/data/usage-format";
 import { uploadedAgo } from "@/lib/matches/duplicate-match";
 import { advButton } from "@/lib/ui/adv-button";
@@ -194,24 +192,10 @@ export function FileStep() {
     handleFileChange,
     handleRemoveFile,
     handleRemoveVideo,
-    plansActive,
-    quotaPlanId,
-    quotaPastDue,
-    remainingQuotaSeconds,
-    quotaFreeMatchSeconds,
     openAddHours,
   } = wizard;
 
-  // Hours are the news on this step in two cases only — see
-  // `fileStepHoursNote()`. Never on the import path: an export is free.
-  const hoursNote = fileStepHoursNote({
-    enabled: plansActive && isProcessingProvider,
-    plan: quotaPlanId,
-    remainingSeconds: remainingQuotaSeconds,
-    videoSeconds: uploadedFile ? videoProbe?.durationSeconds : null,
-    pastDue: quotaPastDue,
-    freeMatchSeconds: quotaFreeMatchSeconds,
-  });
+  const hoursNote = wizardHoursNote(wizard);
 
   const onDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {

@@ -1134,6 +1134,7 @@ function DetailsStepContentImpl({
     : { player: subject.name, opponent: formData.opponentName };
   // Each score row's school, for the crest beside its name. Read by row and
   // never used to order them: seat one stays the player row.
+  const isTeammate = opponentIsTeammate(formData);
   const scoreCrests = useMemo(() => {
     const seats = wizardSeatSchools({
       scouting: isScouting,
@@ -1142,6 +1143,7 @@ function DetailsStepContentImpl({
       playerTeamSchool: formData.playerTeamSchool,
       opponentTeamProgram: formData.opponentTeamProgram,
       opponentTeamSchool: formData.opponentTeamSchool,
+      opponentIsTeammate: isTeammate,
     });
     return { player: seats.player1, opponent: seats.player2 };
   }, [
@@ -1151,6 +1153,7 @@ function DetailsStepContentImpl({
     formData.playerTeamSchool,
     formData.opponentTeamProgram,
     formData.opponentTeamSchool,
+    isTeammate,
   ]);
   const lookupScope = useMemo(
     () =>
@@ -1664,7 +1667,6 @@ function DetailsStepContentImpl({
     known.scouted.some((p) => normalizedPersonName(p.name) === needle) ||
     rosterShown.some((p) => normalizedPersonName(p.name) === needle) ||
     teammatesShown.some((p) => normalizedPersonName(p.name) === needle);
-  const isTeammate = opponentIsTeammate(formData);
 
   /**
    * Settles whatever is typed in the opponent field, the same way Enter
