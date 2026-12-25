@@ -60,25 +60,25 @@ test.describe("rules", () => {
 
 test.describe("the opening when the room opens (roomPointStarted)", () => {
   const listedIds = ["p1", "p2", "p3"];
-  test("from the cover, parked on the first point: not started, so the opening shows", () => {
+  test("from the cover, parked on its point: not started, so the opening shows", () => {
     expect(
       roomPointStarted({
         playing: false,
         activePointId: "p1",
         listedIds,
-        coverUp: true,
+        coverPointId: "p1",
       }),
     ).toBe(false);
   });
-  test("playing, a later point, or no cover: started, straight to the film", () => {
-    const base = { activePointId: "p1", listedIds, coverUp: true };
+  test("playing, another point, or no cover: started, straight to the film", () => {
+    const base = { activePointId: "p1", listedIds, coverPointId: "p1" };
     expect(roomPointStarted({ ...base, playing: true })).toBe(true);
     expect(
       roomPointStarted({ ...base, playing: false, activePointId: "p2" }),
     ).toBe(true);
-    expect(roomPointStarted({ ...base, playing: false, coverUp: false })).toBe(
-      true,
-    );
+    expect(
+      roomPointStarted({ ...base, playing: false, coverPointId: null }),
+    ).toBe(true);
   });
   test("before any listed point: not started", () => {
     expect(
@@ -86,7 +86,7 @@ test.describe("the opening when the room opens (roomPointStarted)", () => {
         playing: false,
         activePointId: null,
         listedIds,
-        coverUp: false,
+        coverPointId: null,
       }),
     ).toBe(false);
   });

@@ -831,6 +831,16 @@ test.describe("Check match: a point's length follows its shots", () => {
     expect(label(back)).toBe("Ace");
   });
 
+  test("called not a point, it says so and not ace", () => {
+    const seeded = toLabelPoints([lone]);
+    const [back] = toMatchPoints(
+      seeded.map((r) => ({ ...r, ending: "not_a_point" as const })),
+      seeded,
+      [lone],
+    );
+    expect(label(back)).toBe("Not a point");
+  });
+
   test("a missed return added after the serve: two shots, a service winner", () => {
     const seeded = toLabelPoints([lone]);
     const added = addShotRows(seeded, "l", "l2", "new");

@@ -931,60 +931,6 @@ export function FilmRoom({
     landOnStop,
   ]);
 
-  /*
-   * Opening a playlist shows its cover and waits on its first point (Cj,
-   * 2026-12-16), so the card never sits on a point the playlist does not
-   * hold. The rail's All points row does the same for the whole match. In two steps like the landing above: the open sets `cueFor`, and
-   * once the list is the playlist's alone (every layer the open cleared is
-   * clear, so `walkStops[0]` is its first point) and the film can seek, the
-   * film pauses on that point and the card is asked for the cover over it.
-   * The cover then gives way when another point plays or the viewer steps.
-   * A playlist with no points just shows its cover.
-   */
-  const playlistPointIds = playlist?.pointIds;
-  useEffect(() => {
-    if (cueFor === null) return;
-    if (cueFor.playlistId !== playlistId) {
-      // All points was pressed and the URL still names the playlist it leaves.
-      if (cueFor.playlistId === null) return;
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCueFor(null);
-      return;
-    }
-    // All points keeps the filters a playlist had set aside.
-    const clean =
-      playlistId === null ||
-      (!hasActiveMatchFilters(shared) &&
-        remainder === null &&
-        !savedOnly &&
-        pointSet === null);
-    if (!clean) return;
-    const first = walkStops[0] ?? null;
-    if (first && playlistPointIds && !playlistPointIds.includes(first.point.id))
-      return;
-    if (first) {
-      if (!playback.url) return;
-      followPlayback();
-      playerRef.current?.pause();
-      playerRef.current?.seekTo(first.start);
-    }
-    showCover(playlistId, first?.point.id ?? null);
-    setHeadedForPoint(false);
-    setCueFor(null);
-  }, [
-    cueFor,
-    playlistId,
-    shared,
-    remainder,
-    savedOnly,
-    pointSet,
-    walkStops,
-    playlistPointIds,
-    playback.url,
-    followPlayback,
-    showCover,
-  ]);
-
   const columns = useMemo(() => scoreColumns(filmPoints), [filmPoints]);
 
   const active = useMemo(
@@ -1017,6 +963,72 @@ export function FilmRoom({
     pointFocus,
     activePoint?.id ?? null,
   );
+
+  /*
+   * Opening a playlist shows its cover and pauses the film (Cj, 2026-12-16).
+   * The rail's All points row does the same for the whole match. The selected
+   * point stays selected, its row open, when the new list holds it; otherwise
+   * the film waits on the list's first point, so the card never sits on a
+   * point the list does not hold. In two steps like the landing above: the
+   * open sets `cueFor`, and once the list is the playlist's alone (every layer the open cleared is
+   * clear, so `walkStops[0]` is its first point) and the film can seek, the
+   * card is asked for the cover over that point.
+   * The cover then gives way when another point plays or the viewer steps.
+   * A playlist with no points just shows its cover.
+   */
+  const playlistPointIds = playlist?.pointIds;
+  useEffect(() => {
+    if (cueFor === null) return;
+    if (cueFor.playlistId !== playlistId) {
+      // All points was pressed and the URL still names the playlist it leaves.
+      if (cueFor.playlistId === null) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCueFor(null);
+      return;
+    }
+    // All points keeps the filters a playlist had set aside.
+    const clean =
+      playlistId === null ||
+      (!hasActiveMatchFilters(shared) &&
+        remainder === null &&
+        !savedOnly &&
+        pointSet === null);
+    if (!clean) return;
+    const first = walkStops[0] ?? null;
+    if (first && playlistPointIds && !playlistPointIds.includes(first.point.id))
+      return;
+    // From the player itself: the state's clock can be a tick behind it.
+    const time = playerRef.current?.snapshot().time ?? currentTime;
+    const playingId = activeStopAt(stops, time)?.stop.point.id ?? null;
+    const selectedId = displayedPointOf(pointFocus, playingId);
+    const kept = walkStops.find((s) => s.point.id === selectedId);
+    const cued = kept ?? first;
+    if (first) {
+      if (!playback.url) return;
+      playerRef.current?.pause();
+      if (!kept) followPlayback();
+      if (cued !== null && cued.point.id !== playingId)
+        playerRef.current?.seekTo(cued.start);
+    }
+    showCover(playlistId, cued?.point.id ?? null);
+    setHeadedForPoint(false);
+    setCueFor(null);
+  }, [
+    cueFor,
+    playlistId,
+    shared,
+    remainder,
+    savedOnly,
+    pointSet,
+    walkStops,
+    playlistPointIds,
+    playback.url,
+    followPlayback,
+    showCover,
+    stops,
+    pointFocus,
+    currentTime,
+  ]);
 
   // The rail scoreboard's live state reads the point under the head from here
   // — the same `activeStopAt` the list and This point read — so scrubbing
@@ -2052,7 +2064,9 @@ export function FilmRoom({
                 ? playlistOpening
                 : null
             }
-            coverUp={coverUp}
+            coverPointId={
+              coverUp ? (activePointId ?? walkStops[0]?.point.id ?? null) : null
+            }
             roomNotes={roomNotes}
           />
         )}

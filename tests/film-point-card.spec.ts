@@ -412,6 +412,23 @@ test.describe("a playlist's cover", () => {
     });
   });
 
+  test("the empty field is one line that grows, and scrolls inside the card", async ({
+    page,
+  }) => {
+    await open(page, "?pl=pl-blank&opened=1");
+    const height = async () => (await ideaField(page).boundingBox())!.height;
+    const one = await height();
+    const card = (await cover(page).boundingBox())!.height;
+    expect(one).toBeLessThan(42);
+    await ideaField(page).fill("One\nTwo\nThree");
+    expect(await height()).toBeGreaterThan(one * 1.8);
+    await ideaField(page).fill("A line of it.\n".repeat(30));
+    expect((await cover(page).boundingBox())!.height).toBeCloseTo(card, 1);
+    const box = (await idea(page).boundingBox())!;
+    const save = (await action(page, "Save").boundingBox())!;
+    expect(save.y + save.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
+  });
+
   test("leaving the empty field leaves the question; words stay", async ({
     page,
   }) => {
@@ -442,7 +459,7 @@ test.describe("a playlist's cover", () => {
     await expect(ideaField(page)).toHaveValue("");
   });
 
-  test("a long one scrolls between the name and Edit, and its last line clears the fade", async ({
+  test("a long one scrolls under the name and Edit, and its last line clears the fade", async ({
     page,
   }) => {
     await open(page, "?pl=pl-long&opened=1");
@@ -459,7 +476,7 @@ test.describe("a playlist's cover", () => {
       const words = el.querySelector("p")!.getBoundingClientRect();
       return el.getBoundingClientRect().bottom - words.bottom;
     });
-    expect(clear).toBeGreaterThanOrEqual(23.5);
+    expect(clear).toBeGreaterThanOrEqual(19.5);
   });
 
   test("a player reads it, or that it is not there yet, and writes nothing", async ({

@@ -981,7 +981,7 @@ test.describe("All points' cover", () => {
     ).toBeVisible();
   });
 
-  test("a click on the rail's row brings it back, paused on the first point", async ({
+  test("a click on the rail's row brings it back, paused on the point it was on", async ({
     page,
   }) => {
     await open(page, "ok-idea-again", IDEA);
@@ -991,17 +991,52 @@ test.describe("All points' cover", () => {
     await expect(coverOf(page)).toBeVisible();
     await expect
       .poll(async () => (await state(page, REPORT))?.time)
-      .toBeCloseTo(0.2);
+      .toBeCloseTo(0.47);
     expect((await state(page, REPORT))?.paused).toBe(true);
     // Another point takes the card back.
-    await seekTo(page, REPORT, 0.37);
+    await seekTo(page, REPORT, 0.25);
     await expect(coverOf(page)).toHaveCount(0);
 
-    // So does the first point's own row, though the film is already there.
+    // So does the point's own row, though the film is already there.
     await rail(page, "chooseAllPoints");
     await expect(coverOf(page)).toBeVisible();
-    await page.locator('[data-point-id="a"][role="button"]').first().click();
+    await page.locator('[data-point-id="b"][role="button"]').first().click();
     await expect(coverOf(page)).toHaveCount(0);
+  });
+
+  test("the selected point stays selected in a list that holds it", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-keep", IDEA);
+    await seekTo(page, REPORT, 0.47);
+    const at = async () => (await state(page, REPORT))?.time;
+    await rail(page, "choosePlaylist");
+    await expect(page.locator('[data-cover="playlist"]')).toBeVisible();
+    expect(await at()).toBeCloseTo(0.47);
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    expect(await at()).toBeCloseTo(0.47);
+
+    // The playlist does not hold the first point: it waits on its own first.
+    // Only the time is read: b starts within c's reached tolerance here.
+    await seekTo(page, REPORT, 0.2);
+    await rail(page, "choosePlaylist");
+    await expect.poll(at).toBeCloseTo(0.35);
+  });
+
+  test("full screen from a later point's cover still opens on it", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-keep-room", IDEA);
+    await seekTo(page, REPORT, 0.47);
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    await page.keyboard.press("f");
+    await expect(
+      page
+        .getByRole("dialog", { name: "Film room" })
+        .getByRole("region", { name: "All points" }),
+    ).toContainText("Return crosscourt.");
   });
 
   test("a playlist has its own, and All points comes back to this one", async ({
@@ -1014,9 +1049,10 @@ test.describe("All points' cover", () => {
     );
     await rail(page, "chooseAllPoints");
     await expect(coverOf(page)).toContainText("Return crosscourt.");
+    // It stays on the point the playlist was waiting on.
     await expect
       .poll(async () => (await state(page, REPORT))?.time)
-      .toBeCloseTo(0.2);
+      .toBeCloseTo(0.35);
   });
 
   test("a point's link and a set of points go straight to the point", async ({

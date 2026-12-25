@@ -227,8 +227,8 @@ export function FilmRoomOpening({
 
 /**
  * Whether a point has started, for the opening (`useRoomOpening`): the film
- * playing, or the playhead in a listed point — except the playlist's first
- * point while the Video tab's card was on the cover (`coverUp`), where
+ * playing, or the playhead in a listed point — except the point the Video
+ * tab's card had its cover over (`coverPointId`), where
  * opening a playlist parks the film (Cj 2026-12-16). Play, or a step on to
  * another point, starts it.
  */
@@ -236,16 +236,16 @@ export function roomPointStarted({
   playing,
   activePointId,
   listedIds,
-  coverUp,
+  coverPointId,
 }: {
   playing: boolean;
   activePointId: string | null;
   listedIds: readonly string[];
-  coverUp: boolean;
+  coverPointId: string | null;
 }): boolean {
   if (playing) return true;
   if (activePointId === null || !listedIds.includes(activePointId)) {
     return false;
   }
-  return !(coverUp && activePointId === listedIds[0]);
+  return activePointId !== coverPointId;
 }

@@ -290,10 +290,10 @@ export interface FilmFullscreenProps {
   playlistOpening?: RoomPlaylistOpening | null;
   /**
    * The Video tab's card was on the playlist's cover when the room opened
-   * (Cj 2026-12-16): the film paused on the playlist's first point counts as
-   * not started, so the room opens on the opening and its Play.
+   * (Cj 2026-12-16), over this point: the film paused on it counts as not
+   * started, so the room opens on the opening and its Play. Null off a cover.
    */
-  coverUp?: boolean;
+  coverPointId?: string | null;
   /**
    * The Video tab's point notes, for the bubbles over a point as it plays.
    * Absent where none are loaded: a read-only report, a viewer
@@ -1009,14 +1009,14 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // The playlist's opening (O1a), until a point starts (`useRoomOpening`).
   const opening = p.playlistOpening ?? null;
   // Started: the film playing, or the playhead in a listed point — except
-  // the playlist's first point while the tab's card was on the cover, where
-  // opening a playlist parks the film (`coverUp`). A step on from there, or
+  // the point the tab's card had its cover over, where opening a playlist
+  // parks the film (`coverPointId`). A step on from there, or
   // Play, starts it.
   const pointStarted = roomPointStarted({
     playing,
     activePointId: activePoint?.id ?? null,
     listedIds: p.walkStops.map((s) => s.point.id),
-    coverUp: p.coverUp === true,
+    coverPointId: p.coverPointId ?? null,
   });
   const { shown: openingShown, dismiss: dismissOpening } = useRoomOpening(
     opening,

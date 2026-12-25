@@ -124,11 +124,10 @@ export const FilmPointCard = memo(function FilmPointCard({
     >
       {/* One body at a time, swapped with the card's entrance (globals.css
           `.card-swap`): keyed by what it is, not by the point, so a step from
-          one point to the next does not replay it. */}
+          one point to the next does not replay it. One cover gives way to
+          another inside it, and only its words fade. */}
       <div
-        key={
-          coverUp ? `cover-${playlist?.id ?? "all"}` : point ? "point" : "none"
-        }
+        key={coverUp ? "cover" : point ? "point" : "none"}
         className="card-swap flex flex-1 flex-col"
       >
         {coverUp ? (
@@ -212,28 +211,29 @@ function CardHeader({
   mark,
   title,
   line,
-  ruled = true,
   children,
+  wordsKey,
 }: {
   mark: ReactNode;
   title: string;
   line: string;
-  /** The hairline a chat scrolls under. */
-  ruled?: boolean;
   children?: ReactNode;
+  /** Fades the words in when it changes. */
+  wordsKey?: string;
 }) {
   return (
-    <header
-      className={cn(
-        "flex shrink-0 items-center gap-3",
-        ruled && "border-b border-[var(--border-hairline)] pb-3.5",
-      )}
-    >
+    <header className="flex shrink-0 items-center gap-3 border-b border-[var(--border-hairline)] pb-3.5">
       {mark}
       {/* `flex-1`: the column takes the row's width rather than shrinking to
           its longest line, which clipped the last glyph at a fractional edge. */}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <h3 className="truncate text-[16px] leading-[22px] tracking-[-0.4px] text-[var(--ink-900)]">
+      <span
+        key={wordsKey}
+        className={cn(
+          "flex min-w-0 flex-1 flex-col",
+          wordsKey !== undefined && "note-word-in",
+        )}
+      >
+        <h3 className="truncate text-[13px] leading-5 font-medium text-[var(--ink-900)]">
           {title}
         </h3>
         <span className="tabular truncate text-[12px] leading-[18px] text-[var(--ink-600)]">
@@ -358,6 +358,8 @@ function Cover({
     .filter(Boolean)
     .join(" · ");
 
+  const listKey = playlist?.id ?? "all";
+
   return (
     <div
       className="flex flex-1 flex-col"
@@ -377,7 +379,7 @@ function Cover({
         }
         title={playlist?.name ?? COVER_COPY.allPoints}
         line={line}
-        ruled={false}
+        wordsKey={listKey}
       >
         {onPlayFirst && (
           <button
@@ -398,6 +400,7 @@ function Cover({
       </CardHeader>
       {playlist ? (
         <MainIdea
+          key={listKey}
           note={playlist.note}
           writerId={playlist.noteBy ?? playlist.createdBy ?? null}
           onSave={
@@ -407,6 +410,7 @@ function Cover({
         />
       ) : (
         <MainIdea
+          key={listKey}
           note={mainIdea?.body ?? null}
           writerId={mainIdea?.writtenBy ?? null}
           onSave={writes && writes.setMainIdea}

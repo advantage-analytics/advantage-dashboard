@@ -38,14 +38,18 @@ const QUIET_ACTION =
   "focus-room cursor-pointer text-[12px] font-medium text-[var(--ink-700)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]";
 
 const WORDS =
-  "text-[14px] leading-[23px] break-words whitespace-pre-wrap text-[var(--ink-900)]";
+  "px-2.5 py-1 text-[13px] leading-[1.65] break-words whitespace-pre-wrap text-[var(--ink-900)]";
+
+/** The empty field stands as tall as a point's note field, 40px. */
+const FRESH = "px-3 py-[9px]";
 
 /**
  * A cover's main idea: one text for the whole playlist (`match_playlists.note`)
- * or the whole match (`match_main_ideas`), in a grey box that fills the cover,
- * under the picture and name of who wrote it last. For staff an empty box is a
- * field; Edit turns a written one white and keeps its size and its words'
- * places. Everyone else reads it.
+ * or the whole match (`match_main_ideas`), on the card itself under the picture
+ * and name of who wrote it last. For staff an empty one is one line at the
+ * card's foot, where a point's note field is, growing up with what they write;
+ * Edit draws the field
+ * around the written words, which keep their places. Everyone else reads it.
  */
 export function MainIdea({
   note,
@@ -76,6 +80,8 @@ export function MainIdea({
   const field = useRef<HTMLTextAreaElement>(null);
   const editing = draft !== null;
   const writable = onSave !== null && (editing || note === null);
+  // Nothing written yet: a line that grows, not a field the size of the card.
+  const fresh = writable && note === null;
   const ready = draft !== null && draft.trim() !== "";
 
   function edit(words: string, refused = false) {
@@ -136,179 +142,207 @@ export function MainIdea({
         )
           setDraft(null);
       }}
-      className={cn(
-        "mt-4 flex min-h-[150px] flex-1 flex-col rounded-[var(--radius-element)] px-4 pt-3 pb-2.5 transition-[background-color,box-shadow] duration-[var(--duration-hover)] ease-[var(--ease-primary)] outline-none",
-        editing
-          ? "bg-[var(--surface-card)] shadow-[var(--focus-ring-field)]"
-          : writable
-            ? "bg-[var(--surface-card)] shadow-[inset_0_0_0_1px_var(--border-field)]"
-            : "bg-[var(--surface-subtle)]",
-        writable && "cursor-text",
-      )}
+      className="relative mt-3.5 flex min-h-[132px] flex-1 flex-col outline-none"
     >
-      {signed && (
+      {(signed || (note !== null && onSave)) && (
+        // With nobody to name, Edit stands beside the words' first line.
         <div
-          data-main-idea-by=""
-          className="note-word-in flex h-6 shrink-0 items-center gap-2.5 text-[12px] font-medium text-[var(--ink-900)]"
+          className={cn(
+            "flex h-6 shrink-0 items-center gap-3 text-[12px]",
+            !signed && "relative z-10 -mb-6 self-end",
+          )}
         >
-          {writer ? (
-            <>
-              <PersonAvatar
-                initials={writer.initials}
-                photoUrl={writer.avatarUrl}
-                className={cn(
-                  "size-6 text-[9px]",
-                  !editing && "bg-[var(--surface-card)]",
-                )}
-                eager
-              />
-              <span className="min-w-0 truncate">{writer.name}</span>
-            </>
-          ) : (
-            <PendingRegion
-              label="who wrote this"
-              innerClassName="flex items-center gap-2.5"
+          {signed && (
+            <div
+              data-main-idea-by=""
+              className="note-word-in flex min-w-0 items-center gap-5 font-medium text-[var(--ink-900)]"
             >
-              <PendingBar className="size-6 rounded-full" />
-              <PendingBar className="h-2.5 w-20" />
-            </PendingRegion>
+              {writer ? (
+                <>
+                  <PersonAvatar
+                    initials={writer.initials}
+                    photoUrl={writer.avatarUrl}
+                    className="size-6 text-[9px]"
+                    eager
+                  />
+                  <span className="min-w-0 truncate">{writer.name}</span>
+                </>
+              ) : (
+                <PendingRegion
+                  label="who wrote this"
+                  innerClassName="flex items-center gap-5"
+                >
+                  <PendingBar className="size-6 rounded-full" />
+                  <PendingBar className="h-2.5 w-20" />
+                </PendingRegion>
+              )}
+            </div>
+          )}
+          {!editing && note !== null && onSave && (
+            <div
+              data-main-idea-foot=""
+              className="note-word-in ml-auto flex shrink-0 items-center gap-3"
+            >
+              {saved && (
+                <span
+                  role="status"
+                  className="note-word-in text-[var(--ink-600)]"
+                >
+                  {MAIN_IDEA_COPY.saved}
+                </span>
+              )}
+              <button
+                type="button"
+                aria-label={MAIN_IDEA_COPY.editLabel}
+                onClick={() => edit(note)}
+                className={TEXT_ACTION_CLASS}
+              >
+                {MAIN_IDEA_COPY.edit}
+              </button>
+            </div>
           )}
         </div>
       )}
 
-      {/* Read and written in one place: the words measure the box, and the
-          field lies exactly over them, so nothing moves between the two. */}
-      <div className={cn("relative flex-1", signed && "ml-[34px]")}>
+      {/* Read and written in one place: the words measure the field, and the
+          field lies exactly over them, so nothing moves between the two. Its
+          edge stands 10px outside the words, which start under the title. */}
+      {/* The growing line is laid over the card, so a long one scrolls in it
+          rather than stretching it. */}
+      <div
+        className={
+          fresh
+            ? "flex min-h-0 flex-1 flex-col justify-end @min-[720px]:absolute @min-[720px]:inset-0"
+            : "contents"
+        }
+      >
         <div
-          data-main-idea-scroll=""
-          onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
-          // Lines fade where they pass the box's edges. The space under the
-          // last one clears the fade; a field being typed in has neither.
-          style={
-            {
-              "--fade-top": scrolled ? "16px" : "0px",
-              "--fade-bottom": editing ? "0px" : "24px",
-            } as CSSProperties
-          }
-          className="@min-[720px]:absolute @min-[720px]:inset-0 @min-[720px]:overflow-y-auto @min-[720px]:overscroll-contain @min-[720px]:[mask-image:linear-gradient(to_bottom,transparent,black_var(--fade-top),black_calc(100%-var(--fade-bottom)),transparent)]"
+          className={cn(
+            "relative rounded-[var(--radius-element)] transition-shadow duration-[var(--duration-hover)] ease-[var(--ease-primary)]",
+            fresh ? "flex min-h-0 flex-col" : "flex-1",
+            signed ? "ml-[34px]" : !writable && "-ml-2.5",
+            editing
+              ? "shadow-[var(--focus-ring-field)]"
+              : writable && "shadow-[inset_0_0_0_1px_var(--border-field)]",
+            writable && "cursor-text",
+          )}
         >
+          <div
+            data-main-idea-scroll=""
+            onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+            // Lines fade where they pass the card's edges. The space under the
+            // last one clears the fade; a field being typed in has neither.
+            style={
+              {
+                "--fade-top": scrolled ? "16px" : "0px",
+                "--fade-bottom": writable ? "0px" : "20px",
+              } as CSSProperties
+            }
+            className={cn(
+              "@min-[720px]:overflow-y-auto @min-[720px]:overscroll-contain @min-[720px]:[mask-image:linear-gradient(to_bottom,transparent,black_var(--fade-top),black_calc(100%-var(--fade-bottom)),transparent)]",
+              fresh ? "min-h-0" : "@min-[720px]:absolute @min-[720px]:inset-0",
+            )}
+          >
+            <div
+              className={cn(
+                "relative min-h-full",
+                note !== null && !editing && "@min-[720px]:pb-5",
+              )}
+            >
+              {writable ? (
+                <>
+                  <p
+                    aria-hidden="true"
+                    className={cn(WORDS, fresh && FRESH, "invisible")}
+                  >
+                    {draft}{" "}
+                  </p>
+                  <textarea
+                    ref={field}
+                    value={draft ?? ""}
+                    maxLength={PLAYLIST_NOTE_MAX_LENGTH}
+                    aria-label={MAIN_IDEA_COPY.field}
+                    placeholder={MAIN_IDEA_COPY.ask}
+                    data-focus-ring="none"
+                    onFocus={() => setDraft((words) => words ?? "")}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      // Space and the arrows drive the player everywhere else.
+                      e.stopPropagation();
+                      if (isSubmitKey(e)) {
+                        e.preventDefault();
+                        if (ready) void write(draft);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        stop();
+                      }
+                    }}
+                    className={cn(
+                      WORDS,
+                      fresh && FRESH,
+                      "absolute inset-0 block size-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-[var(--ink-600)]",
+                    )}
+                  />
+                </>
+              ) : note !== null ? (
+                <p className={cn(WORDS, !signed && onSave && "pr-14")}>
+                  {note}
+                </p>
+              ) : names ? (
+                <>
+                  <p className={cn(WORDS, "pb-0")}>{MAIN_IDEA_COPY.none}</p>
+                  <p className="px-2.5 text-[12px] leading-[18px] text-[var(--ink-600)]">
+                    {MAIN_IDEA_COPY.noneHint}
+                  </p>
+                </>
+              ) : (
+                <p className={cn(WORDS, "text-[var(--ink-600)]")}>
+                  {MAIN_IDEA_COPY.noneShared}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {editing && (
           <div
             className={cn(
-              "relative min-h-full",
-              note !== null && !editing && "@min-[720px]:pb-6",
+              "note-word-in mt-2 flex min-h-7 shrink-0 items-center gap-4",
+              signed && "ml-[34px]",
             )}
           >
-            {writable ? (
-              <>
-                <p aria-hidden="true" className={cn(WORDS, "invisible")}>
-                  {draft}{" "}
-                </p>
-                <textarea
-                  ref={field}
-                  value={draft ?? ""}
-                  maxLength={PLAYLIST_NOTE_MAX_LENGTH}
-                  aria-label={MAIN_IDEA_COPY.field}
-                  placeholder={MAIN_IDEA_COPY.ask}
-                  data-focus-ring="none"
-                  onFocus={() => setDraft((words) => words ?? "")}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    // Space and the arrows drive the player everywhere else.
-                    e.stopPropagation();
-                    if (isSubmitKey(e)) {
-                      e.preventDefault();
-                      if (ready) void write(draft);
-                    } else if (e.key === "Escape") {
-                      e.preventDefault();
-                      stop();
-                    }
-                  }}
-                  className={cn(
-                    WORDS,
-                    "absolute inset-0 block size-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-[var(--ink-600)]",
-                  )}
-                />
-              </>
-            ) : note !== null ? (
-              <p className={WORDS}>{note}</p>
-            ) : names ? (
-              <>
-                <p className={WORDS}>{MAIN_IDEA_COPY.none}</p>
-                <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--ink-600)]">
-                  {MAIN_IDEA_COPY.noneHint}
-                </p>
-              </>
-            ) : (
-              <p className={cn(WORDS, "text-[var(--ink-600)]")}>
-                {MAIN_IDEA_COPY.noneShared}
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {editing ? (
-        <div
-          key="writing"
-          className="note-word-in mt-2 flex min-h-7 shrink-0 items-center gap-4"
-        >
-          {note !== null && (
-            <button
-              type="button"
-              aria-label={MAIN_IDEA_COPY.deleteLabel}
-              onClick={() => void write("")}
-              className={QUIET_ACTION}
-            >
-              {MAIN_IDEA_COPY.delete}
-            </button>
-          )}
-          <span
-            role="alert"
-            className="min-w-0 flex-1 text-right text-[11px] text-[var(--danger-text)]"
-          >
-            {failed ? MAIN_IDEA_COPY.failed : null}
-          </span>
-          <button type="button" onClick={stop} className={QUIET_ACTION}>
-            {MAIN_IDEA_COPY.cancel}
-          </button>
-          <button
-            type="button"
-            disabled={!ready}
-            onClick={() => {
-              if (draft !== null) void write(draft);
-            }}
-            className={cn(advButton("primary", "sm"), "h-7")}
-          >
-            {MAIN_IDEA_COPY.save}
-          </button>
-        </div>
-      ) : (
-        note !== null &&
-        onSave && (
-          <div
-            key="written"
-            data-main-idea-foot=""
-            className="note-word-in mt-2 flex min-h-7 shrink-0 items-center justify-end gap-3 text-[12px] leading-[18px]"
-          >
-            {saved && (
-              <span
-                role="status"
-                className="note-word-in text-[var(--ink-600)]"
+            {note !== null && (
+              <button
+                type="button"
+                aria-label={MAIN_IDEA_COPY.deleteLabel}
+                onClick={() => void write("")}
+                className={QUIET_ACTION}
               >
-                {MAIN_IDEA_COPY.saved}
-              </span>
+                {MAIN_IDEA_COPY.delete}
+              </button>
             )}
+            <span
+              role="alert"
+              className="min-w-0 flex-1 text-right text-[11px] text-[var(--danger-text)]"
+            >
+              {failed ? MAIN_IDEA_COPY.failed : null}
+            </span>
+            <button type="button" onClick={stop} className={QUIET_ACTION}>
+              {MAIN_IDEA_COPY.cancel}
+            </button>
             <button
               type="button"
-              aria-label={MAIN_IDEA_COPY.editLabel}
-              onClick={() => edit(note)}
-              className={TEXT_ACTION_CLASS}
+              disabled={!ready}
+              onClick={() => {
+                if (draft !== null) void write(draft);
+              }}
+              className={cn(advButton("primary", "sm"), "h-7")}
             >
-              {MAIN_IDEA_COPY.edit}
+              {MAIN_IDEA_COPY.save}
             </button>
           </div>
-        )
-      )}
+        )}
+      </div>
     </div>
   );
 }
