@@ -658,16 +658,31 @@ export default function HelpCenterPage() {
                     Each month includes {getMonthlyCapHours("individual")} free
                     hours for your personal uploads (
                     {PILOT_INDIVIDUAL_MONTHLY_CAP_HOURS} for pilot players),
-                    through {formatPilotEnd()}. Past that, credit packs start at{" "}
-                    {packPerHour(CREDIT_PACKS[0])} on{" "}
-                    <Link href={PLAN_HREF} className={linkClass}>
-                      Settings › Plan
-                    </Link>{" "}
-                    and last {CREDIT_VALIDITY_MONTHS} months; free hours are
-                    used first. A match uses the length of its trim, taken when
-                    you submit. A failed or cancelled analysis gives the hours
-                    back. Team uploads draw on the program&apos;s hours, never
-                    yours. What&apos;s left is on{" "}
+                    through {formatPilotEnd()}.{" "}
+                    {plansOnSale() ? (
+                      // Credit packs stop selling the day plans go on sale.
+                      <>
+                        Past that, choose a plan on{" "}
+                        <Link href={PLAN_HREF} className={linkClass}>
+                          Settings › Plan
+                        </Link>
+                        .
+                      </>
+                    ) : (
+                      <>
+                        Past that, credit packs start at{" "}
+                        {packPerHour(CREDIT_PACKS[0])} on{" "}
+                        <Link href={PLAN_HREF} className={linkClass}>
+                          Settings › Plan
+                        </Link>{" "}
+                        and last {CREDIT_VALIDITY_MONTHS} months; free hours are
+                        used first.
+                      </>
+                    )}{" "}
+                    A match uses the length of its trim, taken when you submit.
+                    A failed or cancelled analysis gives the hours back. Team
+                    uploads draw on the program&apos;s hours, never yours.
+                    What&apos;s left is on{" "}
                     <Link
                       href="/dashboard/settings/usage"
                       className={linkClass}
@@ -985,7 +1000,7 @@ export default function HelpCenterPage() {
             >
               <h2 className={topicHeadingClass}>Plans and billing</h2>
               <p className={`${proseClass} max-w-[560px]`}>
-                {!plansHaveBegun() && <>Plans begin in {plansBeginMonth()}. </>}
+                {!plansOnSale() && <>Plans begin in {plansBeginMonth()}. </>}
                 Choose, change or cancel your own plan on{" "}
                 <Link href={PLAN_HREF} className={linkClass}>
                   Settings › Plan
@@ -1030,10 +1045,11 @@ export default function HelpCenterPage() {
                   match if the code is already on your account. It only works if
                   you haven&apos;t bought a plan or hours before. An invite link
                   adds it when you sign up; otherwise press Have a code? when
-                  you choose a plan. Your own invite link is on Settings › Plan:
-                  you get {INVITE_REWARD_HOURS} verified hours when a
-                  friend&apos;s first subscription payment goes through, for up
-                  to {INVITE_REWARDS_PER_YEAR} friends in any 12 months.
+                  you choose a plan. Your own invite link is on Settings › Plan
+                  in your personal workspace: you get {INVITE_REWARD_HOURS}{" "}
+                  verified hours when a friend&apos;s first subscription payment
+                  goes through, for up to {INVITE_REWARDS_PER_YEAR} friends in
+                  any 12 months.
                 </p>
               </div>
             </section>
