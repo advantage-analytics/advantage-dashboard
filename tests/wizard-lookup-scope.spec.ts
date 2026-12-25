@@ -437,6 +437,7 @@ test("opponentsPlayed adds the team's scouted players, for staff only", async ()
       scouted: true,
       matches: 0,
       lastDate: "",
+      by: [],
       hand: "left",
       backhand: "two-handed",
       playerId: null,

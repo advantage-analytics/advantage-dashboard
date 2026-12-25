@@ -89,7 +89,11 @@ export function RememberReportFacts() {
     void document.fonts.ready.then(() => {
       const line = document.querySelector("[data-report-facts]");
       if (!live || !line) return;
-      const facts = [...line.children].map((fact) => ({
+      // One left out at this width has no box, and no bar to come.
+      const drawn = [...line.children].filter(
+        (fact) => fact.getClientRects().length > 0,
+      );
+      const facts = drawn.map((fact) => ({
         kind: (fact.getAttribute("data-fact") ?? "status") as FactKind,
         width: Math.max(
           0,

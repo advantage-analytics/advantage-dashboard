@@ -141,8 +141,7 @@ import {
   FloatMenuItem,
 } from "@/components/ui/float-menu";
 import { AnimatedHeight } from "./AnimatedHeight";
-import { OPPONENT_MENU_WIDTH_CLS } from "./OpponentMenuRow";
-import { OpponentMenuBody, OpponentReadBack } from "./OpponentMenu";
+import { NameMenu, OpponentMenuBody, OpponentReadBack } from "./OpponentMenu";
 import type { RosterMenuPlayer } from "./RosterMenu";
 import {
   opponentIsTeammate,
@@ -152,7 +151,11 @@ import {
   teammatesMatching,
 } from "./teammates";
 import { ScoreCheckNotice } from "./ScoreCheckNotice";
-import { knownOpponentNamed, splitKnownOpponents } from "./known-opponents";
+import {
+  knownOpponentNamed,
+  splitKnownOpponents,
+  suggestOpponents,
+} from "./known-opponents";
 import { ScoutingPlayers } from "./ScoutingPlayers";
 import { SCOUTING_SEAT_FALLBACK } from "./court-end-question";
 import {
@@ -1228,13 +1231,20 @@ function DetailsStepContentImpl({
   const [offers, setOffers] = useState<LineOffer[]>([]);
   const [declined, setDeclined] = useState<Set<string>>(() => new Set());
   const [knownRows, setKnownRows] = useState<OpponentPlayed[]>([]);
-  const known = useMemo(() => splitKnownOpponents(knownRows), [knownRows]);
+  const teammatePlayers = teammates?.players;
+  // A teammate is listed once, under Teammates — never again as someone played
+  // or scouted. On a scouting match nobody of ours is offered at all.
+  const known = useMemo(
+    () =>
+      splitKnownOpponents(
+        playedWithoutTeammates(knownRows, teammatePlayers ?? []),
+      ),
+    [knownRows, teammatePlayers],
+  );
   const [roster, setRoster] = useState<OpponentRosterRow[]>([]);
   const [events, setEvents] = useState<YourEvent[]>([]);
 
   useEffect(() => {
-    // A scouting match has no played-opponent menu to fill.
-    if (isScouting) return;
     let cancelled = false;
     void opponentsPlayed(lookupScope).then((rows) => {
       if (!cancelled) setKnownRows(rows);
@@ -1242,7 +1252,7 @@ function DetailsStepContentImpl({
     return () => {
       cancelled = true;
     };
-  }, [lookupScope, isScouting]);
+  }, [lookupScope]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1619,16 +1629,25 @@ function DetailsStepContentImpl({
   // ---- Names for the menus
 
   const needle = normalizedPersonName(nameTerm);
-  const teammatePlayers = teammates?.players;
-  // A teammate is listed once, under Teammates — never again as someone played
-  // or scouted. Everyone else is offered; the menu scrolls.
-  const [playedShown, scoutedShown] = useMemo(() => {
-    const offered = (rows: readonly OpponentPlayed[]) =>
-      playedWithoutTeammates(rows, teammatePlayers ?? []).filter((p) =>
-        normalizedPersonName(p.name).includes(needle),
-      );
-    return [offered(known.played), offered(known.scouted)];
-  }, [known, needle, teammatePlayers]);
+  // A school the reader answered narrows the menu; one that came with the last
+  // opponent says nothing about the next.
+  const askedSchool =
+    formData.opponentTeamSource === "history"
+      ? null
+      : {
+          programId: formData.opponentTeamProgram?.id,
+          name:
+            formData.opponentTeamProgram?.schoolName ??
+            formData.opponentTeamSchool,
+        };
+  const shown = suggestOpponents(known, {
+    term: nameTerm,
+    school: askedSchool,
+    player:
+      workspaceKind === "team"
+        ? { id: subject.playerId, name: subject.name }
+        : "viewer",
+  });
   const teammatesShown = useMemo(
     () => teammatesMatching(teammatePlayers ?? [], needle),
     [teammatePlayers, needle],
@@ -1641,8 +1660,8 @@ function DetailsStepContentImpl({
     [roster, needle],
   );
   const exactKnown =
-    playedShown.some((p) => normalizedPersonName(p.name) === needle) ||
-    scoutedShown.some((p) => normalizedPersonName(p.name) === needle) ||
+    known.played.some((p) => normalizedPersonName(p.name) === needle) ||
+    known.scouted.some((p) => normalizedPersonName(p.name) === needle) ||
     rosterShown.some((p) => normalizedPersonName(p.name) === needle) ||
     teammatesShown.some((p) => normalizedPersonName(p.name) === needle);
   const isTeammate = opponentIsTeammate(formData);
@@ -1677,10 +1696,7 @@ function DetailsStepContentImpl({
       (p) => normalizedPersonName(p.name) === key,
     );
     if (hitTeammate) return pickTeammate(hitTeammate);
-    const hitKnown = knownOpponentNamed(
-      { played: playedShown, scouted: scoutedShown },
-      term,
-    );
+    const hitKnown = knownOpponentNamed(known, term);
     if (hitKnown) return pickPlayed(hitKnown);
     return createOpponent(term);
   }, [
@@ -1690,8 +1706,7 @@ function DetailsStepContentImpl({
     opponentBackhand,
     rosterShown,
     teammatesShown,
-    playedShown,
-    scoutedShown,
+    known,
     pickRoster,
     pickTeammate,
     pickPlayed,
@@ -1912,6 +1927,7 @@ function DetailsStepContentImpl({
               programName={scouting.programName}
               asksCourtEnd={isProcessingProvider}
               flagged={flagged}
+              known={known}
             />
           )
         }
@@ -2076,6 +2092,7 @@ function DetailsStepContentImpl({
                       value={nameTerm}
                       placeholder="Opponent"
                       aria-label="Opponent"
+                      data-name-field=""
                       // The DS underline field — the same 34px hairline as the
                       // Hand and Backhand selects beside it. Its rule going 2px
                       // blue on focus is the focus mark, so the ring would be a
@@ -2111,28 +2128,18 @@ function DetailsStepContentImpl({
                       )}
                     />
                   </PopoverAnchor>
-                  <PopoverContent
-                    ref={opponentMenuRef}
-                    align="start"
-                    sideOffset={6}
-                    onOpenAutoFocus={(e) => e.preventDefault()}
-                    // A press on a row keeps the focus in the field, so the
-                    // field's blur never settles the typed text first and
-                    // swallows the pick.
-                    onMouseDown={(e) => e.preventDefault()}
-                    className={cn(
-                      floatMenuCls,
-                      OPPONENT_MENU_WIDTH_CLS,
-                      "max-h-[min(420px,var(--radix-popover-content-available-height))] overflow-y-auto *:shrink-0",
-                    )}
-                  >
+                  <NameMenu menuRef={opponentMenuRef}>
                     <OpponentMenuBody
                       inDual={inDual}
                       lineSchool={lineSchool}
                       lineSlot={lineSlot}
                       rosterShown={rosterShown}
-                      playedShown={playedShown}
-                      scoutedShown={scoutedShown}
+                      playedLabel={
+                        workspaceKind === "team" && !isYou
+                          ? `People ${firstNameOf(subject.name)} has played`
+                          : "People you\u2019ve played"
+                      }
+                      shown={shown}
                       teammates={
                         teammates
                           ? { label: teammates.label, players: teammatesShown }
@@ -2160,7 +2167,7 @@ function DetailsStepContentImpl({
                         focusNextOpponentAnswer(createOpponent(name))
                       }
                     />
-                  </PopoverContent>
+                  </NameMenu>
                 </Popover>
                 {/* Under the field, where the eye already is: a typed name
                     does not wait for Enter any more, so neither does this. */}
@@ -2198,7 +2205,12 @@ function DetailsStepContentImpl({
                           : formData.opponentTeamSchool
                       }
                       source={
-                        teamFromLine ? "line" : formData.opponentTeamSource
+                        teamFromLine
+                          ? "line"
+                          : // Known from film, so not "from your last match".
+                            formData.opponentSource === "scouted"
+                            ? undefined
+                            : formData.opponentTeamSource
                       }
                       opponentFirstName={firstNameOf(formData.opponentName)}
                       onChange={(team) => {

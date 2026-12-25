@@ -323,6 +323,14 @@ export async function findUploadLines(input: {
   };
 }
 
+/** One of our players' own matches against an opponent. */
+export interface OpponentPlayedBy {
+  playerId: string | null;
+  name: string;
+  matches: number;
+  lastDate: string;
+}
+
 export interface OpponentPlayed {
   name: string;
   /**
@@ -334,6 +342,8 @@ export interface OpponentPlayed {
   matches: number;
   /** YYYY-MM-DD of the most recent. */
   lastDate: string;
+  /** Who on our side played them, one entry each. */
+  by: OpponentPlayedBy[];
   /** Hand and backhand as recorded on that most recent match. */
   hand: string | null;
   backhand: string | null;
@@ -402,7 +412,7 @@ export async function opponentsPlayed(
     .select(
       // The embed names its FK: `matches` points at `programs` twice
       // (`program_id` too), and PostgREST refuses an ambiguous one.
-      "player2_name, date, opponent_hand, opponent_backhand, opponent_player_id, opponent_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)",
+      "player1_id, player1_name, player2_name, date, opponent_hand, opponent_backhand, opponent_player_id, opponent_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)",
     )
     // A scouting match's player two is somebody else's player, not anyone
     // this workspace has played (`isScoutingMatch`). `not is true` keeps a
@@ -421,7 +431,8 @@ export async function opponentsPlayed(
             "first_name, last_name, hand, backhand, school, school_program:programs!scouted_players_school_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)",
           )
           .eq("program_id", scope.programId)
-          .order("last_name")
+          // Whoever was filmed last is who comes next.
+          .order("created_at", { ascending: false })
           .limit(400)
       : null,
   ]);
@@ -431,6 +442,8 @@ export async function opponentsPlayed(
   // only the rows that are kept cost a `crestUrl()` call.
   const crestPaths = new Map<OpponentPlayed, string>();
   for (const row of (data ?? []) as unknown as {
+    player1_id?: string | null;
+    player1_name?: string | null;
     player2_name: string | null;
     date: string;
     opponent_hand: string | null;
@@ -443,8 +456,19 @@ export async function opponentsPlayed(
     const key = normalizedPersonName(name);
     if (!key) continue;
     const existing = byName.get(key);
+    const ours: OpponentPlayedBy = {
+      playerId: row.player1_id ?? null,
+      name: (row.player1_name ?? "").trim(),
+      matches: 1,
+      lastDate: row.date.slice(0, 10),
+    };
     if (existing) {
       existing.matches += 1;
+      const same = existing.by.find(
+        (p) => p.playerId === ours.playerId && p.name === ours.name,
+      );
+      if (same) same.matches += 1;
+      else existing.by.push(ours);
       continue;
     }
     // Rows arrive newest first, so the first sighting is the latest match.
@@ -453,6 +477,7 @@ export async function opponentsPlayed(
       name,
       matches: 1,
       lastDate: row.date.slice(0, 10),
+      by: [ours],
       hand: row.opponent_hand,
       backhand: row.opponent_backhand,
       playerId: row.opponent_player_id,
@@ -481,6 +506,7 @@ export async function opponentsPlayed(
       scouted: true,
       matches: 0,
       lastDate: "",
+      by: [],
       hand: row.hand,
       backhand: row.backhand,
       playerId: null,

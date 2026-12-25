@@ -22,11 +22,14 @@ import { useMatchAskHref } from "@/components/dashboard/matches/match-detail/use
  *   </MatchReport.TitleRow>
  *
  * Layout only — the parts inside decide what to draw. The left block wants
- * `min-w-0` (the frame's), so a long facts line wraps rather than pushing
- * the actions out of the row.
+ * `min-w-0` (the frame's), so a long facts line gives way rather than pushing
+ * the actions out of the row. The facts read the row's width (`/title`) to
+ * decide what to leave out.
  */
 export function MatchReportTitleRow({ children }: { children: ReactNode }) {
-  return <div className="flex items-end gap-2.5">{children}</div>;
+  return (
+    <div className="@container/title flex items-end gap-2.5">{children}</div>
+  );
 }
 
 /**

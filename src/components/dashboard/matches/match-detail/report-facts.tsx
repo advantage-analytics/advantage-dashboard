@@ -18,11 +18,11 @@ import { cn } from "@/lib/utils";
 
 /**
  * The facts line under the title (design 04 F1/F4/F5/F6): what was played,
- * when, where, on what, and whether it is Verified by Advantage. One line when it
- * fits; when the title row's actions take the width (the Ask glyph, Compare,
- * ⋯ at 1024), a fact wraps whole to a second line rather than the venue
- * truncating to "Universit…". Only a tournament name longer than the whole
- * line still ends in an ellipsis.
+ * when, where, on what, and whether it is Verified by Advantage. One line (Cj
+ * 2026-12-25): the event's name is the one fact of any length, so it gives way
+ * with an ellipsis. On a narrow row the words said elsewhere go first: the games
+ * and "by Advantage", then the points, which the rail counts too. It wraps
+ * only where all that is not enough (a phone).
  *
  * What the match is comes last, in the same type (Cj 2026-12-25): "Scouting",
  * then at most one word for where its numbers stand: verified, pending,
@@ -60,8 +60,9 @@ export function MatchReportFacts() {
       className="mt-[9px] flex min-h-[18px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1"
     >
       {points.length > 0 ? (
-        <Fact kind="points" tabular>
-          {points.length} points · {games} games
+        <Fact kind="points" tabular className="@max-[680px]/title:hidden">
+          {points.length} points
+          <span className="@max-[820px]/title:hidden"> · {games} games</span>
           {savedViewsCountFact(savedViewCount)}
         </Fact>
       ) : null}
@@ -116,6 +117,7 @@ function Fact({
   icon = kind === "status" ? null : FACT_ICONS[kind],
   tabular = false,
   truncate = false,
+  className,
   children,
 }: {
   kind: FactKind;
@@ -124,22 +126,24 @@ function Fact({
   /** Figures that should line up — counts and dates. */
   tabular?: boolean;
   /**
-   * Free text of any length (the tournament name). The line wraps before
-   * this gives anything up; it truncates only when the name alone is wider
-   * than the whole line, so it can never push past the title row's actions.
+   * Free text of any length (the tournament name). It asks the line for
+   * 64px and grows into whatever is left, up to its own words, so it is cut
+   * short before anything wraps. The breadcrumb above has the whole name.
    */
   truncate?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
     // `shrink-0` is the frame's `flex:0 0 auto`: the short facts never
-    // squeeze — they wrap. A truncating fact is `min-w-0 max-w-full`, so on
-    // a line of its own it still fits the line.
+    // squeeze. The truncating one is sized by its basis when the line decides
+    // whether to wrap, and by `max-w-max` when it grows.
     <span
       data-fact={kind}
       className={cn(
         "inline-flex items-center gap-1.5",
-        truncate ? "max-w-full min-w-0" : "shrink-0",
+        truncate ? "max-w-max min-w-0 flex-[1_1_64px]" : "shrink-0",
+        className,
       )}
     >
       {icon}

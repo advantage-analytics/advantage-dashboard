@@ -5,17 +5,33 @@ import { Binoculars, Pencil } from "lucide-react";
 import { OpponentTeamField } from "@/components/dashboard/matches/opponent-team-field";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { MenuSelect } from "@/components/ui/menu-select";
+import { Popover, PopoverAnchor } from "@/components/ui/popover";
 import { StatePill } from "@/components/ui/state-pill";
+import { normalizedPersonName } from "@/lib/data/person-name";
 import { BACKHAND_OPTIONS, HAND_OPTIONS } from "@/lib/matches/hand-options";
 import type { Backhand, Hand } from "@/lib/matches/patch-match";
 import { advField } from "@/lib/ui/adv-field";
 import { cn } from "@/lib/utils";
+import type { OpponentPlayed } from "@/lib/wizard/actions";
 import {
   scoutingCourtEnds,
   scoutingNamePlaceholders,
 } from "./court-end-question";
 import { FieldCaption, Required } from "./FieldCaption";
-import { noteIconCls, noteStripCls } from "./styles";
+import {
+  knownOpponentNamed,
+  seatOnNaming,
+  suggestOpponents,
+  type KnownOpponents,
+} from "./known-opponents";
+import {
+  NameMenu,
+  PlayedMenuSection,
+  ScoutedMenuSection,
+  TEAM_PLAYED_LABEL,
+} from "./OpponentMenu";
+import type { OpponentStyle } from "./opponent-style";
+import { floatMenuDividerCls, noteIconCls, noteStripCls } from "./styles";
 import type {
   FormData,
   OpponentTeamProgram,
@@ -30,8 +46,11 @@ import { SEAT_LABELS } from "./validation";
  * this section has none of the played match's vocabulary: no roster player
  * read back from step 1, no "You" pill, no "Save to your profile" (the hand
  * and backhand here are a scouted player's — they must never reach the
- * uploader's own row), no opponent menu and no teammates. Both rows are the
- * same row:
+ * uploader's own row) and no teammates. A name is typed, or picked from the
+ * players this team has already scouted or played, which fills their school,
+ * hand and backhand with it. A pick is only those answers: no id travels, and
+ * the save finds the person by school and name as it does for a typed one
+ * (`resolveScoutingSeats`). Both rows are the same row:
  *
  *   [crest]  typed name ✎ (end)    Hand        Backhand
  *            school ✎ / Add their team
@@ -72,6 +91,8 @@ export interface ScoutingPlayersProps {
   asksCourtEnd: boolean;
   /** The missing-answer labels Continue was pressed without. */
   flagged: ReadonlySet<string>;
+  /** Everyone this team has scouted or played, for the name fields. */
+  known: KnownOpponents;
 }
 
 /** A required field's "still missing" line, under the field, in form red. */
@@ -133,6 +154,10 @@ function SeatRow({
   backhandMissing,
   onHand,
   onBackhand,
+  styleSource,
+  onStyle,
+  known,
+  otherName,
 }: {
   seat: 1 | 2;
   name: string;
@@ -147,7 +172,7 @@ function SeatRow({
   onTeam: (team: {
     program: OpponentTeamProgram | null;
     school: string | null;
-    source: OpponentTeamSource;
+    source: OpponentTeamSource | undefined;
   }) => void;
   hand: Hand | undefined;
   backhand: Backhand | undefined;
@@ -155,6 +180,12 @@ function SeatRow({
   backhandMissing: boolean;
   onHand: (hand: Hand) => void;
   onBackhand: (backhand: Backhand) => void;
+  /** "history" while the hand and backhand are ones we remembered. */
+  styleSource: FormData["playerStyleSource"];
+  onStyle: (style: OpponentStyle) => void;
+  known: KnownOpponents;
+  /** The other seat's name: nobody plays themselves. */
+  otherName: string;
 }) {
   const label = `Player ${seat}`;
   const typed = name.trim();
@@ -169,6 +200,61 @@ function SeatRow({
     focusOnEdit.current = false;
     inputRef.current?.focus();
   }, [naming]);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Who the seat held when its field opened: every key press writes the name,
+  // so the form no longer says.
+  const [heldAs, setHeldAs] = useState(typed);
+  // A school answered by hand; a remembered one was the last person's.
+  const askedSchool =
+    source === "history"
+      ? null
+      : { programId: program?.id, name: program?.schoolName ?? school };
+  const offered = suggestOpponents(known, {
+    // Reopening a named seat asks who else it could be, not for that name.
+    term:
+      normalizedPersonName(name) === normalizedPersonName(heldAs) ? "" : name,
+    school: askedSchool,
+    player: null,
+    except: otherName,
+  });
+  const anyOffered = offered.team.length + offered.scouted.length > 0;
+
+  /** Names the seat: a row picked from the menu, or what was typed. */
+  function settle(picked?: OpponentPlayed) {
+    const nextName = picked?.name ?? typed;
+    if (!nextName) return;
+    const next = seatOnNaming({
+      heldName: heldAs,
+      name: nextName,
+      picked,
+      // A school answered by hand says which person this is: a typed name
+      // never brings another one over it.
+      remembered:
+        source === "history" || !(program || school?.trim())
+          ? knownOpponentNamed(known, nextName)
+          : undefined,
+      team: {
+        opponentTeamProgram: program ?? undefined,
+        opponentTeamSchool: school,
+        opponentTeamSource: source,
+      },
+      style: { hand, backhand },
+      styleSource,
+    });
+    if (nextName !== name) onName(nextName);
+    if (next.team)
+      onTeam({
+        program: next.team.opponentTeamProgram ?? null,
+        school: next.team.opponentTeamSchool ?? null,
+        source: next.team.opponentTeamSource,
+      });
+    if (next.style) onStyle(next.style);
+    setHeldAs(nextName);
+    setMenuOpen(false);
+    setNaming(false);
+  }
 
   return (
     <div
@@ -195,33 +281,57 @@ function SeatRow({
         >
           {naming ? (
             <>
-              <input
-                ref={inputRef}
-                value={name}
-                placeholder={placeholder}
-                aria-label={`${label} name`}
-                // The underline going 2px blue is the focus mark; a ring
-                // would be a second one. See `advField()` and `focus.css`.
-                data-focus-ring="none"
-                autoComplete="off"
-                onChange={(e) => onName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter") return;
-                  e.preventDefault();
-                  e.currentTarget.blur();
-                }}
-                onBlur={() => {
-                  if (!typed) return;
-                  if (typed !== name) onName(typed);
-                  setNaming(false);
-                }}
-                aria-invalid={nameMissing || undefined}
-                className={cn(
-                  advField("underline"),
-                  "w-full outline-none",
-                  nameMissing && "border-[var(--error)]",
-                )}
-              />
+              <Popover open={menuOpen && anyOffered} onOpenChange={setMenuOpen}>
+                <PopoverAnchor asChild>
+                  <input
+                    ref={inputRef}
+                    value={name}
+                    placeholder={placeholder}
+                    aria-label={`${label} name`}
+                    data-name-field=""
+                    // The underline going 2px blue is the focus mark; a ring
+                    // would be a second one. See `advField()` and `focus.css`.
+                    data-focus-ring="none"
+                    autoComplete="off"
+                    onFocus={() => setMenuOpen(true)}
+                    onChange={(e) => {
+                      onName(e.target.value);
+                      setMenuOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }}
+                    onBlur={(e) => {
+                      if (
+                        e.relatedTarget instanceof Node &&
+                        menuRef.current?.contains(e.relatedTarget)
+                      )
+                        return;
+                      setMenuOpen(false);
+                      settle();
+                    }}
+                    aria-invalid={nameMissing || undefined}
+                    className={cn(
+                      advField("underline"),
+                      "w-full outline-none",
+                      nameMissing && "border-[var(--error)]",
+                    )}
+                  />
+                </PopoverAnchor>
+                <NameMenu menuRef={menuRef}>
+                  <ScoutedMenuSection rows={offered.scouted} onPick={settle} />
+                  {offered.scouted.length > 0 && offered.team.length > 0 && (
+                    <span className={floatMenuDividerCls} />
+                  )}
+                  <PlayedMenuSection
+                    label={TEAM_PLAYED_LABEL}
+                    rows={offered.team}
+                    onPick={settle}
+                  />
+                </NameMenu>
+              </Popover>
               {nameMissing && (
                 <MissingNote>Name this player to continue</MissingNote>
               )}
@@ -232,6 +342,7 @@ function SeatRow({
                 type="button"
                 onClick={() => {
                   focusOnEdit.current = true;
+                  setHeldAs(typed);
                   setNaming(true);
                 }}
                 aria-label={`Change ${label.toLowerCase()}, ${typed}`}
@@ -302,6 +413,7 @@ export function ScoutingPlayers({
   programName,
   asksCourtEnd,
   flagged,
+  known,
 }: ScoutingPlayersProps) {
   const courtEndAnswer = asksCourtEnd
     ? (formData.initialTopPlayerIsPlayer1 ?? undefined)
@@ -362,6 +474,14 @@ export function ScoutingPlayers({
             onInputChange("playerBackhand", backhand);
             onInputChange("playerStyleSource", undefined);
           }}
+          styleSource={formData.playerStyleSource}
+          onStyle={(style) => {
+            onInputChange("playerHand", style.hand);
+            onInputChange("playerBackhand", style.backhand);
+            onInputChange("playerStyleSource", style.source);
+          }}
+          known={known}
+          otherName={formData.opponentName}
         />
 
         <SeatRow
@@ -400,6 +520,14 @@ export function ScoutingPlayers({
             onInputChange("opponentBackhand", backhand);
             onInputChange("opponentStyleSource", undefined);
           }}
+          styleSource={formData.opponentStyleSource}
+          onStyle={(style) => {
+            onInputChange("opponentHand", style.hand);
+            onInputChange("opponentBackhand", style.backhand);
+            onInputChange("opponentStyleSource", style.source);
+          }}
+          known={known}
+          otherName={formData.playerName}
         />
       </div>
 

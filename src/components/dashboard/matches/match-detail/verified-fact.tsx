@@ -105,7 +105,14 @@ export function VerifiedFact({
               )}
             >
               <VerifiedMark />
-              {VERIFIED_BY_ADVANTAGE}
+              <span>
+                Verified
+                {/* The mark says whose check it is where the row is short. */}
+                <span className="@max-[820px]/title:sr-only">
+                  {" "}
+                  by Advantage
+                </span>
+              </span>
             </button>
           )}
         </PopoverTrigger>

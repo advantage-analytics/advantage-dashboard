@@ -10,6 +10,18 @@
 import { normalizedPersonName } from "@/lib/data/person-name";
 import type { OpponentPlayed } from "@/lib/wizard/actions";
 
+import { opponentStyleOnNaming, type OpponentStyle } from "./opponent-style";
+import {
+  opponentTeamFromHistory,
+  type OpponentTeamFields,
+} from "./opponent-team";
+
+/** Both lists, as the menus take them. */
+export interface KnownOpponents {
+  played: readonly OpponentPlayed[];
+  scouted: readonly OpponentPlayed[];
+}
+
 const schoolKey = (row: OpponentPlayed) =>
   row.opponentProgram?.id ?? normalizedPersonName(row.opponentSchool ?? "");
 
@@ -39,16 +51,115 @@ export function splitKnownOpponents(rows: readonly OpponentPlayed[]): {
   };
 }
 
+/** The most a group offers before there is a school to go by. */
+const GROUP_MAX = 5;
+
+/** What a menu offers, by group. */
+export interface OpponentSuggestions {
+  /** The match's own player has played them. */
+  own: OpponentPlayed[];
+  /** Only somebody else on the team has. */
+  team: OpponentPlayed[];
+  scouted: OpponentPlayed[];
+}
+
+/**
+ * Who a name field offers. The menu is a shortcut, never the whole list:
+ *
+ * - **Something typed:** the closest few of everyone known, those at the
+ *   school already answered first.
+ * - **A school answered:** everyone known from that school.
+ * - **Neither:** the few this field most likely means. For our player's match
+ *   that is who THEY last played; for a scouting seat, who was scouted last.
+ */
+export function suggestOpponents(
+  known: KnownOpponents,
+  ask: {
+    /** What is typed. */
+    term: string;
+    /** The school answered by hand, or null. */
+    school: { programId?: string | null; name?: string | null } | null;
+    /** The match's own player, or null on a scouting seat. */
+    player: { id: string | null; name: string } | "viewer" | null;
+    /** A name never to offer: the other seat's. */
+    except?: string;
+  },
+): OpponentSuggestions {
+  const needle = normalizedPersonName(ask.term);
+  const except = normalizedPersonName(ask.except ?? "");
+  const schoolName = normalizedPersonName(ask.school?.name ?? "");
+  const atSchool = (row: OpponentPlayed) =>
+    (!!ask.school?.programId &&
+      row.opponentProgram?.id === ask.school.programId) ||
+    (schoolName !== "" &&
+      normalizedPersonName(
+        row.opponentProgram?.schoolName ?? row.opponentSchool ?? "",
+      ) === schoolName);
+  const hasSchool = !!ask.school?.programId || schoolName !== "";
+
+  const cut = (rows: readonly OpponentPlayed[]) => {
+    const left = rows.filter((row) => {
+      const key = normalizedPersonName(row.name);
+      if (except && key === except) return false;
+      return needle ? key.includes(needle) : !hasSchool || atSchool(row);
+    });
+    if (!needle) return hasSchool ? left : left.slice(0, GROUP_MAX);
+    return [
+      ...left.filter(atSchool),
+      ...left.filter((row) => !atSchool(row)),
+    ].slice(0, GROUP_MAX);
+  };
+
+  const own: OpponentPlayed[] = [];
+  const team: OpponentPlayed[] = [];
+  for (const row of known.played) {
+    if (ask.player === "viewer") {
+      own.push(row);
+      continue;
+    }
+    const mine = ask.player ? playedByOne(row, ask.player) : null;
+    if (mine) own.push({ ...row, ...mine });
+    else team.push(row);
+  }
+  own.sort((a, b) => b.lastDate.localeCompare(a.lastDate));
+
+  const open = needle !== "" || hasSchool;
+  return {
+    own: cut(own),
+    team: open ? cut(team) : [],
+    scouted: open || ask.player === null ? cut(known.scouted) : [],
+  };
+}
+
+/** One player's own count and last day against an opponent, or null. */
+function playedByOne(
+  row: OpponentPlayed,
+  player: { id: string | null; name: string },
+): Pick<OpponentPlayed, "matches" | "lastDate"> | null {
+  const name = normalizedPersonName(player.name);
+  const theirs = row.by.filter((p) =>
+    p.playerId && player.id
+      ? p.playerId === player.id
+      : name !== "" && normalizedPersonName(p.name) === name,
+  );
+  if (theirs.length === 0) return null;
+  return {
+    matches: theirs.reduce((sum, p) => sum + p.matches, 0),
+    lastDate:
+      theirs
+        .map((p) => p.lastDate)
+        .sort()
+        .at(-1) ?? "",
+  };
+}
+
 /**
  * The one person a typed name means. Someone played answers first; a name two
  * scouted players share answers nobody, since picking one would put the wrong
  * school on the match.
  */
 export function knownOpponentNamed(
-  known: {
-    played: readonly OpponentPlayed[];
-    scouted: readonly OpponentPlayed[];
-  },
+  known: KnownOpponents,
   name: string,
 ): OpponentPlayed | undefined {
   const key = normalizedPersonName(name);
@@ -58,4 +169,41 @@ export function knownOpponentNamed(
   if (met) return met;
   const scouted = known.scouted.filter(same);
   return scouted.length === 1 ? scouted[0] : undefined;
+}
+
+/**
+ * What naming a scouting seat changes besides its name. Null keeps the field.
+ *
+ * - The same name as before changes nothing, unless a row was picked: two
+ *   people can share it.
+ * - Someone we know brings their school, hand and backhand.
+ * - Someone we do not loses only what was remembered for the last person.
+ *   Answers given by hand stay, so fixing a spelling costs nothing.
+ */
+export function seatOnNaming(input: {
+  heldName: string;
+  name: string;
+  picked?: OpponentPlayed;
+  /** Who the typed name means, where that may be used. */
+  remembered?: OpponentPlayed;
+  team: OpponentTeamFields;
+  style: Pick<OpponentStyle, "hand" | "backhand">;
+  styleSource: string | undefined;
+}): { team: OpponentTeamFields | null; style: OpponentStyle | null } {
+  const held = normalizedPersonName(input.heldName);
+  if (!input.picked && held === normalizedPersonName(input.name))
+    return { team: null, style: null };
+  const row = input.picked ?? input.remembered;
+  const styleRemembered = input.styleSource === "history";
+  return {
+    team: opponentTeamFromHistory(input.team, row),
+    style:
+      row || styleRemembered
+        ? opponentStyleOnNaming({
+            current: input.style,
+            enteredBeforeName: held === "" && !styleRemembered,
+            remembered: row,
+          })
+        : null,
+  };
 }
