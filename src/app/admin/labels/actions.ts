@@ -104,6 +104,7 @@ import {
 import { submitLabelSession } from "@/lib/services/labels/submit-session";
 import {
   checkLabelSession,
+  uncheckLabelSession,
   sendBackLabelSession,
 } from "@/lib/services/labels/check-session";
 import {
@@ -620,7 +621,7 @@ export async function switchLabelPointsPlayersAction(
 }
 
 /**
- * The overview card's whole-match switch: every point's server, winner and
+ * The match dialog's whole-match switch: every point's server, winner and
  * strokes, in one database call, with the undo journal emptied
  * (upload-edits-session.ts). `to` is the state asked for, so a second click
  * changes nothing. The page is read again for the flipped rows and marks.
@@ -912,5 +913,14 @@ export async function deletePracticeCopyAction(
   const result = await deletePracticeCopy(sessionId);
   if ("ok" in result)
     revalidatePath(`/admin/labels/${sourceSessionId}/practice`);
+  return result;
+}
+
+/** The board's Undo on a check just made: the match waits for a check again. */
+export async function uncheckLabelSessionAction(
+  sessionId: string,
+): Promise<LabelSessionStatusResult> {
+  const result = await uncheckLabelSession(sessionId);
+  if ("ok" in result) revalidatePath("/admin/labels");
   return result;
 }

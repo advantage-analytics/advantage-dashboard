@@ -1326,15 +1326,13 @@
   }
 }
 
-/* Opacity-only fade for a view the labeller changed (court whole/half, layout
-   switch), never on first render. Kept under reduced motion, capped short. */
-.label-court-view-in,
-.label-layer-in-full {
+/* Opacity-only fade for a view the labeller changed (court whole/half), never
+   on first render. Kept under reduced motion, capped short. */
+.label-court-view-in {
   animation: film-mark-in var(--duration-hover) var(--ease-primary) both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .label-court-view-in,
-  .label-layer-in-full {
+  .label-court-view-in {
     animation-duration: var(--duration-fast);
   }
 }

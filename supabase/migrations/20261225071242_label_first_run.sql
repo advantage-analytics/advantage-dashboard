@@ -5,8 +5,7 @@
 -- as `20261007061209_users_onboarding_tours_column_grants.sql` explains. The
 -- own-row policy still scopes the write to the signed-in person's row.
 --
--- NOT YET APPLIED to the live database. Until it is, `getLabelFirstRun`
--- answers null and the console opens as before.
+-- Applied live 2026-12-25 as version 20261225071242.
 
 alter table public.users
   add column if not exists label_tour_done_at timestamptz,

@@ -910,7 +910,6 @@ test("a render of the black console draws Split on the open point's later shots 
         session: labelSessionFixture(),
         video: null,
         marks: null,
-        initialLayoutMode: "black",
         initialExpandedPointId: P1,
         initialSelectedShotId,
         operations,

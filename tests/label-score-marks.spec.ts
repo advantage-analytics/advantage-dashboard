@@ -463,7 +463,6 @@ type ConsoleProps = {
   session: LabelSession;
   video: null;
   marks?: LabelMarks | null;
-  initialLayoutMode?: "black";
   initialExpandedPointId?: string | null;
   operations?: Record<string, unknown>;
   onSaveShot?: () => Promise<unknown>;
@@ -479,7 +478,6 @@ function renderBlack(session: LabelSession, marks: LabelMarks): string {
       session,
       video: null,
       marks,
-      initialLayoutMode: "black",
       initialExpandedPointId: null,
       operations: {},
       onSaveShot: async () => ({ ok: true, status: "edited" }),

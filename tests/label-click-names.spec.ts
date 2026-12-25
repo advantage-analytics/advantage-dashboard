@@ -17,13 +17,16 @@ test("the Assigned to you row names its click", () => {
 });
 
 test("every label board lane names clicks inside it from its fixed id", () => {
-  const src = read("src/components/label/label-board.tsx");
-  const lane = src.slice(src.indexOf("export function Lane("));
+  const parts = read("src/components/label/board-parts.tsx");
+  const lane = parts.slice(parts.indexOf("export function Lane("));
   const section = lane.slice(0, lane.indexOf("</section>"));
   expect(section).toContain('{...controlName(id.replace(/-/g, "_"))}');
   // The ids are source literals, never data, so the names cannot carry a
-  // player or a team.
+  // player or a team. The skeleton's come from its own fixed list of lanes.
+  const src = read("src/components/label/label-board.tsx");
   for (const id of src.matchAll(/<Lane\s+id=\{?([^\s>]+)/g)) {
-    expect(id[1]).toMatch(/^"label-board-[a-z-]+"$/);
+    expect(id[1]).toMatch(
+      /^("label-board-[a-z-]+"|`label-loading-\$\{lane\}`\})$/,
+    );
   }
 });

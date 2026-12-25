@@ -22,6 +22,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
  */
 export const dynamic = "force-dynamic";
 
+/** The board's own actions run under this: its dialog publishes a match. */
+export const maxDuration = 120;
+
 export const metadata = { title: "Labels" };
 
 export default async function LabelHomePage() {
@@ -91,12 +94,17 @@ export default async function LabelHomePage() {
           aria-labelledby="label-practice"
           className="flex flex-col gap-3"
         >
-          <h2
-            id="label-practice"
-            className="text-[13px] font-semibold text-[var(--ink-900)]"
-          >
-            Practice sets
-          </h2>
+          <div className="flex items-baseline gap-2.5">
+            <h2
+              id="label-practice"
+              className="text-[13px] font-semibold text-[var(--ink-900)]"
+            >
+              Practice sets
+            </h2>
+            <span className="text-[12px] text-[var(--ink-600)]">
+              Graded, never published.
+            </span>
+          </div>
           <AssignedSessionsList sessions={practice} />
         </section>
       ) : null}

@@ -1136,7 +1136,6 @@ test.describe("the console", () => {
     session: LabelSession;
     video: null;
     marks?: LabelMarks | null;
-    initialLayoutMode?: "black";
     initialExpandedPointId?: string | null;
     operations?: Record<string, unknown>;
     onSaveShot?: () => Promise<unknown>;
@@ -1197,7 +1196,6 @@ test.describe("the console", () => {
       session: { ...sessionWithPair(), marksEnabled: false },
       video: null,
       marks: null,
-      initialLayoutMode: "black",
       initialExpandedPointId: P4,
       operations,
       ...saves,
@@ -1215,7 +1213,7 @@ test.describe("the console", () => {
       operations,
       ...saves,
     });
-    expect(docked).toContain('data-label-layout-mode="black"');
+    expect(docked).toContain('data-label-black=""');
     expect(docked).toContain(`data-shot-suggestion="${KEY}"`);
     expect(docked).toContain('data-shot-id="s-b"');
     // A render asked the console's operations for nothing.

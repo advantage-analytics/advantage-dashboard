@@ -26,8 +26,7 @@ function ErrorGlyph() {
 
 /** Why the errors wait, under the greyed-out count. */
 export const ERRORS_WAIT_AMBER = "Fix the amber flags first";
-export const ERRORS_WAIT_POINTS =
-  "Finish the points the match overview lists first";
+export const ERRORS_WAIT_POINTS = "Finish the points Publish lists first";
 
 const errorsLeft = (count: number) =>
   `${count} ${count === 1 ? "error" : "errors"} left to mark`;
@@ -239,7 +238,7 @@ export function LabelErrorPrompt({
 
 /**
  * Every flag resolved: the way to publish without leaving the point list. The
- * button opens the same confirm as the match overview's Publish, which lists
+ * button opens the same confirm as the header's Publish, which lists
  * whatever is still open.
  */
 export function LabelReadyToPublish({

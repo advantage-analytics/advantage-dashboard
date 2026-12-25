@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { AdminScrollRoot } from "@/components/admin/admin-scroll-root";
+import { HeaderSlotProvider } from "@/components/dashboard/header-slot";
 import { LeaveGuardProvider } from "@/components/dashboard/leave-guard-context";
 import { ToastProvider } from "@/components/dashboard/toast/toast-provider";
 import { UploadFailureListener } from "@/components/dashboard/toast/upload-failure-listener";
@@ -85,13 +86,15 @@ export default async function AdminLayout({
           shown: /admin/labels hosts the label console, whose keys go quiet
           while any alertdialog is in the document. */}
           <MobileGate subject="the admin console" mountOnlyWhenShown />
-          <AdminHeader nav={nav} viewer={viewer} />
-          {/* No padding or max-width here: each page renders its own `AdminPage`
+          <HeaderSlotProvider>
+            <AdminHeader nav={nav} viewer={viewer} />
+            {/* No padding or max-width here: each page renders its own `AdminPage`
           column, so the Requests page can seat its peek drawer beside that
           column, flush to the viewport's right edge — see admin-page.tsx.
           `shrink-0` here and on the header: inside the fixed-height scroll
           root a long page would otherwise squeeze the 44px header to fit. */}
-          <div className="flex flex-1 shrink-0 items-stretch">{children}</div>
+            <div className="flex flex-1 shrink-0 items-stretch">{children}</div>
+          </HeaderSlotProvider>
         </AdminScrollRoot>
       </LeaveGuardProvider>
     </ToastProvider>

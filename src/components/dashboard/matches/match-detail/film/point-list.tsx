@@ -2046,9 +2046,13 @@ function ShotWell({
   );
 }
 
-/** 34px, on the point row's own 14px side padding. Frame R3's tracks. */
+/**
+ * 34px, on the point row's own 14px side padding. Frame R3's tracks, with the
+ * call's fixed: every row is its own grid, so an `auto` track there is wider
+ * on "Out" than on "In" and pulls that row's columns out of line.
+ */
 const SHOT_COLUMNS =
-  "grid-cols-[12px_minmax(0,0.75fr)_minmax(0,1fr)_minmax(0,1.25fr)_auto]";
+  "grid-cols-[12px_minmax(0,0.75fr)_minmax(0,1fr)_minmax(0,1.25fr)_22px]";
 
 /**
  * One shot, lit or not.

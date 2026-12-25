@@ -3,7 +3,7 @@ import { LabelConsole } from "@/components/admin/labels/label-console";
 import { labelSessionFixture } from "./label-session";
 
 /**
- * The label console on its overview, its status writes held until the spec
+ * The label console, its status writes held until the spec
  * settles them (`window.settleStatus`): a publish rebuilds the match, so the
  * wait is long enough to read. `?kind=practice` and `?as=admin` and
  * `?status=complete` pick the audience and the session.
@@ -36,7 +36,8 @@ createRoot(document.getElementById("root")!).render(
     }}
     video={null}
     viewerKind={query.get("as") === "admin" ? "admin" : "labeller"}
-    initialLayoutMode="overview"
+    exit={{ href: "/admin/labels", label: "Back to Labels" }}
+    links={[{ href: "/admin/matches/m1", label: "Player report" }]}
     onSaveShot={saved}
     onSavePoint={saved}
     operations={operations}
