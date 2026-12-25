@@ -112,7 +112,8 @@ const STOPS: ShotStop[] = Array.from({ length: 10 }, (_, index) => {
     shotType: index === 0 ? "Serve" : "Forehand",
     spinType: "Flat",
     zone: "Deuce",
-    result: "In",
+    // The rally ends on a miss: the longer word in the call's column.
+    result: index === 9 ? "Out" : "In",
     videoTime: index * 2,
     bounceVideoTime: null,
     contactX: null,

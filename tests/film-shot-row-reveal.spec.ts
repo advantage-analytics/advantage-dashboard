@@ -168,3 +168,39 @@ test("the well itself unfolds under the point and clips its rows", async ({
     /prefers-reduced-motion: reduce\)\s*\{\s*\.film-shot-well-open\s*\{\s*animation:\s*film-shot-well-fade/,
   );
 });
+
+test("the last shot's columns line up with the rows above it", async ({
+  page,
+}) => {
+  await page.goto(origin);
+  await expect
+    .poll(() => page.locator("html").getAttribute("data-hydrated"))
+    .toBe("true");
+
+  // Each row is its own grid, so a track sized by its words lands somewhere
+  // else on "Out" than on "In". No stylesheet here: the row's own tracks are
+  // read off its `grid-cols-[…]` class and laid out at the list's width.
+  const { calls, lefts } = await page
+    .locator("[data-shot-id]")
+    .evaluateAll((nodes) => {
+      const rows = nodes as HTMLElement[];
+      for (const row of rows) {
+        const tracks = Array.from(row.classList)
+          .find((name) => name.startsWith("grid-cols-["))!
+          .slice("grid-cols-[".length, -1)
+          .replaceAll("_", " ");
+        row.style.cssText = `display:grid;box-sizing:border-box;width:320px;padding:0 14px;column-gap:8px;font:11px sans-serif;grid-template-columns:${tracks}`;
+      }
+      return {
+        calls: rows.map((row) => row.lastElementChild!.textContent),
+        lefts: rows.map((row) =>
+          Array.from(row.children, (cell) => cell.getBoundingClientRect().left),
+        ),
+      };
+    });
+
+  expect(calls[0]).toBe("In");
+  expect(calls[9]).toBe("Out");
+  expect(lefts[0]).toHaveLength(5);
+  for (const row of lefts) expect(row).toEqual(lefts[0]);
+});
