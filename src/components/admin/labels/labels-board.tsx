@@ -27,6 +27,7 @@ import {
   Lane,
   LaneEmpty,
   ROW_GRID,
+  ShowMore,
   TODO_VISIBLE,
   laneCount,
 } from "@/components/label/board-parts";
@@ -170,15 +171,7 @@ function LaneRows({
           />
         ))}
       </div>
-      {hidden > 0 ? (
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          className="self-start rounded-[var(--radius-element)] px-3 pt-1 pb-2 text-[12px] font-medium text-[var(--ink-700)] outline-none hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]"
-        >
-          Show {hidden} more
-        </button>
-      ) : null}
+      <ShowMore hidden={hidden} onClick={() => setExpanded(true)} />
     </>
   );
 }

@@ -27,6 +27,7 @@ import {
   LaneEmpty,
   OpenCard,
   ROW_GRID,
+  ShowMore,
   TODO_VISIBLE,
   laneCount,
 } from "@/components/label/board-parts";
@@ -215,15 +216,7 @@ function TodoLane({
           })}
         </div>
       )}
-      {hidden > 0 ? (
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          className="self-start rounded-[var(--radius-element)] px-3 pt-1 pb-2 text-[12px] font-medium text-[var(--ink-700)] outline-none hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]"
-        >
-          Show {hidden} more
-        </button>
-      ) : null}
+      <ShowMore hidden={hidden} onClick={() => setExpanded(true)} />
     </Lane>
   );
 }
@@ -303,6 +296,20 @@ function MineCard({
   );
 }
 
+/** Who has, or had, the match; the space is kept when nobody has. */
+function Holder({ row }: { row: LabellerSessionRow }) {
+  const name = row.labellerFirstName;
+  return (
+    <span className="flex pl-2">
+      {name ? (
+        <AdminAvatar name={name} photoUrl={row.labellerPhotoUrl} size={26} />
+      ) : (
+        <span aria-hidden="true" className="size-[26px]" />
+      )}
+    </span>
+  );
+}
+
 /** A published match: who published it and when; the viewer's own, where it stands. */
 function PublishedRow({ row, now }: { row: LabellerSessionRow; now: number }) {
   const name = row.labellerFirstName;
@@ -329,13 +336,7 @@ function PublishedRow({ row, now }: { row: LabellerSessionRow; now: number }) {
           text
         )}
       </span>
-      <span className="flex pl-2">
-        {name ? (
-          <AdminAvatar name={name} photoUrl={row.labellerPhotoUrl} size={26} />
-        ) : (
-          <span aria-hidden="true" className="size-[26px]" />
-        )}
-      </span>
+      <Holder row={row} />
     </div>
   );
 }
@@ -357,13 +358,7 @@ function SessionRow({ row }: { row: LabellerSessionRow }) {
         <span className="truncate">{name ?? "Unassigned"}</span>
         {row.mine ? <YouPill /> : null}
       </span>
-      <span className="flex pl-2">
-        {name ? (
-          <AdminAvatar name={name} photoUrl={row.labellerPhotoUrl} size={26} />
-        ) : (
-          <span aria-hidden="true" className="size-[26px]" />
-        )}
-      </span>
+      <Holder row={row} />
     </div>
   );
 }

@@ -15,7 +15,7 @@ import {
   type ApplyContext,
   type LabelApplyBackup,
 } from "@/lib/services/labels/apply-session";
-import { buildAppliedRows, expectedStats } from "@/lib/services/labels/apply";
+import { expectedStats } from "@/lib/services/labels/apply";
 import { writeLabelSessionComplete } from "@/lib/services/labels/session-status-session";
 import type { AdminClient } from "@/lib/supabase/admin";
 import type { LabelPoint } from "@/lib/services/labels/session";

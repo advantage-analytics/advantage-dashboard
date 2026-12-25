@@ -11,7 +11,7 @@ import {
   listAssignedLabelSessions,
   type AssignedLabelSession,
 } from "@/lib/data/label-assignments-server";
-import { createLoader, marker } from "./fixtures/vm-modules";
+import { createLoader } from "./fixtures/vm-modules";
 
 /**
  * The `/label` area (T5): its gate over fake clients, the assigned-sessions

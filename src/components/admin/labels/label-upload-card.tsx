@@ -8,20 +8,10 @@ import {
   useId,
   useRef,
   useState,
-  useTransition,
   type ReactElement,
   type ReactNode,
 } from "react";
-import {
-  ArrowUpDown,
-  Check,
-  ChevronDown,
-  Minus,
-  Plus,
-  VideoOff,
-} from "lucide-react";
-import { COURT_OPTIONS } from "@/components/dashboard/matches/new-match-wizard/court-options";
-import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ChevronDown, Minus, Plus, VideoOff } from "lucide-react";
 import { DateField } from "@/components/ui/date-field";
 import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
 import {
@@ -30,17 +20,13 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import type { LabelUploadInfo } from "@/lib/data/label-overview-server";
-import { formatMatchDayMedium, matchDay } from "@/lib/data/match-day";
-import { BACKHAND_OPTIONS, HAND_OPTIONS } from "@/lib/matches/hand-options";
-import { MATCH_TYPE_OPTIONS } from "@/lib/matches/match-type";
+import { formatMatchDayMedium } from "@/lib/data/match-day";
 import { decidedWinner } from "@/lib/matches/patch-match";
 import {
   normalizeRound,
   roundFits,
   roundKindFor,
-  roundOptionsFor,
 } from "@/lib/matches/round-options";
-import type { LabelSessionFieldsPatch } from "@/lib/services/labels/session-fields";
 import type {
   LabelGameType,
   LabelSide,
@@ -48,7 +34,6 @@ import type {
   LabelVideo,
 } from "@/lib/services/labels/session";
 import { formatClock, parseClock } from "@/lib/services/labels/upload-edits";
-import type { LabelUploadWriteResult } from "@/lib/services/labels/upload-edits-session";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import {
@@ -86,7 +71,7 @@ import {
 
 /**
  * Where this file's menus and editors mount. The match dialog
- * (`components/label/match-details.tsx`) draws the same editors inside itself
+ * (`components/label/match-details.tsx`) draws these editors inside itself
  * and passes its own element: a menu mounted on the page would sit outside the
  * dialog's scroll lock, which swallows every wheel over it.
  */
@@ -171,7 +156,7 @@ export function farSideOf(upload: LabelUploadInfo): LabelSide | null {
   return upload.topPlayerIsPlayer1 !== upload.playersSwitched ? "p1" : "p2";
 }
 
-// ── The card ─────────────────────────────────────────────────────────────────
+// ── The switch ─────────────────────────────────────────────────────────────────
 
 /** The confirm's contract, with what each reader can check it against. */
 export function switchDescription({
@@ -254,21 +239,7 @@ export function FirstFrame({
   );
 }
 
-// ── Rows and values ──────────────────────────────────────────────────────────
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div
-      data-upload-field={label}
-      className="grid min-h-10 grid-cols-[96px_minmax(0,1fr)] items-center"
-    >
-      <dt className="text-[13px]" style={INK_600}>
-        {label}
-      </dt>
-      <dd className="min-w-0 text-[13px]">{children}</dd>
-    </div>
-  );
-}
+// ── Values ──────────────────────────────────────────────────────────
 
 export function ReadValue({
   children,
@@ -506,65 +477,6 @@ function EditorFooter({
           Save
         </button>
       </span>
-    </div>
-  );
-}
-
-// ── A player ─────────────────────────────────────────────────────────────────
-
-function Player({
-  side,
-  end,
-  upload,
-  names,
-  disabled,
-  onSave,
-}: {
-  side: LabelSide;
-  end: string;
-  upload: LabelUploadInfo;
-  names: Record<LabelSide, string>;
-  disabled: boolean;
-  onSave?: (patch: Record<string, unknown>) => void;
-}) {
-  const style = side === "p1" ? upload.player1 : upload.player2;
-  const set = (patch: Record<string, unknown>) =>
-    onSave?.({ players: { [side]: patch } });
-  return (
-    <div
-      data-upload-player={side}
-      data-upload-end={end.toLowerCase() || undefined}
-      className="grid min-h-10 grid-cols-[40px_minmax(0,1fr)_72px_112px] items-center gap-x-4 text-[13px]"
-    >
-      <span style={INK_600}>
-        {end || (
-          <>
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">Court end not answered</span>
-          </>
-        )}
-      </span>
-      <span className="truncate text-[14px] font-medium" style={INK_900}>
-        {names[side]}
-      </span>
-      <Choice
-        label={`${names[side]}: hand`}
-        value={style.hand}
-        options={HAND_OPTIONS}
-        placeholder="Hand"
-        width={140}
-        disabled={disabled}
-        onChange={onSave && ((next) => set({ hand: next }))}
-      />
-      <Choice
-        label={`${names[side]}: backhand`}
-        value={style.backhand}
-        options={BACKHAND_OPTIONS}
-        placeholder="Backhand"
-        width={160}
-        disabled={disabled}
-        onChange={onSave && ((next) => set({ backhand: next }))}
-      />
     </div>
   );
 }

@@ -67,8 +67,8 @@ const plural = (n: number, one: string, many = `${one}s`) =>
 
 /**
  * The tails `completeWarnings` ends a point's sentence with when a publish
- * writes it only partly or leaves it out. The Labels dashboard matches on
- * them (match-summary.ts), so the wording lives here once.
+ * writes it only partly or leaves it out. `partialPublishWarnings` matches on
+ * them, so the wording lives here once.
  */
 export const PUBLISHED_PAST_TAILS = {
   leftOut: ", so it is left out",

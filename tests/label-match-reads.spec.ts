@@ -10,7 +10,7 @@ import {
   WARM_MOST,
 } from "@/components/label/match-reads";
 import type { LabelMatchResult } from "@/lib/data/label-match-server";
-import { createLoader, marker } from "./fixtures/vm-modules";
+import { createLoader } from "./fixtures/vm-modules";
 
 /**
  * The boards read matches before a card is pressed (`match-reads.ts`), over a

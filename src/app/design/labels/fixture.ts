@@ -161,7 +161,7 @@ const DEALT: [number, LabelMark][] = [
   [76, mark("winner_guessed", "count")],
 ];
 
-export function fixtureMatch(): { points: LabelPoint[]; marks: LabelMarks } {
+function fixtureMatch(): { points: LabelPoint[]; marks: LabelMarks } {
   const points: LabelPoint[] = [];
   const marks: LabelMarks = {
     points: {},
@@ -255,7 +255,7 @@ export function fixtureMatch(): { points: LabelPoint[]; marks: LabelMarks } {
   return { points, marks };
 }
 
-export const MATCH_SCORE = { player1: [6, 4], player2: [3, 6] };
+const MATCH_SCORE = { player1: [6, 4], player2: [3, 6] };
 
 export const UPLOAD: LabelUploadInfo = {
   playedAt: "2026-09-27T18:30:00Z",

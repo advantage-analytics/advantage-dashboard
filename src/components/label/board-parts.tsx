@@ -84,6 +84,26 @@ export function Lane({
   );
 }
 
+/** The rest of a long lane, one press away. */
+export function ShowMore({
+  hidden,
+  onClick,
+}: {
+  hidden: number;
+  onClick: () => void;
+}) {
+  if (hidden <= 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="self-start rounded-[var(--radius-element)] px-3 pt-1 pb-2 text-[12px] font-medium text-[var(--ink-700)] outline-none hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)]"
+    >
+      Show {hidden} more
+    </button>
+  );
+}
+
 export function LaneEmpty({ children }: { children: React.ReactNode }) {
   return (
     <p className="flex min-h-[44px] items-center rounded-[var(--radius-element)] border border-dashed border-[var(--border-field)] px-3 text-[12px] text-[var(--ink-600)]">
