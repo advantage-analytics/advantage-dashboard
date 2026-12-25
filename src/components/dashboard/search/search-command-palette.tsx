@@ -1040,13 +1040,19 @@ export function SearchCommandPalette({
             `/dashboard/team/roster/${encodeURIComponent(item.data.playerId)}`,
           );
           return;
-        default:
-          router.push(
-            `/dashboard/matches?q=${encodeURIComponent(item.data.name)}`,
-          );
+        default: {
+          const href = `/dashboard/matches?q=${encodeURIComponent(item.data.name)}`;
+          // Already on the list: it has every match, so it filters at once
+          // instead of waiting for the server to send them again.
+          if (pathname === "/dashboard/matches") {
+            window.history.pushState(null, "", href);
+          } else {
+            router.push(href);
+          }
+        }
       }
     },
-    [query, onOpenChange, router],
+    [query, onOpenChange, router, pathname],
   );
 
   /**
