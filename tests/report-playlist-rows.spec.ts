@@ -161,8 +161,18 @@ test("the eye turns a playlist on and off for players", async ({ page }) => {
   await expect(hidden).toHaveAccessibleName(
     "Show Second-serve returns to players",
   );
+  // One eye throughout: its slash is drawn back, not swapped for another icon.
+  const mark = await hidden.locator(".eye-mark").elementHandle();
+  await expect(hidden.locator(".eye-mark")).not.toHaveAttribute("data-open");
   await hidden.click();
   await expect(hidden).toHaveAttribute("aria-checked", "true");
+  await expect(hidden.locator(".eye-mark")).toHaveAttribute("data-open");
+  expect(await mark!.evaluate((el) => el.isConnected)).toBe(true);
+  // The mask covers the whole icon, so neither corner of the eye is cut.
+  const mask = hidden.locator(".eye-mark mask");
+  for (const [name, value] of Object.entries({ x: "0", y: "0", width: "24" })) {
+    await expect(mask).toHaveAttribute(name, value);
+  }
   await settle(page, "ok");
   await expect(hidden).toHaveAttribute("aria-checked", "true");
 
@@ -174,7 +184,7 @@ test("the eye turns a playlist on and off for players", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("could not be changed");
 });
 
-test("turning on a playlist with replies shows them and asks first", async ({
+test("turning on a playlist with replies asks first, in one sentence", async ({
   page,
 }) => {
   await open(page, "?tab=film&replies=7");
@@ -183,9 +193,9 @@ test("turning on a playlist with replies shows them and asks first", async ({
   const dialog = page.getByRole("alertdialog", {
     name: "Show this playlist to your players?",
   });
-  await expect(dialog).toContainText("They will also see these 7 replies.");
-  await expect(dialog.locator("[data-note]")).toHaveCount(7);
-  await expect(dialog).toContainText("Theo Park");
+  await expect(dialog).toContainText("They will also see its 7 replies.");
+  // However long the chat is, the dialog does not carry it.
+  await expect(dialog.locator("[data-note]")).toHaveCount(0);
   // Cancel leaves it hidden, and nothing was written.
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
@@ -219,7 +229,7 @@ test("one reply reads as one, and an unread chat never turns it on", async ({
   });
   await hidden.click();
   await expect(page.getByRole("alertdialog")).toContainText(
-    "They will also see this reply.",
+    "They will also see its 1 reply.",
   );
 });
 

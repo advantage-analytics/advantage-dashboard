@@ -834,6 +834,25 @@
   }
 }
 
+/* The players' eye (players-eye-mark.tsx). The slash is drawn across it to
+   close and drawn back to open, and the gap beside it goes along. Transitions
+   only, so a page that opens on a closed eye does not play it. The dash starts
+   short of the line when open, or its round end would leave a dot. Reduced
+   motion swaps the two at once. ASCII only. */
+.eye-mark [data-slash] {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset var(--duration-enter) var(--ease-primary);
+}
+.eye-mark[data-open] [data-slash] {
+  stroke-dashoffset: 1.1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eye-mark [data-slash] {
+    transition: none;
+  }
+}
+
 /* Copy link on the This point card (film-point-card.tsx, CopyPointLink).
    Pointed at, the link's two halves part by a hair; copied, they click shut
    and the tick draws in their place, all inside 340ms; the way back is a plain

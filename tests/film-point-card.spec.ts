@@ -293,7 +293,10 @@ test.describe("a playlist's cover", () => {
     await expect(
       cover(page).getByRole("heading", { name: "Backhand through the middle" }),
     ).toBeVisible();
-    await expect(cover(page).locator("header")).toContainText("4 points");
+    // Counted as what the player won them out of.
+    await expect(cover(page).locator("header")).toContainText(
+      /Kim won \d of 4/,
+    );
     // One writer: no pictures beside Play.
     await expect(cover(page).locator("[data-cover-people]")).toHaveCount(0);
     await expect(notes(page)).toHaveCount(1);

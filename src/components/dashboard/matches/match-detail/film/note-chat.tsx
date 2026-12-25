@@ -320,7 +320,7 @@ function peopleOf(
  * The bubbles alone: the chat's rows, and the whole of the dialog's. The three
  * callbacks are what the chat adds to a row.
  */
-export function NoteBubbles({
+function NoteBubbles({
   notes,
   arrivedFrom = 0,
   authors,

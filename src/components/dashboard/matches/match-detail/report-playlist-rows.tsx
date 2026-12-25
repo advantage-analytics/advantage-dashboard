@@ -7,14 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import {
-  Eye,
-  EyeOff,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import {
@@ -28,7 +21,7 @@ import {
   usePlaylistNotes,
   type CoverNote,
 } from "@/components/dashboard/matches/playlist-notes-context";
-import { NoteBubbles } from "@/components/dashboard/matches/match-detail/film/note-chat";
+import { PlayersEyeMark } from "@/components/dashboard/matches/match-detail/players-eye-mark";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import {
   NewsDot,
@@ -119,7 +112,7 @@ export const PLAYLIST_ROWS_COPY = {
   deleteFailed: "That playlist could not be deleted. Try again.",
   showTitle: "Show this playlist to your players?",
   showReplies: (n: number) =>
-    `They will also see ${n === 1 ? "this reply" : `these ${n} replies`}.`,
+    `They will also see its ${n} ${n === 1 ? "reply" : "replies"}.`,
   showConfirm: "Show playlist",
 } as const;
 
@@ -516,14 +509,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
             setShowOpen(false);
             void setEye(showing);
           }}
-        >
-          <NoteBubbles
-            notes={repliesOn(showing)}
-            authors={chat.people}
-            viewerId={chat.viewerId}
-            className="max-h-[268px] overflow-y-auto overscroll-contain"
-          />
-        </ConfirmDialog>
+        />
       )}
     </>
   );
@@ -750,7 +736,6 @@ function EyeSwitch({
   onReach: () => void;
   onToggle: () => void;
 }) {
-  const Icon = on ? Eye : EyeOff;
   return (
     <ChromeTooltip
       label={on ? PLAYLIST_ROWS_COPY.shownTip : PLAYLIST_ROWS_COPY.hiddenTip}
@@ -771,13 +756,7 @@ function EyeSwitch({
           on ? "text-[var(--ink-700)]" : "text-[var(--ink-400)]",
         )}
       >
-        {/* Keyed by state, so the new eye fades in (150ms) as it swaps. */}
-        <Icon
-          key={on ? "on" : "off"}
-          className="size-[15px] animate-[fadeIn_150ms_cubic-bezier(0.23,1,0.32,1)]"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
+        <PlayersEyeMark open={on} />
       </button>
     </ChromeTooltip>
   );

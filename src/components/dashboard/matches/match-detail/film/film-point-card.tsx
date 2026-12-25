@@ -348,16 +348,25 @@ function PlaylistCover({
     void load?.();
   }, [load]);
 
-  const seconds = useMemo(() => {
+  const { you } = useMatchSides();
+  const { seconds, played, won } = useMemo(() => {
     const ids = new Set(playlist.pointIds);
-    return points.reduce(
-      (sum, p) => sum + (ids.has(p.id) ? (p.duration ?? 0) : 0),
-      0,
-    );
-  }, [points, playlist.pointIds]);
+    const held = points.filter((p) => ids.has(p.id));
+    // A replayed let is in the list, and nobody won it.
+    const played = held.filter((p) => !p.letReplayed);
+    return {
+      seconds: held.reduce((sum, p) => sum + (p.duration ?? 0), 0),
+      played: played.length,
+      won: played.filter((p) => p.wonByPlayer1 === you.isPlayer1).length,
+    };
+  }, [points, playlist.pointIds, you.isPlayer1]);
+  // How many there are is over the video and on the list already, so the count
+  // is here only as what the player won them out of.
   const line = [
-    pointsWord(playlist.pointIds.length),
     seconds > 0 ? playTimeLabel(seconds) : null,
+    played > 0
+      ? `${lastNameOf(you.name)} won ${won} of ${played}`
+      : pointsWord(playlist.pointIds.length),
   ]
     .filter(Boolean)
     .join(" · ");

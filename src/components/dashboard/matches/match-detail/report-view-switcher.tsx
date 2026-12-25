@@ -2,14 +2,13 @@
 
 import { useState, useTransition } from "react";
 import {
-  Eye,
-  EyeOff,
   Lock,
   ScatterChart,
   Table2,
   Video,
   type LucideIcon,
 } from "lucide-react";
+import { PlayersEyeMark } from "@/components/dashboard/matches/match-detail/players-eye-mark";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import {
   NewsDot,
@@ -360,7 +359,6 @@ function PlayersEye({
   disabled: boolean;
   onToggle: () => void;
 }) {
-  const Icon = shown ? Eye : EyeOff;
   return (
     <span className="absolute top-1/2 right-[7px] -translate-y-1/2">
       <ChromeTooltip
@@ -389,7 +387,7 @@ function PlayersEye({
               : "opacity-0 group-focus-within/view:opacity-100 group-hover/view:opacity-100 touch:opacity-100",
           )}
         >
-          <Icon className="size-[15px]" strokeWidth={1.5} aria-hidden="true" />
+          <PlayersEyeMark open={shown} />
         </button>
       </ChromeTooltip>
     </span>
