@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { adminUploadCourt } from "@/lib/admin/uploads/court";
+
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
@@ -91,8 +93,7 @@ test("Edit match reads a stored surface through the exact mapping only", () => {
   expect(dialog).not.toContain("surfaceToCourtType");
 });
 
-test("admin uploads accept the shared list, plus the bare labels they always took", async () => {
-  const { adminUploadCourt } = await import("@/lib/admin/uploads/court");
+test("admin uploads accept the shared list, plus the bare labels they always took", () => {
   for (const { value } of COURT_OPTIONS)
     expect(adminUploadCourt(value), value).toBe(value);
   for (const legacy of ["Hard", "Clay", "Grass", "Carpet"])
