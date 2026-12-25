@@ -1170,7 +1170,7 @@ export function FilmRoom({
   // Who has seen what the viewer wrote: asked for once, after the notes.
   const coverChat = usePlaylistNotes();
   const loadReaders = coverChat?.loadReaders;
-  const pointReaders = coverChat?.readers.points;
+  const pointReaders = coverChat?.pointReaders;
   const coverPeople = coverChat?.people;
   const coverRoles = coverChat?.roles;
   const clearPointReaders = coverChat?.clearPointReaders;

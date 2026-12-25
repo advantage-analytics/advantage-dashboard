@@ -12,68 +12,33 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/client";
 import {
-  noteLoaded,
-  SENT_FOR_MS,
-  type NoteDelivery,
-} from "@/lib/data/note-outbox";
-import {
-  addPlaylistReply,
-  deletePlaylistReply,
   loadNoteReaders,
-  loadPlaylistReplies,
+  loadPlaylistPeople,
   type NoteReader,
-  type NoteReaders,
-  type PlaylistReply,
 } from "@/lib/data/playlist-notes";
 import {
   warmPhotos,
   type NoteAuthor,
   type NoteAuthorRole,
 } from "@/lib/data/point-notes";
-import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
-import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
-
-import { useMatchPlaylists } from "./match-playlists-context";
-import { isLocalNote, localNoteId, useNoteOutbox } from "./use-note-outbox";
 
 /**
- * The chat on each playlist's cover: its one message
- * (`match_playlists.note`) and the replies under it, and who has seen what
- * the viewer wrote, there and on points.
+ * The people around a match's playlists: who wrote each one's main idea, and
+ * who has seen the viewer's notes on points.
  *
- * Mounted by the match layout inside `MatchPlaylistsProvider`, because two
- * places far apart need it: the This point card draws the chat, and the rail
- * shows the replies before a playlist is turned on for players. Nothing loads
- * until one of them asks. Absent on a share link and the sample match.
+ * Mounted by the match layout. Nothing loads until it is asked for: the names
+ * by a playlist's cover, the readers by the Video tab. Absent on a share link
+ * and the sample match, which name nobody.
  */
-export interface CoverNote {
-  id: string;
-  authorId: string;
-  body: string;
-  createdAt: string;
-  delivery?: NoteDelivery;
-  clientKey?: string;
-}
-
-type LoadStatus = "loading" | "ready" | "error";
-
 interface PlaylistNotesValue {
-  /** Of the replies; "loading" until the first `load`. */
-  status: LoadStatus;
-  /** Loads the replies once; null when they did not load. Asking again retries. */
-  load: () => Promise<PlaylistReply[] | null>;
-  /** Loads who has seen the viewer's notes, once. */
-  loadReaders: () => void;
-  viewerId: string | null;
+  /** Of the names; "loading" until the first `loadPeople` answers. */
+  status: "loading" | "ready" | "error";
+  loadPeople: () => void;
   people: ReadonlyMap<string, NoteAuthor>;
   roles: ReadonlyMap<string, NoteAuthorRole | null>;
-  readers: NoteReaders;
-  /** The playlist's message, then its replies, oldest first. */
-  notesOn: (playlist: MatchPlaylist) => CoverNote[];
-  /** `asMessage` writes the playlist's one message; otherwise a reply. */
-  send: (playlist: MatchPlaylist, body: string, asMessage: boolean) => void;
-  resend: (playlist: MatchPlaylist, note: CoverNote) => void;
-  remove: (playlist: MatchPlaylist, note: CoverNote) => void;
+  /** Loads who has seen the viewer's notes, once. */
+  loadReaders: () => void;
+  pointReaders: ReadonlyMap<string, NoteReader[]>;
   /** A newer note was written on the point: nobody has seen that one yet. */
   clearPointReaders: (pointId: string) => void;
 }
@@ -84,22 +49,6 @@ export function usePlaylistNotes(): PlaylistNotesValue | null {
   return use(PlaylistNotesContext);
 }
 
-/** The message's id in the chat: it is a column of its playlist, not a row. */
-export function messageIdOf(playlistId: string): string {
-  return `message:${playlistId}`;
-}
-
-const NO_READERS: NoteReaders = { points: new Map(), playlists: new Map() };
-
-function without(
-  map: Map<string, NoteReader[]>,
-  key: string,
-): Map<string, NoteReader[]> {
-  const next = new Map(map);
-  next.delete(key);
-  return next;
-}
-
 export function PlaylistNotesProvider({
   matchId,
   children,
@@ -107,22 +56,12 @@ export function PlaylistNotesProvider({
   matchId: string;
   children: React.ReactNode;
 }) {
-  const { playlists, setPlaylistNote } = useMatchPlaylists();
-  const viewerId = useOptionalWorkspace()?.viewer.id ?? null;
-
-  const [status, setStatus] = useState<LoadStatus>("loading");
-  const [replies, setReplies] = useState<PlaylistReply[]>([]);
-  const [people, setPeople] = useState<ReadonlyMap<string, NoteAuthor>>(
-    new Map(),
-  );
-  const [roles, setRoles] = useState<
-    ReadonlyMap<string, NoteAuthorRole | null>
+  const [status, setStatus] = useState<PlaylistNotesValue["status"]>("loading");
+  const [people, setPeople] = useState<PlaylistNotesValue["people"]>(new Map());
+  const [roles, setRoles] = useState<PlaylistNotesValue["roles"]>(new Map());
+  const [pointReaders, setPointReaders] = useState<
+    PlaylistNotesValue["pointReaders"]
   >(new Map());
-  const [readers, setReaders] = useState(NO_READERS);
-  /** Messages written here, by playlist, while they are on their way. */
-  const [messages, setMessages] = useState<ReadonlyMap<string, CoverNote>>(
-    new Map(),
-  );
 
   const clientRef = useRef<SupabaseClient | null>(null);
   const client = useCallback((): SupabaseClient => {
@@ -130,29 +69,25 @@ export function PlaylistNotesProvider({
     return clientRef.current;
   }, []);
 
-  const loading = useRef<Promise<PlaylistReply[] | null> | null>(null);
-  const load = useCallback(() => {
-    loading.current ??= (async () => {
-      setStatus("loading");
-      const result = await loadPlaylistReplies(
-        client(),
-        matchId,
-        playlists.map((p) => p.id),
-      ).catch(() => null);
-      if (!result?.ok) {
-        loading.current = null;
-        setStatus("error");
-        return null;
-      }
-      warmPhotos(result.data.people.values());
-      setPeople(result.data.people);
-      setRoles(result.data.roles);
-      setReplies((prev) => noteLoaded(prev, result.data.replies));
-      setStatus("ready");
-      return result.data.replies;
-    })();
-    return loading.current;
-  }, [client, matchId, playlists]);
+  const peopleAsked = useRef(false);
+  const loadPeople = useCallback(() => {
+    if (peopleAsked.current) return;
+    peopleAsked.current = true;
+    void loadPlaylistPeople(client(), matchId)
+      .catch(() => null)
+      .then((found) => {
+        if (!found) {
+          // The next cover to open asks again; this one goes without a name.
+          peopleAsked.current = false;
+          setStatus("error");
+          return;
+        }
+        warmPhotos(found.people.values());
+        setPeople(found.people);
+        setRoles(found.roles);
+        setStatus("ready");
+      });
+  }, [client, matchId]);
 
   const readersAsked = useRef(false);
   const loadReaders = useCallback(() => {
@@ -160,135 +95,44 @@ export function PlaylistNotesProvider({
     readersAsked.current = true;
     loadNoteReaders(client(), matchId).then(
       (found) => {
-        warmPhotos(
-          [...found.points.values(), ...found.playlists.values()].flat(),
-        );
-        setReaders(found);
+        warmPhotos([...found.values()].flat());
+        setPointReaders(found);
       },
       // Not worth a word on screen: the pictures are simply not there.
       () => {},
     );
   }, [client, matchId]);
 
-  const post = useNoteOutbox(setReplies);
-
-  const value = useMemo<PlaylistNotesValue>(() => {
-    const clearReaders = (playlistId: string) =>
-      setReaders((prev) => ({
-        ...prev,
-        playlists: without(prev.playlists, playlistId),
-      }));
-
-    const setMessage = (playlistId: string, note: CoverNote | null) =>
-      setMessages((prev) => {
+  const clearPointReaders = useCallback(
+    (pointId: string) =>
+      setPointReaders((prev) => {
         const next = new Map(prev);
-        if (note) next.set(playlistId, note);
-        else next.delete(playlistId);
+        next.delete(pointId);
         return next;
-      });
+      }),
+    [],
+  );
 
-    const writeMessage = async (playlist: MatchPlaylist, note: CoverNote) => {
-      setMessage(playlist.id, { ...note, delivery: "sending" });
-      const result = await setPlaylistNote(playlist.id, note.body, viewerId);
-      setMessage(playlist.id, {
-        ...note,
-        delivery: result.ok ? "sent" : "failed",
-      });
-      if (result.ok)
-        window.setTimeout(() => setMessage(playlist.id, null), SENT_FOR_MS);
-    };
-
-    const reply = (note: PlaylistReply) =>
-      void post(note, () =>
-        addPlaylistReply(client(), note.playlistId, note.body),
-      );
-
-    return {
+  const value = useMemo<PlaylistNotesValue>(
+    () => ({
       status,
-      load,
-      loadReaders,
-      viewerId,
+      loadPeople,
       people,
       roles,
-      readers,
-      notesOn: (playlist) => {
-        const local = messages.get(playlist.id);
-        const author = playlist.noteBy ?? playlist.createdBy ?? "";
-        const message: CoverNote | null =
-          playlist.note !== null
-            ? {
-                id: messageIdOf(playlist.id),
-                authorId: author,
-                body: playlist.note,
-                createdAt: playlist.noteAt ?? playlist.createdAt,
-                delivery: local?.delivery,
-              }
-            : local && local.delivery !== "sent"
-              ? local
-              : null;
-        const under = replies.filter((r) => r.playlistId === playlist.id);
-        return message ? [message, ...under] : under;
-      },
-      send: (playlist, body, asMessage) => {
-        clearReaders(playlist.id);
-        const note = {
-          id: localNoteId(),
-          authorId: viewerId ?? "",
-          body: body.trim(),
-          createdAt: new Date().toISOString(),
-        };
-        if (asMessage)
-          void writeMessage(playlist, {
-            ...note,
-            id: messageIdOf(playlist.id),
-          });
-        else reply({ ...note, playlistId: playlist.id });
-      },
-      resend: (playlist, note) => {
-        if (note.id === messageIdOf(playlist.id))
-          void writeMessage(playlist, note);
-        else reply({ ...note, playlistId: playlist.id });
-      },
-      remove: (playlist, note) => {
-        if (note.id === messageIdOf(playlist.id)) {
-          setMessage(playlist.id, null);
-          if (playlist.note !== null) void setPlaylistNote(playlist.id, "");
-          return;
-        }
-        setReplies((prev) => prev.filter((r) => r.id !== note.id));
-        if (isLocalNote(note)) return;
-        void deletePlaylistReply(client(), note.id)
-          .catch(() => ({ ok: false }))
-          .then((result) => {
-            if (result.ok) return;
-            const back = { ...note, playlistId: playlist.id };
-            setReplies((prev) =>
-              [...prev, back].sort((a, b) =>
-                a.createdAt.localeCompare(b.createdAt),
-              ),
-            );
-          });
-      },
-      clearPointReaders: (pointId) =>
-        setReaders((prev) => ({
-          ...prev,
-          points: without(prev.points, pointId),
-        })),
-    };
-  }, [
-    status,
-    load,
-    loadReaders,
-    viewerId,
-    people,
-    roles,
-    readers,
-    replies,
-    messages,
-    post,
-    client,
-    setPlaylistNote,
-  ]);
+      loadReaders,
+      pointReaders,
+      clearPointReaders,
+    }),
+    [
+      status,
+      loadPeople,
+      people,
+      roles,
+      loadReaders,
+      pointReaders,
+      clearPointReaders,
+    ],
+  );
 
   return <PlaylistNotesContext value={value}>{children}</PlaylistNotesContext>;
 }

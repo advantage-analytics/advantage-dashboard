@@ -35,7 +35,7 @@ import type { NoteAuthor, PointNote } from "@/lib/data/point-notes";
 
 import { MATCH } from "./approach-points";
 import {
-  seedPlaylistReplies,
+  seedPlaylistPeople,
   seedPlaylistRows,
 } from "./match-playlists-client-browser-mock";
 
@@ -49,13 +49,12 @@ import {
  * `?state=thread|empty|long|loading|error` — the point's notes (default
  * thread). `?role=player` a team player (default a coach, who wrote every
  * playlist's message). `?pl=<id>` opens a playlist through the report's own
- * `?pl=`: `pl-noted` (a message, 4 points), `pl-chat` (a message and five
- * replies), `pl-blank` (nothing written, 4 points), `pl-empty` (nothing
+ * `?pl=`: `pl-noted` (a message, 4 points), `pl-long` (longer than its
+ * box), `pl-blank` (nothing written, 4 points), `pl-empty` (nothing
  * written, no points). `?playing=0` starts before any point.
  * `window.__playPoint(id | null)` moves the playhead. `?opened=1` opens the
  * playlist as the film tab does: its first point cued, the cover asked for.
- * `?photo=1` gives the coach a photo. `?repliesFail=1` refuses the replies
- * until `window.__repliesFail` is cleared.
+ * `?photo=1` gives the coach a photo. `?peopleFail=1` refuses the names.
  */
 
 const params = new URLSearchParams(window.location.search);
@@ -89,6 +88,7 @@ const match = {
 const at = "2026-12-01T12:00:00.000Z";
 const NOTE_TEXT =
   "Watch how early you take the backhand when you hit through the middle.";
+const LONG_IDEA = Array.from({ length: 8 }, () => NOTE_TEXT).join("\n\n");
 const playlist = (
   id: string,
   name: string,
@@ -108,7 +108,7 @@ const playlist = (
 const PLAYLISTS: MatchPlaylist[] = [
   playlist("pl-noted", "Backhand through the middle", NOTE_TEXT, 4),
   playlist("pl-blank", "Second-serve returns", null, 4),
-  playlist("pl-chat", "Return depth", NOTE_TEXT, 4),
+  playlist("pl-long", "Return depth", LONG_IDEA, 4),
   playlist("pl-empty", "Net approaches", null, 0),
 ];
 seedPlaylistRows(
@@ -127,22 +127,7 @@ seedPlaylistRows(
 );
 
 const STAFF = "staff-3";
-const reply = (n: number, author: string, body: string) => ({
-  id: `reply-${n}`,
-  playlist_id: "pl-chat",
-  author_id: author,
-  body,
-  created_at: `2026-12-0${1 + n}T12:00:00.000Z`,
-});
-seedPlaylistReplies({
-  viewerId,
-  replies: [
-    reply(1, PLAYER, "Watching these tonight."),
-    reply(2, STAFF, "Start with the third one."),
-    reply(3, PLAYER, "The third one is the clearest."),
-    reply(4, PLAYER, "Same feet on all of them?"),
-    reply(5, viewerId, "Mine, the newest."),
-  ],
+seedPlaylistPeople({
   people: [
     [COACH, "Gia Revelli", "coach"],
     [PLAYER, "Jordan Avery", "player"],
@@ -154,21 +139,16 @@ seedPlaylistReplies({
     avatar_path: null,
   })),
   readers: [
-    { point_id: null, playlist_id: "pl-chat" },
-    { point_id: points[3].id, playlist_id: null },
-  ].flatMap((place) =>
-    [
-      [role === "player" ? COACH : PLAYER, "Jordan Avery"],
-      [STAFF, "Dana Reid"],
-    ].map(([user_id, display_name]) => ({
-      ...place,
-      user_id,
-      display_name,
-      avatar_path: null,
-    })),
-  ),
+    [role === "player" ? COACH : PLAYER, "Jordan Avery"],
+    [STAFF, "Dana Reid"],
+  ].map(([user_id, display_name]) => ({
+    point_id: points[3].id,
+    user_id,
+    display_name,
+    avatar_path: null,
+  })),
 });
-window.__repliesFail = params.get("repliesFail") === "1";
+window.__peopleFail = params.get("peopleFail") === "1";
 
 const WORKSPACE = {
   active: { id: "team-1", kind: "team", name: "Test team", mark: "TT" },
@@ -317,7 +297,7 @@ function Host() {
           window.__notesResent.push(note.body);
         },
         deletesAny: role !== "player",
-        readers: chat?.readers.points.get(playing.id),
+        readers: chat?.pointReaders.get(playing.id),
         onDelete: (note) =>
           setNotes((prev) => prev.filter((n) => n.id !== note.id)),
         onRetry: () => {

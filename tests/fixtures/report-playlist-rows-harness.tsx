@@ -16,10 +16,7 @@ import type { Match } from "@/lib/data/types";
 import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 
 import { MATCH } from "./approach-points";
-import {
-  seedPlaylistReplies,
-  seedPlaylistRows,
-} from "./match-playlists-client-browser-mock";
+import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
 
 /**
  * T6: the match report's real rail switcher, under the real report,
@@ -28,8 +25,6 @@ import {
  * `window.__playlistsSettle`). `?role=player` mounts a team player; the
  * default is a team coach. `?video=0` mounts a match with no playable video.
  * `?news=1`: the shown playlist is new, the hidden one has a note on point 2.
- * `?replies=1|7`: that many replies under the hidden playlist's message;
- * `window.__repliesFail` refuses the read.
  * `?list=light|dark` draws the points list beside the rail.
  * `?add=1` draws the filter strip's "Add to playlist" beside the rail.
  *
@@ -107,29 +102,6 @@ seedPlaylistRows(
     updated_at: at,
   })),
 );
-
-seedPlaylistReplies({
-  viewerId: "coach-1",
-  replies: Array.from(
-    { length: Number(params.get("replies") ?? 0) },
-    (_, i) => ({
-      id: `reply-${i}`,
-      playlist_id: "pl-hidden",
-      author_id: "staff-1",
-      body: `Reply number ${i + 1}, about the returns.`,
-      created_at: at,
-    }),
-  ),
-  people: [
-    {
-      user_id: "staff-1",
-      display_name: "Theo Park",
-      avatar_path: null,
-      role: "staff",
-    },
-  ],
-  readers: [],
-});
 
 const newsBase = {
   match_id: MATCH_ID,

@@ -11,9 +11,7 @@ import {
 import { Bookmark, Flag, ListVideo, Pencil, Play } from "lucide-react";
 
 import type { MatchPoint } from "@/lib/data/match-points-server";
-import type { NoteAuthor } from "@/lib/data/point-notes";
 import {
-  PLAYLIST_NOTE_MAX_LENGTH,
   pointsWord,
   type MatchPlaylist,
 } from "@/lib/data/match-playlists-logic";
@@ -26,22 +24,18 @@ import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
-import {
-  messageIdOf,
-  usePlaylistNotes,
-  type CoverNote,
-} from "@/components/dashboard/matches/playlist-notes-context";
 import { pointResultLabel } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { useOptionalMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { useOptionalPointReport } from "@/components/dashboard/matches/match-detail/point-report-context";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 
-import { AddToPlaylistButton, usePlaylistWrites } from "./add-to-playlist-menu";
+import { AddToPlaylistButton } from "./add-to-playlist-menu";
 import { lastNameOf } from "./film-list-filters";
 import { readPointScore, UNREAD_SCORE, youFirstScore } from "./film-score";
 import { rallyNumbering } from "./film-shots";
-import { AvatarStack, NoteChat, type NoteChatProps } from "./note-chat";
+import { NoteChat, type NoteChatProps } from "./note-chat";
+import { PlaylistMainIdea } from "./playlist-main-idea";
 import { useViewerMark } from "./use-viewer-mark";
 
 /**
@@ -51,12 +45,9 @@ import { useViewerMark } from "./use-viewer-mark";
  * - **A point**: who won it and how, its score and shots, with the icons
  *   beside (bookmark, add to playlist, copy link, and Edit or Flag for who has
  *   them), over the point's notes as a chat.
- * - **A playlist's cover**, before one of its points plays: its name, how many
- *   points and how long, and Play, over its message and the replies to it.
- *   Play turns the card into the first point.
- *
- * Both are the same shape: a header, the chat (`note-chat.tsx`) scrolling
- * under its hairline, and one field pinned to the card's foot.
+ * - **A playlist's cover**, before one of its points plays: its name, how long
+ *   it runs and what the player won of it, and Play, over its main idea
+ *   (`playlist-main-idea.tsx`). Play turns the card into the first point.
  *
  * It always shows the PLAYING point, like the scoreboard and the transport
  * counter beside it (T22) — only the list keeps follow-or-hold.
@@ -71,10 +62,7 @@ import { useViewerMark } from "./use-viewer-mark";
  * the chat reads, and there is no field.
  */
 
-export interface NotesThread extends Omit<
-  NoteChatProps,
-  "noun" | "field" | "edit"
-> {
+export interface NotesThread extends Omit<NoteChatProps, "field"> {
   /** Absent on a share link, whose reader writes nothing: no field is drawn. */
   onSend?: (body: string) => void;
 }
@@ -199,7 +187,6 @@ export const FilmPointCard = memo(function FilmPointCard({
                 // Another point's chat starts folded, with an empty field.
                 key={point.id}
                 {...notes}
-                noun="note"
                 field={
                   notes.onSend && {
                     placeholder: "Add a note…",
@@ -221,20 +208,28 @@ function CardHeader({
   mark,
   title,
   line,
+  ruled = true,
   children,
 }: {
   mark: ReactNode;
   title: string;
   line: string;
+  /** The hairline a chat scrolls under. */
+  ruled?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <header className="flex shrink-0 items-center gap-3 border-b border-[var(--border-hairline)] pb-3.5">
+    <header
+      className={cn(
+        "flex shrink-0 items-center gap-3",
+        ruled && "border-b border-[var(--border-hairline)] pb-3.5",
+      )}
+    >
       {mark}
       {/* `flex-1`: the column takes the row's width rather than shrinking to
           its longest line, which clipped the last glyph at a fractional edge. */}
       <span className="flex min-w-0 flex-1 flex-col">
-        <h3 className="truncate text-[14px] leading-5 font-medium text-[var(--ink-900)]">
+        <h3 className="truncate text-[16px] leading-[22px] tracking-[-0.4px] text-[var(--ink-900)]">
           {title}
         </h3>
         <span className="tabular truncate text-[12px] leading-[18px] text-[var(--ink-600)]">
@@ -311,9 +306,6 @@ function PointHeader({
 export const PLAYLIST_COVER_COPY = {
   play: "Play",
   playLabel: "Play the first point",
-  first: "Write a message for your players…",
-  start: "Write a message…",
-  reply: "Reply…",
 } as const;
 
 /** "45s", "4 min": how long a playlist's points run, end to end. */
@@ -324,12 +316,8 @@ function playTimeLabel(seconds: number): string {
 
 /**
  * A playlist's cover: what the card shows when a playlist opens, until one of
- * its points plays. The first thing in its chat is the playlist's one message
- * (`match_playlists.note`), which staff write and reword here; everyone who
- * can open the playlist replies under it.
- *
- * On a share link there is no chat to load: the message is all there is, with
- * nobody named and nothing to write in.
+ * its points plays. Talk about the points happens on the points; here is only
+ * the one main idea.
  */
 function PlaylistCover({
   playlist,
@@ -339,15 +327,6 @@ function PlaylistCover({
   onPlayFirst?: () => void;
 }) {
   const { points } = useMatchData();
-  const writes = usePlaylistWrites();
-  const isTeam = useOptionalMatchReport()?.meta.workspaceKind === "team";
-  const viewer = useOptionalWorkspace()?.viewer ?? null;
-  const chat = usePlaylistNotes();
-  const load = chat?.load;
-  useEffect(() => {
-    void load?.();
-  }, [load]);
-
   const { you } = useMatchSides();
   const { seconds, played, won } = useMemo(() => {
     const ids = new Set(playlist.pointIds);
@@ -371,29 +350,6 @@ function PlaylistCover({
     .filter(Boolean)
     .join(" · ");
 
-  const messageId = messageIdOf(playlist.id);
-  const notes: readonly CoverNote[] = chat
-    ? chat.notesOn(playlist)
-    : playlist.note !== null
-      ? [
-          {
-            id: messageId,
-            authorId: "",
-            body: playlist.note,
-            createdAt: playlist.createdAt,
-          },
-        ]
-      : [];
-  const authors = chat?.people ?? NO_PEOPLE;
-  const status = chat?.status ?? "ready";
-  const writers = [...new Set(notes.map((n) => n.authorId))].flatMap(
-    (id) => (viewer && id === viewer.id ? viewer : authors.get(id)) ?? [],
-  );
-  // The playlist's message is staff's to write, and there is one: once it is
-  // there, or on its way, everything after it is a reply.
-  const asMessage =
-    writes !== null && !notes.some((note) => note.id === messageId);
-
   return (
     <div className="flex flex-1 flex-col" data-playlist-cover="">
       <CardHeader
@@ -410,12 +366,8 @@ function PlaylistCover({
         }
         title={playlist.name}
         line={line}
+        ruled={false}
       >
-        {status === "ready" && writers.length > 1 && (
-          <span data-cover-people={writers.length} className="mr-3">
-            <AvatarStack people={writers} size="md" />
-          </span>
-        )}
         {onPlayFirst && (
           <button
             type="button"
@@ -433,48 +385,10 @@ function PlaylistCover({
           </button>
         )}
       </CardHeader>
-      <NoteChat
-        status={status}
-        notes={notes}
-        authors={authors}
-        viewerId={chat?.viewerId ?? null}
-        noun="reply"
-        onRetry={() => void chat?.load()}
-        onResend={chat ? (note) => chat.resend(playlist, note) : undefined}
-        onDelete={chat ? (note) => chat.remove(playlist, note) : undefined}
-        deletesAny={writes !== null}
-        readers={chat?.readers.playlists.get(playlist.id)}
-        edit={
-          writes && playlist.note !== null
-            ? {
-                noteId: messageId,
-                maxLength: PLAYLIST_NOTE_MAX_LENGTH,
-                onSave: (body) => writes.setPlaylistNote(playlist.id, body),
-              }
-            : undefined
-        }
-        field={
-          chat
-            ? {
-                placeholder:
-                  notes.length > 0
-                    ? PLAYLIST_COVER_COPY.reply
-                    : asMessage && isTeam
-                      ? PLAYLIST_COVER_COPY.first
-                      : PLAYLIST_COVER_COPY.start,
-                maxLength: asMessage
-                  ? PLAYLIST_NOTE_MAX_LENGTH
-                  : NOTE_MAX_LENGTH,
-                onSend: (body) => chat.send(playlist, body, asMessage),
-              }
-            : undefined
-        }
-      />
+      <PlaylistMainIdea playlist={playlist} />
     </div>
   );
 }
-
-const NO_PEOPLE: ReadonlyMap<string, NoteAuthor> = new Map();
 
 /**
  * Before the film reaches a point (the opening seconds, or a seek into dead

@@ -5,7 +5,7 @@ import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
 
 /**
  * The "This point" card (Cj 2026-12-25): a point with its notes as a chat, and
- * an open playlist's cover with its message and the replies to it. The real
+ * an open playlist's cover with its main idea. The real
  * `FilmPointCard` under the real report, playlists and playlist-notes
  * providers (`fixtures/film-point-card-harness.tsx`); playlist writes are held
  * by the mock client until the spec settles them.
@@ -51,8 +51,11 @@ const send = (page: Page) => card(page).getByRole("button", { name: "Send" });
 const notes = (page: Page) => card(page).locator("[data-note]");
 const play = (page: Page) =>
   card(page).getByRole("button", { name: "Play the first point" });
-const editMessage = (page: Page) =>
-  card(page).getByRole("button", { name: "Edit this message" });
+const idea = (page: Page) => card(page).locator("[data-main-idea]");
+const ideaField = (page: Page) =>
+  idea(page).getByRole("textbox", { name: "Main idea" });
+const action = (page: Page, name: string) =>
+  idea(page).getByRole("button", { name, exact: true });
 
 async function settle(page: Page, outcome: "ok" | "refuse"): Promise<void> {
   await expect
@@ -286,23 +289,28 @@ test.describe("a point", () => {
 });
 
 test.describe("a playlist's cover", () => {
-  test("its name, its points and Play, over its message; Play turns it into the point", async ({
+  test("its name, what was won, Play and the main idea; Play turns it into the point", async ({
     page,
   }) => {
     const errors = await open(page, "?pl=pl-noted&opened=1");
     await expect(
       cover(page).getByRole("heading", { name: "Backhand through the middle" }),
     ).toBeVisible();
-    // Counted as what the player won them out of.
     await expect(cover(page).locator("header")).toContainText(
       /Kim won \d of 4/,
     );
-    // One writer: no pictures beside Play.
-    await expect(cover(page).locator("[data-cover-people]")).toHaveCount(0);
-    await expect(notes(page)).toHaveCount(1);
-    await expect(notes(page)).toContainText(NOTE_TEXT);
-    await expect(field(page)).toHaveAttribute("placeholder", "Reply…");
-    await expectFieldAtFoot(page);
+    await expect(idea(page)).toContainText(NOTE_TEXT);
+    // Signed at the foot, under the words.
+    await expect(idea(page).locator("[data-main-idea-foot]")).toContainText(
+      "Gia Revelli",
+    );
+    // Talk about points is on the points: there is no chat here.
+    await expect(field(page)).toHaveCount(0);
+    await expect(notes(page)).toHaveCount(0);
+    // The box fills the card.
+    const box = (await idea(page).boundingBox())!;
+    const whole = (await card(page).boundingBox())!;
+    expect(whole.y + whole.height - (box.y + box.height)).toBeLessThan(20);
 
     await play(page).click();
     await expect(cover(page)).toHaveCount(0);
@@ -323,120 +331,44 @@ test.describe("a playlist's cover", () => {
     await expect(cover(page)).toHaveCount(0);
   });
 
-  test("replies under the message, everyone's pictures beside Play", async ({
+  test("Edit turns the box white around words that do not move", async ({
     page,
   }) => {
-    await open(page, "?pl=pl-chat&opened=1");
-    await expect(cover(page).locator("[data-cover-people]")).toHaveAttribute(
-      "data-cover-people",
-      "3",
-    );
-    await expect(notes(page)).toHaveCount(3);
-    await card(page).locator("[data-earlier-notes]").click();
-    await expect(notes(page)).toHaveCount(6);
-    await expect(notes(page).first()).toContainText(NOTE_TEXT);
-    // Seen is under the newest of the viewer's own.
-    await expect(notes(page).last().locator("[data-seen-by]")).toHaveCount(1);
-    await expect(card(page).locator("[data-seen-by]")).toHaveCount(1);
-  });
-
-  test("a player replies at once; the database names it after", async ({
-    page,
-  }) => {
-    await open(page, "?role=player&pl=pl-noted&opened=1");
-    await expect(notes(page)).toContainText("Gia Revelli");
-    await expect(editMessage(page)).toHaveCount(0);
-    await field(page).fill("On it.");
-    await field(page).press("Enter");
-    await expect(notes(page).last()).toContainText("On it.");
-    await expect(notes(page).last()).toHaveAttribute(
-      "data-delivery",
-      "sending",
-    );
-    await settle(page, "refuse");
-    await expect(notes(page).last()).toContainText("Try again");
-    await notes(page).last().getByRole("button", { name: "Try again" }).click();
-    await settle(page, "ok");
-    await expect(notes(page).last()).toContainText("Sent");
-    await expect(notes(page)).toHaveCount(2);
-    expect(await lastWrite(page)).toMatchObject({
-      table: "match_playlist_notes",
-      op: "insert",
-      payload: { playlist_id: "pl-noted", body: "On it." },
-    });
-  });
-
-  test("nothing written: staff write the message players read first", async ({
-    page,
-  }) => {
-    await open(page, "?pl=pl-empty&playing=0");
-    await expect(cover(page).locator("header")).toContainText("0 points");
-    await expect(play(page)).toHaveCount(0);
-    await expect(card(page)).not.toContainText(/no (message|notes)/i);
-    await expect(field(page)).toHaveAttribute(
-      "placeholder",
-      "Write a message for your players…",
-    );
-    await field(page).fill("Every approach behind a deep ball.");
-    await field(page).press("Enter");
-    await expect(notes(page)).toContainText("Every approach");
-    await settle(page, "ok");
-    expect(await lastWrite(page)).toMatchObject({
-      table: "match_playlists",
-      op: "update",
-      payload: { note: "Every approach behind a deep ball." },
-    });
-    // The next one is a reply.
-    await expect(field(page)).toHaveAttribute("placeholder", "Reply…");
-    await field(page).fill("And watch the split step.");
-    await field(page).press("Enter");
-    await settle(page, "ok");
-    expect((await lastWrite(page))?.table).toBe("match_playlist_notes");
-  });
-
-  test("nothing written: a player's is a reply like any other", async ({
-    page,
-  }) => {
-    await open(page, "?role=player&pl=pl-blank&opened=1");
-    await expect(field(page)).toHaveAttribute(
-      "placeholder",
-      "Write a message…",
-    );
-    await field(page).fill("Which one first?");
-    await field(page).press("Enter");
-    await settle(page, "ok");
-    expect((await lastWrite(page))?.table).toBe("match_playlist_notes");
-  });
-
-  test("Edit turns the message into its box, in place", async ({ page }) => {
     await open(page, "?pl=pl-noted&opened=1");
-    // Only a bubble coming back from its box settles; one just read does not.
-    await expect(card(page).locator(".note-edit-out")).toHaveCount(0);
-    await editMessage(page).click();
-    const box = card(page).getByRole("textbox", { name: "Edit this message" });
-    await expect(box).toBeFocused();
-    await expect(box).toHaveValue(NOTE_TEXT);
-    // The field at the foot steps out of the way.
-    await expect(field(page)).toHaveCount(0);
-    await box.press("Escape");
-    await expect(notes(page)).toContainText(NOTE_TEXT);
-    await expect(card(page).locator(".note-edit-out")).toHaveCount(1);
-    await expect(field(page)).toBeVisible();
+    // Past the card's entrance, which draws it slightly off its place.
+    await page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.playState !== "running"),
+    );
+    const before = (await idea(page).boundingBox())!;
+    const words = (await idea(page).getByText(NOTE_TEXT).boundingBox())!;
+    await action(page, "Edit the main idea").click();
+    await expect(ideaField(page)).toBeFocused();
+    await expect(ideaField(page)).toHaveValue(NOTE_TEXT);
+    expect(await idea(page).boundingBox()).toEqual(before);
+    const typed = (await ideaField(page).boundingBox())!;
+    expect([typed.x, typed.y, typed.width]).toEqual([
+      words.x,
+      words.y,
+      words.width,
+    ]);
+    await ideaField(page).press("Escape");
+    await expect(ideaField(page)).toHaveCount(0);
+    await expect(idea(page)).toContainText(NOTE_TEXT);
 
     // Refused: the box is back with the words.
-    await editMessage(page).click();
-    await box.fill("Take the ball early.");
-    await box.press("Enter");
+    await action(page, "Edit the main idea").click();
+    await ideaField(page).fill("Take the ball early.");
+    await ideaField(page).press("Enter");
+    await expect(idea(page)).toHaveAttribute("data-main-idea", "written");
     await settle(page, "refuse");
-    await expect(card(page).getByRole("alert")).toHaveText(
+    await expect(idea(page).getByRole("alert")).toHaveText(
       "That didn’t save. Try again.",
     );
-    await expect(box).toHaveValue("Take the ball early.");
-    await card(page).getByRole("button", { name: "Save" }).click();
+    await expect(ideaField(page)).toHaveValue("Take the ball early.");
+    await action(page, "Save").click();
     await settle(page, "ok");
-    await expect(box).toHaveCount(0);
-    await expect(notes(page)).toContainText("Take the ball early.");
-    await expect(notes(page)).toContainText("Saved");
+    await expect(idea(page)).toContainText("Take the ball early.");
+    await expect(idea(page).getByRole("status")).toHaveText("Saved");
     expect(await lastWrite(page)).toMatchObject({
       table: "match_playlists",
       op: "update",
@@ -444,17 +376,110 @@ test.describe("a playlist's cover", () => {
     });
   });
 
-  test("replies that did not load say so, and load on Try again", async ({
+  test("nothing written: staff get the empty field, saved with Enter", async ({
     page,
   }) => {
-    await open(page, "?pl=pl-chat&opened=1&repliesFail=1");
-    await expect(card(page)).toContainText("Notes didn’t load.");
-    // The message came with the playlist, so it is still there.
-    await expect(notes(page)).toHaveCount(1);
-    await page.evaluate(() => {
-      window.__repliesFail = false;
+    await open(page, "?pl=pl-empty&playing=0");
+    await expect(cover(page).locator("header")).toContainText("0 points");
+    await expect(play(page)).toHaveCount(0);
+    await expect(ideaField(page)).toHaveAttribute(
+      "placeholder",
+      "What is the main idea?",
+    );
+    await expect(idea(page).getByRole("button")).toHaveCount(0);
+
+    // Nothing to delete, and nothing to save until there are words.
+    await idea(page).click({ position: { x: 200, y: 140 } });
+    await expect(ideaField(page)).toBeFocused();
+    await expect(action(page, "Delete the main idea")).toHaveCount(0);
+    await expect(action(page, "Save")).toBeDisabled();
+    await action(page, "Cancel").click();
+    await expect(idea(page)).toHaveAttribute("data-main-idea", "empty");
+
+    await ideaField(page).click();
+    await ideaField(page).press("Shift+Enter");
+    await ideaField(page).fill("Every approach\nbehind a deep ball.");
+    await ideaField(page).press("Enter");
+    await expect(idea(page)).toHaveAttribute("data-main-idea", "written");
+    await settle(page, "ok");
+    await expect(idea(page)).toContainText("Gia Revelli");
+    expect(await lastWrite(page)).toMatchObject({
+      table: "match_playlists",
+      op: "update",
+      payload: { note: "Every approach\nbehind a deep ball." },
     });
-    await card(page).getByRole("button", { name: "Try again" }).click();
-    await expect(notes(page)).toHaveCount(3);
+  });
+
+  test("leaving the empty field leaves the question; words stay", async ({
+    page,
+  }) => {
+    await open(page, "?pl=pl-blank&opened=1");
+    await ideaField(page).click();
+    await expect(idea(page)).toHaveAttribute("data-main-idea", "editing");
+    await ideaField(page).blur();
+    await expect(idea(page)).toHaveAttribute("data-main-idea", "empty");
+    await ideaField(page).fill("Half a thought");
+    await ideaField(page).blur();
+    await expect(ideaField(page)).toHaveValue("Half a thought");
+    await expect(action(page, "Save")).toBeEnabled();
+  });
+
+  test("Delete is only in the open box, and a refusal brings the words back", async ({
+    page,
+  }) => {
+    await open(page, "?pl=pl-noted&opened=1");
+    await expect(action(page, "Delete the main idea")).toHaveCount(0);
+    await action(page, "Edit the main idea").click();
+    await action(page, "Delete the main idea").click();
+    await expect(idea(page)).toHaveAttribute("data-main-idea", "empty");
+    await settle(page, "refuse");
+    await expect(ideaField(page)).toHaveValue(NOTE_TEXT);
+    await action(page, "Delete the main idea").click();
+    await settle(page, "ok");
+    await expect(idea(page)).toHaveAttribute("data-main-idea", "empty");
+    await expect(ideaField(page)).toHaveValue("");
+  });
+
+  test("a long one scrolls in the box; the name stays under it", async ({
+    page,
+  }) => {
+    await open(page, "?pl=pl-long&opened=1");
+    const foot = idea(page).locator("[data-main-idea-foot]");
+    await expect(foot).toBeInViewport();
+    const box = (await idea(page).boundingBox())!;
+    const footBox = (await foot.boundingBox())!;
+    expect(footBox.y + footBox.height).toBeLessThan(box.y + box.height);
+    const scrolls = await idea(page)
+      .locator("p")
+      .first()
+      .evaluate((el) => {
+        const scroller = el.closest<HTMLElement>("[data-main-idea-scroll]")!;
+        return scroller.scrollHeight > scroller.clientHeight;
+      });
+    expect(scrolls).toBe(true);
+  });
+
+  test("a player reads it, or that it is not there yet, and writes nothing", async ({
+    page,
+  }) => {
+    await open(page, "?role=player&pl=pl-noted&opened=1");
+    await expect(idea(page)).toContainText("Gia Revelli");
+    await expect(idea(page).getByRole("button")).toHaveCount(0);
+    await expect(ideaField(page)).toHaveCount(0);
+
+    await open(page, "?role=player&pl=pl-blank&opened=1");
+    await expect(idea(page)).toHaveText(
+      "Your coach hasn’t added a main idea yet.When they do, you’ll read it here before you watch.",
+    );
+    await expect(ideaField(page)).toHaveCount(0);
+  });
+
+  test("names that did not load leave the words, unsigned", async ({
+    page,
+  }) => {
+    await open(page, "?role=player&pl=pl-noted&opened=1&peopleFail=1");
+    await expect(idea(page)).toContainText(NOTE_TEXT);
+    await expect(idea(page).getByRole("status")).toHaveCount(0);
+    await expect(idea(page)).not.toContainText("Gia Revelli");
   });
 });

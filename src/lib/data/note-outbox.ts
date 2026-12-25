@@ -1,6 +1,6 @@
 /**
  * Notes that show the moment they are sent. Pure steps over a list of notes,
- * shared by a point's notes and a playlist's replies: one on its way, one the
+ * of a point's notes: one on its way, one the
  * database took, one it did not, and "Try again".
  */
 
