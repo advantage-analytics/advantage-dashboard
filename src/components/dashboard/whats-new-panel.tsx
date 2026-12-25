@@ -93,7 +93,7 @@ function Entry({
     <div className="px-2 pb-2">
       <div
         aria-hidden="true"
-        className="relative h-32 overflow-hidden rounded-[var(--radius-element)] bg-[#E9EDF3]"
+        className="relative h-32 overflow-hidden rounded-[var(--radius-element)] bg-[color-mix(in_srgb,var(--blue-soft),var(--ink-200))]"
       >
         <Picture feature={entry.feature} staff={staff} />
         <div className="absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_rgba(13,13,13,0.08)]" />
@@ -159,7 +159,7 @@ function ShotRow({ cells }: { cells: readonly string[] }) {
 
 function PictureKey({ children }: { children: string }) {
   return (
-    <span className="ml-[5px] rounded-[4px] bg-white/[0.12] px-1 py-0.5 font-mono text-[9px] leading-none text-white/70">
+    <span className="ml-[5px] rounded-[var(--radius-cell)] bg-white/[0.12] px-1 py-0.5 font-mono text-[9px] leading-none text-white/70">
       {children}
     </span>
   );
@@ -169,7 +169,7 @@ function CheckPicture() {
   return (
     <div
       className={cn(
-        "absolute right-[46px] bottom-[30px] w-[442px] origin-bottom-right scale-[0.67] overflow-hidden rounded-br-[12px] bg-[#141414]",
+        "absolute right-[46px] bottom-[30px] w-[442px] origin-bottom-right scale-[0.67] overflow-hidden rounded-br-[var(--radius-dropdown)] bg-[var(--surface-dark)]",
         WINDOW_SHADOW,
       )}
     >
@@ -177,7 +177,7 @@ function CheckPicture() {
       <ShotRow
         cells={["11", "Avery", "Forehand", "Topspin", "Inside In", "In"]}
       />
-      <div className="flex h-[34px] items-center bg-[rgba(252,211,77,0.12)] px-3.5 text-[10px] font-medium text-[#FCD34D]">
+      <div className="flex h-[34px] items-center bg-[rgba(252,211,77,0.12)] px-3.5 text-[10px] font-medium text-[rgb(252,211,77)]">
         <CornerDownRight className="size-2.5 shrink-0" strokeWidth={1.6} />
         <span className="ml-3 flex-1 whitespace-nowrap">
           Was this shot out?
@@ -196,7 +196,7 @@ function CheckPicture() {
       />
       <div className="flex h-12 items-center border-t border-white/[0.12] pr-2.5 pl-3.5 text-[12px] text-white/90">
         <span className="flex-1">14 points to check</span>
-        <span className="inline-flex h-[30px] items-center rounded-[7px] bg-[var(--blue)] px-[13px] font-medium text-white">
+        <span className="inline-flex h-[30px] items-center rounded-[var(--radius-button)] bg-[var(--blue)] px-[13px] font-medium text-white">
           Done
         </span>
       </div>
