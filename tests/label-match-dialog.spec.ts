@@ -30,6 +30,14 @@ const calls = (page: Page) =>
       (window as unknown as { __labelCalls?: unknown[][] }).__labelCalls ?? [],
   );
 
+/** What was written: the boards read their matches on their own. */
+const writes = async (page: Page) =>
+  (await calls(page)).filter(([name]) => name !== "read");
+const readsOf = async (page: Page, sessionId: string) =>
+  (await calls(page)).filter(
+    ([name, id]) => name === "read" && id === sessionId,
+  ).length;
+
 const refuse = (page: Page, name: string, sentence: string) =>
   page.evaluate(
     ([key, text]) => {
@@ -67,17 +75,88 @@ test("a card opens what is left, each line a link to its first point", async ({
   await expect(
     dialog(page).getByRole("link", { name: "Player report" }),
   ).toHaveAttribute("href", "/admin/matches/board-m4");
-  // Reading is all it did.
-  expect(await calls(page)).toEqual([["read", "board-s4"]]);
+  // Reading is all it did, once: the press joined the board's own read.
+  expect(await writes(page)).toEqual([]);
+  expect(await readsOf(page, "board-s4")).toBe(1);
   expect(errors).toEqual([]);
   expect(await boundaryErrors(page)).toEqual([]);
+});
+
+test("a match the board has already read is there the moment it opens", async ({
+  page,
+}) => {
+  await openHarness(page, harness.origin, []);
+  await expect.poll(() => readsOf(page, "board-s4")).toBe(1);
+  await page.waitForTimeout(300);
+  // Pressed and looked at in one go, so nothing can load in between.
+  const seen = await page.evaluate(async () => {
+    document
+      .querySelector<HTMLElement>(
+        '[data-labels-job="board-4"] [data-open-card]',
+      )!
+      .click();
+    await new Promise(requestAnimationFrame);
+    return {
+      rows: document.querySelectorAll("[data-match-left-row]").length,
+      loading: document.querySelectorAll('[aria-label="Loading the match"]')
+        .length,
+    };
+  });
+  expect(seen.rows).toBeGreaterThan(0);
+  expect(seen.loading).toBe(0);
+  expect(await readsOf(page, "board-s4")).toBe(1);
+});
+
+test("an older reading shows at once, and Publish waits for the new one", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const real = Date.now;
+    Date.now = () =>
+      real() + ((window as unknown as { __later?: number }).__later ?? 0);
+  });
+  await openHarness(page, harness.origin, []);
+  await expect.poll(() => readsOf(page, "board-s4")).toBe(1);
+  await page.waitForTimeout(300);
+  const seen = await page.evaluate(async () => {
+    (window as unknown as { __later: number }).__later = 60_000;
+    // The dialog as it first lands in the page, before anything can answer.
+    const first = new Promise<{ rows: number; waits: boolean }>((done) => {
+      const watch = new MutationObserver(() => {
+        const publish = document.querySelector<HTMLButtonElement>(
+          "[data-match-publish]",
+        );
+        if (!publish) return;
+        watch.disconnect();
+        done({
+          rows: document.querySelectorAll("[data-match-left-row]").length,
+          waits: publish.disabled,
+        });
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+    });
+    document
+      .querySelector<HTMLElement>(
+        '[data-labels-job="board-4"] [data-open-card]',
+      )!
+      .click();
+    return first;
+  });
+  expect(seen.rows).toBeGreaterThan(0);
+  expect(seen.waits).toBe(true);
+  await expect(page.locator("[data-match-publish]")).toBeEnabled();
+  expect(await readsOf(page, "board-s4")).toBe(2);
 });
 
 test("an unreadable match offers another try, and never Publish", async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __labelRefusal: object }).__labelRefusal = {
+      read: "This match could not be read.",
+    };
+  });
   await openHarness(page, harness.origin, []);
-  await refuse(page, "read", "This match could not be read.");
   await openCard(page, "board-4");
 
   await expect(dialog(page)).toContainText("This match could not be read.");
@@ -100,13 +179,10 @@ test("details save one field, then read the match again", async ({ page }) => {
     .getByRole("menuitemradio", { name: "Clay" })
     .first()
     .dispatchEvent("click");
-  await expect
-    .poll(async () => (await calls(page)).map(([name]) => name))
-    .toEqual(["read", "saveMatch", "read"]);
-  expect((await calls(page))[1][1]).toBe("board-s4");
-  expect(Object.keys((await calls(page))[1][2] as object)).toEqual([
-    "court_type",
-  ]);
+  await expect.poll(() => readsOf(page, "board-s4")).toBe(2);
+  const [[name, sessionId, fields]] = await writes(page);
+  expect([name, sessionId]).toEqual(["saveMatch", "board-s4"]);
+  expect(Object.keys(fields as object)).toEqual(["court_type"]);
 });
 
 test("a refused save says why in the dialog", async ({ page }) => {

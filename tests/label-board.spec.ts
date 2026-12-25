@@ -121,7 +121,6 @@ function render(b: LabellerBoard, canClaim = true): string {
         claimLabelMatchAction: async () => {
           throw new Error("Claim must not be called while rendering");
         },
-        readLabelMatchAction: async () => ({ error: "x" }),
         saveLabelUploadEditsAction: async () => ({ error: "x" }),
         submitLabelSessionAction: async () => ({ error: "x" }),
         switchLabelSessionPlayersAction: async () => ({ error: "x" }),

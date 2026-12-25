@@ -9,13 +9,13 @@ import {
 } from "@/app/design/labels/fixture";
 import {
   completeLabelSessionAction,
-  readLabelMatchAction,
   saveLabelMatchFieldsAction,
   saveLabelUploadEditsAction,
   submitLabelSessionAction,
   switchLabelSessionPlayersAction,
   updateLabelSessionFieldsAction,
 } from "@/app/admin/labels/actions";
+import { readLabelMatch } from "./admin-team-actions-browser-mock";
 import { LabelsBoard } from "@/components/admin/labels/labels-board";
 import { LabelBoard } from "@/components/label/label-board";
 import type { MatchDialogOperations } from "@/components/label/match-dialog";
@@ -30,7 +30,7 @@ const labeller = location.search.includes("labeller");
 
 const operations = {
   read: async (sessionId: string) => {
-    const result = (await readLabelMatchAction(sessionId)) as object;
+    const result = (await readLabelMatch(sessionId)) as object;
     if ("error" in result) return result;
     return {
       ok: true,

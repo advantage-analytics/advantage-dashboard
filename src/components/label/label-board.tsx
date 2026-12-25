@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { Check, ChevronRight } from "lucide-react";
 import {
   claimLabelMatchAction,
-  readLabelMatchAction,
   saveLabelUploadEditsAction,
   submitLabelSessionAction,
   switchLabelSessionPlayersAction,
@@ -34,6 +33,13 @@ import {
   MatchDialog,
   type MatchDialogOperations,
 } from "@/components/label/match-dialog";
+import {
+  fetchLabelMatch,
+  matchKey,
+  useMatchReads,
+  type MatchKey,
+  type MatchReads,
+} from "@/components/label/match-reads";
 import { YouPill } from "@/components/ui/you-pill";
 import { track } from "@/lib/analytics";
 import type {
@@ -368,7 +374,7 @@ const URGENCY_WORD: Record<LabellerSessionRow["urgency"], string> = {
 
 /** What the dialog calls: a labeller's own actions, never an admin's. */
 const OPERATIONS: MatchDialogOperations = {
-  read: readLabelMatchAction,
+  read: fetchLabelMatch("labeller"),
   publish: async (sessionId) => {
     const result = await submitLabelSessionAction(sessionId).catch(() => ({
       error: CONNECTION_DROPPED,
@@ -389,6 +395,7 @@ function MineDialog({
   row,
   sessionId,
   now,
+  reads,
   operations,
   onPublished,
   onClose,
@@ -396,6 +403,7 @@ function MineDialog({
   row: LabellerSessionRow;
   sessionId: string;
   now: number;
+  reads: MatchReads;
   operations: MatchDialogOperations;
   onPublished: () => void;
   onClose: () => void;
@@ -403,7 +411,8 @@ function MineDialog({
   return (
     <MatchDialog
       audience="labeller"
-      sessionId={sessionId}
+      opened={matchKey(row)}
+      reads={reads}
       name="Your match"
       about={[
         `${hours(row.videoSeconds)} h`,
@@ -489,6 +498,10 @@ export function LabelBoard({
   const mine = board.inProgress
     .filter((row) => row.mine)
     .sort((a, b) => Number(Boolean(b.sentBack)) - Number(Boolean(a.sentBack)));
+  const reads = useMatchReads(
+    operations.read,
+    mine.map(matchKey).filter((key): key is MatchKey => key !== null),
+  );
   const others = board.inProgress.filter((row) => !row.mine);
   // A sent-back match is held like any other: no claim until it is published.
   const holding = board.holding || mine.some((row) => row.sentBack);
@@ -630,6 +643,7 @@ export function LabelBoard({
           row={openRow}
           sessionId={openRow.sessionId}
           now={now}
+          reads={reads}
           operations={operations}
           onPublished={() => {
             setOpenId(null);

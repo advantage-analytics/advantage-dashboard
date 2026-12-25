@@ -18,10 +18,6 @@
  * handed, so an action left out here is simply absent for the labeller.
  */
 
-import {
-  readLabelMatch,
-  type LabelMatchResult,
-} from "@/lib/data/label-match-server";
 import { revalidatePath } from "next/cache";
 import {
   editLabelPoint,
@@ -722,14 +718,4 @@ export async function claimLabelMatchAction(
   jobId: string,
 ): Promise<ClaimLabelMatchResult> {
   return claimLabelMatch(jobId);
-}
-
-/**
- * One match for the board's dialog: what is left on it and its details. Reads
- * only; the gate is the loader's own (the labeller it is assigned to, while it is open).
- */
-export async function readLabelMatchAction(
-  sessionId: string,
-): Promise<LabelMatchResult> {
-  return readLabelMatch(sessionId, "labeller");
 }

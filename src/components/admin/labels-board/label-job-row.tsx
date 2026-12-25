@@ -781,6 +781,7 @@ export function AdminLaneRow({
   labellers = [],
   loads,
   onOpen,
+  onNear,
   onChecked,
 }: {
   row: AdminLabelBoardRow;
@@ -793,6 +794,8 @@ export function AdminLaneRow({
   loads?: ReadonlyMap<string, LabellerLoad>;
   /** Opens the match. */
   onOpen: () => void;
+  /** The pointer is on the card. */
+  onNear?: () => void;
   /** Ran after Mark checked, so the board can offer Undo. */
   onChecked?: () => void;
 }) {
@@ -818,7 +821,7 @@ export function AdminLaneRow({
         CARD_RAISE,
       )}
     >
-      <OpenCard label={`Open ${players}`} onOpen={onOpen} />
+      <OpenCard label={`Open ${players}`} onOpen={onOpen} onNear={onNear} />
       <div className="flex flex-col px-3">
         <span className={cn(ROW_GRID, "h-[40px] w-full")}>
           <Hours seconds={row.videoSeconds} />

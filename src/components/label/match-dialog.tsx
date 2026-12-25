@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { PersonAvatar } from "@/components/ui/person-avatar";
+import type { MatchKey, MatchReads } from "@/components/label/match-reads";
 import type {
   LabelMatch,
   LabelMatchResult,
@@ -58,7 +59,9 @@ export interface MatchDialogOperations extends MatchDetailsOperations {
 export interface MatchDialogProps {
   audience: "admin" | "labeller";
   /** Null: nobody has started it, so there is nothing to read yet. */
-  sessionId: string | null;
+  opened: MatchKey | null;
+  /** The board's readings, most of them made before the card was pressed. */
+  reads: MatchReads;
   /** "A vs B", or "Your match" for a labeller. */
   name: string;
   /** "Lakeshore College · 1.30 h · Overdue by 2 h". */
@@ -262,7 +265,8 @@ function Reading() {
 
 export function MatchDialog({
   audience,
-  sessionId,
+  opened,
+  reads,
   name,
   about,
   who,
@@ -278,28 +282,45 @@ export function MatchDialog({
   onClose,
 }: MatchDialogProps) {
   const router = useRouter();
+  const sessionId = opened?.sessionId ?? null;
+  const version = opened?.version ?? null;
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
-  const [loaded, setLoaded] = useState<LabelMatchResult | null>(null);
+  // Read before the card was pressed, as a rule: shown at once, and asked for
+  // again behind it when it is no longer fresh.
+  const [loaded, setLoaded] = useState<LabelMatchResult | null>(() =>
+    opened ? reads.peek(opened) : null,
+  );
+  const [current, setCurrent] = useState(() =>
+    opened ? reads.fresh(opened) : false,
+  );
   const [details, setDetails] = useState(false);
   const [asking, setAsking] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { read, publish } = operations;
+  const { publish } = operations;
 
   // Only the newest read is kept: a save asks again while one may be running.
-  const reads = useRef(0);
-  const load = useCallback(async () => {
-    if (!sessionId) return;
-    const mine = (reads.current += 1);
-    const result = await read(sessionId).catch(actionRejected);
-    if (mine === reads.current) setLoaded(result);
-  }, [read, sessionId]);
+  const newest = useRef(0);
+  const load = useCallback(
+    async (again: boolean) => {
+      if (!sessionId || version === null) return;
+      const mine = (newest.current += 1);
+      const result = await reads.read({ sessionId, version }, again);
+      if (mine !== newest.current) return;
+      setLoaded(result);
+      setCurrent(true);
+    },
+    [reads, sessionId, version],
+  );
+  const reload = useCallback(() => load(true), [load]);
   useEffect(() => {
-    void load();
+    if (sessionId && version !== null && !reads.fresh({ sessionId, version })) {
+      void load(false);
+    }
     return () => {
-      reads.current += 1;
+      newest.current += 1;
     };
-  }, [load]);
+  }, [load, reads, sessionId, version]);
 
   const match = loaded && "ok" in loaded ? loaded.match : null;
   const ready = match !== null && match.summary.fix === 0 && !sentBack;
@@ -322,7 +343,8 @@ export function MatchDialog({
     <button
       type="button"
       data-match-publish=""
-      disabled={!match || publishing}
+      // An older reading shows, but Publish waits for the new one.
+      disabled={!match || !current || publishing}
       onClick={() => {
         setError(null);
         setAsking(true);
@@ -418,7 +440,7 @@ export function MatchDialog({
                 type="button"
                 onClick={() => {
                   setLoaded(null);
-                  void load();
+                  void load(true);
                 }}
                 className={LINK}
               >
@@ -431,7 +453,7 @@ export function MatchDialog({
               audience={audience}
               operations={operations}
               container={surface}
-              onSaved={load}
+              onSaved={reload}
             />
           ) : (
             <>

@@ -145,9 +145,12 @@ export const CARD_RAISE = cn(
 export function OpenCard({
   label,
   onOpen,
+  onNear,
 }: {
   label: string;
   onOpen: () => void;
+  /** The pointer or the keyboard is on the card: a press may follow. */
+  onNear?: () => void;
 }) {
   return (
     <button
@@ -156,6 +159,8 @@ export function OpenCard({
       aria-label={label}
       aria-haspopup="dialog"
       onClick={onOpen}
+      onPointerEnter={onNear}
+      onFocus={onNear}
       className="absolute inset-0 cursor-pointer rounded-[var(--radius-element)] outline-none after:absolute after:inset-x-0 after:top-full after:h-0.5 focus-visible:shadow-[var(--focus-ring)] motion-safe:group-hover:after:content-['']"
     />
   );

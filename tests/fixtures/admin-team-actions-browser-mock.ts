@@ -168,7 +168,8 @@ export const assignLabelSessionAction = labelAction("assign", {
 });
 export const completeLabelSessionAction = labelAction("publish");
 export const submitLabelSessionAction = labelAction("submit");
-export const readLabelMatchAction = labelAction("read");
+/** The boards' GET, not an action; the harness passes it as `operations.read`. */
+export const readLabelMatch = labelAction("read");
 export const saveLabelMatchFieldsAction = labelAction("saveMatch");
 export const saveLabelUploadEditsAction = labelAction("saveEdits");
 export const switchLabelSessionPlayersAction = labelAction("switch");

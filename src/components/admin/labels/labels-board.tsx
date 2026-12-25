@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   completeLabelSessionAction,
-  readLabelMatchAction,
   saveLabelMatchFieldsAction,
   saveLabelUploadEditsAction,
   switchLabelSessionPlayersAction,
@@ -36,6 +35,13 @@ import {
   MatchDialog,
   type MatchDialogOperations,
 } from "@/components/label/match-dialog";
+import {
+  fetchLabelMatch,
+  matchKey,
+  useMatchReads,
+  type MatchKey,
+  type MatchReads,
+} from "@/components/label/match-reads";
 import {
   PendingBar,
   PendingRegion,
@@ -131,6 +137,7 @@ function LaneRows({
   labellers,
   loads,
   onOpen,
+  onNear,
   onChecked,
 }: {
   lane: AdminLane;
@@ -139,6 +146,7 @@ function LaneRows({
   labellers: readonly Labeller[];
   loads: ReadonlyMap<string, LabellerLoad>;
   onOpen: (row: AdminLabelBoardRow) => void;
+  onNear: (row: AdminLabelBoardRow) => void;
   onChecked: (row: AdminLabelBoardRow) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -158,6 +166,7 @@ function LaneRows({
             labellers={labellers}
             loads={loads}
             onOpen={() => onOpen(row)}
+            onNear={() => onNear(row)}
             onChecked={() => onChecked(row)}
           />
         ))}
@@ -198,7 +207,7 @@ export function LabelsHeading({ lede }: { lede: React.ReactNode }) {
 
 /** What the dialog calls, each the console page's own action. */
 const OPERATIONS: MatchDialogOperations = {
-  read: readLabelMatchAction,
+  read: fetchLabelMatch("admin"),
   publish: completeLabelSessionAction,
   saveFields: updateLabelSessionFieldsAction,
   saveEdits: saveLabelUploadEditsAction,
@@ -219,18 +228,20 @@ function whoText(row: AdminLabelBoardRow, now: number): string {
 function AdminMatchDialog({
   row,
   now,
+  reads,
   operations,
   onClose,
   onChecked,
 }: {
   row: AdminLabelBoardRow;
   now: number;
+  reads: MatchReads;
   operations: MatchDialogOperations;
   onClose: () => void;
   onChecked: () => void;
 }) {
   const router = useRouter();
-  const { start, isPending, error } = useStartLabelling(row.jobId);
+  const { start, isPending, error } = useStartLabelling(row.jobId, "label");
   const { sessionId, publishedAt } = row;
   const players = `${row.player1Name} vs ${row.player2Name}`;
   const timeliness = publishedAt
@@ -239,7 +250,8 @@ function AdminMatchDialog({
   return (
     <MatchDialog
       audience="admin"
-      sessionId={sessionId}
+      opened={matchKey(row)}
+      reads={reads}
       name={players}
       about={[
         row.programName,
@@ -314,6 +326,18 @@ export function LabelsBoard({
     players: string;
   } | null>(null);
   const loads = labellerLoads(board, now);
+  // Every started match, the ones waiting on an admin first.
+  const reads = useMatchReads(
+    operations.read,
+    [board.toCheck, board.inProgress, board.submitted, board.todo]
+      .flat()
+      .map(matchKey)
+      .filter((key): key is MatchKey => key !== null),
+  );
+  const near = (row: AdminLabelBoardRow) => {
+    const key = matchKey(row);
+    if (key && !reads.peek(key)) void reads.read(key);
+  };
   // Read off the board each time: a match that left it closes its dialog.
   const openRow = openJobId
     ? Object.values(board)
@@ -362,6 +386,7 @@ export function LabelsBoard({
                   labellers={labellers}
                   loads={loads}
                   onOpen={open}
+                  onNear={near}
                   onChecked={markChecked}
                 />
               )}
@@ -379,6 +404,7 @@ export function LabelsBoard({
           key={openRow.jobId}
           row={openRow}
           now={now}
+          reads={reads}
           operations={operations}
           onClose={() => setOpenJobId(null)}
           onChecked={() => markChecked(openRow)}

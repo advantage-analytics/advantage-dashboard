@@ -152,7 +152,6 @@ function loadBoard(started: string[]) {
           throw new Error("No match is started while rendering");
         },
         completeLabelSessionAction: async () => ({ error: "x" }),
-        readLabelMatchAction: async () => ({ error: "x" }),
         removeFromLabelTodoAction: async () => ({ error: "x" }),
         saveLabelMatchFieldsAction: async () => ({ error: "x" }),
         saveLabelUploadEditsAction: async () => ({ error: "x" }),
