@@ -39,7 +39,7 @@ const PLAYLISTS: MatchPlaylist[] = [
     id: "break-points",
     matchId: MATCH.id,
     name: "Break points",
-    note: "",
+    note: null,
     visibleToPlayers: false,
     createdBy: "viewer-1",
     createdAt: "2026-12-20T10:00:00Z",
