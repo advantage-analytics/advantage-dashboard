@@ -417,6 +417,44 @@ test.describe("the rail", () => {
       );
     });
 
+    test("an eye answers while another change is still saving", async ({
+      page,
+    }) => {
+      await open(page, { role: "coach", team: true });
+      await page.evaluate(() => {
+        window.__playerViewHold = true;
+      });
+      for (const view of ["statistics", "visualizations"] as const) {
+        await eye(page, view).click();
+        await expect(eye(page, view)).toHaveAttribute("aria-checked", "false");
+      }
+      await eye(page, "statistics").click();
+      await expect(eye(page, "statistics")).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      // One at a time, in the order they were pressed.
+      expect(await calls(page)).toHaveLength(1);
+      await page.evaluate(() => {
+        window.__playerViewHold = false;
+      });
+      await expect
+        .poll(() => calls(page))
+        .toEqual([
+          [MATCH_ID, "statistics", false],
+          [MATCH_ID, "visualizations", false],
+          [MATCH_ID, "statistics", null],
+        ]);
+      await expect(eye(page, "statistics")).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await expect(eye(page, "visualizations")).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+    });
+
     test("a refusal steps the eye back and says why", async ({ page }) => {
       const errors = await open(page, { role: "coach", team: true });
       await page.evaluate((sentence) => {

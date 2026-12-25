@@ -391,6 +391,9 @@ function NoteRow({
   // from where it stands.
   const [arriving] = useState(note.delivery === "sending");
   const instead = bubbleFor?.(note) ?? null;
+  // The bubble that comes back from its edit box settles into the grey.
+  const [edited, setEdited] = useState(false);
+  if (instead && !edited) setEdited(true);
   const bubble = instead ?? (
     <div
       data-note-bubble=""
@@ -402,6 +405,7 @@ function NoteRow({
         mine
           ? "rounded-br-[var(--radius-cell)]"
           : last && "rounded-bl-[var(--radius-cell)]",
+        edited && "note-edit-out",
       )}
     >
       {mine && <span className="sr-only">You: </span>}
@@ -732,10 +736,10 @@ function EditBox({
               onCancel();
             }
           }}
-          className="col-start-1 row-start-1 box-content w-[calc(100%-24px)] resize-none rounded-[var(--radius-card)] rounded-br-[var(--radius-cell)] bg-[var(--surface-card)] px-3 py-[7px] text-[13px] leading-5 text-[var(--ink-900)] shadow-[var(--focus-ring-field)] outline-none"
+          className="note-edit-in col-start-1 row-start-1 box-content w-[calc(100%-24px)] resize-none rounded-[var(--radius-card)] rounded-br-[var(--radius-cell)] bg-[var(--surface-card)] px-3 py-[7px] text-[13px] leading-5 text-[var(--ink-900)] shadow-[var(--focus-ring-field)] outline-none"
         />
       </span>
-      <span className="mt-2 flex items-center gap-4">
+      <span className="note-edit-actions-in mt-2 flex items-center gap-4">
         {failed && (
           <span role="alert" className="text-[11px] text-[var(--ink-900)]">
             {NOTE_CHAT_COPY.saveFailed}

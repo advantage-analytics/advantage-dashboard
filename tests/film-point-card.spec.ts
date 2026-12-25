@@ -410,6 +410,8 @@ test.describe("a playlist's cover", () => {
 
   test("Edit turns the message into its box, in place", async ({ page }) => {
     await open(page, "?pl=pl-noted&opened=1");
+    // Only a bubble coming back from its box settles; one just read does not.
+    await expect(card(page).locator(".note-edit-out")).toHaveCount(0);
     await editMessage(page).click();
     const box = card(page).getByRole("textbox", { name: "Edit this message" });
     await expect(box).toBeFocused();
@@ -418,6 +420,7 @@ test.describe("a playlist's cover", () => {
     await expect(field(page)).toHaveCount(0);
     await box.press("Escape");
     await expect(notes(page)).toContainText(NOTE_TEXT);
+    await expect(card(page).locator(".note-edit-out")).toHaveCount(1);
     await expect(field(page)).toBeVisible();
 
     // Refused: the box is back with the words.

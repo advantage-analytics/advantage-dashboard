@@ -76,14 +76,13 @@ export function seedPlaylistReplies(seed: ReplySeed): void {
   seeded = seed;
 }
 
-function read(table: string): Promise<unknown> {
+async function read(table: string): Promise<unknown> {
   if (table !== "match_playlist_notes")
     throw new Error(`unexpected read of ${table}`);
-  return Promise.resolve(
-    window.__repliesFail
-      ? { data: null, error: { message: "offline" } }
-      : { data: seeded.replies, error: null },
-  );
+  while (window.__repliesHold) await new Promise((go) => setTimeout(go, 10));
+  return window.__repliesFail
+    ? { data: null, error: { message: "offline" } }
+    : { data: seeded.replies, error: null };
 }
 
 function answer(call: Call, outcome: "ok" | "refuse"): unknown {
@@ -147,6 +146,8 @@ declare global {
   interface Window {
     __playlistsSettle: (outcome: "ok" | "refuse") => void;
     __repliesFail?: boolean;
+    /** Keeps the replies' read waiting while set. */
+    __repliesHold?: boolean;
     __playlistsQueued: () => number;
     __playlistsSent: () => {
       table: string;

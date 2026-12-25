@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import {
   Lock,
   ScatterChart,
@@ -138,34 +138,42 @@ export function MatchReportViewSwitcher({
   // at once and steps back with the reason if it is refused. A new render
   // from the server (the action revalidates the page) seeds them again.
   const [overrides, setOverrides] = useState(staff?.overrides ?? null);
+  // While a change is on its way it does not: that render may be older.
+  const [saving, startSaving] = useTransition();
   const [seeded, setSeeded] = useState(staff?.overrides ?? null);
   if (seeded !== (staff?.overrides ?? null)) {
     setSeeded(staff?.overrides ?? null);
-    setOverrides(staff?.overrides ?? null);
+    if (!saving) setOverrides(staff?.overrides ?? null);
   }
   const [notice, setNotice] = useState<string | null>(null);
-  const [saving, startSaving] = useTransition();
+  // Each change waits for the one before it, so an eye never has to.
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
 
   function toggle(view: PlayerInsightView) {
-    if (!staff || !overrides || saving) return;
-    const before = overrides;
+    if (!staff || !overrides) return;
+    const before = overrides[view];
     const next = overrideFor(
       staff.teamShows,
-      !playersSee(staff.teamShows, before[view]),
+      !playersSee(staff.teamShows, before),
     );
     setNotice(null);
-    setOverrides({ ...before, [view]: next });
+    setOverrides({ ...overrides, [view]: next });
     startSaving(async () => {
       // A rejected call inside a transition would reach the error boundary;
       // step the eye back with the reason instead.
-      const result = await staff
-        .onChange(staff.matchId, view, next)
+      const save = lastSave.current
+        .then(() => staff.onChange(staff.matchId, view, next))
         .catch((): PlayerViewChangeResult => ({
           ok: false,
           error: PLAYER_VIEW_COPY.failed,
         }));
+      lastSave.current = save;
+      const result = await save;
       if (!result.ok) {
-        setOverrides(before);
+        // Only this eye, and only if nobody has pressed it since.
+        setOverrides((now) =>
+          now && now[view] === next ? { ...now, [view]: before } : now,
+        );
         setNotice(result.error);
       }
     });
@@ -308,7 +316,6 @@ export function MatchReportViewSwitcher({
                 // The open row keeps its eye in sight, as an open playlist
                 // keeps its ⋯ (board 3); a hidden view always shows its own.
                 revealed={!shown || isActive}
-                disabled={saving}
                 onToggle={() => toggle(field)}
               />
             </div>
@@ -348,7 +355,6 @@ function PlayersEye({
   shown,
   byTeam,
   revealed,
-  disabled,
   onToggle,
 }: {
   label: string;
@@ -356,7 +362,6 @@ function PlayersEye({
   /** Hidden because the team hides it, not because of this match. */
   byTeam: boolean;
   revealed: boolean;
-  disabled: boolean;
   onToggle: () => void;
 }) {
   return (
@@ -376,11 +381,10 @@ function PlayersEye({
           role="switch"
           aria-checked={shown}
           aria-label={PLAYER_VIEW_COPY.eye(label)}
-          disabled={disabled}
           data-player-view-eye=""
           onClick={onToggle}
           className={cn(
-            "flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-[opacity,color,background-color] duration-[var(--duration-hover)] hover:bg-[var(--surface-card)] hover:text-[var(--ink-900)] disabled:cursor-default disabled:hover:bg-transparent touch:hit-area",
+            "flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-[opacity,color,background-color] duration-[var(--duration-hover)] hover:bg-[var(--surface-card)] hover:text-[var(--ink-900)] touch:hit-area",
             shown ? "text-[var(--ink-700)]" : "text-[var(--ink-400)]",
             revealed
               ? "opacity-100"

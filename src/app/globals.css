@@ -792,7 +792,40 @@
 .note-word-in {
   animation: fadeIn var(--duration-hover) var(--ease-out-expo);
 }
+
+/* Editing a message: its bubble turns into the field where it stands (the grey
+   clears, the ring comes in) and settles back when it is done, while Cancel
+   and Save drop out from under it. Reduced motion keeps the colours and drops
+   the travel. ASCII only. */
+@keyframes note-edit-in {
+  from {
+    background-color: var(--ink-100);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@keyframes note-edit-out {
+  from {
+    background-color: var(--surface-card);
+    box-shadow: var(--focus-ring-field);
+  }
+}
+@keyframes note-edit-actions-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.note-edit-in {
+  animation: note-edit-in 220ms var(--ease-primary);
+}
+.note-edit-out {
+  animation: note-edit-out 260ms var(--ease-primary);
+}
+.note-edit-actions-in {
+  animation: note-edit-actions-in 240ms var(--ease-out-expo);
+}
 @media (prefers-reduced-motion: reduce) {
+  .note-edit-actions-in,
   .note-in,
   .note-earlier-in {
     animation: fadeIn var(--duration-fast) var(--ease-out-expo);

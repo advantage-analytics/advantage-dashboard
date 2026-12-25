@@ -216,6 +216,15 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
   const chat = usePlaylistNotes();
   const [showing, setShowing] = useState<MatchPlaylist | null>(null);
   const [showOpen, setShowOpen] = useState(false);
+  // Playlists whose replies are being looked up before they are shown. The eye
+  // opens at the click, not when the answer comes; pressed again, it closes.
+  const checking = useRef(new Set<string>());
+  const [opening, setOpening] = useState<ReadonlySet<string>>(new Set());
+  const check = (id: string, on: boolean) => {
+    if (on) checking.current.add(id);
+    else checking.current.delete(id);
+    setOpening(new Set(checking.current));
+  };
   const repliesOn = (playlist: MatchPlaylist): CoverNote[] =>
     chat
       ?.notesOn(playlist)
@@ -291,7 +300,11 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
     if (playlist.visibleToPlayers || !chat) return setEye(playlist);
     let count = repliesOn(playlist).length;
     if (chat.status !== "ready") {
+      if (checking.current.has(playlist.id)) return check(playlist.id, false);
+      check(playlist.id, true);
       const loaded = await chat.load();
+      if (!checking.current.has(playlist.id)) return;
+      check(playlist.id, false);
       if (!loaded) {
         setNotice(PLAYLIST_ROWS_COPY.visibilityFailed);
         return;
@@ -386,6 +399,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
               }
               onFolded={() => setLeaving(null)}
               open={playlist.id === state.openPlaylistId}
+              opening={opening.has(playlist.id)}
               isNew={news.playlistIds.has(playlist.id)}
               canManage={canManage}
               onChoose={() => actions.choosePlaylist(playlist.id)}
@@ -522,6 +536,7 @@ function PlaylistRow({
   folding,
   onFolded,
   open,
+  opening,
   isNew,
   canManage,
   onChoose,
@@ -538,6 +553,8 @@ function PlaylistRow({
   folding: boolean;
   onFolded: () => void;
   open: boolean;
+  /** Its eye was just pressed, and its replies are being looked up. */
+  opening: boolean;
   /** Shared and not opened yet, or holding a note not seen here (blue dot). */
   isNew: boolean;
   canManage: boolean;
@@ -714,7 +731,7 @@ function PlaylistRow({
       </span>
       <EyeSwitch
         name={playlist.name}
-        on={playlist.visibleToPlayers}
+        on={playlist.visibleToPlayers || opening}
         disabled={pending}
         onReach={onReachEye}
         onToggle={onToggleEye}

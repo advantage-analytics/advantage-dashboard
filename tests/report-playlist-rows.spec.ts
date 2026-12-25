@@ -233,6 +233,34 @@ test("one reply reads as one, and an unread chat never turns it on", async ({
   );
 });
 
+test("the eye answers at once while the replies are still loading", async ({
+  page,
+}) => {
+  await open(page, "?tab=film&replies=1");
+  await page.evaluate(() => {
+    window.__repliesHold = true;
+  });
+  const hidden = eye(page, "pl-hidden");
+  const dialog = page.getByRole("alertdialog");
+  await hidden.click();
+  await expect(hidden).toHaveAttribute("aria-checked", "true");
+  // Pressed again, it closes, and the answer coming in asks nothing.
+  await hidden.click();
+  await expect(hidden).toHaveAttribute("aria-checked", "false");
+  await hidden.click();
+  await expect(hidden).toHaveAttribute("aria-checked", "true");
+  // Nothing is shown to players before the coach has been asked.
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => window.__playlistsQueued())).toBe(0);
+  await page.evaluate(() => {
+    window.__repliesHold = false;
+  });
+  await expect(dialog).toContainText("They will also see its 1 reply.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(hidden).toHaveAttribute("aria-checked", "false");
+  expect(await page.evaluate(() => window.__playlistsQueued())).toBe(0);
+});
+
 test("Rename turns the row into a field in place", async ({ page }) => {
   await open(page);
   await row(page, "pl-shown").hover();
