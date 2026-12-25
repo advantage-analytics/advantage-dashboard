@@ -71,7 +71,7 @@ export interface NoteChatProps {
   /** Who has seen the viewer's newest note here. */
   readers?: readonly NoteReader[];
   /** Absent where nothing can be written: no field is drawn. */
-  field?: Omit<NoteFieldProps, "tone">;
+  field?: NoteFieldProps;
 }
 
 export const NOTE_CHAT_COPY = {
@@ -572,10 +572,6 @@ export interface NoteFieldProps {
   placeholder: string;
   maxLength: number;
   onSend: (body: string) => void;
-  /** "film" over the video in full screen. */
-  tone?: "card" | "film";
-  /** Ready to type in as it appears: it opened on a press. */
-  autoFocus?: boolean;
 }
 
 /**
@@ -583,16 +579,9 @@ export interface NoteFieldProps {
  * something to send, and the field empties as it goes: the note itself is
  * already in the chat.
  */
-export function NoteField({
-  placeholder,
-  maxLength,
-  onSend,
-  tone = "card",
-  autoFocus = false,
-}: NoteFieldProps) {
+export function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
   const [draft, setDraft] = useState("");
   const ref = useGrow(draft, 5);
-  const film = tone === "film";
   const ready = normalizeNoteBody(draft) !== null;
   const send = () => {
     if (!ready) return;
@@ -602,16 +591,14 @@ export function NoteField({
   };
   return (
     <form
-      data-note-field={tone}
+      data-note-field=""
       onSubmit={(e) => {
         e.preventDefault();
         send();
       }}
       className={cn(
         "flex min-h-10 shrink-0 items-end gap-2 rounded-[var(--radius-element)] border pr-[5px] pl-3 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]",
-        film
-          ? "border-white/10 bg-[rgba(13,13,13,0.8)]"
-          : "mt-3 border-[var(--border-field)] bg-[var(--surface-card)]",
+        "mt-3 border-[var(--border-field)] bg-[var(--surface-card)]",
       )}
     >
       <textarea
@@ -620,7 +607,6 @@ export function NoteField({
         // The bordered form is the field and draws the ring; without this the
         // global field ring draws a second one inside it.
         data-focus-ring="none"
-        autoFocus={autoFocus}
         value={draft}
         maxLength={maxLength}
         placeholder={placeholder}
@@ -640,9 +626,7 @@ export function NoteField({
         }}
         className={cn(
           "my-[9px] h-5 min-w-0 flex-1 resize-none bg-transparent text-[13px] leading-5 outline-none",
-          film
-            ? "text-white placeholder:text-[var(--on-dark)]"
-            : "text-[var(--ink-900)] placeholder:text-[var(--ink-500)]",
+          "text-[var(--ink-900)] placeholder:text-[var(--ink-500)]",
         )}
       />
       {ready && (

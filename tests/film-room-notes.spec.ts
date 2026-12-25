@@ -130,8 +130,6 @@ test.describe("in the browser", () => {
   const bubbles = (page: Page) => room(page).locator("[data-room-note]");
   const field = (page: Page) =>
     room(page).getByRole("textbox", { name: "Add a note" });
-  const add = (page: Page) =>
-    room(page).getByRole("button", { name: "Add a note" });
   const film = (page: Page, at: Parameters<Window["__film"]>[0]) =>
     page.evaluate((a) => window.__film(a), at);
   const ids = (page: Page) =>
@@ -165,7 +163,7 @@ test.describe("in the browser", () => {
     await film(page, { elapsed: 7 });
     await expect.poll(() => ids(page)).toEqual(["n2", "n3"]);
     // Out of the way as the film plays: no field.
-    await expect(add(page)).toHaveCount(0);
+    await expect(field(page)).toHaveCount(0);
     await film(page, { elapsed: 9.5 });
     await expect.poll(() => ids(page)).toEqual([]);
     expect(errors).toEqual([]);
@@ -181,15 +179,14 @@ test.describe("in the browser", () => {
     expect(await page.evaluate(() => window.__filmPressed)).toBe(1);
   });
 
-  test("paused: the newest stay with the button, one more with the court away", async ({
+  test("paused: the newest stay with the draft, one more with the court away", async ({
     page,
   }) => {
     await open(page);
     await film(page, { elapsed: 9.5, playing: false });
     await expect.poll(() => ids(page)).toEqual(["n2", "n3"]);
-    await expect(field(page)).toHaveCount(0);
     // All of it above the transport.
-    const box = (await add(page).boundingBox())!;
+    const box = (await field(page).boundingBox())!;
     const frame = (await room(page).boundingBox())!;
     expect(box.y + box.height).toBeLessThan(frame.y + frame.height - 60);
 
@@ -199,63 +196,40 @@ test.describe("in the browser", () => {
     await expect.poll(() => ids(page)).toEqual(["n1", "n2", "n3"]);
   });
 
-  test("Add a note brings the whole conversation to the middle", async ({
+  test("the next note is a bubble that grows with its words", async ({
     page,
   }) => {
     await open(page);
     await film(page, { elapsed: 5, playing: false });
-    await add(page).click();
-    await expect(field(page)).toBeFocused();
-    await expect.poll(() => ids(page)).toEqual(["n1", "n2", "n3"]);
-    await page.waitForTimeout(500);
-    const frame = (await room(page).boundingBox())!;
-    const first = (await bubbles(page).first().boundingBox())!;
-    const box = (await field(page).boundingBox())!;
-    expect(first.x).toBeGreaterThan(frame.x + 300);
-    const middle = (first.y + box.y + box.height) / 2 - frame.y;
-    expect(Math.abs(middle - (24 + 670) / 2)).toBeLessThan(12);
+    const draft = room(page).locator("[data-room-draft]");
+    await expect(field(page)).toHaveAttribute("placeholder", "Type here…");
+    const size = async () => (await draft.boundingBox())!;
+    const empty = await size();
+    expect(empty.width).toBeLessThan(120);
+    // Under the others' bubbles, on their edge.
+    const last = bubbles(page).last().locator("> div");
+    await expect
+      .poll(async () => Math.abs(empty.x - (await last.boundingBox())!.x))
+      .toBeLessThan(1);
 
-    // It stays for the next one.
+    await field(page).fill("Watch the return.");
+    const line = await size();
+    expect(line.width).toBeGreaterThan(empty.width + 30);
+    expect(Math.abs(line.height - empty.height)).toBeLessThan(1);
+    await field(page).fill("Watch where the return lands. ".repeat(4));
+    const tall = await size();
+    expect(tall.width).toBeLessThanOrEqual(320);
+    expect(tall.height).toBeGreaterThan(line.height + 30);
+
+    // Sent, it is an empty bubble again, ready for the next.
     await field(page).fill("Seen it.");
-    await field(page).press("Enter");
+    await room(page).getByRole("button", { name: "Send" }).click();
     expect(await page.evaluate(() => window.__notesSent)).toEqual([
       "p1: Seen it.",
     ]);
     await expect(field(page)).toHaveValue("");
     await expect(field(page)).toBeFocused();
-  });
-
-  test("Escape, a press on the film, or playing sends it back", async ({
-    page,
-  }) => {
-    await open(page);
-    // The room's own Escape would leave full screen.
-    await page.evaluate(() =>
-      window.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") document.title = "left";
-      }),
-    );
-    await film(page, { elapsed: 5, playing: false });
-    await add(page).click();
-    await page.keyboard.press("Escape");
-    await expect(field(page)).toHaveCount(0);
-    await expect(add(page)).toBeFocused();
-    expect(await page.title()).not.toBe("left");
-    await expect.poll(() => ids(page)).toEqual(["n2", "n3"]);
-
-    await add(page).click();
-    await expect(field(page)).toBeFocused();
-    const frame = (await room(page).boundingBox())!;
-    await page.mouse.click(frame.x + 1200, frame.y + 60);
-    await expect(field(page)).toHaveCount(0);
-    expect(await page.evaluate(() => window.__filmPressed)).toBe(0);
-
-    await add(page).click();
-    await film(page, { playing: true });
-    await expect(field(page)).toHaveCount(0);
-    await film(page, { playing: false });
-    await expect(add(page)).toBeVisible();
-    await expect(field(page)).toHaveCount(0);
+    expect((await size()).width).toBe(empty.width);
   });
 
   test("one that did not send offers Try again", async ({ page }) => {
@@ -269,9 +243,9 @@ test.describe("in the browser", () => {
   test("Show notes hides them, and is remembered", async ({ page }) => {
     await open(page);
     await film(page, { playing: false });
-    await expect(add(page)).toBeVisible();
+    await expect(field(page)).toBeVisible();
     await room(page).getByRole("button", { name: "Show notes — on" }).click();
-    await expect(add(page)).toHaveCount(0);
+    await expect(field(page)).toHaveCount(0);
     await expect(bubbles(page)).toHaveCount(0);
     expect(
       await page.evaluate((k) => localStorage.getItem(k), NOTES_ON_STORAGE_KEY),
