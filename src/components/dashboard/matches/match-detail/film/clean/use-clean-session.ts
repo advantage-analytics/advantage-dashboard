@@ -36,6 +36,7 @@ import {
   tiebreakFolds,
 } from "@/lib/services/labels/tiebreak-fold";
 import {
+  decidedGames,
   foldedPointIds,
   gameServeRepeats,
   serveRepeatToSettle,
@@ -1242,7 +1243,8 @@ function checkedServers(rows: readonly LabelPoint[]): Map<string, LabelSide> {
  *
  * Only on that step, so a server given back afterwards stays. Never a game
  * with a checked point, one whose server the cleaner picked, or games that
- * read as one split tiebreak.
+ * read as one split tiebreak; and never from a game its points do not finish,
+ * which is often half of one the analysis cut in two.
  */
 export function carryServerRows(
   before: readonly LabelPoint[],
@@ -1279,6 +1281,8 @@ export function carryServerRows(
         (one) => gameKey(one.other.game) === key,
       ),
       now,
+      // Its winners as they stand now: a run switches some.
+      decidedGames(labelScores(now, adScoring, start).games),
       picked,
     );
     for (const { game, server } of repeat?.run ?? []) {

@@ -303,6 +303,8 @@ function publishChecks({
   onMarkErrors,
 }: WidgetProps): CheckItem[] {
   const { sets, entered, flagged } = reading;
+  const shownSet = (setNumber: number) =>
+    sets.find((set) => set.setNumber === setNumber)?.setShown ?? setNumber;
   const live = points.filter((point) => point.status !== "deleted");
   const amber = flagged.filter((flag) => !flag.data);
   const greyFlags = flagged.filter((flag) => flag.data);
@@ -311,8 +313,8 @@ function publishChecks({
     flag
       ? { label: `Point ${flag.pointNumber}`, pointId: flag.pointId }
       : undefined;
-  const differing = sets.flatMap((set, i) => {
-    const want = entered?.[i];
+  const differing = sets.flatMap((set) => {
+    const want = entered?.[set.setNumber - 1];
     if (!want) return [];
     const record = formatPair([want[0] ?? 0, want[1] ?? 0]);
     const labelled = formatPair(set.games);
@@ -360,7 +362,7 @@ function publishChecks({
       ? {
           label:
             sets.length > 1
-              ? `Set ${openGame.setNumber} · Game ${openGame.gameInSet}`
+              ? `Set ${shownSet(openGame.setNumber)} · Game ${openGame.gameInSet}`
               : `Game ${openGame.gameInSet}`,
           pointId: openGamePoint.id,
         }
@@ -417,12 +419,12 @@ function publishChecks({
               detail: differing
                 .map(
                   (d) =>
-                    `Set ${d.set.setNumber} is labelled ${d.labelled} against a record of ${d.record}`,
+                    `Set ${d.set.setShown ?? d.set.setNumber} is labelled ${d.labelled} against a record of ${d.record}`,
                 )
                 .join(". "),
               pointId: differing[0].set.lastPointId,
               target: {
-                label: `Set ${differing[0].set.setNumber}`,
+                label: `Set ${differing[0].set.setShown ?? differing[0].set.setNumber}`,
                 pointId: differing[0].set.lastPointId,
               },
             }

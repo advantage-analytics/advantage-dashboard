@@ -310,8 +310,17 @@ test.describe("the console settles a repeat from the game before", () => {
       ...p,
       checkedAt: checked.includes(p.id) ? CHECKED : null,
     }));
-  const settle = (points = rows(), picked: string[] = []) =>
-    serveRepeatToSettle(gameServeRepeats(points), points, new Set(picked));
+  const settle = (
+    points = rows(),
+    picked: string[] = [],
+    decided: string[] = ["1·1", "1·2", "1·3", "1·4", "1·5"],
+  ) =>
+    serveRepeatToSettle(
+      gameServeRepeats(points),
+      points,
+      new Set(decided),
+      new Set(picked),
+    );
   const run = (repeat: ReturnType<typeof settle>) =>
     repeat?.run.map((one) => [one.game.gameNumber, one.server]);
 
@@ -340,6 +349,13 @@ test.describe("the console settles a repeat from the game before", () => {
         : p,
     );
     expect(run(settle(moved))).toHaveLength(3);
+  });
+
+  test("never from a game its points do not finish: it may be cut in two", () => {
+    expect(settle(rows(), [], ["1·1", "1·3"])).toBeNull();
+    expect(settle(rows([]), ["1·2"], ["1·1", "1·3"])).toBeNull();
+    // It is still asked about.
+    expect(askedServeRepeats(gameServeRepeats(rows()))).toHaveLength(1);
   });
 
   test("a checked game is asked about, never switched", () => {

@@ -76,7 +76,10 @@ export function gameBandModel(
   const type = gameTypeOf(live);
   return {
     game,
-    setLabel: type === "match_tiebreak" ? null : `Set ${band.setNumber}`,
+    setLabel:
+      type === "match_tiebreak"
+        ? null
+        : `Set ${band.setShown ?? band.setNumber}`,
     gameLabel:
       type === "game" ? `Game ${band.gameInSet}` : GAME_TYPE[type].label,
     type,

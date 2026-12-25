@@ -143,6 +143,7 @@ import {
   type LabelUploadWriteResult,
 } from "@/lib/services/labels/upload-edits-session";
 import { newestLabelOp } from "@/lib/services/labels/joined-op";
+import { targetId, targetIds } from "@/lib/services/labels/label-actor";
 import { withLabelOp } from "@/lib/supabase/op-context";
 import type { LabelGame } from "@/lib/services/labels/operations";
 import type { LabelGameType, LabelSide } from "@/lib/services/labels/session";
@@ -166,7 +167,7 @@ export async function updateLabelShot(
   return withLabelOp(
     "Edit shot",
     () => editLabelShot(shotId, patch),
-    await newestLabelOp(joins),
+    await newestLabelOp(joins, { shotId: targetId(shotId) }),
   );
 }
 
@@ -308,7 +309,7 @@ export async function setLabelGameServerAction(
   return withLabelOp(
     "Set server",
     () => setLabelGameServer(sessionId, game, server),
-    await newestLabelOp(joins),
+    await newestLabelOp(joins, { sessionId: targetId(sessionId) }),
   );
 }
 
@@ -325,7 +326,7 @@ export async function setLabelGameServersAction(
   return withLabelOp(
     "Put players right",
     () => setLabelGameServers(sessionId, games),
-    await newestLabelOp(joins),
+    await newestLabelOp(joins, { sessionId: targetId(sessionId) }),
   );
 }
 
@@ -451,7 +452,7 @@ export async function shiftLabelGameOverflowAction(
   return withLabelOp(
     "Move points to next game",
     () => shiftLabelGameOverflow(sessionId, fromPointId),
-    await newestLabelOp(joins),
+    await newestLabelOp(joins, { sessionId: targetId(sessionId) }),
   );
 }
 
@@ -484,7 +485,7 @@ export async function pullLabelGamePointsAction(
   return withLabelOp(
     "Pull points into game",
     () => pullLabelGamePoints(sessionId, gameKey),
-    await newestLabelOp(joins),
+    await newestLabelOp(joins, { sessionId: targetId(sessionId) }),
   );
 }
 
@@ -516,7 +517,7 @@ export async function cutLabelSetAction(
   return withLabelOp(
     "Start next set",
     () => cutLabelSet(sessionId, setNumber),
-    await newestLabelOp(joins),
+    await newestLabelOp(joins, { sessionId: targetId(sessionId) }),
   );
 }
 
@@ -598,7 +599,7 @@ export async function switchLabelPointsPlayersAction(
     "Switch players by court end",
     () =>
       switchLabelPointsPlayers(pointIds, undefined, onlyIfContradicts === true),
-    await newestLabelOp(joins),
+    await newestLabelOp(joins, { pointIds: targetIds(pointIds) }),
   );
 }
 

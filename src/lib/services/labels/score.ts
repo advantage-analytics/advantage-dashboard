@@ -78,6 +78,8 @@ export type LabelGameOutcome =
 
 export interface LabelGameBand {
   setNumber: number;
+  /** `shownSetNumber`, when it is not `setNumber`. */
+  setShown?: number;
   gameNumber: number;
   gameInSet: number;
   /** The game's first live point's type speaks for the whole game. */
@@ -179,6 +181,35 @@ export function bandsBeforePoints(
 }
 
 /**
+ * The set a stored set number reads as. The rows count sets from the video's
+ * first, so a video that starts with sets already won (`start.sets`) shows
+ * its opening set as the one after them: at 1–0 it is Set 2. Words only: the
+ * rows, the match record and the publish keep the stored number. A practice
+ * copy of a later set already stores the match's own number and is left as
+ * it is.
+ */
+export function shownSetNumber(
+  setNumber: number,
+  /** The video's first set, as stored; undefined with no game. */
+  opening: number | undefined,
+  start: LabelStartScore | null,
+): number {
+  if (!start || opening === undefined) return setNumber;
+  const played = start.sets[0] + start.sets[1];
+  return setNumber + Math.max(0, played + 1 - opening);
+}
+
+/** `setShown` to spread into a row that names a set; empty when it is stored. */
+export function setShownField(
+  setNumber: number,
+  opening: number | undefined,
+  start: LabelStartScore | null,
+): { setShown?: number } {
+  const setShown = shownSetNumber(setNumber, opening, start);
+  return setShown === setNumber ? {} : { setShown };
+}
+
+/**
  * Score the session. `points` are the session's rows in `point_index`
  * order; `adScoring` is whether a game at 40–40 goes to Ad (true) or ends on
  * the next point (false, "no-ad"); `start` is where the video starts in the
@@ -267,6 +298,7 @@ export function labelScores(
     gameInSet.set(game, set.rank);
     bands.push({
       setNumber: game.setNumber,
+      ...setShownField(game.setNumber, games[0]?.setNumber, start),
       gameNumber: game.gameNumber,
       gameInSet: set.rank,
       gameType: game.gameType,

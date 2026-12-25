@@ -43,6 +43,7 @@ import {
   applyLabelShotPatch,
   labelPointStatusAfterPatch,
   labelShotStatusAfterPatch,
+  labellerShotPatchError,
   parseLabelPointPatch,
   parseLabelPointSeed,
   letResultError,
@@ -616,6 +617,8 @@ export async function editLabelShot(
 ): Promise<LabelShotEditResult> {
   const actor = await deps.requireLabelActor({ shotId: targetId(shotId) });
   if (!actor) return { error: ACTOR_REQUIRED };
+  const refused = actor.kind === "admin" ? null : labellerShotPatchError(patch);
+  if (refused) return { error: refused };
   return writeLabelShotEdit({
     supabase: deps.createAdminClient(),
     shotId: typeof shotId === "string" ? shotId.toLowerCase() : shotId,

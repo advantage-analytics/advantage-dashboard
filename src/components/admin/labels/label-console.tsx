@@ -277,6 +277,7 @@ import {
   type EndingFollow,
 } from "./ending-follow";
 import {
+  decidedGames,
   foldedPointIds,
   gameServeRepeats,
   serveRepeatKey,
@@ -295,6 +296,7 @@ import {
   LabelErrorQuestion,
   LabelErrorsDone,
   LabelReadyToPublish,
+  publishButtonLabel,
 } from "./label-error-marking";
 import {
   rememberSeen,
@@ -361,7 +363,11 @@ import {
   enteredScore,
   sessionScoreMismatch,
 } from "@/lib/services/labels/set-scores";
-import { planSetCut, setCutKey } from "@/lib/services/labels/set-cut";
+import {
+  planSetCut,
+  planSetRenumber,
+  setCutKey,
+} from "@/lib/services/labels/set-cut";
 import {
   firstHintAction,
   otherHintAction,
@@ -492,14 +498,9 @@ function useOncePerKey(
   run: () => Promise<boolean> | boolean,
 ): boolean {
   const name = `label-auto-fix:${storageKey}`;
-  const [tried, setTried] = useState<ReadonlySet<string>>(() => {
-    try {
-      return new Set(readTriedKeys(window.localStorage, name));
-    } catch {
-      // No storage (private window, server render): the visit's own set.
-      return new Set<string>();
-    }
-  });
+  const [tried, setTried] = useState<ReadonlySet<string>>(() =>
+    readKeptSet(name),
+  );
   const pending = key !== null && !tried.has(key);
   // React's development mode runs a first effect twice, before `tried` is
   // read again: the second pass would send the same write, and Undo would
@@ -524,17 +525,23 @@ function useOncePerKey(
   return pending;
 }
 
+/** The keys kept in this browser under `name`. */
+function readKeptSet(name: string): Set<string> {
+  try {
+    return new Set(readTriedKeys(window.localStorage, name));
+  } catch {
+    // No storage (private window, server render): the visit's own set.
+    return new Set<string>();
+  }
+}
+
 /** Keys kept in this browser under `name`, and the way to add to them. */
 function useKeptKeys(
   name: string,
 ): [ReadonlySet<string>, (keys: readonly string[]) => void] {
-  const [kept, setKept] = useState<ReadonlySet<string>>(() => {
-    try {
-      return new Set(readTriedKeys(window.localStorage, name));
-    } catch {
-      return new Set<string>();
-    }
-  });
+  const [kept, setKept] = useState<ReadonlySet<string>>(() =>
+    readKeptSet(name),
+  );
   return [
     kept,
     (keys) => {
@@ -1397,6 +1404,8 @@ export function LabelConsole({
       patch: LabelShotPatch,
       /** This write's answer, when a batch is saving it (`patchShot`). */
       saving?: Promise<LabelShotEditResult>,
+      /** It follows another edit, whose point Undo goes back to. */
+      follows = false,
     ): Promise<LabelPoint | null> => {
       const before = findShot(rows, shotId);
       if (!before || !onSaveShot) return null;
@@ -1473,7 +1482,7 @@ export function LabelConsole({
       setPoints((current) => follow.apply(change(current)));
       const turn = ownerRead && restoring.current.get(ownerRead.id);
 
-      noteEdit(pointOfShot(rows, shotId)?.id);
+      if (!follows) noteEdit(pointOfShot(rows, shotId)?.id);
       dispatchSave({ type: "start" });
       // An added stroke is drawn and edited at once (`addShot`); its row is
       // written when its add lands, and this edit only after that.
@@ -1641,6 +1650,7 @@ export function LabelConsole({
             follower.shotId,
             follower.patch,
             answers.then((all) => followerAnswer(all[0], all[i + 1])),
+            true,
           ),
         ),
         ...turned.map((turn, i) =>
@@ -1650,6 +1660,7 @@ export function LabelConsole({
             turn.patch,
             // A batch refused whole answers once.
             answers.then((all) => all[followers.length + 1 + i] ?? all[0]),
+            true,
           ),
         ),
       ]);
@@ -1832,11 +1843,8 @@ export function LabelConsole({
   // journal, so a fix after one of those is a step of its own.
   const [editIsLast, setEditIsLast] = useState(false);
   const editNow =
-    fieldSaves > 0 || undoing || redoing
-      ? false
-      : saveStatus.pending > 0 && fixesRunning === 0
-        ? true
-        : editIsLast;
+    !(fieldSaves > 0 || undoing || redoing) &&
+    ((saveStatus.pending > 0 && fixesRunning === 0) || editIsLast);
   if (editNow !== editIsLast) setEditIsLast(editNow);
   // Whether the viewer has written to the rows in this visit: someone else's
   // session is theirs to work on from then, not one they are looking in on.
@@ -2395,10 +2403,13 @@ export function LabelConsole({
   const cutSetAction = operations?.cutSet;
   const setCutPlan = useMemo(() => {
     if (!autoFixes || !cutSetAction || gameFixPending) return null;
+    const entered = enteredScore(sessionFields.finalScore, session.matchScore);
+    const renumber = planSetRenumber(points, entered, startScore);
+    if ("ok" in renumber) return renumber;
     const plan = planSetCut(
       points,
       adScoring,
-      enteredScore(sessionFields.finalScore, session.matchScore),
+      entered,
       matchTiebreakSetNumber,
       startScore,
       scores.games,
@@ -2544,6 +2555,7 @@ export function LabelConsole({
     return serveRepeatToSettle(
       gameServeRepeats(points, foldedPointIds(folds)),
       points,
+      decidedGames(scores.games),
       pickedServers,
     );
   }, [
@@ -2554,6 +2566,7 @@ export function LabelConsole({
     endFixPending,
     serveFixPending,
     points,
+    scores,
     adScoring,
     matchTiebreakSetNumber,
     startScore,
@@ -2912,6 +2925,12 @@ export function LabelConsole({
     dispatchSave({ type: "success", at: Date.now() });
   }
 
+  // Who publishes: a practice copy is submitted whoever presses.
+  const publishWrite =
+    labeller || practice
+      ? operations?.submitSession
+      : operations?.completeSession;
+
   /**
    * "Publish" (after its confirm) and "Reopen": `label_sessions.status`
    * alone. The admin's Publish is `completeSession`, the labeller's
@@ -2920,16 +2939,8 @@ export function LabelConsole({
    * the console flips read-only or editable once the server has said so.
    */
   async function setSessionStatus(action: "publish" | "reopen") {
-    const write:
-      | ((
-          sessionId: string,
-        ) => Promise<{ status: LabelSession["status"] } | { error: string }>)
-      | undefined =
-      action === "reopen"
-        ? operations?.reopenSession
-        : labeller || practice
-          ? operations?.submitSession
-          : operations?.completeSession;
+    const write =
+      action === "reopen" ? operations?.reopenSession : publishWrite;
     if (!write || statusSaving) return;
     setStatusSaving(action);
     dispatchSave({ type: "start" });
@@ -5505,11 +5516,7 @@ export function LabelConsole({
     fullScreen &&
     operable &&
     liveMarks !== null &&
-    Boolean(
-      labeller || practice
-        ? operations?.submitSession
-        : operations?.completeSession,
-    ) &&
+    Boolean(publishWrite) &&
     flagStops.score.length === 0 &&
     flagStops.data.length === 0 &&
     askedErrorShotId === null &&
@@ -5798,13 +5805,7 @@ export function LabelConsole({
                   disabled={saveStatus.pending > 0 || statusSaving !== null}
                   onClick={askComplete}
                 >
-                  {statusSaving === "publish"
-                    ? practice
-                      ? "Submitting…"
-                      : "Publishing…"
-                    : practice
-                      ? "Submit"
-                      : "Publish"}
+                  {publishButtonLabel(practice, statusSaving === "publish")}
                 </button>
               ) : null
             ) : (operable || status === "submitted") &&

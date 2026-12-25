@@ -27,7 +27,7 @@ import {
   type MarkNames,
 } from "./marks-copy";
 import { markSummary, openHintMarks } from "./marks-state";
-import { labelScores, type LabelGameBand } from "./score";
+import { labelScores, shownSetNumber, type LabelGameBand } from "./score";
 import { enteredScore, labelSetScores, scoreMismatch } from "./set-scores";
 import type { MatchScore } from "@/lib/services/splitstep/derivation";
 import {
@@ -126,11 +126,11 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
   }
 
   if (marks) {
+    const hinted = points
+      .filter((point) => point.status !== "deleted")
+      .map((point) => ({ point, hints: openHintMarks(point, marks) }));
     const pointsWith = (hint: (mark: LabelMark) => boolean) =>
-      points.filter(
-        (point) =>
-          point.status !== "deleted" && openHintMarks(point, marks).some(hint),
-      ).length;
+      hinted.filter(({ hints }) => hints.some(hint)).length;
     const unplaced = pointsWith(
       (mark) => mark.code === "serve_in_landing_out" && !!mark.params.untouched,
     );
@@ -149,15 +149,13 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
       );
     }
     // Named by number: the publish draws the ball outside the court.
-    const returns = points.filter(
-      (point) =>
-        point.status !== "deleted" &&
-        openHintMarks(point, marks).some(
-          (mark) => mark.code === "return_in_landing_out",
-        ),
+    const returns = hinted.filter(({ hints }) =>
+      hints.some((mark) => mark.code === "return_in_landing_out"),
     );
     if (returns.length > 0) {
-      const numbers = returns.map((point) => point.pointIndex + 1).join(", ");
+      const numbers = returns
+        .map(({ point }) => point.pointIndex + 1)
+        .join(", ");
       warnings.push(
         `${plural(returns.length, "point")} with a return in play landing outside the court (${returns.length === 1 ? "point" : "points"} ${numbers})`,
       );
@@ -165,15 +163,16 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
   }
 
   const start = input.startScore ?? null;
-  const sets = labelSetScores(
-    points,
-    input.games ?? labelScores(points, adScoring, start).games,
-    start,
-  );
+  const games = input.games ?? labelScores(points, adScoring, start).games;
+  const sets = labelSetScores(points, games, start);
+  const shown = (setNumber: number) =>
+    shownSetNumber(setNumber, games[0]?.setNumber, start);
   const several = sets.length > 1;
   for (const set of sets) {
     const where = (gameInSet: number) =>
-      several ? `Set ${set.setNumber}, game ${gameInSet}` : `Game ${gameInSet}`;
+      several
+        ? `Set ${set.setShown ?? set.setNumber}, game ${gameInSet}`
+        : `Game ${gameInSet}`;
     for (const game of set.unfinished) {
       warnings.push(`${where(game.gameInSet)} unfinished (${game.score})`);
     }
@@ -187,7 +186,7 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
   for (const order of tiebreakServeOrders(points)) {
     const name =
       order.type === "tiebreak"
-        ? `Set ${order.game.setNumber}'s tiebreak`
+        ? `Set ${shown(order.game.setNumber)}'s tiebreak`
         : "The match tiebreak";
     warnings.push(
       `${name} is off its serve order on ${plural(order.off.length, "point")}`,
@@ -208,7 +207,7 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
       (a, b) => a - b,
     );
     warnings.push(
-      `Set ${repeat.game.setNumber}: the same player serves games ${games[0]} and ${games[1]}`,
+      `Set ${shown(repeat.game.setNumber)}: the same player serves games ${games[0]} and ${games[1]}`,
     );
   }
 
@@ -216,17 +215,18 @@ export function completeWarnings(input: CompleteWarningInput): string[] {
     const mismatch = scoreMismatch(
       sets,
       enteredScore(input.finalScore, input.matchScore),
+      start,
     );
     // The set's unfinished and run-over games are listed above already.
     if (mismatch) {
       warnings.push(
         // Marks off, the publish takes the score as it is (apply-session.ts).
-        `Set ${mismatch.setNumber} labelled ${mismatch.labelled}, the match record says ${mismatch.entered}${marks ? " — it publishes as labelled" : ""}`,
+        `Set ${mismatch.setShown ?? mismatch.setNumber} labelled ${mismatch.labelled}, the match record says ${mismatch.entered}${marks ? " — it publishes as labelled" : ""}`,
       );
     }
   }
 
-  for (const suspect of setBreakSuspects(points)) {
+  for (const suspect of setBreakSuspects(points, start)) {
     warnings.push(setBreakWarning(suspect));
   }
 

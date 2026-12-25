@@ -197,7 +197,7 @@ test("a server fix read before the scoring changes is remembered", async ({
 test("the last check of a game carries the server on, in one step of Undo", async ({
   page,
 }) => {
-  const points = match(["11", "22"]).map((p) => ({
+  const points = match(["1111", "2222"]).map((p) => ({
     ...p,
     serverIsPlayer1: true,
     shots: p.shots!.map((s) => ({ ...s, isPlayer1: true })),
@@ -205,9 +205,15 @@ test("the last check of a game carries the server on, in one step of Undo", asyn
   await openWithWork(page, points);
   const run = (name: "__servers" | "__undo") =>
     page.evaluate((n) => (window as unknown as Harness)[n](), name);
-  expect(await run("__servers")).toEqual(["p1", "p1", "p1", "p1"]);
-  await page.evaluate(() => (window as unknown as Harness).__check("p1"));
-  expect(await run("__servers")).toEqual(["p1", "p1", "p2", "p2"]);
+  const all = (first: string, second: string) =>
+    [first, second].flatMap((server) => Array<string>(4).fill(server));
+  expect(await run("__servers")).toEqual(all("p1", "p1"));
+  await page.evaluate(() => {
+    for (const id of ["p1", "p3", "p4"]) {
+      (window as unknown as Harness).__check(id);
+    }
+  });
+  expect(await run("__servers")).toEqual(all("p1", "p2"));
   await run("__undo");
-  expect(await run("__servers")).toEqual(["p1", "p1", "p1", "p1"]);
+  expect(await run("__servers")).toEqual(all("p1", "p1"));
 });

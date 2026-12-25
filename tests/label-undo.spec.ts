@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { nextHistoryStep } from "@/lib/services/labels/undo-queue";
 import { expect, test } from "@playwright/test";
 import { readLabelPointsByIds } from "@/lib/data/labels-server";
@@ -364,6 +365,7 @@ test("a fix of the console's own is filed under the edit it follows from", async
     }) as unknown as () => AdminClient;
   const step = await newestLabelOp(
     session,
+    { sessionId: session },
     client({ op_id: "op-1", action: "Edit shot" }),
   );
   expect(asked).toEqual([session]);
@@ -378,10 +380,42 @@ test("a fix of the console's own is filed under the edit it follows from", async
     step,
   );
   // Nothing to join, or nothing readable: a step of its own.
-  expect(await newestLabelOp(session, client(null))).toBeNull();
-  expect(await newestLabelOp(session, client(null, {}))).toBeNull();
-  expect(await newestLabelOp("nope", client({}))).toBeNull();
-  expect(await newestLabelOp(undefined, client({}))).toBeNull();
+  expect(
+    await newestLabelOp(session, { sessionId: session }, client(null)),
+  ).toBeNull();
+  expect(
+    await newestLabelOp(session, { sessionId: session }, client(null, {})),
+  ).toBeNull();
+  expect(
+    await newestLabelOp("nope", { sessionId: session }, client({})),
+  ).toBeNull();
+  expect(
+    await newestLabelOp(undefined, { sessionId: session }, client({})),
+  ).toBeNull();
+  // Another session's id, or a shot of another session, joins nothing.
+  const other = "22222222-2222-4222-8222-222222222222";
+  const step1 = client({ op_id: "op-1", action: "Edit shot" });
+  expect(await newestLabelOp(session, { sessionId: other }, step1)).toBeNull();
+  const shotIn = (owner: string) => () =>
+    ({
+      from: (table: string) =>
+        table === "label_shots"
+          ? {
+              select: () => ({
+                in: async () => ({
+                  data: [{ session_id: owner }],
+                  error: null,
+                }),
+              }),
+            }
+          : (step1() as unknown as { from: () => unknown }).from(),
+    }) as unknown as AdminClient;
+  const shot = { shotId: "33333333-3333-4333-8333-333333333333" };
+  expect(await newestLabelOp(session, shot, shotIn(other))).toBeNull();
+  expect(await newestLabelOp(session, shot, shotIn(session))).toEqual({
+    id: "op-1",
+    action: "Edit shot",
+  });
 });
 
 // ── error_kind round trip: patch, undo, redo ───────────────────────────────
@@ -597,4 +631,15 @@ test.describe("an undo pressed while a change is still saving", () => {
     expect(nextHistoryStep(["redo"], now)).toBeNull();
     expect(nextHistoryStep(["undo"], { ...now, allowed: false })).toBeNull();
   });
+});
+
+test("the shots a placed hit turns leave no trail: Undo goes back to the hit's own point", () => {
+  const source = readFileSync("src/components/admin/labels/label-console.tsx", {
+    encoding: "utf8",
+  });
+  expect(source).toContain("if (!follows) noteEdit(pointOfShot(rows, shotId)");
+  const turned = source.slice(source.indexOf("...turned.map((turn, i) =>"));
+  expect(turned.slice(0, turned.indexOf("]);"))).toMatch(
+    /\?\? all\[0\]\),\s+true,/,
+  );
 });

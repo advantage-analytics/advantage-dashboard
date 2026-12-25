@@ -29,6 +29,15 @@ export const ERRORS_WAIT_AMBER = "Fix the amber flags first";
 export const ERRORS_WAIT_POINTS =
   "Finish the points the match overview lists first";
 
+const errorsLeft = (count: number) =>
+  `${count} ${count === 1 ? "error" : "errors"} left to mark`;
+
+/** Publish's word; a practice copy's is submitted. */
+export function publishButtonLabel(practice: boolean, pending: boolean) {
+  if (practice) return pending ? "Submitting…" : "Submit";
+  return pending ? "Publishing…" : "Publish";
+}
+
 /**
  * The header's count: a jump to the next error to mark. With `waiting`, the
  * same flag greyed out: it says how many are coming and what comes first, and
@@ -49,8 +58,7 @@ export function LabelErrorCount({
   /** What has to be done before these can be marked; null once they can. */
   waiting?: string | null;
 }) {
-  const label =
-    count === 1 ? "1 error left to mark" : `${count} errors left to mark`;
+  const label = errorsLeft(count);
   const shape =
     "mono tabular inline-flex h-6 shrink-0 items-center gap-1 rounded-[6px] px-[5px] text-[10px] whitespace-nowrap focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
   if (waiting !== null) {
@@ -204,7 +212,7 @@ export function LabelErrorPrompt({
   return (
     <Strip
       data-error-prompt=""
-      title={`Nothing left to fix first. ${count} ${count === 1 ? "error" : "errors"} left to mark.`}
+      title={`Nothing left to fix first. ${errorsLeft(count)}.`}
       detail="Forced or unforced, one at a time. Skip it and the match reports plain Errors."
     >
       <button
@@ -259,9 +267,7 @@ export function LabelReadyToPublish({
   onDismiss: () => void;
 }) {
   const left = [
-    unmarked > 0
-      ? `${unmarked} ${unmarked === 1 ? "error" : "errors"} left to mark`
-      : null,
+    unmarked > 0 ? errorsLeft(unmarked) : null,
     unchecked > 0 ? `${unchecked} of ${total} points not checked` : null,
   ].filter((part) => part !== null);
   return (
@@ -287,13 +293,7 @@ export function LabelReadyToPublish({
         onClick={onPublish}
         className={advButton("primary", "sm")}
       >
-        {practice
-          ? pending
-            ? "Submitting…"
-            : "Submit"
-          : pending
-            ? "Publishing…"
-            : "Publish"}
+        {publishButtonLabel(practice, pending)}
       </button>
     </Strip>
   );

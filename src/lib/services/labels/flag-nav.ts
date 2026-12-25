@@ -63,7 +63,7 @@ export type FlagStop = OpenFlag | ScoreStop;
 
 /** "Set 1 ends 5–5, record 6–4": the score stop's words. */
 export function scoreStopLabel(mismatch: LabelScoreMismatch): string {
-  return `Set ${mismatch.setNumber} ends ${mismatch.labelled}, record ${mismatch.entered}`;
+  return `Set ${mismatch.setShown ?? mismatch.setNumber} ends ${mismatch.labelled}, record ${mismatch.entered}`;
 }
 
 /** The score stop for `mismatch`; null with none, or no live point at all. */
@@ -283,7 +283,7 @@ export function slotStops(
     ),
     // No slot of its own in the rail: the clock says a set ended where the
     // rows carry on (set-break.ts), and the stop is the game after the gap.
-    ...setBreakSuspects(points).flatMap((suspect) =>
+    ...setBreakSuspects(points, start).flatMap((suspect) =>
       stop(suspect.pointId, setBreakLabel(suspect)),
     ),
   ];
