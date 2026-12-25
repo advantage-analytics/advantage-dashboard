@@ -152,11 +152,20 @@ seedPlaylistPeople({
 window.__peopleFail = params.get("peopleFail") === "1";
 
 // `?from=`: the team's match opened from the viewer's "personal" workspace, or
-// from "team-2", where they are the coach.
+// from "team-2", where they are the coach; from "outside", they coach only
+// that one and are not on the match's team at all.
 const from = params.get("from");
 const WORKSPACE = {
   active: { id: "team-1", kind: "team", name: "Test team", mark: "TT" },
-  available: from ? [{ id: "team-1", kind: "team", role } as Workspace] : [],
+  available: from
+    ? [
+        {
+          id: from === "outside" ? "team-2" : "team-1",
+          kind: "team",
+          role,
+        } as Workspace,
+      ]
+    : [],
   viewer: {
     id: viewerId,
     name: role === "player" ? "Jordan Avery" : "Gia Revelli",

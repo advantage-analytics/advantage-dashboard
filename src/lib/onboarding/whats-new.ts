@@ -59,11 +59,18 @@ const STAFF_ENTRIES: readonly WhatsNewEntry[] = [
   },
 ];
 
-/** Owners, coaches and staff read the team's entries; everyone else a player's. */
+/**
+ * Owners, coaches and staff read the team's entries; everyone else a player's.
+ * A team's player opens playlists but makes none there, so that entry waits in
+ * their own workspace.
+ */
 export function whatsNewFor(
   workspace: Pick<Workspace, "kind" | "role">,
 ): readonly WhatsNewEntry[] {
-  return isProgramStaff(workspace) ? STAFF_ENTRIES : PLAYER_ENTRIES;
+  if (isProgramStaff(workspace)) return STAFF_ENTRIES;
+  return workspace.kind === "personal"
+    ? PLAYER_ENTRIES
+    : PLAYER_ENTRIES.filter((entry) => entry.feature !== "playlists");
 }
 
 /**

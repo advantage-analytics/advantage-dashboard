@@ -534,4 +534,8 @@ test("a team's match opened from another workspace: the role on its team decides
   await open(page, "?from=team-2&role=player&pl=pl-noted&opened=1");
   await expect(idea(page)).toContainText(NOTE_TEXT);
   await expect(idea(page).getByRole("button")).toHaveCount(0);
+  // Staff of their own team, and not on the match's.
+  await open(page, "?from=outside&pl=pl-noted&opened=1");
+  await expect(idea(page)).toContainText(NOTE_TEXT);
+  await expect(idea(page).getByRole("button")).toHaveCount(0);
 });

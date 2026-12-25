@@ -98,8 +98,9 @@ export function useManagesPlaylists(): boolean {
   if (!meta || meta.readOnly) return false;
   const team = available?.find((w) => w.id === match.programId);
   if (team) return canManagePlaylists(team.kind, team.role);
-  // Nobody's team: owning a personal workspace says nothing about it.
-  if (meta.workspaceKind === "personal" && match.programId) return false;
+  // A team the viewer is not on (a match reached through a claimed player
+  // profile): their role anywhere else says nothing about it.
+  if (match.programId && available?.length) return false;
   return canManagePlaylists(meta.workspaceKind, meta.workspaceRole);
 }
 

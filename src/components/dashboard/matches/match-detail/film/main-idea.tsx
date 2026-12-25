@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 
 import { PLAYLIST_NOTE_MAX_LENGTH } from "@/lib/data/match-playlists-logic";
 import { SENT_FOR_MS } from "@/lib/data/note-outbox";
@@ -78,13 +79,15 @@ export function MainIdea({
   const ready = draft !== null && draft.trim() !== "";
 
   function edit(words: string, refused = false) {
-    setDraft(words);
-    setFailed(refused);
-    setSaved(false);
-    requestAnimationFrame(() => {
-      field.current?.focus();
-      field.current?.setSelectionRange(words.length, words.length);
+    // The field is there before the caret is put in it. A frame later the
+    // caret would jump under a key already pressed.
+    flushSync(() => {
+      setDraft(words);
+      setFailed(refused);
+      setSaved(false);
     });
+    field.current?.focus();
+    field.current?.setSelectionRange(words.length, words.length);
   }
 
   function stop() {

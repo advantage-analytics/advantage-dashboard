@@ -16,16 +16,13 @@ const DAY = 24 * 60 * 60 * 1000;
 const OUT = Date.parse(WHATS_NEW_AT);
 
 test.describe("whatsNewFor", () => {
-  test("a player reads Check match and Playlists", () => {
-    for (const workspace of [
-      { kind: "personal", role: "owner" },
-      { kind: "team", role: "player" },
-    ] as const) {
-      expect(whatsNewFor(workspace).map((e) => e.feature)).toEqual([
-        "check-match",
-        "playlists",
-      ]);
-    }
+  test("a player reads Playlists only where they can make one", () => {
+    expect(
+      whatsNewFor({ kind: "personal", role: "owner" }).map((e) => e.feature),
+    ).toEqual(["check-match", "playlists"]);
+    expect(
+      whatsNewFor({ kind: "team", role: "player" }).map((e) => e.feature),
+    ).toEqual(["check-match"]);
   });
 
   test("a team's owner, coach and staff read Playlists and What players see", () => {
