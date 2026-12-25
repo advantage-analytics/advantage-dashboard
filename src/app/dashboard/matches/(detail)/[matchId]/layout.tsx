@@ -6,6 +6,7 @@ import { AnalysisStepsPending } from "@/components/dashboard/loading/analysis-st
 import { MatchReportSkeleton } from "@/components/dashboard/loading/match-report-skeleton";
 import { ClearRetryOnSuccess } from "@/components/dashboard/matches/clear-retry-on-success";
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
+import { PlaylistNotesProvider } from "@/components/dashboard/matches/playlist-notes-context";
 import { MatchNewsProvider } from "@/components/dashboard/matches/match-news-context";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { getMatchDetailData } from "@/lib/data/match-detail-server";
@@ -144,10 +145,12 @@ async function MatchData({
         matchId={match.id}
         playlists={playlists}
       >
-        <MatchNewsProvider news={news}>
-          <ClearRetryOnSuccess matchId={matchId} />
-          {children}
-        </MatchNewsProvider>
+        <PlaylistNotesProvider matchId={match.id}>
+          <MatchNewsProvider news={news}>
+            <ClearRetryOnSuccess matchId={matchId} />
+            {children}
+          </MatchNewsProvider>
+        </PlaylistNotesProvider>
       </MatchPlaylistsProvider>
     </MatchDataProvider>
   );

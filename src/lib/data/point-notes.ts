@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getInitials } from "@/lib/data/match-utils";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
 
+import type { NoteDelivery } from "./note-outbox";
 import { normalizeNoteBody } from "./point-notes-logic";
 
 /**
@@ -29,6 +30,10 @@ export interface PointNote {
   body: string;
   createdAt: string;
   editedAt: string | null;
+  /** Set while a note written here is on its way (`note-outbox.ts`). */
+  delivery?: NoteDelivery;
+  /** A note written here keeps this key once the database names it. */
+  clientKey?: string;
 }
 
 export interface NoteAuthor {
@@ -64,6 +69,33 @@ function toNote(row: {
     createdAt: row.created_at,
     editedAt: row.edited_at,
   };
+}
+
+/** A person as the name functions answer them. */
+export interface PersonRow {
+  user_id: string;
+  display_name: string | null;
+  avatar_path: string | null;
+}
+
+export function toAuthor(supabase: SupabaseClient, row: PersonRow): NoteAuthor {
+  return {
+    name: row.display_name,
+    initials: row.display_name ? getInitials(row.display_name) : "?",
+    avatarUrl: row.avatar_path
+      ? supabase.storage.from(USER_AVATARS_BUCKET).getPublicUrl(row.avatar_path)
+          .data.publicUrl
+      : null,
+  };
+}
+
+/**
+ * Fetches people's photos ahead of their notes, so a chat opens with its
+ * pictures in place instead of filling in one by one.
+ */
+export function warmPhotos(people: Iterable<NoteAuthor>): void {
+  for (const { avatarUrl } of people)
+    if (avatarUrl) new Image().src = avatarUrl;
 }
 
 const AUTHOR_ROLES = new Set<string>(["owner", "coach", "staff", "player"]);
@@ -123,22 +155,12 @@ export async function loadMatchNotes(
     }
   }
 
-  const authors = new Map<string, NoteAuthor>();
-  for (const row of (authorsRes.data ?? []) as {
-    user_id: string;
-    display_name: string | null;
-    avatar_path: string | null;
-  }[]) {
-    authors.set(row.user_id, {
-      name: row.display_name,
-      initials: row.display_name ? getInitials(row.display_name) : "?",
-      avatarUrl: row.avatar_path
-        ? supabase.storage
-            .from(USER_AVATARS_BUCKET)
-            .getPublicUrl(row.avatar_path).data.publicUrl
-        : null,
-    });
-  }
+  const authors = new Map(
+    ((authorsRes.data ?? []) as PersonRow[]).map((row) => [
+      row.user_id,
+      toAuthor(supabase, row),
+    ]),
+  );
   return {
     ok: true,
     data: { notes: (notesRes.data ?? []).map(toNote), authors, roles },

@@ -6,6 +6,7 @@ import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detai
 import { AddCutToPlaylist } from "@/components/dashboard/matches/match-detail/film/add-to-playlist-menu";
 import { MatchReportProvider } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import { PlaylistNotesProvider } from "@/components/dashboard/matches/playlist-notes-context";
 import { MatchNewsProvider } from "@/components/dashboard/matches/match-news-context";
 import { NO_NEWS, parseMatchNews } from "@/lib/data/match-news";
 import { PointList } from "@/components/dashboard/matches/match-detail/film/point-list";
@@ -15,7 +16,10 @@ import type { Match } from "@/lib/data/types";
 import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 
 import { MATCH } from "./approach-points";
-import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
+import {
+  seedPlaylistReplies,
+  seedPlaylistRows,
+} from "./match-playlists-client-browser-mock";
 
 /**
  * T6: the match report's real rail switcher, under the real report,
@@ -24,6 +28,8 @@ import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
  * `window.__playlistsSettle`). `?role=player` mounts a team player; the
  * default is a team coach. `?video=0` mounts a match with no playable video.
  * `?news=1`: the shown playlist is new, the hidden one has a note on point 2.
+ * `?replies=1|7`: that many replies under the hidden playlist's message;
+ * `window.__repliesFail` refuses the read.
  * `?list=light|dark` draws the points list beside the rail.
  * `?add=1` draws the filter strip's "Add to playlist" beside the rail.
  *
@@ -102,6 +108,29 @@ seedPlaylistRows(
   })),
 );
 
+seedPlaylistReplies({
+  viewerId: "coach-1",
+  replies: Array.from(
+    { length: Number(params.get("replies") ?? 0) },
+    (_, i) => ({
+      id: `reply-${i}`,
+      playlist_id: "pl-hidden",
+      author_id: "staff-1",
+      body: `Reply number ${i + 1}, about the returns.`,
+      created_at: at,
+    }),
+  ),
+  people: [
+    {
+      user_id: "staff-1",
+      display_name: "Theo Park",
+      avatar_path: null,
+      role: "staff",
+    },
+  ],
+  readers: [],
+});
+
 const newsBase = {
   match_id: MATCH_ID,
   at,
@@ -149,56 +178,58 @@ function Reopens() {
 createRoot(document.getElementById("root")!).render(
   <MatchDataProvider match={match} statsResult={null} points={points}>
     <MatchPlaylistsProvider matchId={MATCH_ID} playlists={PLAYLISTS}>
-      <MatchNewsProvider news={NEWS}>
-        <MatchFiltersProvider>
-          <MatchReportProvider
-            matchId={MATCH_ID}
-            summary={null}
-            isDerived={false}
-            statsPublished={false}
-            hasPlayableVideo={video}
-            savedViews={[]}
-            workspaceRole={role}
-            workspaceKind="team"
-            workspaceName="Test team"
-            bandSettings={DEFAULT_BANDS}
-            canEditBands={role !== "player"}
-            unit="m"
-            recordView={false}
-          >
-            <aside className="flex w-[300px] flex-col" data-testid="rail">
-              <MatchReportViewSwitcher />
-            </aside>
-            <Reopens />
-            {list && (
-              <div
-                data-testid="points"
-                className="absolute top-0 left-[340px] flex h-[600px] w-[320px] flex-col"
-                style={{ background: list === "dark" ? "#0d0d0d" : "#fff" }}
-              >
-                <PointList
-                  allPoints={points}
-                  visiblePoints={points}
-                  activePointId={null}
-                  activeStart={0}
-                  activeEnd={0}
-                  onSelect={() => {}}
-                  onToggleSaved={() => {}}
-                  tone={list === "dark" ? "dark" : "light"}
-                />
-              </div>
-            )}
-            {params.get("add") === "1" && (
-              <div className="absolute top-6 left-[600px]">
-                <AddCutToPlaylist
-                  pointIds={points.map((p) => p.id)}
-                  suggestedName="Break points"
-                />
-              </div>
-            )}
-          </MatchReportProvider>
-        </MatchFiltersProvider>
-      </MatchNewsProvider>
+      <PlaylistNotesProvider matchId={MATCH_ID}>
+        <MatchNewsProvider news={NEWS}>
+          <MatchFiltersProvider>
+            <MatchReportProvider
+              matchId={MATCH_ID}
+              summary={null}
+              isDerived={false}
+              statsPublished={false}
+              hasPlayableVideo={video}
+              savedViews={[]}
+              workspaceRole={role}
+              workspaceKind="team"
+              workspaceName="Test team"
+              bandSettings={DEFAULT_BANDS}
+              canEditBands={role !== "player"}
+              unit="m"
+              recordView={false}
+            >
+              <aside className="flex w-[300px] flex-col" data-testid="rail">
+                <MatchReportViewSwitcher />
+              </aside>
+              <Reopens />
+              {list && (
+                <div
+                  data-testid="points"
+                  className="absolute top-0 left-[340px] flex h-[600px] w-[320px] flex-col"
+                  style={{ background: list === "dark" ? "#0d0d0d" : "#fff" }}
+                >
+                  <PointList
+                    allPoints={points}
+                    visiblePoints={points}
+                    activePointId={null}
+                    activeStart={0}
+                    activeEnd={0}
+                    onSelect={() => {}}
+                    onToggleSaved={() => {}}
+                    tone={list === "dark" ? "dark" : "light"}
+                  />
+                </div>
+              )}
+              {params.get("add") === "1" && (
+                <div className="absolute top-6 left-[600px]">
+                  <AddCutToPlaylist
+                    pointIds={points.map((p) => p.id)}
+                    suggestedName="Break points"
+                  />
+                </div>
+              )}
+            </MatchReportProvider>
+          </MatchFiltersProvider>
+        </MatchNewsProvider>
+      </PlaylistNotesProvider>
     </MatchPlaylistsProvider>
   </MatchDataProvider>,
 );

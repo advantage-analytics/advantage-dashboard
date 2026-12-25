@@ -4,14 +4,11 @@ import { resolve } from "node:path";
 import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
 
 /**
- * T11: the rebuilt "This point" card (the card row, boards 3d and 3e),
- * through the real `FilmPointCard` under the real report and playlists
- * providers, beside the real filter strip and joined to it by the film
- * tab's own `usePlaylistNoteRequest` (`fixtures/film-point-card-harness.tsx`).
- * Playlist writes are held by the mock client until the spec settles them.
- *
- * Four states — a thread, no notes, a long thread, the playlist note — and
- * the note's edit and save, for staff and for a player.
+ * The "This point" card (Cj 2026-12-25): a point with its notes as a chat, and
+ * an open playlist's cover with its message and the replies to it. The real
+ * `FilmPointCard` under the real report, playlists and playlist-notes
+ * providers (`fixtures/film-point-card-harness.tsx`); playlist writes are held
+ * by the mock client until the spec settles them.
  */
 
 let origin: string;
@@ -46,22 +43,16 @@ async function open(page: Page, query = ""): Promise<string[]> {
   return errors;
 }
 
-const card = (page: Page) => page.getByRole("region", { name: "This point" });
-const counter = (page: Page) => card(page).locator(".mono").first();
-const composer = (page: Page) =>
-  card(page).getByRole("textbox", { name: "Add a note on this point" });
-const send = (page: Page) => card(page).getByRole("button", { name: "Send" });
-const noteField = (page: Page) =>
-  card(page).getByRole("textbox", { name: "Playlist note" });
-const editButton = (page: Page) =>
-  card(page).getByRole("button", { name: "Edit playlist note" });
-// The card's own strip while a point plays (A), and its Read.
-const strip = (page: Page) => card(page).locator("[data-playlist-note-strip]");
-const readNote = (page: Page) =>
-  card(page).getByRole("button", { name: "Read the playlist note" });
+const card = (page: Page) =>
+  page.getByRole("region", { name: /^This (point|playlist)$/ });
 const cover = (page: Page) => card(page).locator("[data-playlist-cover]");
-const playFirst = (page: Page) =>
+const field = (page: Page) => card(page).locator("[data-note-field] textarea");
+const send = (page: Page) => card(page).getByRole("button", { name: "Send" });
+const notes = (page: Page) => card(page).locator("[data-note]");
+const play = (page: Page) =>
   card(page).getByRole("button", { name: "Play the first point" });
+const editMessage = (page: Page) =>
+  card(page).getByRole("button", { name: "Edit this message" });
 
 async function settle(page: Page, outcome: "ok" | "refuse"): Promise<void> {
   await expect
@@ -73,360 +64,358 @@ async function settle(page: Page, outcome: "ok" | "refuse"): Promise<void> {
     .toBe(0);
 }
 
-async function box(page: Page, selector: string) {
-  const b = await card(page).locator(selector).first().boundingBox();
-  if (!b) throw new Error(`${selector} has no box`);
-  return b;
+const lastWrite = (page: Page) =>
+  page.evaluate(() => window.__playlistsSent().at(-1));
+
+/** The field stays on the card's foot, whatever the chat holds. */
+async function expectFieldAtFoot(page: Page) {
+  const cardBox = (await card(page).boundingBox())!;
+  const box = (await card(page).locator("[data-note-field]").boundingBox())!;
+  expect(cardBox.y + cardBox.height - (box.y + box.height)).toBeLessThan(20);
 }
 
-test("thread: fixed header, the point, the notes and the reply field at the foot", async ({
-  page,
-}) => {
-  const errors = await open(page);
-  const c = card(page);
-
-  // Header: the eyebrow, the icons, the count with its stepper.
-  await expect(c.getByText("This point", { exact: true })).toBeVisible();
-  const labels = await c
-    .locator("button[aria-label]")
-    .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
-  expect(labels.slice(0, 5)).toEqual([
-    "Bookmark this point",
-    "Add to playlist",
-    "Copy link to this point",
-    "Previous point",
-    "Next point",
-  ]);
-  await expect(counter(page)).toHaveText("4 / 8");
-
-  // The thread: avatar, name · date, body; the viewer's own reads "You".
-  const list = c.locator("[data-notes-list]");
-  await expect(list).toContainText("You · ");
-  await expect(list).toContainText("Jordan Avery · ");
-  await expect(list).toContainText("This is the one to copy.");
-
-  // The reply field is the card's last row, pinned to its foot.
-  await expect(composer(page)).toHaveAttribute("placeholder", "Reply…");
-  const cardBox = (await c.boundingBox())!;
-  const form = await box(page, "form");
-  expect(cardBox.y + cardBox.height - (form.y + form.height)).toBeLessThan(20);
-
-  // Send waits for words, then posts through the notes thread.
-  await expect(send(page)).toBeDisabled();
-  await composer(page).fill("Shoulders turned early on this one.");
-  await expect(send(page)).toBeEnabled();
-  await send(page).click();
-  await expect(composer(page)).toHaveValue("");
-  await expect(list).toContainText("Shoulders turned early on this one.");
-  expect(await page.evaluate(() => window.__notesSent)).toEqual([
-    "Shoulders turned early on this one.",
-  ]);
-  expect(errors).toEqual([]);
-});
-
-test("empty: one quiet line and the field asks for the first note", async ({
-  page,
-}) => {
-  await open(page, "?state=empty");
-  await expect(card(page)).toContainText("No notes on this point yet.");
-  await expect(composer(page)).toHaveAttribute(
-    "placeholder",
-    "Add a note on this point…",
-  );
-  await expect(send(page)).toBeDisabled();
-});
-
-test("long thread: older notes fold away and the card's body scrolls as one", async ({
-  page,
-}) => {
-  await open(page, "?state=long");
-  const list = card(page).locator("[data-notes-list]");
-  const body = card(page).locator("[data-card-scroll]");
-  const more = card(page).getByRole("button", {
-    name: "Show 4 earlier notes",
+test.describe("a point", () => {
+  test("its result and score, the icons beside, and nothing else in the header", async ({
+    page,
+  }) => {
+    const errors = await open(page);
+    const header = card(page).locator("header");
+    await expect(header).toContainText(/ · \d+ shots?$/);
+    expect(
+      await header
+        .locator("button")
+        .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label"))),
+    ).toEqual([
+      "Bookmark this point",
+      "Add to playlist",
+      "Copy link to this point",
+    ]);
+    await expect(card(page).locator(".eyebrow")).toHaveCount(0);
+    expect(errors).toEqual([]);
   });
-  await expect(more).toBeVisible();
-  await expect(list).not.toContainText("Watch the take-back here.");
-  await expect(list).toContainText("Got it. Will film a few tomorrow.");
 
-  await more.click();
-  await expect(more).toHaveCount(0);
-  await expect(list).toContainText("Watch the take-back here.");
-  // Seven notes overflow the card: the point and its notes scroll together
-  // under the pinned header, and the field stays put.
-  const scrolls = await body.evaluate(
-    (el) => el.scrollHeight > el.clientHeight + 1,
-  );
-  expect(scrolls).toBe(true);
-  await body.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
+  test("notes as a chat: theirs named on the left, yours bare on the right", async ({
+    page,
+  }) => {
+    await open(page);
+    await expect(notes(page)).toHaveCount(2);
+    const [mine, theirs] = [notes(page).nth(0), notes(page).nth(1)];
+    await expect(mine).toHaveAttribute("data-note", "mine");
+    await expect(theirs).toHaveAttribute("data-note", "theirs");
+    await expect(theirs).toContainText(/Jordan Avery · /);
+    await expect(mine).not.toContainText("Gia Revelli");
+
+    const chat = (await card(page).locator("[data-notes-list]").boundingBox())!;
+    const right = (await mine.locator("[data-note-bubble]").boundingBox())!;
+    const left = (await theirs.locator("[data-note-bubble]").boundingBox())!;
+    expect(chat.x + chat.width - (right.x + right.width)).toBeLessThan(2);
+    expect(left.x - chat.x).toBe(32);
+    // The bubble is as wide as its words.
+    expect(left.width).toBeLessThan(chat.width / 2);
+    await expectFieldAtFoot(page);
   });
-  await expect(list).toContainText("Got it. Will film a few tomorrow.");
-  await expect(
-    card(page).getByRole("button", { name: "Next point" }),
-  ).toBeInViewport();
-  await expect(composer(page)).toBeInViewport();
-  const cardBox = (await card(page).boundingBox())!;
-  const form = await box(page, "form");
-  expect(cardBox.y + cardBox.height - (form.y + form.height)).toBeLessThan(20);
-});
 
-test("the thread keeps its loading and error states", async ({ page }) => {
-  await open(page, "?state=loading");
-  await expect(
-    card(page).getByRole("status", { name: "Loading notes" }),
-  ).toBeVisible();
+  test("Enter sends at once, Shift+Enter breaks the line, Send comes with words", async ({
+    page,
+  }) => {
+    await open(page);
+    await expect(send(page)).toHaveCount(0);
+    await field(page).fill("Shoulders turned");
+    await expect(send(page)).toBeVisible();
+    await field(page).press("Shift+Enter");
+    await field(page).pressSequentially("early.");
+    await field(page).press("Enter");
+    await expect(field(page)).toHaveValue("");
+    await expect(send(page)).toHaveCount(0);
+    await expect(field(page)).toBeFocused();
+    expect(await page.evaluate(() => window.__notesSent)).toEqual([
+      "Shoulders turned\nearly.",
+    ]);
+    await expect(notes(page).last()).toContainText("Sent");
+  });
 
-  await open(page, "?state=error");
-  await expect(card(page)).toContainText("Notes didn’t load.");
-  await card(page).getByRole("button", { name: "Try again" }).click();
-  expect(await page.evaluate(() => window.__notesRetried)).toBe(1);
-});
+  test("a note that did not send says only Try again", async ({ page }) => {
+    await open(page, "?state=empty");
+    await field(page).fill("fail");
+    await field(page).press("Enter");
+    await expect(notes(page)).toHaveText("You: failTry again");
+    await notes(page).getByRole("button", { name: "Try again" }).click();
+    expect(await page.evaluate(() => window.__notesResent)).toEqual(["fail"]);
+  });
 
-test("the cover before a point plays: name, facts, the note, the first point and Play", async ({
-  page,
-}) => {
-  const errors = await open(page, "?pl=pl-noted&playing=0");
-  const c = card(page);
-  await expect(counter(page)).toHaveText("– / 4");
-  await expect(c.locator(".eyebrow").first()).toHaveText("Playlist");
-  // The header keeps its glyphs, inert until a point plays.
-  for (const name of [
-    "Bookmark this point",
-    "Add to playlist",
-    "Copy link to this point",
-  ])
-    await expect(c.getByRole("button", { name })).toBeDisabled();
-  await expect(
-    cover(page).getByRole("heading", { name: "Backhand through the middle" }),
-  ).toBeVisible();
-  await expect(cover(page)).toContainText("4 points · Shown to players");
-  const entry = c.locator("[data-playlist-note]");
-  await expect(entry).toContainText("You · Playlist note");
-  await expect(entry).toContainText(NOTE_TEXT);
-  await expect(editButton(page)).toHaveText("Edit");
-  // The first point it will play, beside the one primary action.
-  await expect(c.locator("[data-playlist-first-point]")).toBeVisible();
-  // No composer on the cover: replies belong to points.
-  await expect(composer(page)).toHaveCount(0);
-  await expect(c).not.toContainText("No point playing");
+  test("no notes: only the field, and not a word about it", async ({
+    page,
+  }) => {
+    await open(page, "?state=empty");
+    await expect(field(page)).toHaveAttribute("placeholder", "Add a note…");
+    await expect(card(page)).not.toContainText(/no notes/i);
+    await expectFieldAtFoot(page);
+    const box = (await card(page).locator("[data-note-field]").boundingBox())!;
+    expect(box.height).toBe(40);
+    // The card is no smaller for being empty.
+    expect((await card(page).boundingBox())!.height).toBe(380);
+  });
 
-  await playFirst(page).click();
-  await expect(counter(page)).toHaveText("1 / 4");
-  await expect(cover(page)).toHaveCount(0);
-  await expect(c.locator(".eyebrow").first()).toHaveText("This point");
-  await expect(composer(page)).toBeVisible();
-  // The cover folds into the strip over the point.
-  await expect(strip(page)).toContainText(`Playlist note. ${NOTE_TEXT}`);
-  expect(errors).toEqual([]);
-});
+  test("older notes fold behind one line, and it folds them again", async ({
+    page,
+  }) => {
+    await open(page, "?state=long");
+    await expect(notes(page)).toHaveCount(3);
+    const line = card(page).locator("[data-earlier-notes]");
+    await expect(line).toContainText("4 earlier notes");
+    await line.click();
+    await expect(notes(page)).toHaveCount(7);
+    await expect(line).toHaveText("Hide earlier notes");
+    // The chat scrolls; the header and the field do not.
+    await card(page)
+      .locator("[data-card-scroll]")
+      .evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(card(page).locator("header")).toBeInViewport();
+    await expectFieldAtFoot(page);
+    await line.click();
+    await expect(notes(page)).toHaveCount(3);
+  });
 
-test("opening a playlist cues its first point and shows the cover over it", async ({
-  page,
-}) => {
-  await open(page, "?pl=pl-noted&opened=1");
-  await expect(counter(page)).toHaveText("1 / 4");
-  await expect(cover(page)).toBeVisible();
-  await expect(strip(page)).toHaveCount(0);
-  // The next point takes the card back to the point, strip on top.
-  await page.evaluate(() => window.__playPoint(window.__otherPointId));
-  await expect(cover(page)).toHaveCount(0);
-  await expect(strip(page)).toBeVisible();
-});
+  test("who has seen your newest note, by name on hover", async ({ page }) => {
+    await open(page);
+    const seen = card(page).locator("[data-seen-by]");
+    await expect(seen).toHaveCount(1);
+    await expect(notes(page).first().locator("[data-seen-by]")).toHaveCount(1);
+    await seen.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(
+      "Seen by Jordan and Dana",
+    );
+  });
 
-test("staff edit the note and save it through the playlists context", async ({
-  page,
-}) => {
-  await open(page, "?pl=pl-noted&playing=0");
-  await editButton(page).click();
+  test("your own note can be deleted; staff can delete anyone's", async ({
+    page,
+  }) => {
+    await open(page, "?role=player");
+    // The coach's has no menu for a player.
+    await expect(notes(page).first().getByRole("button")).toHaveCount(0);
+    const own = notes(page).last();
+    await own.hover();
+    await own.getByRole("button", { name: "Note options" }).click();
+    await page.getByRole("menuitem", { name: "Delete note" }).click();
+    await expect(notes(page)).toHaveCount(1);
 
-  await expect(noteField(page)).toBeFocused();
-  await expect(noteField(page)).toHaveValue(NOTE_TEXT);
-  await expect(card(page)).toContainText(
-    "Players read this first, before any point plays.",
-  );
-  await expect(
-    card(page).getByRole("button", { name: "Cancel" }),
-  ).toBeVisible();
+    await open(page);
+    await notes(page).last().hover();
+    await notes(page)
+      .last()
+      .getByRole("button", { name: "Note options" })
+      .click();
+    await page.getByRole("menuitem", { name: "Delete note" }).click();
+    await expect(notes(page)).toHaveCount(1);
+  });
 
-  // Cancel leaves the note as it was.
-  await noteField(page).fill("Thrown away");
-  await card(page).getByRole("button", { name: "Cancel" }).click();
-  await expect(card(page).locator("[data-playlist-note]")).toContainText(
-    NOTE_TEXT,
-  );
+  test("the chat keeps its loading and error states", async ({ page }) => {
+    await open(page, "?state=loading");
+    await expect(
+      card(page).getByRole("status", { name: "Loading notes" }),
+    ).toBeVisible();
+    await open(page, "?state=error");
+    await expect(card(page)).toContainText("Notes didn’t load.");
+    await card(page).getByRole("button", { name: "Try again" }).click();
+    expect(await page.evaluate(() => window.__notesRetried)).toBe(1);
+  });
 
-  // A refused save keeps the field and its words, and says so.
-  await editButton(page).click();
-  await noteField(page).fill("Take the ball early when you come forward.");
-  await card(page).getByRole("button", { name: "Save note" }).click();
-  await settle(page, "refuse");
-  await expect(card(page).getByRole("alert")).toHaveText(
-    "The note didn’t save. Try again.",
-  );
-  await expect(noteField(page)).toHaveValue(
-    "Take the ball early when you come forward.",
-  );
+  test("Copy link answers with a tick, and starts over on the next point", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async () => {} },
+        configurable: true,
+      }),
+    );
+    const copy = card(page).getByRole("button", {
+      name: "Copy link to this point",
+    });
+    await copy.click();
+    await expect(copy).toHaveAttribute("data-copied", "");
+    await expect(copy).not.toHaveAttribute("data-copied");
+    await copy.click();
+    await expect(copy).toHaveAttribute("data-copied", "");
+    await page.evaluate(() => window.__playPoint(window.__otherPointId));
+    await expect(copy).not.toHaveAttribute("data-copied", { timeout: 700 });
+  });
 
-  // Saved: one update on match_playlists, and the card reads the new note.
-  await card(page).getByRole("button", { name: "Save note" }).click();
-  await settle(page, "ok");
-  await expect(noteField(page)).toHaveCount(0);
-  await expect(card(page).locator("[data-playlist-note]")).toContainText(
-    "Take the ball early when you come forward.",
-  );
-  const sent = await page.evaluate(() => window.__playlistsSent());
-  expect(sent.at(-1)).toMatchObject({
-    table: "match_playlists",
-    op: "update",
-    payload: { note: "Take the ball early when you come forward." },
+  test("a writer's photo is drawn with the note, never after it", async ({
+    page,
+  }) => {
+    await open(page, "?photo=1&role=player");
+    const photo = card(page).locator("[data-notes-list] img").first();
+    await expect(photo).toHaveAttribute("loading", "eager");
+    await expect(photo).toHaveAttribute("decoding", "sync");
   });
 });
 
-test("no note yet: staff get Add a note, and saving it shows the note", async ({
-  page,
-}) => {
-  await open(page, "?pl=pl-empty&playing=0");
-  const c = card(page);
-  await expect(counter(page)).toHaveText("– / –");
-  await expect(cover(page)).toContainText("0 points · Shown to players");
-  await expect(c).toContainText(
-    "No note yet. Say what players should watch for.",
-  );
-  // No points: nothing to play first.
-  await expect(c.locator("[data-playlist-first-point]")).toHaveCount(0);
-  await c.getByRole("button", { name: "Add a note" }).click();
-  await expect(noteField(page)).toHaveValue("");
-  await noteField(page).fill("Every approach behind a deep ball.");
-  await c.getByRole("button", { name: "Save note" }).click();
-  await settle(page, "ok");
-  await expect(c.locator("[data-playlist-note]")).toContainText(
-    "Every approach behind a deep ball.",
-  );
-  await expect(c).not.toContainText("No note yet.");
-});
+test.describe("a playlist's cover", () => {
+  test("its name, its points and Play, over its message; Play turns it into the point", async ({
+    page,
+  }) => {
+    const errors = await open(page, "?pl=pl-noted&opened=1");
+    await expect(
+      cover(page).getByRole("heading", { name: "Backhand through the middle" }),
+    ).toBeVisible();
+    await expect(cover(page).locator("header")).toContainText("4 points");
+    // One writer: no pictures beside Play.
+    await expect(cover(page).locator("[data-cover-people]")).toHaveCount(0);
+    await expect(notes(page)).toHaveCount(1);
+    await expect(notes(page)).toContainText(NOTE_TEXT);
+    await expect(field(page)).toHaveAttribute("placeholder", "Reply…");
+    await expectFieldAtFoot(page);
 
-test("a player reads the note with no Edit, and still replies on a point", async ({
-  page,
-}) => {
-  await open(page, "?role=player&pl=pl-noted&playing=0");
-  const entry = card(page).locator("[data-playlist-note]");
-  // The coach wrote it: their name, not "You".
-  await expect(entry).toContainText("Gia Revelli · Playlist note");
-  await expect(entry).toContainText(NOTE_TEXT);
-  // Players are not told who sees it.
-  await expect(cover(page)).not.toContainText("Shown to players");
-  await expect(editButton(page)).toHaveCount(0);
-  await expect(card(page).getByRole("button", { name: "Edit" })).toHaveCount(0);
-
-  await playFirst(page).click();
-  await page.evaluate(() => window.__playPoint(window.__cardPointId));
-  // The strip: the note to read, nothing to add.
-  await expect(strip(page)).toContainText("Playlist note.");
-  await expect(
-    strip(page).getByRole("button", { name: "Add a note" }),
-  ).toHaveCount(0);
-  await composer(page).fill("Late again here.");
-  await send(page).click();
-  await expect(card(page).locator("[data-notes-list]")).toContainText(
-    "Late again here.",
-  );
-});
-
-test("a player in a playlist with no note sees the ordinary card and no strip action", async ({
-  page,
-}) => {
-  await open(page, "?role=player&pl=pl-blank&playing=0");
-  await expect(card(page)).toContainText("No point playing");
-  await expect(card(page)).not.toContainText("No playlist note yet");
-  await expect(
-    card(page).getByRole("button", { name: "Add a note" }),
-  ).toHaveCount(0);
-  await expect(cover(page)).toHaveCount(0);
-  // Playing, no strip either: nothing to read and nothing to write.
-  await page.evaluate(() => window.__playPoint(window.__cardPointId));
-  await expect(strip(page)).toHaveCount(0);
-});
-
-test("the strip's Read brings the cover back over a playing point", async ({
-  page,
-}) => {
-  await open(page, "?pl=pl-noted");
-  await expect(counter(page)).toHaveText("4 / 4");
-  await expect(cover(page)).toHaveCount(0);
-  await expect(strip(page)).toContainText(`Playlist note. ${NOTE_TEXT}`);
-
-  await readNote(page).click();
-  await expect(cover(page)).toContainText(NOTE_TEXT);
-  // Read over a point: the way back to it, not the first point.
-  await expect(card(page).locator("[data-playlist-first-point]")).toHaveCount(
-    0,
-  );
-  await expect(composer(page)).toHaveCount(0);
-  await card(page).getByRole("button", { name: "Back to this point" }).click();
-  await expect(cover(page)).toHaveCount(0);
-  await expect(counter(page)).toHaveText("4 / 4");
-
-  // Another point playing returns the card to it.
-  await readNote(page).click();
-  await page.evaluate(() => window.__playPoint(window.__otherPointId));
-  await expect(cover(page)).toHaveCount(0);
-  await expect(counter(page)).toHaveText("3 / 4");
-  // Coming back to the point read on shows the point, not the cover again.
-  await page.evaluate(() => window.__playPoint(window.__cardPointId));
-  await expect(counter(page)).toHaveText("4 / 4");
-  await expect(cover(page)).toHaveCount(0);
-
-  // Editing holds the note while the film moves on.
-  await readNote(page).click();
-  await editButton(page).click();
-  await page.evaluate(() => window.__playPoint(window.__firstPointId));
-  await expect(noteField(page)).toBeVisible();
-  await card(page).getByRole("button", { name: "Cancel" }).click();
-  await expect(cover(page)).toHaveCount(0);
-  await expect(counter(page)).toHaveText("1 / 4");
-});
-
-test("a playlist with no note: staff get None yet and Add a note on the strip", async ({
-  page,
-}) => {
-  await open(page, "?pl=pl-blank");
-  await expect(strip(page)).toContainText("Playlist note. None yet.");
-  await strip(page).getByRole("button", { name: "Add a note" }).click();
-  await expect(noteField(page)).toBeFocused();
-});
-
-test("Copy link answers with a tick, and starts over on the next point", async ({
-  page,
-}) => {
-  await open(page);
-  await page.evaluate(() =>
-    Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: async () => {} },
-      configurable: true,
-    }),
-  );
-  const copy = card(page).getByRole("button", {
-    name: "Copy link to this point",
+    await play(page).click();
+    await expect(cover(page)).toHaveCount(0);
+    await expect(card(page)).toHaveAttribute(
+      "data-point-id",
+      await page.evaluate(() => window.__firstPointId),
+    );
+    await expect(field(page)).toHaveAttribute("placeholder", "Add a note…");
+    expect(errors).toEqual([]);
   });
-  await copy.click();
-  await expect(copy).toHaveAttribute("data-copied", "");
-  await expect(card(page).getByRole("status")).toHaveText("Link copied");
-  await expect(copy).not.toHaveAttribute("data-copied");
-  await copy.click();
-  await expect(copy).toHaveAttribute("data-copied", "");
-  await card(page).getByRole("button", { name: "Next point" }).click();
-  await expect(copy).not.toHaveAttribute("data-copied", { timeout: 700 });
-});
 
-test("a writer's photo is drawn with the note, never after it", async ({
-  page,
-}) => {
-  await open(page, "?photo=1");
-  const photo = card(page).locator("[data-notes-list] img").first();
-  await expect(photo).toHaveAttribute("loading", "eager");
-  await expect(photo).toHaveAttribute("decoding", "sync");
+  test("another point under the playhead takes the card back to points", async ({
+    page,
+  }) => {
+    await open(page, "?pl=pl-noted&opened=1");
+    await expect(cover(page)).toBeVisible();
+    await page.evaluate(() => window.__playPoint(window.__otherPointId));
+    await expect(cover(page)).toHaveCount(0);
+  });
 
-  await open(page, "?photo=1&pl=pl-noted&opened=1");
-  await expect(cover(page).locator("img")).toHaveAttribute("loading", "eager");
+  test("replies under the message, everyone's pictures beside Play", async ({
+    page,
+  }) => {
+    await open(page, "?pl=pl-chat&opened=1");
+    await expect(cover(page).locator("[data-cover-people]")).toHaveAttribute(
+      "data-cover-people",
+      "3",
+    );
+    await expect(notes(page)).toHaveCount(3);
+    await card(page).locator("[data-earlier-notes]").click();
+    await expect(notes(page)).toHaveCount(6);
+    await expect(notes(page).first()).toContainText(NOTE_TEXT);
+    // Seen is under the newest of the viewer's own.
+    await expect(notes(page).last().locator("[data-seen-by]")).toHaveCount(1);
+    await expect(card(page).locator("[data-seen-by]")).toHaveCount(1);
+  });
+
+  test("a player replies at once; the database names it after", async ({
+    page,
+  }) => {
+    await open(page, "?role=player&pl=pl-noted&opened=1");
+    await expect(notes(page)).toContainText("Gia Revelli");
+    await expect(editMessage(page)).toHaveCount(0);
+    await field(page).fill("On it.");
+    await field(page).press("Enter");
+    await expect(notes(page).last()).toContainText("On it.");
+    await expect(notes(page).last()).toHaveAttribute(
+      "data-delivery",
+      "sending",
+    );
+    await settle(page, "refuse");
+    await expect(notes(page).last()).toContainText("Try again");
+    await notes(page).last().getByRole("button", { name: "Try again" }).click();
+    await settle(page, "ok");
+    await expect(notes(page).last()).toContainText("Sent");
+    await expect(notes(page)).toHaveCount(2);
+    expect(await lastWrite(page)).toMatchObject({
+      table: "match_playlist_notes",
+      op: "insert",
+      payload: { playlist_id: "pl-noted", body: "On it." },
+    });
+  });
+
+  test("nothing written: staff write the message players read first", async ({
+    page,
+  }) => {
+    await open(page, "?pl=pl-empty&playing=0");
+    await expect(cover(page).locator("header")).toContainText("0 points");
+    await expect(play(page)).toHaveCount(0);
+    await expect(card(page)).not.toContainText(/no (message|notes)/i);
+    await expect(field(page)).toHaveAttribute(
+      "placeholder",
+      "Write a message for your players…",
+    );
+    await field(page).fill("Every approach behind a deep ball.");
+    await field(page).press("Enter");
+    await expect(notes(page)).toContainText("Every approach");
+    await settle(page, "ok");
+    expect(await lastWrite(page)).toMatchObject({
+      table: "match_playlists",
+      op: "update",
+      payload: { note: "Every approach behind a deep ball." },
+    });
+    // The next one is a reply.
+    await expect(field(page)).toHaveAttribute("placeholder", "Reply…");
+    await field(page).fill("And watch the split step.");
+    await field(page).press("Enter");
+    await settle(page, "ok");
+    expect((await lastWrite(page))?.table).toBe("match_playlist_notes");
+  });
+
+  test("nothing written: a player's is a reply like any other", async ({
+    page,
+  }) => {
+    await open(page, "?role=player&pl=pl-blank&opened=1");
+    await expect(field(page)).toHaveAttribute(
+      "placeholder",
+      "Write a message…",
+    );
+    await field(page).fill("Which one first?");
+    await field(page).press("Enter");
+    await settle(page, "ok");
+    expect((await lastWrite(page))?.table).toBe("match_playlist_notes");
+  });
+
+  test("Edit turns the message into its box, in place", async ({ page }) => {
+    await open(page, "?pl=pl-noted&opened=1");
+    await editMessage(page).click();
+    const box = card(page).getByRole("textbox", { name: "Edit this message" });
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue(NOTE_TEXT);
+    // The field at the foot steps out of the way.
+    await expect(field(page)).toHaveCount(0);
+    await box.press("Escape");
+    await expect(notes(page)).toContainText(NOTE_TEXT);
+    await expect(field(page)).toBeVisible();
+
+    // Refused: the box is back with the words.
+    await editMessage(page).click();
+    await box.fill("Take the ball early.");
+    await box.press("Enter");
+    await settle(page, "refuse");
+    await expect(card(page).getByRole("alert")).toHaveText(
+      "That didn’t save. Try again.",
+    );
+    await expect(box).toHaveValue("Take the ball early.");
+    await card(page).getByRole("button", { name: "Save" }).click();
+    await settle(page, "ok");
+    await expect(box).toHaveCount(0);
+    await expect(notes(page)).toContainText("Take the ball early.");
+    await expect(notes(page)).toContainText("Saved");
+    expect(await lastWrite(page)).toMatchObject({
+      table: "match_playlists",
+      op: "update",
+      payload: { note: "Take the ball early." },
+    });
+  });
+
+  test("replies that did not load say so, and load on Try again", async ({
+    page,
+  }) => {
+    await open(page, "?pl=pl-chat&opened=1&repliesFail=1");
+    await expect(card(page)).toContainText("Notes didn’t load.");
+    // The message came with the playlist, so it is still there.
+    await expect(notes(page)).toHaveCount(1);
+    await page.evaluate(() => {
+      window.__repliesFail = false;
+    });
+    await card(page).getByRole("button", { name: "Try again" }).click();
+    await expect(notes(page)).toHaveCount(3);
+  });
 });

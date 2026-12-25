@@ -15,9 +15,8 @@ interface NoteRequest {
  * cover over it (`showFor`, Cj 2026-12-16), so the note is the first thing
  * read. The ask holds while that point is the one under the playhead
  * (`isPlaylistNoteRequested`) and lapses on its own when another plays; a
- * step, Play or "Go to the first point" drops it (`clear`). While points
- * play, the card's own strip carries the note, and its "Read" brings the
- * cover back (film-point-card.tsx).
+ * step, Play or the film playing drops it (`clear`). The playlist's own row
+ * in the rail brings the cover back.
  */
 export function usePlaylistNoteRequest() {
   const [request, setRequest] = useState<NoteRequest | null>(null);

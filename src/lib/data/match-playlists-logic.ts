@@ -36,6 +36,8 @@ export interface MatchPlaylistRow {
   match_id: string;
   name: string;
   note: string | null;
+  note_by: string | null;
+  note_at: string | null;
   visible_to_players: boolean;
   created_by: string | null;
   created_at: string;
@@ -49,15 +51,18 @@ export interface MatchPlaylistItemRow {
 
 /** The columns every playlist read and write selects. */
 export const PLAYLIST_COLUMNS =
-  "id, match_id, name, note, visible_to_players, created_by, created_at, updated_at";
+  "id, match_id, name, note, note_by, note_at, visible_to_players, created_by, created_at, updated_at";
 
 /** One playlist's own fields, without its points. */
 export interface MatchPlaylistDetails {
   id: string;
   matchId: string;
   name: string;
-  /** The playlist's one note; null when it has none. */
+  /** The playlist's one message, first on its cover; null when it has none. */
   note: string | null;
+  /** Who first wrote it, and when. Absent on a share link. */
+  noteBy?: string | null;
+  noteAt?: string | null;
   /** The eye in the match rail. A new playlist starts hidden. */
   visibleToPlayers: boolean;
   /** Null once the creating user is deleted (`on delete set null`). */
@@ -87,6 +92,8 @@ export function toPlaylistDetails(row: MatchPlaylistRow): MatchPlaylistDetails {
     matchId: row.match_id,
     name: row.name,
     note: row.note,
+    noteBy: row.note_by,
+    noteAt: row.note_at,
     visibleToPlayers: row.visible_to_players,
     createdBy: row.created_by,
     createdAt: row.created_at,

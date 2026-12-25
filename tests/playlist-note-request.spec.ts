@@ -3,10 +3,9 @@ import { expect, test } from "@playwright/test";
 import { isPlaylistNoteRequested } from "@/components/dashboard/matches/match-detail/film/use-playlist-note-request";
 
 /**
- * Opening a playlist shows its note over the playlist's first point, cued and
- * paused (`film-tab.tsx`, `showFor`); the strip's "Playlist note" asks the
- * same over the playing point. Either way the note holds while that point is
- * the one under the playhead, and gives way when another plays.
+ * Opening a playlist shows its cover over the playlist's first point, cued and
+ * paused (`film-tab.tsx`, `showFor`). It holds while that point is the one
+ * under the playhead, and gives way when another plays.
  */
 test.describe("the playlist note request", () => {
   const opened = { playlistId: "pl-a", pointId: "p1" };

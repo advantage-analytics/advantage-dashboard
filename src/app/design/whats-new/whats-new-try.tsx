@@ -18,6 +18,7 @@ import { MatchReportProvider } from "@/components/dashboard/matches/match-detail
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import { MatchReportTitle } from "@/components/dashboard/matches/match-detail/report-title-row";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import { PlaylistNotesProvider } from "@/components/dashboard/matches/playlist-notes-context";
 import { MatchNewsProvider } from "@/components/dashboard/matches/match-news-context";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { FeatureTours } from "@/components/dashboard/onboarding/feature-tours";
@@ -105,77 +106,79 @@ export function WhatsNewTry() {
       <LogoutProvider>
         <MatchDataProvider match={MATCH} statsResult={null} points={POINTS}>
           <MatchPlaylistsProvider matchId={MATCH.id} playlists={PLAYLISTS}>
-            <MatchNewsProvider news={news}>
-              <MatchFiltersProvider bands={DEFAULT_BANDS}>
-                <MatchReportProvider
-                  matchId={MATCH.id}
-                  summary={null}
-                  isDerived
-                  statsPublished={false}
-                  hasPlayableVideo
-                  savedViews={[]}
-                  workspaceRole={workspace.active.role}
-                  workspaceKind={workspace.active.kind}
-                  workspaceName={workspace.active.name}
-                  bandSettings={DEFAULT_BANDS}
-                  canEditBands
-                  canClean={!coach}
-                  loadVendorCalls={loadCalls}
-                  unit="ft"
-                  defaultView="film"
-                  recordView={false}
-                >
-                  <div className="flex h-screen flex-col bg-white">
-                    <Header
-                      activitySlot={
-                        <ActivityTray
-                          feed={{ items: [] }}
-                          invites={[]}
-                          approvedInviteIds={[]}
-                          elsewhere={[]}
-                          joins={[]}
-                          news={news}
-                        />
-                      }
-                    />
-                    <div className="flex min-h-0 flex-1 flex-col">
-                      <MatchReportFrame>
-                        <MatchReportRail>
-                          <MatchReportScoreboard />
-                          <MatchReportViewSwitcher
-                            playerViews={
-                              coach
-                                ? {
-                                    kind: "staff",
-                                    matchId: MATCH.id,
-                                    teamShows: true,
-                                    overrides: {
-                                      statistics: null,
-                                      visualizations: null,
-                                    },
-                                    onChange: async () =>
-                                      ({ ok: true }) as never,
-                                  }
-                                : undefined
-                            }
+            <PlaylistNotesProvider matchId={MATCH.id}>
+              <MatchNewsProvider news={news}>
+                <MatchFiltersProvider bands={DEFAULT_BANDS}>
+                  <MatchReportProvider
+                    matchId={MATCH.id}
+                    summary={null}
+                    isDerived
+                    statsPublished={false}
+                    hasPlayableVideo
+                    savedViews={[]}
+                    workspaceRole={workspace.active.role}
+                    workspaceKind={workspace.active.kind}
+                    workspaceName={workspace.active.name}
+                    bandSettings={DEFAULT_BANDS}
+                    canEditBands
+                    canClean={!coach}
+                    loadVendorCalls={loadCalls}
+                    unit="ft"
+                    defaultView="film"
+                    recordView={false}
+                  >
+                    <div className="flex h-screen flex-col bg-white">
+                      <Header
+                        activitySlot={
+                          <ActivityTray
+                            feed={{ items: [] }}
+                            invites={[]}
+                            approvedInviteIds={[]}
+                            elsewhere={[]}
+                            joins={[]}
+                            news={news}
                           />
-                        </MatchReportRail>
-                        <MatchReportPane>
-                          <MatchReportTitle />
-                          <FilmTab video={VIDEO} unit="ft" />
-                        </MatchReportPane>
-                      </MatchReportFrame>
+                        }
+                      />
+                      <div className="flex min-h-0 flex-1 flex-col">
+                        <MatchReportFrame>
+                          <MatchReportRail>
+                            <MatchReportScoreboard />
+                            <MatchReportViewSwitcher
+                              playerViews={
+                                coach
+                                  ? {
+                                      kind: "staff",
+                                      matchId: MATCH.id,
+                                      teamShows: true,
+                                      overrides: {
+                                        statistics: null,
+                                        visualizations: null,
+                                      },
+                                      onChange: async () =>
+                                        ({ ok: true }) as never,
+                                    }
+                                  : undefined
+                              }
+                            />
+                          </MatchReportRail>
+                          <MatchReportPane>
+                            <MatchReportTitle />
+                            <FilmTab video={VIDEO} unit="ft" />
+                          </MatchReportPane>
+                        </MatchReportFrame>
+                      </div>
                     </div>
-                  </div>
-                  <FeatureTours
-                    viewerId="viewer-1"
-                    team={coach}
-                    hintDue
-                    checkDue={!coach}
-                  />
-                </MatchReportProvider>
-              </MatchFiltersProvider>
-            </MatchNewsProvider>
+                    <FeatureTours
+                      viewerId="viewer-1"
+                      team={coach}
+                      hintDue
+                      checkDue={!coach}
+                    />
+                  </MatchReportProvider>
+                </MatchFiltersProvider>
+              </MatchNewsProvider>
+            </PlaylistNotesProvider>
           </MatchPlaylistsProvider>
         </MatchDataProvider>
       </LogoutProvider>

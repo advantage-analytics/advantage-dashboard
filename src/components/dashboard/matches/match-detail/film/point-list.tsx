@@ -16,6 +16,7 @@ import {
   Bookmark,
   ChevronDown,
   ChevronUp,
+  Minus,
   PanelRightClose,
   VideoOff,
 } from "lucide-react";
@@ -39,6 +40,7 @@ import {
   usePointErrorTagLine,
 } from "./point-error-tags";
 import { useFilmReadOnly } from "./film-read-only";
+import { usePlaylistRemoval } from "./playlist-removal-context";
 import { cn } from "@/lib/utils";
 import { pointScoreLabel } from "@/lib/ui/score-format";
 
@@ -57,6 +59,7 @@ import {
   FILM_ROW_ACTION_HELD,
   FILM_ROW_ACTION_ON_REACH,
   FILM_ROW_ACTION_TRANSITION,
+  FILM_ROW_SCORE_OUT_ON_REACH,
   FILM_ROW_SECOND_ACTION,
   FILM_ROW_SLIDE_HELD,
   FILM_ROW_SLIDE_HELD_TWO,
@@ -525,6 +528,11 @@ export const PointList = memo(function PointList({
   // The open playlist (layer 5): the header names it and counts within it,
   // and an empty one gets its own zero state (board 3c).
   const playlist = filmFilters.playlist ?? null;
+  // The report column only: the room's drawer has nowhere to say what left
+  // and offer Undo.
+  const removal = usePlaylistRemoval();
+  const removePoint =
+    removal && tone === "light" && !cleaning ? removal.remove : undefined;
   const playlistHasPoints = useMemo(() => {
     if (!playlist) return false;
     const ids = new Set(playlist.pointIds);
@@ -1025,6 +1033,7 @@ export const PointList = memo(function PointList({
                                 activeEnd={isActive ? activeEnd : 0}
                                 onSelect={selectPoint}
                                 onToggleSaved={onToggleSaved}
+                                onRemove={removePoint}
                                 onOpenInRoom={onOpenInRoom}
                                 tone={tone}
                                 spaceIsPlayPause={spaceIsPlayPause}
@@ -1347,6 +1356,7 @@ export const PointRow = memo(function PointRow({
   activeEnd,
   onSelect,
   onToggleSaved,
+  onRemove,
   onOpenInRoom,
   tone = "light",
   spaceIsPlayPause = false,
@@ -1380,6 +1390,8 @@ export const PointRow = memo(function PointRow({
   onSelect: (point: MatchPoint) => void;
   /** Absent on a read-only report: no bookmark button on the row. */
   onToggleSaved?: (pointId: string) => void;
+  /** Take the point out of the open playlist; absent for who may not. */
+  onRemove?: (pointId: string) => void;
   /** ⇧-click's door into the room; absent in the room's own drawer. */
   onOpenInRoom?: (point: MatchPoint) => void;
   /** Paint only. "dark" is the fullscreen room's drawer (frame R3). */
@@ -1598,6 +1610,15 @@ export const PointRow = memo(function PointRow({
                 : FILM_ROW_SLIDE_ON_REACH_TWO
               : canSave &&
                   (point.saved ? FILM_ROW_SLIDE_HELD : FILM_ROW_SLIDE_ON_REACH),
+            // The playlist's minus stands inside those: beside one, the score
+            // clears both; beside two, it steps out.
+            onRemove &&
+              (errorMenu
+                ? FILM_ROW_SCORE_OUT_ON_REACH
+                : cn(
+                    point.saved && FILM_ROW_SLIDE_HELD,
+                    FILM_ROW_SLIDE_ON_REACH_TWO,
+                  )),
             // One width for every score, so the flags before it stand in a
             // column; its right edge is where the tick's place begins.
             End &&
@@ -1651,6 +1672,32 @@ export const PointRow = memo(function PointRow({
                 color: point.saved ? t.savedInk : t.restingInk,
                 fill: point.saved ? t.savedInk : "none",
               }}
+              aria-hidden="true"
+            />
+          </button>
+        </ChromeTooltip>
+      )}
+
+      {onRemove && (
+        <ChromeTooltip label="Remove from playlist">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRemove(point.id);
+            }}
+            aria-label="Remove from playlist"
+            data-remove-from-playlist=""
+            className={cn(
+              t.save,
+              FILM_ROW_ACTION_ON_REACH,
+              errorMenu ? "right-[66px]" : "right-[40px]",
+            )}
+          >
+            <Minus
+              className="h-[13px] w-[13px]"
+              strokeWidth={1.6}
+              style={{ color: t.restingInk }}
               aria-hidden="true"
             />
           </button>

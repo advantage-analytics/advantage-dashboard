@@ -48,6 +48,13 @@ export const FILM_ROW_SLIDE_ON_REACH_TWO =
  *  rest one place in, so the score rests clear of it. */
 export const FILM_ROW_SLIDE_HELD_TWO = "-translate-x-[52px]";
 
+/**
+ * With three at the edge there is no room beside the row's words for the score
+ * to slide into, so it steps out while the row is reached.
+ */
+export const FILM_ROW_SCORE_OUT_ON_REACH =
+  "transition-[transform,opacity] group-focus-within/row:opacity-0 group-hover/row:opacity-0 group-has-[[aria-expanded=true]]/row:opacity-0 touch:opacity-0";
+
 /** The second action: hidden until the row is reached, lit while its menu is open. */
 export const FILM_ROW_SECOND_ACTION =
   "opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-has-[[aria-expanded=true]]/row:opacity-100 touch:opacity-100";

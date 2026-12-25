@@ -103,7 +103,11 @@ export function newsRows(
     rows.push({
       key: `notes-${key}`,
       kind: "notes",
-      href: `/dashboard/matches/${latest.matchId}?tab=film&point=${latest.pointId}`,
+      href: `/dashboard/matches/${latest.matchId}?tab=film&${
+        latest.playlistId
+          ? `pl=${latest.playlistId}`
+          : `point=${latest.pointId}`
+      }`,
       actor: latest.actor,
       actorName: latest.actor.name ?? NAMELESS,
       verb: notesVerb(shown),

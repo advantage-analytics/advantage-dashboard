@@ -346,7 +346,6 @@ const GREY_STRIPS = {
   "src/components/dashboard/home-feed/plans-notice-strip.tsx": 1,
   "src/components/dashboard/matches/match-actions/edit-match-dialog.tsx": 2,
   "src/components/dashboard/matches/match-detail/check-first-notice.tsx": 1,
-  "src/components/dashboard/matches/match-detail/film/film-point-card.tsx": 1,
   "src/components/dashboard/matches/match-detail/shots/watch-hint-notice.tsx": 1,
   "src/components/dashboard/matches/match-detail/statistics-view.tsx": 2,
   "src/components/dashboard/matches/new-match-wizard/DetailsStepContent.tsx": 1,

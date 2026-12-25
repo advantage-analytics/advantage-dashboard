@@ -266,8 +266,6 @@ test.describe("the share link's Video view in a browser", () => {
       rail(page).getByRole("button", { name: "New playlist" }),
     ).toHaveCount(0);
     await expect(rail(page)).not.toContainText("Players always get");
-    // The card counts the playlist: the playing point is its second.
-    await expect(card(page).locator(".mono").first()).toHaveText("2 / 3");
     expect(new URL(page.url()).searchParams.get("pl")).toBe("pl-shared");
 
     // All points and back again, as on the dashboard.
@@ -301,7 +299,6 @@ test.describe("the share link's Video view in a browser", () => {
       await expect(
         rail(page).locator('[data-playlist-choose][aria-current="true"]'),
       ).toContainText("All points");
-      await expect(card(page).locator(".mono").first()).toHaveText(`2 / ${8}`);
       expect(errors, id).toEqual([]);
     }
   });
@@ -320,22 +317,18 @@ test.describe("the share link's Video view in a browser", () => {
     await expect(c.getByRole("button", { name: "Send" })).toHaveCount(0);
     for (const name of [
       "Add to playlist",
-      "Edit playlist note",
+      "Edit this message",
       "Bookmark this point",
       "Copy link to this point",
-      "Note actions",
+      "Note options",
     ])
       await expect(c.getByRole("button", { name }), name).toHaveCount(0);
-    // Only the stepper is left in the header (board 9), and the playlist
-    // note's strip offers Read, which only reads.
+    // Nothing to press at all: the header's icons all write or copy.
     const labels = await c
       .locator("button[aria-label]")
       .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
-    expect(labels).toEqual([
-      "Previous point",
-      "Next point",
-      "Read the playlist note",
-    ]);
+    expect(labels).toEqual([]);
+    await expect(c.locator("[data-seen-by]")).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 
@@ -347,7 +340,6 @@ test.describe("the share link's Video view in a browser", () => {
     await open(page, `?tab=film&playing=${bare}`);
     const c = card(page);
     await expect(c).toHaveAttribute("data-point-id", bare);
-    await expect(c).not.toContainText("No notes on this point yet.");
     await expect(c.locator("[data-notes-list]")).toHaveCount(0);
     await expect(c.locator("form")).toHaveCount(0);
     expect(errors).toEqual([]);

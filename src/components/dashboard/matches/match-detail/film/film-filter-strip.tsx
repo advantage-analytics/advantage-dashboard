@@ -7,6 +7,7 @@ import { playlistNameFromFilter } from "@/lib/data/match-playlists-logic";
 import type { FilterBandLabels } from "../match-filters/model";
 import { draftCountLine } from "../match-filters/panel-draft";
 import { AddCutToPlaylist, usePlaylistWrites } from "./add-to-playlist-menu";
+import { PlaylistRemovalLine } from "./playlist-removal";
 import {
   filmListActive,
   filmListSentence,
@@ -91,8 +92,8 @@ export const FilmFilterStrip = memo(function FilmFilterStrip({
       />
     ) : null;
   if (playlist) {
-    // No action: the note lives in the This point card (its cover and
-    // strip), not behind a link here.
+    // No action: the playlist's message lives in the This point card, not
+    // behind a link here.
     return (
       <AppliedFilterStrip
         kind="film"
@@ -100,7 +101,12 @@ export const FilmFilterStrip = memo(function FilmFilterStrip({
         lead={{ kind: "Playlist", name: playlist.name }}
         sentence={playlist.filters}
         count={draftCountLine(shown, total)}
-        extra={addCut}
+        extra={
+          <>
+            <PlaylistRemovalLine />
+            {addCut}
+          </>
+        }
         action={null}
         actionClears={false}
         onClear={noop}

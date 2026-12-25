@@ -174,6 +174,55 @@ test("the eye turns a playlist on and off for players", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("could not be changed");
 });
 
+test("turning on a playlist with replies shows them and asks first", async ({
+  page,
+}) => {
+  await open(page, "?tab=film&replies=7");
+  const hidden = eye(page, "pl-hidden");
+  await hidden.click();
+  const dialog = page.getByRole("alertdialog", {
+    name: "Show this playlist to your players?",
+  });
+  await expect(dialog).toContainText("They will also see these 7 replies.");
+  await expect(dialog.locator("[data-note]")).toHaveCount(7);
+  await expect(dialog).toContainText("Theo Park");
+  // Cancel leaves it hidden, and nothing was written.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(hidden).toHaveAttribute("aria-checked", "false");
+  expect(await page.evaluate(() => window.__playlistsQueued())).toBe(0);
+
+  await hidden.click();
+  await dialog.getByRole("button", { name: "Show playlist" }).click();
+  await settle(page, "ok");
+  await expect(hidden).toHaveAttribute("aria-checked", "true");
+  // Hiding it asks nothing.
+  await hidden.click();
+  await settle(page, "ok");
+  await expect(hidden).toHaveAttribute("aria-checked", "false");
+});
+
+test("one reply reads as one, and an unread chat never turns it on", async ({
+  page,
+}) => {
+  await open(page, "?tab=film&replies=1");
+  await page.evaluate(() => {
+    window.__repliesFail = true;
+  });
+  const hidden = eye(page, "pl-hidden");
+  await hidden.click();
+  await expect(page.getByRole("alert")).toContainText("could not be changed");
+  await expect(hidden).toHaveAttribute("aria-checked", "false");
+
+  await page.evaluate(() => {
+    window.__repliesFail = false;
+  });
+  await hidden.click();
+  await expect(page.getByRole("alertdialog")).toContainText(
+    "They will also see this reply.",
+  );
+});
+
 test("Rename turns the row into a field in place", async ({ page }) => {
   await open(page);
   await row(page, "pl-shown").hover();

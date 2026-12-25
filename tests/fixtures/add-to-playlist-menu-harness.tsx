@@ -161,9 +161,7 @@ createRoot(document.getElementById("root")!).render(
               <div className="@container flex w-[640px] flex-col p-6">
                 <FilmPointCard
                   point={point}
-                  position={{ index: 4, total: points.length }}
                   matchId={MATCH_ID}
-                  onStep={() => {}}
                   onToggleSaved={readOnly ? undefined : () => {}}
                   canCopyLink={!readOnly}
                 />

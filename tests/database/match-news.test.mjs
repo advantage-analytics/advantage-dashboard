@@ -258,3 +258,150 @@ test("turning the eye off takes the news back; on again is new", async () => {
   );
   assert.equal((await news(PLAYER)).playlists[0].read, false);
 });
+
+// ── The chat on a playlist's cover, and "Seen" ──────────────────────────────
+
+const reply = (user, body, list = LIST) =>
+  as(
+    user,
+    "insert into match_playlist_notes(playlist_id, body) values ($1, $2) returning id, author_id",
+    [list, body],
+  );
+const readers = async (user, match = MATCH) =>
+  as(user, "select * from match_note_readers($1)", [match]);
+
+test("the message keeps its first writer and time through an edit", async () => {
+  const [old] = (
+    await db.query(
+      "select note_by, note_at from match_playlists where name = 'Old'",
+    )
+  ).rows;
+  assert.deepEqual(old, { note_by: null, note_at: null });
+  const set = (user, note) =>
+    as(
+      user,
+      "update match_playlists set note = $2 where id = $1 returning note_by, note_at",
+      [LIST, note],
+    );
+  const [first] = await set(COACH, "Set your feet early");
+  assert.equal(first.note_by, COACH);
+  const [edited] = await set(STAFF, "Set your feet early.");
+  assert.deepEqual(edited, first);
+  await assert.rejects(
+    as(COACH, "update match_playlists set note_by = $1", [STAFF]),
+    /permission denied/,
+  );
+});
+
+test("whoever can open the playlist replies; nobody else, and never as someone else", async () => {
+  const [mine] = await reply(PLAYER, "Should I hit more crosscourt?");
+  assert.equal(mine.author_id, PLAYER);
+  await reply(MATE, "I would");
+  await assert.rejects(reply(OUTSIDER, "Hi"), /row-level security/);
+  await assert.rejects(reply(PLAYER, "   "), /check constraint/);
+  await assert.rejects(
+    as(
+      PLAYER,
+      `insert into match_playlist_notes(playlist_id, author_id, body) values ('${LIST}', '${COACH}', 'x')`,
+    ),
+    /permission denied/,
+  );
+  assert.equal(
+    (await as(OUTSIDER, "select 1 from match_playlist_notes")).length,
+    0,
+  );
+
+  // Hidden from players: they neither read nor write, staff still do.
+  const eye = (on) =>
+    as(
+      COACH,
+      "update match_playlists set visible_to_players = $2 where id = $1",
+      [LIST, on],
+    );
+  await eye(false);
+  assert.equal(
+    (await as(PLAYER, "select 1 from match_playlist_notes")).length,
+    0,
+  );
+  await assert.rejects(reply(PLAYER, "Still here?"), /row-level security/);
+  assert.equal(
+    (await as(STAFF, "select 1 from match_playlist_notes")).length,
+    2,
+  );
+  assert.deepEqual(
+    await as(
+      PLAYER,
+      "select * from match_playlist_people($1) where user_id = $2",
+      [MATCH, MATE],
+    ),
+    [],
+  );
+  await eye(true);
+});
+
+test("authors delete their own reply, staff any", async () => {
+  const [{ id: his }] = await reply(MATE, "Delete me");
+  const del = (user) =>
+    as(user, "delete from match_playlist_notes where id = $1 returning id", [
+      his,
+    ]);
+  assert.equal((await del(PLAYER)).length, 0);
+  assert.equal((await del(STAFF)).length, 1);
+});
+
+test("names, pictures and roles for the people on the covers", async () => {
+  const rows = await as(PLAYER, "select * from match_playlist_people($1)", [
+    MATCH,
+  ]);
+  const by = Object.fromEntries(rows.map((r) => [r.user_id, r]));
+  assert.equal(by[COACH].display_name, "Dana Reid");
+  assert.equal(by[COACH].role, "coach");
+  assert.equal(by[MATE].role, "player");
+  assert.deepEqual(
+    await as(OUTSIDER, "select * from match_playlist_people($1)", [MATCH]),
+    [],
+  );
+});
+
+test("a reply is news on its playlist until the playlist is opened", async () => {
+  const mine = (await news(COACH)).notes.filter((x) => x.playlist_id === LIST);
+  assert.equal(mine.length, 2);
+  assert.ok(mine.every((x) => !x.read && x.replied && x.point_id === null));
+  assert.deepEqual(mine[0].playlist_ids, [LIST]);
+  await as(COACH, "select mark_playlist_opened($1)", [LIST]);
+  assert.ok(
+    (await news(COACH)).notes
+      .filter((x) => x.playlist_id === LIST)
+      .every((x) => x.read && x.playlist_ids.length === 0),
+  );
+});
+
+test("only the writer learns who has seen the newest thing they wrote", async () => {
+  // The coach opened the cover after the player's reply.
+  const seen = await readers(PLAYER);
+  assert.deepEqual(
+    seen.filter((r) => r.playlist_id === LIST).map((r) => r.display_name),
+    ["Dana Reid"],
+  );
+  // Nobody has opened it since the teammate's own look, and an outsider asks in vain.
+  assert.deepEqual(await readers(OUTSIDER), []);
+  // A newer note starts over.
+  await reply(PLAYER, "One more thing");
+  assert.equal(
+    (await readers(PLAYER)).filter((r) => r.playlist_id === LIST).length,
+    0,
+  );
+
+  // Points: notes from before this shipped say nothing about who read them.
+  const points = await readers(COACH);
+  assert.ok(!points.some((r) => r.point_id === T3));
+  await note(COACH, T2, "Split step");
+  assert.ok(!(await readers(COACH)).some((r) => r.point_id === T2));
+  await as(PLAYER, "select mark_point_notes_read($1)", [T2]);
+  assert.deepEqual(
+    (await readers(COACH))
+      .filter((r) => r.point_id === T2)
+      .map((r) => r.user_id),
+    [PLAYER],
+  );
+});

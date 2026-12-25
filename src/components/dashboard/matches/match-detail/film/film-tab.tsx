@@ -106,12 +106,11 @@ import {
   type SharedNote,
 } from "@/lib/data/match-share-format";
 import type { FilmRoomEntry } from "./film-fullscreen";
-import {
-  playlistOpeningOf,
-  staffAuthorsOf,
-  staffRoleLabel,
-  type RoomNotes,
-} from "./film-room-note";
+import { playlistOpeningOf, staffRoleLabel } from "./film-room-opening";
+import type { RoomNotes } from "./film-room-notes";
+import { usePlaylistWrites } from "./add-to-playlist-menu";
+import { PlaylistRemovalProvider } from "./playlist-removal";
+import { usePlaylistNotes } from "@/components/dashboard/matches/playlist-notes-context";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { PhoneFilmPlayer } from "./phone-film-player";
 import { useCleanRequest } from "./clean/clean-request-context";
@@ -257,19 +256,21 @@ export function FilmTab({
           {/* Only a checker's room is lazy; the boundary costs the rest
               nothing. */}
           <Suspense fallback={pending ?? <FilmFramePending />}>
-            <Room
-              video={video}
-              unit={unit}
-              playbackEndpoint={playbackEndpoint}
-              sharedLink={readOnlyProp}
-              sharedNotes={sharedNotes}
-              openPlaylist={openPlaylist}
-              leavePlaylist={leavePlaylist}
-              playlistReopens={playlistReopens}
-              layout={layout}
-              poster={poster}
-              onPlayed={onPlayed}
-            />
+            <PlaylistRemovalProvider playlist={openPlaylist}>
+              <Room
+                video={video}
+                unit={unit}
+                playbackEndpoint={playbackEndpoint}
+                sharedLink={readOnlyProp}
+                sharedNotes={sharedNotes}
+                openPlaylist={openPlaylist}
+                leavePlaylist={leavePlaylist}
+                playlistReopens={playlistReopens}
+                layout={layout}
+                poster={poster}
+                onPlayed={onPlayed}
+              />
+            </PlaylistRemovalProvider>
           </Suspense>
         </FilterRailProvider>
       </FilmReadOnlyContext>
@@ -699,8 +700,11 @@ export function FilmRoom({
     (playing: boolean) => {
       setFilmPlaying(playing);
       reportPlaying(playing);
+      // However it was started, the film playing is a point playing: the
+      // playlist's cover gives way to it.
+      if (playing) clearNoteAsk();
     },
-    [reportPlaying],
+    [reportPlaying, clearNoteAsk],
   );
   const handlePlayRejected = useCallback(() => {
     setFilmPlaying(false);
@@ -1126,7 +1130,7 @@ export function FilmRoom({
   const toggleSaved = readOnly ? undefined : handleToggleSaved;
 
   const activePointId = activePoint?.id ?? null;
-  const playlistNoteRequested = isPlaylistNoteRequested(
+  const coverRequested = isPlaylistNoteRequested(
     noteAsk.request,
     openPlaylist?.id ?? null,
     activePointId,
@@ -1134,7 +1138,7 @@ export function FilmRoom({
   // The card is on the playlist's cover: before any point, or asked for over
   // the cued first point. Fullscreen opened from here opens on the opening.
   const coverUp =
-    openPlaylist !== null && (activePointId === null || playlistNoteRequested);
+    openPlaylist !== null && (activePointId === null || coverRequested);
   const toggleSavedActive = useCallback(() => {
     if (activePointId) void handleToggleSaved(activePointId);
   }, [activePointId, handleToggleSaved]);
@@ -1162,6 +1166,26 @@ export function FilmRoom({
     () => (linkNotes ? sharedNotesThread(linkNotes, activePointId) : undefined),
     [linkNotes, activePointId],
   );
+  const { send: sendPointNote, resend: resendNote } = pointNotes;
+  // Who has seen what the viewer wrote: asked for once, after the notes.
+  const coverChat = usePlaylistNotes();
+  const loadReaders = coverChat?.loadReaders;
+  const pointReaders = coverChat?.readers.points;
+  const coverPeople = coverChat?.people;
+  const coverRoles = coverChat?.roles;
+  const clearPointReaders = coverChat?.clearPointReaders;
+  const notesLoaded = annotate && pointNotes.status === "ready";
+  useEffect(() => {
+    if (notesLoaded) loadReaders?.();
+  }, [notesLoaded, loadReaders]);
+  const deletesAny = usePlaylistWrites() !== null;
+  const sendNote = useCallback(
+    (pointId: string, body: string) => {
+      clearPointReaders?.(pointId);
+      sendPointNote(pointId, body);
+    },
+    [clearPointReaders, sendPointNote],
+  );
   const cardNotes = useMemo<NotesThread | undefined>(() => {
     if (linkNotes) return linkThread;
     if (!annotate || !activePointId || !forActive) return undefined;
@@ -1170,23 +1194,27 @@ export function FilmRoom({
       notes: forActive.notes,
       authors: pointNotes.authors,
       viewerId: pointNotes.viewerId,
-      onSend: (body) => pointNotes.send(activePointId, body),
-      onDelete: (noteId) => void pointNotes.remove(noteId),
+      onSend: (body) => sendNote(activePointId, body),
+      onResend: (note) => pointNotes.resend(note.id),
+      onDelete: (note) => void pointNotes.remove(note.id),
+      deletesAny,
+      readers: pointReaders?.get(activePointId),
       onRetry: pointNotes.retry,
     };
-  }, [linkNotes, linkThread, annotate, activePointId, forActive, pointNotes]);
-  // The playlist note's byline, before a point plays as well.
-  const noteAuthors = useMemo(
-    () =>
-      annotate
-        ? { authors: pointNotes.authors, viewerId: pointNotes.viewerId }
-        : undefined,
-    [annotate, pointNotes.authors, pointNotes.viewerId],
-  );
-
+  }, [
+    linkNotes,
+    linkThread,
+    annotate,
+    activePointId,
+    forActive,
+    pointNotes,
+    sendNote,
+    deletesAny,
+    pointReaders,
+  ]);
   /*
-   * The fullscreen room's two overlays (T12): the open playlist's opening
-   * (O1a) and the playing point's latest staff note (D4). Both read what this
+   * The fullscreen room's two overlays: the open playlist's opening (O1a)
+   * and the playing point's notes. Both read what this
    * tab already holds — the notes above with their authors' roles (read in
    * the same breath as the names), and the open playlist.
    */
@@ -1220,10 +1248,6 @@ export function FilmRoom({
         : null,
     [askReport, youArePlayer1, youName, oppName, filterContext],
   );
-  const staffAuthors = useMemo(
-    () => staffAuthorsOf(pointNotes.roles),
-    [pointNotes.roles],
-  );
   const roomNotes = useMemo<RoomNotes | undefined>(
     () =>
       annotate
@@ -1232,7 +1256,8 @@ export function FilmRoom({
             notes: pointNotes.notes,
             authors: pointNotes.authors,
             viewerId: pointNotes.viewerId,
-            staff: staffAuthors,
+            onSend: sendNote,
+            onResend: resendNote,
           }
         : undefined,
     [
@@ -1241,7 +1266,8 @@ export function FilmRoom({
       pointNotes.notes,
       pointNotes.authors,
       pointNotes.viewerId,
-      staffAuthors,
+      sendNote,
+      resendNote,
     ],
   );
   // The opening's byline, by the This point card's rule: the viewer's own
@@ -1249,15 +1275,19 @@ export function FilmRoom({
   // otherwise no byline rather than a guessed name. "· Coach" (or Staff,
   // Owner) follows when the author's role on the match is known.
   const playlistOpening = useMemo(() => {
-    const createdBy = openPlaylist?.createdBy ?? null;
-    const mine = createdBy !== null && createdBy === viewerId;
+    const writtenBy = openPlaylist?.noteBy ?? openPlaylist?.createdBy ?? null;
+    const mine = writtenBy !== null && writtenBy === viewerId;
     const known =
-      createdBy && annotate
-        ? (pointNotes.authors.get(createdBy) ?? null)
+      writtenBy && annotate
+        ? (coverPeople?.get(writtenBy) ??
+          pointNotes.authors.get(writtenBy) ??
+          null)
         : null;
     const role =
-      createdBy && annotate
-        ? staffRoleLabel(pointNotes.roles?.get(createdBy))
+      writtenBy && annotate
+        ? staffRoleLabel(
+            coverRoles?.get(writtenBy) ?? pointNotes.roles?.get(writtenBy),
+          )
         : null;
     const author =
       mine && workspaceViewer
@@ -1281,6 +1311,8 @@ export function FilmRoom({
     viewerId,
     workspaceViewer,
     annotate,
+    coverPeople,
+    coverRoles,
     pointNotes.authors,
     pointNotes.roles,
   ]);
@@ -1299,15 +1331,9 @@ export function FilmRoom({
    * scroll the pane, and on any key with a modifier, which is the browser's.
    */
   const roomOpen = room !== null;
-  // The point card shows a point's whole thread; the fullscreen room only the
-  // latest staff note, and only with "Show notes" on.
+  // The fullscreen room shows a point's notes only with "Show notes" on.
   const notesOnScreen =
-    annotate &&
-    pointNotes.status === "ready" &&
-    (!roomOpen ||
-      (readNotesOn() &&
-        (forActive?.notes.some((note) => staffAuthors.has(note.authorId)) ??
-          false)));
+    annotate && pointNotes.status === "ready" && (!roomOpen || readNotesOn());
   useReadPointNotes(notesOnScreen ? activePointId : null);
   const [skipDeadAnswered, setSkipDeadAnswered] = useState(false);
   const markSkipDeadAnswered = useCallback(() => setSkipDeadAnswered(true), []);
@@ -1851,11 +1877,7 @@ export function FilmRoom({
           />
           <FilmPointCard
             point={activePoint}
-            position={position}
             matchId={match.id}
-            // The same step the transport takes, so the widget's stepper walks
-            // the applied cut rather than opening a second stepping path.
-            onStep={handleStep}
             onToggleSaved={readOnly ? undefined : toggleSavedActive}
             // The link is to the dashboard report, which a share-page or
             // sample reader cannot open.
@@ -1864,10 +1886,7 @@ export function FilmRoom({
             onGoToFirst={walkStops.length > 0 ? goToFirstPoint : undefined}
             onPlayFirst={walkStops.length > 0 ? playFirstPoint : undefined}
             notes={cardNotes}
-            // "– / 9" before a point plays, in a playlist only.
-            cutTotal={openPlaylist ? walkStops.length : undefined}
-            playlistNoteRequested={playlistNoteRequested}
-            noteAuthors={noteAuthors}
+            coverRequested={coverRequested}
           />
         </div>
 

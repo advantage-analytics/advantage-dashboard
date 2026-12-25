@@ -10,17 +10,15 @@ import {
   type NoteAuthor,
   type NoteAuthorRole,
   type PointNote,
+  warmPhotos,
 } from "@/lib/data/point-notes";
-
-/**
- * Fetches the authors' photos with the notes, so a point's notes open with
- * their pictures in place instead of filling in one by one.
- */
-function warmPhotos(authors: Map<string, NoteAuthor>) {
-  for (const { avatarUrl } of authors.values()) {
-    if (avatarUrl) new Image().src = avatarUrl;
-  }
-}
+import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
+import { noteLoaded } from "@/lib/data/note-outbox";
+import {
+  isLocalNote,
+  localNoteId,
+  useNoteOutbox,
+} from "@/components/dashboard/matches/use-note-outbox";
 
 /**
  * The film tab's point notes for one match: loaded once when the Video
@@ -59,7 +57,11 @@ export function usePointNotes({
   const [roles, setRoles] = useState<Map<string, NoteAuthorRole | null> | null>(
     null,
   );
-  const [viewerId, setViewerId] = useState<string | null>(null);
+  // The page knows who is signed in before the read has said so, so a note
+  // sent while it is still loading is already the viewer's own.
+  const signedIn = useOptionalWorkspace()?.viewer.id ?? null;
+  const [readId, setReadId] = useState<string | null>(null);
+  const viewerId = signedIn ?? readId;
   const [attempt, setAttempt] = useState(0);
   /** Null until the server has answered. */
   const [inWorkspace, setInWorkspace] = useState<boolean | null>(null);
@@ -112,13 +114,13 @@ export function usePointNotes({
       ]);
       if (cancelled) return;
       const uid = user.data.user?.id ?? null;
-      setViewerId(uid);
+      setReadId(uid);
       if (!notesRes.ok) {
         setStatus("error");
         return;
       }
-      warmPhotos(notesRes.data.authors);
-      setNotes(notesRes.data.notes);
+      warmPhotos(notesRes.data.authors.values());
+      setNotes((prev) => noteLoaded(prev, notesRes.data.notes));
       setAuthors(notesRes.data.authors);
       setRoles(notesRes.data.roles);
       setStatus("ready");
@@ -130,37 +132,47 @@ export function usePointNotes({
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
+  const post = useNoteOutbox(setNotes);
+
+  /** Shows the note at once; it says for itself how its sending went. */
   const send = useCallback(
-    async (pointId: string, body: string): Promise<boolean> => {
-      if (!enabled) return false;
-      const res = await addNote(supabase, pointId, body);
-      if (!res.ok) return false;
-      setNotes((prev) => [...prev, res.data]);
-      // The viewer's own name may not be in the author map yet (their first
-      // note on this match); fetch it so the row says more than "Teammate".
-      if (viewerId && !authors.has(viewerId)) {
-        const again = await loadMatchNotes(
-          supabase,
-          matchId,
-          idsKey ? idsKey.split(",") : [],
-        );
-        if (again.ok) {
-          setAuthors(again.data.authors);
-          setRoles(again.data.roles);
-        }
-      }
-      return true;
+    (pointId: string, body: string) => {
+      if (!enabled) return;
+      const note: PointNote = {
+        id: localNoteId(),
+        pointId,
+        authorId: viewerId ?? "",
+        body: body.trim(),
+        createdAt: new Date().toISOString(),
+        editedAt: null,
+      };
+      void post(note, () => addNote(supabase, pointId, body));
     },
-    [enabled, supabase, matchId, idsKey, viewerId, authors],
+    [enabled, supabase, viewerId, post],
+  );
+
+  const resend = useCallback(
+    (noteId: string) => {
+      const note = notes.find((n) => n.id === noteId);
+      if (!enabled || !note) return;
+      void post(note, () => addNote(supabase, note.pointId, note.body));
+    },
+    [enabled, supabase, notes, post],
   );
 
   const remove = useCallback(
     async (noteId: string) => {
-      if (!enabled) return;
-      const before = notes;
+      const note = notes.find((n) => n.id === noteId);
+      if (!enabled || !note) return;
       setNotes((prev) => prev.filter((n) => n.id !== noteId));
+      if (isLocalNote(note)) return;
       const res = await deleteNote(supabase, noteId);
-      if (!res.ok) setNotes(before);
+      if (!res.ok)
+        setNotes((prev) =>
+          [...prev, note].sort((a, b) =>
+            a.createdAt.localeCompare(b.createdAt),
+          ),
+        );
     },
     [enabled, supabase, notes],
   );
@@ -196,6 +208,7 @@ export function usePointNotes({
     forPoint,
     retry,
     send,
+    resend,
     remove,
   };
 }

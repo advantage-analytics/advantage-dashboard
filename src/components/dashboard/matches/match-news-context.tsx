@@ -76,7 +76,7 @@ export function MatchNewsProvider({
         ...news.playlists.filter((p) => !p.read).map((p) => p.id),
         ...unread.flatMap((n) => n.playlistIds),
       ]),
-      pointIds: new Set(unread.map((n) => n.pointId)),
+      pointIds: new Set(unread.flatMap((n) => n.pointId ?? [])),
       markRead,
     };
   }, [news, markRead]);

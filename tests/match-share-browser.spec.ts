@@ -219,7 +219,7 @@ test.describe("Public match report — browser, signed out (live)", () => {
         .toBe(null);
       // Nothing on a link writes: no reply box, no Add to playlist.
       await expect(
-        page.getByRole("textbox", { name: "Add a note on this point" }),
+        page.getByRole("textbox", { name: "Add a note" }),
       ).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Add to playlist" }),

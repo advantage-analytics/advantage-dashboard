@@ -54,7 +54,12 @@ type OptimisticChange =
   | {
       kind: "patch";
       id: string;
-      patch: Partial<Pick<MatchPlaylist, "name" | "note" | "visibleToPlayers">>;
+      patch: Partial<
+        Pick<
+          MatchPlaylist,
+          "name" | "note" | "noteBy" | "noteAt" | "visibleToPlayers"
+        >
+      >;
     }
   | { kind: "delete"; id: string }
   | { kind: "add-points"; id: string; pointIds: readonly string[] }
@@ -104,9 +109,11 @@ export interface MatchPlaylistsContextValue {
     playlistId: string,
     visibleToPlayers: boolean,
   ) => Promise<Result<MatchPlaylistDetails>>;
+  /** `by`: the viewer, so a first message reads as theirs before it saves. */
   setPlaylistNote: (
     playlistId: string,
     note: string,
+    by?: string | null,
   ) => Promise<Result<MatchPlaylistDetails>>;
   deletePlaylist: (playlistId: string) => Promise<Result<null>>;
   addPlaylistPoints: (
@@ -283,13 +290,28 @@ export function MatchPlaylistsProvider({
       );
     };
 
-    const setPlaylistNote = (playlistId: string, raw: string) => {
+    const setPlaylistNote = (
+      playlistId: string,
+      raw: string,
+      by: string | null = null,
+    ) => {
       const normalized = normalizePlaylistNote(raw);
       if (!normalized.ok) return refused<MatchPlaylistDetails>("invalid");
       if (isPendingPlaylist(playlistId))
         return refused<MatchPlaylistDetails>("pending");
+      // An edit keeps the message's first writer and time, as the database does.
+      const first =
+        normalized.note !== null &&
+        !playlists.find((p) => p.id === playlistId)?.note;
       return run(
-        { kind: "patch", id: playlistId, patch: { note: normalized.note } },
+        {
+          kind: "patch",
+          id: playlistId,
+          patch: {
+            note: normalized.note,
+            ...(first && { noteBy: by, noteAt: new Date().toISOString() }),
+          },
+        },
         () => writeNote(client(), playlistId, raw),
         patchSettled(playlistId),
       );

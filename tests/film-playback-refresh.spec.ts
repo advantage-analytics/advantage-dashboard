@@ -2553,9 +2553,8 @@ test("T21: hysteresis — a lit row straddling the edge keeps the pill's edge; w
  * T20 made the card hold with the shell list; T22 returned it to always
  * showing the PLAYING point, like the scoreboard, court and transport counter
  * beside it. Only the shell list (and the room drawer) hold. So with the list
- * held on `a` and the film playing `b`, the card reads `b`, its counter stays,
- * and there is no header line. Every step — the card's, the transport's
- * glyphs, the arrow keys — still re-follows the LIST through
+ * held on `a` and the film playing `b`, the card reads `b`, and there is no
+ * header line. Every step — the transport's glyphs, the arrow keys — still re-follows the LIST through
  * `FilmPlayer.onStep`.
  *
  * `a` is held by a click at film zero, where nothing is playing yet: a click
@@ -2564,7 +2563,6 @@ test("T21: hysteresis — a lit row straddling the edge keeps the pill's edge; w
  * ---------------------------------------------------------------------- */
 
 const CARD = 'section[aria-label="This point"]';
-const CARD_HEAD = `${CARD} > div:first-child`;
 const SHELL_ROW = (id: string) =>
   `[data-point-id="${id}"][role="button"]:not(aside *)`;
 /** T20's card header line — must never mount now. */
@@ -2706,9 +2704,8 @@ test("T22: with the list held, the card follows the playing point and draws no h
   await expect(page.locator(SHELL_PILL)).toHaveCount(0);
   await shellHoldAThenPlayB(page);
 
-  // The card reads the PLAYING point `b`, counter and all — no line.
+  // The card reads the PLAYING point `b` — no line.
   await expect.poll(() => cardPoint(page)).toBe("b");
-  await expect(page.locator(`${CARD_HEAD} .mono`)).toHaveText("2 / 3");
   await expect(page.locator(LINE)).toHaveCount(0);
   await expect(page.locator(SHELL_PILL)).toHaveCount(0);
 
@@ -2723,33 +2720,14 @@ test("T22: the transport's Next point glyph re-follows the list through onStep",
   await shellHoldAThenPlayB(page);
   await expect.poll(() => cardPoint(page)).toBe("b");
 
-  // The player's own glyph — not the card's — which only `onStep` lets the
-  // tab observe. The fixture's stops sit 0.1-0.15s apart, inside the step's
+  // The player's own glyph, which only `onStep` lets the tab observe. The fixture's stops sit 0.1-0.15s apart, inside the step's
   // 0.5s cushion, so from `b` there is nothing to step to (as in T18's `→`
   // case): the step re-follows, which the room's drawer then shows — its
   // well under the PLAYING point — proving the notification fired.
-  await page.locator(`button[aria-label="Next point"]:not(${CARD} *)`).click();
+  await page.locator(`button[aria-label="Next point"]`).click();
   await expect.poll(() => playingRow(page)).toBe("b");
   await expect.poll(() => cardPoint(page)).toBe("b");
-  await expect(page.locator(`${CARD_HEAD} .mono`)).toHaveText("2 / 3");
   await expect(page.locator(LINE)).toHaveCount(0);
-  expect(await roomWellUnder(page)).toBe("b");
-});
-
-test("T22: the card's own Next point step button re-follows the list", async ({
-  page,
-}) => {
-  await openShell(page, "card-own-step");
-  await shellHoldAThenPlayB(page);
-
-  // Same cushion as above, so the proof is the room's well landing on the
-  // playing point (`handleStep` calls `followPlayback` before the step).
-  await page.locator(`${CARD} button[aria-label="Next point"]`).click();
-  await expect.poll(() => playingRow(page)).toBe("b");
-  await expect.poll(() => cardPoint(page)).toBe("b");
-  await expect(page.locator(`${CARD_HEAD} .mono`)).toHaveText("2 / 3");
-  await expect(page.locator(LINE)).toHaveCount(0);
-  await expect(page.locator(SHELL_PILL)).toHaveCount(0);
   expect(await roomWellUnder(page)).toBe("b");
 });
 
@@ -4023,28 +4001,25 @@ test("the room's own transport keeps its Save glyph on a writable report", async
   ).toBeVisible();
 });
 
-test("the card reads the point in one line and opens an empty thread with a reply field", async ({
+test("the card reads the point in one line, with the note field at its foot", async ({
   page,
 }) => {
   await openShell(page, "card-notes");
   await seekTo(page, REPORT, 0.3);
   await expect.poll(() => cardPoint(page)).toBe("b");
   const card = page.locator(CARD);
-  // Winner, then score · set · game · shots, in the subline.
-  await expect(card.locator(".text-micro").first()).toContainText(" won · ");
-  await expect(card.locator(".text-micro").first()).toContainText(
-    "Set 1 · Game",
-  );
-  await expect(card.getByText("No notes on this point yet.")).toBeVisible();
-  const reply = card.getByRole("textbox", { name: "Add a note on this point" });
-  await expect(reply).toBeVisible();
-  // Send stays off until there is something to send.
+  await expect(card.locator("header")).toContainText(/ · \d+ shots?$/);
+  // No notes, and nothing said about it.
+  await expect(card.locator("[data-notes-list]")).toHaveCount(0);
+  const field = card.getByRole("textbox", { name: "Add a note" });
+  await expect(field).toBeVisible();
+  // Send is there only once there is something to send.
   const send = card.getByRole("button", { name: "Send" });
-  await expect(send).toBeDisabled();
-  await reply.fill("   ");
-  await expect(send).toBeDisabled();
-  await reply.fill("Split-step earlier");
-  await expect(send).toBeEnabled();
+  await expect(send).toHaveCount(0);
+  await field.fill("   ");
+  await expect(send).toHaveCount(0);
+  await field.fill("Split-step earlier");
+  await expect(send).toBeVisible();
   await expect(
     card.getByRole("button", { name: "Copy link to this point" }),
   ).toBeVisible();
@@ -4063,7 +4038,6 @@ test("on a read-only report the card draws no bookmark, tags, thread or reply fi
   await expect(
     card.getByRole("button", { name: "Copy link to this point" }),
   ).toHaveCount(0);
-  await expect(card.getByText("No notes on this point yet.")).toHaveCount(0);
 });
 
 /* -------------------------------------------------------------------------

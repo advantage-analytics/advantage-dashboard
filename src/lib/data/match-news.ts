@@ -40,12 +40,15 @@ export interface PlaylistNews extends NewsBase {
 }
 
 export interface NoteNews extends NewsBase {
-  pointId: string;
+  /** The point it is on; null for a reply on a playlist's cover. */
+  pointId: string | null;
+  /** The playlist whose cover it is on; null for a note on a point. */
+  playlistId: string | null;
   /** Up to 200 characters: the tray quotes one line of it. */
   body: string;
-  /** Written after a note of the reader's own on the same point. */
+  /** Written after a note of the reader's own in the same place. */
   replied: boolean;
-  /** Playlists holding the point that were last opened before this note. */
+  /** Playlists holding it that were last opened before this note. */
   playlistIds: string[];
 }
 
@@ -74,7 +77,8 @@ interface RawPlaylist extends RawNews {
   point_count: number;
 }
 interface RawNote extends RawNews {
-  point_id: string;
+  point_id: string | null;
+  playlist_id?: string | null;
   body: string;
   replied: boolean;
   playlist_ids: string[] | null;
@@ -113,6 +117,7 @@ export function parseMatchNews(
     notes: (data?.notes ?? []).map((row) => ({
       ...base(row),
       pointId: row.point_id,
+      playlistId: row.playlist_id ?? null,
       body: row.body,
       replied: row.replied,
       playlistIds: row.playlist_ids ?? [],
@@ -177,7 +182,12 @@ export function withRead(news: MatchNews, read: NewsRead): MatchNews {
       // Opening the playlist answers its own dot; the points inside keep theirs.
       notes: news.notes.map((n) =>
         n.playlistIds.includes(id)
-          ? { ...n, playlistIds: n.playlistIds.filter((p) => p !== id) }
+          ? {
+              ...n,
+              playlistIds: n.playlistIds.filter((p) => p !== id),
+              // A reply on its cover is read there and nowhere else.
+              read: n.read || n.playlistId === id,
+            }
           : n,
       ),
     };

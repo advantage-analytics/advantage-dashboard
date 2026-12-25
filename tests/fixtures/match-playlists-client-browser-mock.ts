@@ -11,6 +11,10 @@
  * row store seeded by the harness. "refuse" answers the way row security
  * refuses each call: an error for an insert, the RPC and the item delete; no
  * row back for an update or a playlist delete.
+ *
+ * The covers' replies (`playlist-notes.ts`) are read at once from what the
+ * harness seeded with `seedPlaylistReplies`, or refused while
+ * `window.__repliesFail` is set; writing or deleting one waits like any write.
  */
 
 type Row = {
@@ -43,11 +47,50 @@ export function seedPlaylistRows(seed: Row[]): void {
   for (const row of seed) rows.set(row.id, { ...row });
 }
 
+export interface ReplySeed {
+  replies: {
+    id: string;
+    playlist_id: string;
+    author_id: string;
+    body: string;
+    created_at: string;
+  }[];
+  people: {
+    user_id: string;
+    display_name: string;
+    avatar_path: null;
+    role: string;
+  }[];
+  readers: {
+    point_id: string | null;
+    playlist_id: string | null;
+    user_id: string;
+    display_name: string;
+    avatar_path: null;
+  }[];
+  /** Who the database says wrote a reply sent from the harness. */
+  viewerId: string;
+}
+let seeded: ReplySeed = { replies: [], people: [], readers: [], viewerId: "" };
+export function seedPlaylistReplies(seed: ReplySeed): void {
+  seeded = seed;
+}
+
+function read(table: string): Promise<unknown> {
+  if (table !== "match_playlist_notes")
+    throw new Error(`unexpected read of ${table}`);
+  return Promise.resolve(
+    window.__repliesFail
+      ? { data: null, error: { message: "offline" } }
+      : { data: seeded.replies, error: null },
+  );
+}
+
 function answer(call: Call, outcome: "ok" | "refuse"): unknown {
   const id = call.filters.id as string | undefined;
   if (outcome === "refuse") {
     if (call.op === "update") return { data: null, error: null };
-    if (call.op === "delete" && call.table === "match_playlists")
+    if (call.op === "delete" && call.table !== "match_playlist_items")
       return { data: [], error: null };
     return {
       data: null,
@@ -59,6 +102,20 @@ function answer(call: Call, outcome: "ok" | "refuse"): unknown {
     return { data: ids.length, error: null };
   }
   if (call.table === "match_playlist_items") return { data: null, error: null };
+  if (call.table === "match_playlist_notes") {
+    if (call.op === "delete") return { data: [{ id }], error: null };
+    created += 1;
+    return {
+      data: {
+        id: `reply-new-${created}`,
+        playlist_id: call.payload?.playlist_id,
+        author_id: seeded.viewerId,
+        body: call.payload?.body,
+        created_at: new Date().toISOString(),
+      },
+      error: null,
+    };
+  }
   if (call.op === "insert") {
     created += 1;
     const row: Row = {
@@ -89,6 +146,7 @@ function answer(call: Call, outcome: "ok" | "refuse"): unknown {
 declare global {
   interface Window {
     __playlistsSettle: (outcome: "ok" | "refuse") => void;
+    __repliesFail?: boolean;
     __playlistsQueued: () => number;
     __playlistsSent: () => {
       table: string;
@@ -125,7 +183,8 @@ function builder(table: string) {
   let payload: Call["payload"] = null;
   const filters: Record<string, unknown> = {};
   let sent: Promise<unknown> | null = null;
-  const send = () => (sent ??= enqueue(table, op!, payload, filters));
+  const send = () =>
+    (sent ??= op ? enqueue(table, op, payload, filters) : read(table));
 
   const chain = {
     insert(value: Record<string, unknown>) {
@@ -146,6 +205,12 @@ function builder(table: string) {
       filters[column] = value;
       return chain;
     },
+    in() {
+      return chain;
+    },
+    order() {
+      return chain;
+    },
     select() {
       return chain;
     },
@@ -164,7 +229,14 @@ function builder(table: string) {
 export function createClient() {
   return {
     from: (table: string) => builder(table),
+    storage: {
+      from: () => ({ getPublicUrl: () => ({ data: { publicUrl: "" } }) }),
+    },
     rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "match_playlist_people")
+        return Promise.resolve({ data: seeded.people, error: null });
+      if (name === "match_note_readers")
+        return Promise.resolve({ data: seeded.readers, error: null });
       // What someone opened: saved in the background, nothing waits on it.
       if (name.startsWith("mark_")) {
         sentLog.push({ table: name, op: "rpc", payload: args });

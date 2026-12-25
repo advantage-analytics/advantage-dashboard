@@ -23,6 +23,12 @@ import {
   MENU_ROW_ICON,
 } from "@/components/dashboard/matches/match-actions/menu-row-classes";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
+import {
+  messageIdOf,
+  usePlaylistNotes,
+  type CoverNote,
+} from "@/components/dashboard/matches/playlist-notes-context";
+import { NoteBubbles } from "@/components/dashboard/matches/match-detail/film/note-chat";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import {
   NewsDot,
@@ -111,6 +117,10 @@ export const PLAYLIST_ROWS_COPY = {
   visibilityFailed:
     "Players' view of that playlist could not be changed. Try again.",
   deleteFailed: "That playlist could not be deleted. Try again.",
+  showTitle: "Show this playlist to your players?",
+  showReplies: (n: number) =>
+    `They will also see ${n === 1 ? "this reply" : `these ${n} replies`}.`,
+  showConfirm: "Show playlist",
 } as const;
 
 /**
@@ -208,6 +218,18 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Turning a playlist on also shows players what was written under its
+  // message while it was hidden, so with replies there it asks first.
+  const chat = usePlaylistNotes();
+  const [showing, setShowing] = useState<MatchPlaylist | null>(null);
+  const [showOpen, setShowOpen] = useState(false);
+  const repliesOn = (playlist: MatchPlaylist): CoverNote[] =>
+    chat
+      ?.notesOn(playlist)
+      .filter(
+        (note) =>
+          note.id !== messageIdOf(playlist.id) && note.delivery !== "failed",
+      ) ?? [];
   // Playlists made here slide in once. Those already listed when the rail
   // mounts have arrived, as has any row whose slide has finished, so a rename
   // (which swaps the row for a field and back) does not play it again.
@@ -273,6 +295,22 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
 
   async function toggleEye(playlist: MatchPlaylist) {
     setNotice(null);
+    if (playlist.visibleToPlayers || !chat) return setEye(playlist);
+    let count = repliesOn(playlist).length;
+    if (chat.status !== "ready") {
+      const loaded = await chat.load();
+      if (!loaded) {
+        setNotice(PLAYLIST_ROWS_COPY.visibilityFailed);
+        return;
+      }
+      count = loaded.filter((r) => r.playlistId === playlist.id).length;
+    }
+    if (count === 0) return setEye(playlist);
+    setShowing(playlist);
+    setShowOpen(true);
+  }
+
+  async function setEye(playlist: MatchPlaylist) {
     const result = await ctx.setPlaylistVisibility(
       playlist.id,
       !playlist.visibleToPlayers,
@@ -358,6 +396,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
               isNew={news.playlistIds.has(playlist.id)}
               canManage={canManage}
               onChoose={() => actions.choosePlaylist(playlist.id)}
+              onReachEye={() => void chat?.load()}
               onToggleEye={() => void toggleEye(playlist)}
               onRename={() => {
                 setNotice(null);
@@ -455,11 +494,35 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
           {target && (
             <ConfirmProse>
               <p>
-                <Em>{target.name}</Em> leaves the rail with its note. Its points
-                stay in <Em>All points</Em>, with their notes.
+                <Em>{target.name}</Em> leaves the rail with its message and
+                replies. Its points stay in <Em>All points</Em>, with their
+                notes.
               </p>
             </ConfirmProse>
           )}
+        </ConfirmDialog>
+      )}
+
+      {canManage && chat && showing && (
+        <ConfirmDialog
+          open={showOpen}
+          onOpenChange={setShowOpen}
+          title={PLAYLIST_ROWS_COPY.showTitle}
+          description={PLAYLIST_ROWS_COPY.showReplies(
+            repliesOn(showing).length,
+          )}
+          confirmLabel={PLAYLIST_ROWS_COPY.showConfirm}
+          onConfirm={() => {
+            setShowOpen(false);
+            void setEye(showing);
+          }}
+        >
+          <NoteBubbles
+            notes={repliesOn(showing)}
+            authors={chat.people}
+            viewerId={chat.viewerId}
+            className="max-h-[268px] overflow-y-auto overscroll-contain"
+          />
         </ConfirmDialog>
       )}
     </>
@@ -476,6 +539,7 @@ function PlaylistRow({
   isNew,
   canManage,
   onChoose,
+  onReachEye,
   onToggleEye,
   onRename,
   onDelete,
@@ -492,6 +556,8 @@ function PlaylistRow({
   isNew: boolean;
   canManage: boolean;
   onChoose: () => void;
+  /** The pointer is on the eye: what pressing it needs can load now. */
+  onReachEye: () => void;
   onToggleEye: () => void;
   onRename: () => void;
   onDelete: () => void;
@@ -664,6 +730,7 @@ function PlaylistRow({
         name={playlist.name}
         on={playlist.visibleToPlayers}
         disabled={pending}
+        onReach={onReachEye}
         onToggle={onToggleEye}
       />
     </li>
@@ -674,11 +741,13 @@ function EyeSwitch({
   name,
   on,
   disabled,
+  onReach,
   onToggle,
 }: {
   name: string;
   on: boolean;
   disabled: boolean;
+  onReach: () => void;
   onToggle: () => void;
 }) {
   const Icon = on ? Eye : EyeOff;
@@ -694,6 +763,8 @@ function EyeSwitch({
         aria-label={PLAYLIST_ROWS_COPY.eye(name)}
         disabled={disabled}
         data-playlist-eye=""
+        onPointerEnter={onReach}
+        onFocus={onReach}
         onClick={onToggle}
         className={cn(
           ICON_BUTTON,
