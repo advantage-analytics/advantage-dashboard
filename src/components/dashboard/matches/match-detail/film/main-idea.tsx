@@ -2,10 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
-import {
-  PLAYLIST_NOTE_MAX_LENGTH,
-  type MatchPlaylist,
-} from "@/lib/data/match-playlists-logic";
+import { PLAYLIST_NOTE_MAX_LENGTH } from "@/lib/data/match-playlists-logic";
 import { SENT_FOR_MS } from "@/lib/data/note-outbox";
 import { advButton } from "@/lib/ui/adv-button";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
@@ -18,7 +15,6 @@ import { usePlaylistNotes } from "@/components/dashboard/matches/playlist-notes-
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 
-import { usePlaylistWrites } from "./add-to-playlist-menu";
 import { isSubmitKey } from "./note-chat";
 
 export const MAIN_IDEA_COPY = {
@@ -44,13 +40,24 @@ const WORDS =
   "text-[14px] leading-[23px] break-words whitespace-pre-wrap text-[var(--ink-900)]";
 
 /**
- * A playlist's main idea (`match_playlists.note`): one text for the whole
- * playlist, in a grey box that fills its cover, under the picture and name of
- * who wrote it. For staff an empty box is a field; Edit turns a written one
- * white and keeps its size and its words' places. Everyone else reads it.
+ * A cover's main idea: one text for the whole playlist (`match_playlists.note`)
+ * or the whole match (`match_main_ideas`), in a grey box that fills the cover,
+ * under the picture and name of who wrote it last. For staff an empty box is a
+ * field; Edit turns a written one white and keeps its size and its words'
+ * places. Everyone else reads it.
  */
-export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
-  const writes = usePlaylistWrites();
+export function MainIdea({
+  note,
+  writerId,
+  onSave,
+}: {
+  note: string | null;
+  writerId: string | null;
+  /** Saves the words as the viewer's, "" to delete. Null for who only reads. */
+  onSave:
+    | ((words: string, viewerId: string | null) => Promise<{ ok: boolean }>)
+    | null;
+}) {
   const viewer = useOptionalWorkspace()?.viewer ?? null;
   const names = usePlaylistNotes();
   const loadPeople = names?.loadPeople;
@@ -66,9 +73,8 @@ export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
 
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  const note = playlist.note;
   const editing = draft !== null;
-  const writable = writes !== null && (editing || note === null);
+  const writable = onSave !== null && (editing || note === null);
   const ready = draft !== null && draft.trim() !== "";
 
   function edit(words: string, refused = false) {
@@ -89,14 +95,10 @@ export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
   }
 
   async function write(words: string) {
-    if (!writes) return;
+    if (!onSave) return;
     stop();
     if (words.trim() === (note ?? "")) return;
-    const result = await writes.setPlaylistNote(
-      playlist.id,
-      words,
-      viewer?.id ?? null,
-    );
+    const result = await onSave(words, viewer?.id ?? null);
     if (!result.ok) return edit(words || (note ?? ""), true);
     if (words === "") return;
     setSaved(true);
@@ -104,7 +106,6 @@ export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
     savedTimer.current = window.setTimeout(() => setSaved(false), SENT_FOR_MS);
   }
 
-  const writerId = playlist.noteBy ?? playlist.createdBy ?? null;
   const writer =
     viewer && writerId === viewer.id
       ? viewer
@@ -280,7 +281,7 @@ export function PlaylistMainIdea({ playlist }: { playlist: MatchPlaylist }) {
         </div>
       ) : (
         note !== null &&
-        writes && (
+        onSave && (
           <div
             key="written"
             data-main-idea-foot=""

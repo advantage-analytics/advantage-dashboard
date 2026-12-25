@@ -29,7 +29,7 @@ type Row = {
 
 type Call = {
   table: string;
-  op: "insert" | "update" | "delete" | "rpc";
+  op: "insert" | "upsert" | "update" | "delete" | "rpc";
   payload: Record<string, unknown> | null;
   filters: Record<string, unknown>;
   resolve: (value: unknown) => void;
@@ -67,9 +67,17 @@ export function seedPlaylistPeople(seed: PeopleSeed): void {
 
 function answer(call: Call, outcome: "ok" | "refuse"): unknown {
   const id = call.filters.id as string | undefined;
+  if (call.table === "match_main_ideas" && outcome === "ok")
+    return {
+      data:
+        call.op === "upsert"
+          ? { body: call.payload?.body, written_by: "viewer-1" }
+          : null,
+      error: null,
+    };
   if (outcome === "refuse") {
     if (call.op === "update") return { data: null, error: null };
-    if (call.op === "delete" && call.table !== "match_playlist_items")
+    if (call.op === "delete" && call.table === "match_playlists")
       return { data: [], error: null };
     return {
       data: null,
@@ -156,6 +164,11 @@ function builder(table: string) {
   const chain = {
     insert(value: Record<string, unknown>) {
       op = "insert";
+      payload = value;
+      return chain;
+    },
+    upsert(value: Record<string, unknown>) {
+      op = "upsert";
       payload = value;
       return chain;
     },

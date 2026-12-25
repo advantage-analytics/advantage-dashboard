@@ -41,10 +41,12 @@ export interface RoomPerson {
   role?: string | null;
 }
 
-/** The open playlist's opening, or null for All points or a note-less playlist. */
+/** The opening of the open playlist, or of the whole match. */
 export interface RoomPlaylistOpening {
   id: string;
   name: string;
+  /** Absent for the whole match, whose name already says it is no playlist. */
+  kind?: "all-points";
   note: string;
   pointCount: number;
   /** Who wrote it, when the page knows their name; else no byline. */
@@ -72,6 +74,27 @@ export function playlistOpeningOf(
     name: playlist.name,
     note,
     pointCount: playlist.pointIds.length,
+    author,
+  };
+}
+
+/**
+ * The opening for the whole match, or null with nothing written. Unlike a
+ * playlist's it is for a room opened from the All points cover only: any other
+ * way in is on its way to a point.
+ */
+export function allPointsOpeningOf(
+  body: string | null | undefined,
+  pointCount: number,
+  author: RoomPerson | null,
+): RoomPlaylistOpening | null {
+  if (!body) return null;
+  return {
+    id: "all-points",
+    kind: "all-points",
+    name: "All points",
+    note: body,
+    pointCount,
     author,
   };
 }
@@ -133,7 +156,7 @@ export function FilmRoomOpening({
         }}
       />
       <section
-        aria-label="Playlist"
+        aria-label={opening.kind ? opening.name : "Playlist"}
         data-film-room-opening={opening.id}
         data-leaving={out}
         inert={leaving}
@@ -142,7 +165,8 @@ export function FilmRoomOpening({
         className="room-opening-text pointer-events-none absolute top-0 bottom-[140px] left-16 flex w-[420px] max-w-[calc(100%-128px)] flex-col justify-center"
       >
         <p className="eyebrow" style={{ color: "var(--on-dark-muted)" }}>
-          Playlist · {pointsWord(opening.pointCount)}
+          {!opening.kind && "Playlist · "}
+          {pointsWord(opening.pointCount)}
         </p>
         <h2
           className="text-display mt-2 text-balance"

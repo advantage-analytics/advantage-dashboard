@@ -13,9 +13,9 @@ import {
 } from "@/components/dashboard/matches/match-detail/film/film-point-card";
 import { FilmReadOnlyContext } from "@/components/dashboard/matches/match-detail/film/film-read-only";
 import {
-  isPlaylistNoteRequested,
-  usePlaylistNoteRequest,
-} from "@/components/dashboard/matches/match-detail/film/use-playlist-note-request";
+  isCoverUp,
+  useCoverRequest,
+} from "@/components/dashboard/matches/match-detail/film/use-cover-request";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import {
   MatchReportProvider,
@@ -42,7 +42,7 @@ import {
 /**
  * The Video tab's real "This point" card under the real report, playlists and
  * playlist-notes providers, beside the real filter strip — with the cover
- * asked for by the same `usePlaylistNoteRequest` the film tab runs.
+ * asked for by the same `useCoverRequest` the film tab runs.
  * `@/lib/supabase/client` is aliased to the playlists mock (every write waits
  * for `window.__playlistsSettle`).
  *
@@ -216,6 +216,13 @@ window.__notesSent = [];
 window.__notesResent = [];
 window.__notesRetried = 0;
 
+// `?idea=` is All points' cover: written by the coach, or empty.
+const MAIN_IDEA = !params.has("idea")
+  ? undefined
+  : params.get("idea")
+    ? { body: params.get("idea")!, writtenBy: "coach-1" }
+    : null;
+
 function Host() {
   const openPlaylist = useOptionalMatchReport()?.state.openPlaylist ?? null;
   const ref = useRef<HTMLDivElement>(null);
@@ -229,7 +236,7 @@ function Host() {
     state === "long" ? LONG : state === "thread" ? THREAD : [],
   );
 
-  const ask = usePlaylistNoteRequest();
+  const ask = useCoverRequest();
   const chat = usePlaylistNotes();
   const loadReaders = chat?.loadReaders;
   useEffect(() => loadReaders?.(), [loadReaders]);
@@ -341,11 +348,12 @@ function Host() {
                   : undefined
               }
               notes={thread}
-              coverRequested={isPlaylistNoteRequested(
-                ask.request,
-                openPlaylist?.id ?? null,
-                playingId,
-              )}
+              coverUp={isCoverUp({
+                request: ask.request,
+                openPlaylistId: openPlaylist?.id ?? null,
+                activePointId: playingId,
+                allPoints: params.has("idea") ? "open" : "none",
+              })}
             />
           </div>
         </div>
@@ -357,7 +365,11 @@ function Host() {
 createRoot(document.getElementById("root")!).render(
   <WorkspaceProvider value={WORKSPACE}>
     <MatchDataProvider match={match} statsResult={null} points={points}>
-      <MatchPlaylistsProvider matchId={MATCH_ID} playlists={PLAYLISTS}>
+      <MatchPlaylistsProvider
+        matchId={MATCH_ID}
+        playlists={PLAYLISTS}
+        mainIdea={MAIN_IDEA}
+      >
         <PlaylistNotesProvider matchId={MATCH_ID}>
           <MatchFiltersProvider>
             <MatchReportProvider

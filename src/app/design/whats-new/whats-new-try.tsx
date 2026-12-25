@@ -87,17 +87,26 @@ const NEWS = parseMatchNews(
 
 export function WhatsNewTry() {
   const params = useSearchParams();
-  const coach = params.get("as") === "coach";
+  // `?as=coach` or `?as=player`: on a team. Without it, a personal match.
+  const as = params.get("as");
+  const role: "coach" | "player" | null =
+    as === "coach" || as === "player" ? as : null;
+  const coach = role === "coach";
+  // `?idea=<words>`: the match's main idea, on All points' cover.
+  const [mainIdea] = useState(() => {
+    const body = params.get("idea");
+    return body ? { body, writtenBy: "dana" } : null;
+  });
   // `?news=1`: a playlist and a note nobody has opened yet.
   const [news] = useState(() => (params.get("news") ? NEWS : NO_NEWS));
-  const workspace = coach
+  const workspace = role
     ? {
         ...WORKSPACE,
         active: {
           ...WORKSPACE.active,
           kind: "team" as const,
           name: "Riverside",
-          role: "coach" as const,
+          role,
         },
       }
     : WORKSPACE;
@@ -105,7 +114,11 @@ export function WhatsNewTry() {
     <WorkspaceProvider value={workspace}>
       <LogoutProvider>
         <MatchDataProvider match={MATCH} statsResult={null} points={POINTS}>
-          <MatchPlaylistsProvider matchId={MATCH.id} playlists={PLAYLISTS}>
+          <MatchPlaylistsProvider
+            matchId={MATCH.id}
+            playlists={PLAYLISTS}
+            mainIdea={mainIdea}
+          >
             <PlaylistNotesProvider matchId={MATCH.id}>
               <MatchNewsProvider news={news}>
                 <MatchFiltersProvider bands={DEFAULT_BANDS}>
@@ -121,7 +134,7 @@ export function WhatsNewTry() {
                     workspaceName={workspace.active.name}
                     bandSettings={DEFAULT_BANDS}
                     canEditBands
-                    canClean={!coach}
+                    canClean={role === null}
                     loadVendorCalls={loadCalls}
                     unit="ft"
                     defaultView="film"
@@ -173,7 +186,7 @@ export function WhatsNewTry() {
                       viewerId="viewer-1"
                       team={coach}
                       hintDue
-                      checkDue={!coach}
+                      checkDue={role === null}
                     />
                   </MatchReportProvider>
                 </MatchFiltersProvider>

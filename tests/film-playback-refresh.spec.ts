@@ -956,6 +956,117 @@ test("Watch point lands the aligned point in the Video tab, playing, not the roo
   await expect(page.getByRole("dialog", { name: "Film room" })).toHaveCount(0);
 });
 
+test.describe("All points' cover", () => {
+  const coverOf = (page: Page) => page.locator('[data-cover="all-points"]');
+  const IDEA = { idea: "Return crosscourt.", ttl: "600000", tab: "film" };
+  const rail = (page: Page, row: "chooseAllPoints" | "choosePlaylist") =>
+    page.evaluate(
+      (name) =>
+        (window as unknown as FilmRefreshHarnessWindow)[
+          name as "chooseAllPoints"
+        ]!(),
+      row,
+    );
+
+  test("up when Video opens; Play starts the first point", async ({ page }) => {
+    await open(page, "ok-idea-open", IDEA);
+    await expect(coverOf(page)).toContainText("Return crosscourt.");
+    await expect(coverOf(page).getByRole("heading")).toHaveText("All points");
+    await coverOf(page)
+      .getByRole("button", { name: "Play the first point" })
+      .click();
+    await expect(coverOf(page)).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "This point" }),
+    ).toBeVisible();
+  });
+
+  test("a click on the rail's row brings it back, paused on the first point", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-again", IDEA);
+    await seekTo(page, REPORT, 0.47);
+    await expect(coverOf(page)).toHaveCount(0);
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    await expect
+      .poll(async () => (await state(page, REPORT))?.time)
+      .toBeCloseTo(0.2);
+    expect((await state(page, REPORT))?.paused).toBe(true);
+    // Another point takes the card back.
+    await seekTo(page, REPORT, 0.37);
+    await expect(coverOf(page)).toHaveCount(0);
+  });
+
+  test("a playlist has its own, and All points comes back to this one", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-playlist", IDEA);
+    await rail(page, "choosePlaylist");
+    await expect(page.locator('[data-cover="playlist"]')).toContainText(
+      "Play the backhand.",
+    );
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toContainText("Return crosscourt.");
+    await expect
+      .poll(async () => (await state(page, REPORT))?.time)
+      .toBeCloseTo(0.2);
+  });
+
+  test("a point's link and a set of points go straight to the point", async ({
+    page,
+  }) => {
+    for (const [id, extra] of [
+      ["ok-idea-link", { point: "b" }],
+      ["ok-idea-set", { pn: "2" }],
+    ] as const) {
+      // Recorded from the first paint: the cover must not flash by.
+      await page.addInitScript(() => {
+        const seen = window as unknown as { __coverSeen?: boolean };
+        new MutationObserver(() => {
+          if (document.querySelector("[data-cover]")) seen.__coverSeen = true;
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await open(page, id, { ...IDEA, ...extra });
+      await expect
+        .poll(async () => (await state(page, REPORT))?.time ?? 0)
+        .toBeGreaterThan(0.3);
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __coverSeen?: boolean }).__coverSeen,
+        ),
+      ).toBeUndefined();
+    }
+  });
+
+  test("full screen opens on it from the cover, and nowhere else", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-room", IDEA);
+    const room = page.getByRole("dialog", { name: "Film room" });
+    const opening = room.getByRole("region", { name: "All points" });
+    await page.keyboard.press("f");
+    await expect(opening).toContainText("Return crosscourt.");
+    await expect(opening).not.toContainText("Playlist");
+    await opening.getByRole("button", { name: "Play the first point" }).click();
+    await expect(opening).toHaveCount(0);
+
+    await open(page, "ok-idea-room-point", IDEA);
+    await seekTo(page, REPORT, 0.37);
+    await expect(coverOf(page)).toHaveCount(0);
+    await page.keyboard.press("f");
+    await expect(room).toBeVisible();
+    await expect(opening).toHaveCount(0);
+  });
+
+  test("nothing written: the owner gets the empty field", async ({ page }) => {
+    await open(page, "ok-idea-empty", { ...IDEA, idea: "" });
+    await expect(
+      coverOf(page).getByRole("textbox", { name: "Main idea" }),
+    ).toHaveAttribute("placeholder", "What is the main idea?");
+  });
+});
+
 test("a statistic's cut drops the point set an earlier hand-off left", async ({
   page,
 }) => {

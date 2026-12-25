@@ -44,8 +44,8 @@ async function open(page: Page, query = ""): Promise<string[]> {
 }
 
 const card = (page: Page) =>
-  page.getByRole("region", { name: /^This (point|playlist)$/ });
-const cover = (page: Page) => card(page).locator("[data-playlist-cover]");
+  page.getByRole("region", { name: /^(This (point|playlist)|All points)$/ });
+const cover = (page: Page) => card(page).locator("[data-cover]");
 const field = (page: Page) => card(page).locator("[data-note-field] textarea");
 const send = (page: Page) => card(page).getByRole("button", { name: "Send" });
 const notes = (page: Page) => card(page).locator("[data-note]");
@@ -484,5 +484,40 @@ test.describe("a playlist's cover", () => {
     await expect(idea(page)).toContainText(NOTE_TEXT);
     await expect(idea(page).getByRole("status")).toHaveCount(0);
     await expect(idea(page)).not.toContainText("Gia Revelli");
+  });
+});
+
+test.describe("All points' cover", () => {
+  test("the whole match's idea, in the same box; Play turns it into the point", async ({
+    page,
+  }) => {
+    const errors = await open(page, "?playing=0&idea=Return+crosscourt.");
+    await expect(cover(page).getByRole("heading")).toHaveText("All points");
+    await expect(cover(page).locator("header")).toContainText(/Kim won \d+ of/);
+    await expect(idea(page)).toContainText("Return crosscourt.");
+    await expect(idea(page)).toContainText("Gia Revelli");
+    await action(page, "Edit the main idea").click();
+    await ideaField(page).fill("Return deep.");
+    await ideaField(page).press("Enter");
+    await settle(page, "ok");
+    expect(await lastWrite(page)).toMatchObject({
+      table: "match_main_ideas",
+      op: "upsert",
+      payload: { body: "Return deep." },
+    });
+    await play(page).click();
+    await expect(cover(page)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("a player reads it, or that it is not there yet", async ({ page }) => {
+    await open(page, "?playing=0&role=player&idea=Return+crosscourt.");
+    await expect(idea(page)).toContainText("Return crosscourt.");
+    await expect(idea(page).getByRole("button")).toHaveCount(0);
+    await open(page, "?playing=0&role=player&idea=");
+    await expect(idea(page)).toContainText(
+      "Your coach hasn’t added a main idea yet.",
+    );
+    await expect(ideaField(page)).toHaveCount(0);
   });
 });

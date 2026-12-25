@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   PLAYLIST_COLUMNS,
   toPlaylist,
+  type MatchMainIdea,
   type MatchPlaylist,
   type MatchPlaylistItemRow,
   type MatchPlaylistRow,
@@ -44,5 +45,27 @@ export const getMatchPlaylists = cache(
         match_playlist_items: MatchPlaylistItemRow[] | null;
       })[]
     ).map(toPlaylist);
+  },
+);
+
+/**
+ * The All points cover's text: null when nothing is written, `undefined` when
+ * it could not be read. The two differ on screen: "nothing written" offers
+ * staff an empty box, and offering it over words that failed to load would
+ * write over them. Row security decides who reads it, as for playlists.
+ */
+export const getMatchMainIdea = cache(
+  async (matchId: string): Promise<MatchMainIdea | null | undefined> => {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("match_main_ideas")
+      .select("body, written_by")
+      .eq("match_id", matchId)
+      .maybeSingle();
+    if (error) {
+      console.error("Could not load the match's main idea", { matchId, error });
+      return undefined;
+    }
+    return data && { body: data.body, writtenBy: data.written_by };
   },
 );

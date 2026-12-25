@@ -30,12 +30,13 @@ import { useOptionalMatchReport } from "@/components/dashboard/matches/match-det
 import { useOptionalPointReport } from "@/components/dashboard/matches/match-detail/point-report-context";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 
-import { AddToPlaylistButton } from "./add-to-playlist-menu";
+import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-playlists-context";
+import { AddToPlaylistButton, usePlaylistWrites } from "./add-to-playlist-menu";
 import { lastNameOf } from "./film-list-filters";
 import { readPointScore, UNREAD_SCORE, youFirstScore } from "./film-score";
 import { rallyNumbering } from "./film-shots";
 import { NoteChat, type NoteChatProps } from "./note-chat";
-import { PlaylistMainIdea } from "./playlist-main-idea";
+import { MainIdea } from "./main-idea";
 import { useViewerMark } from "./use-viewer-mark";
 
 /**
@@ -45,9 +46,9 @@ import { useViewerMark } from "./use-viewer-mark";
  * - **A point**: who won it and how, its score and shots, with the icons
  *   beside (bookmark, add to playlist, copy link, and Edit or Flag for who has
  *   them), over the point's notes as a chat.
- * - **A playlist's cover**, before one of its points plays: its name, how long
+ * - **A cover**, a playlist's or All points', before one of its points plays: its name, how long
  *   it runs and what the player won of it, and Play, over its main idea
- *   (`playlist-main-idea.tsx`). Play turns the card into the first point.
+ *   (`main-idea.tsx`). Play turns the card into the first point.
  *
  * It always shows the PLAYING point, like the scoreboard and the transport
  * counter beside it (T22) — only the list keeps follow-or-hold.
@@ -79,7 +80,7 @@ export const FilmPointCard = memo(function FilmPointCard({
   onGoToFirst,
   onPlayFirst,
   notes,
-  coverRequested = false,
+  coverUp = false,
 }: {
   /** The point the playhead is inside, or null before the first serve. */
   point: MatchPoint | null;
@@ -96,20 +97,21 @@ export const FilmPointCard = memo(function FilmPointCard({
   onPlayFirst?: () => void;
   notes?: NotesThread;
   /**
-   * The open playlist's cover is up over its first point, which the film is
-   * waiting on. The film tab drops it when the film plays, another point
-   * comes, or the viewer steps.
+   * The open list's cover is up (`isCoverUp`): nothing has played yet, or the
+   * film waits on its first point. The film tab drops it when the film plays,
+   * another point comes, or the viewer steps.
    */
-  coverRequested?: boolean;
+  coverUp?: boolean;
 }) {
   // The open playlist (`?pl=`). Null with no report or no playlists provider
   // (the sample, a bare mount), so there the card is only ever a point card.
   const playlist = useOptionalMatchReport()?.state.openPlaylist ?? null;
-  const cover = playlist !== null && (point === null || coverRequested);
 
   return (
     <section
-      aria-label={cover ? "This playlist" : "This point"}
+      aria-label={
+        !coverUp ? "This point" : playlist ? "This playlist" : "All points"
+      }
       // Which point the card is on, in the DOM: the specs assert the card
       // follows the PLAYING point while the list is held (T22).
       data-point-id={point?.id}
@@ -124,11 +126,13 @@ export const FilmPointCard = memo(function FilmPointCard({
           `.card-swap`): keyed by what it is, not by the point, so a step from
           one point to the next does not replay it. */}
       <div
-        key={cover ? `cover-${playlist.id}` : point ? "point" : "none"}
+        key={
+          coverUp ? `cover-${playlist?.id ?? "all"}` : point ? "point" : "none"
+        }
         className="card-swap flex flex-1 flex-col"
       >
-        {cover ? (
-          <PlaylistCover playlist={playlist} onPlayFirst={onPlayFirst} />
+        {coverUp ? (
+          <Cover playlist={playlist} onPlayFirst={onPlayFirst} />
         ) : !point ? (
           <NoPointYet onStart={onGoToFirst} showNotes={Boolean(notes)} />
         ) : (
@@ -203,7 +207,7 @@ export const FilmPointCard = memo(function FilmPointCard({
   );
 });
 
-/** The card's header, for a point and for a playlist: a tile, a name, a line. */
+/** The card's header, for a point and for a cover: a tile, a name, a line. */
 function CardHeader({
   mark,
   title,
@@ -303,34 +307,42 @@ function PointHeader({
 }
 
 /** The cover's words. */
-export const PLAYLIST_COVER_COPY = {
+export const COVER_COPY = {
+  allPoints: "All points",
   play: "Play",
   playLabel: "Play the first point",
 } as const;
 
-/** "45s", "4 min": how long a playlist's points run, end to end. */
+/** "45s", "4 min": how long a list's points run, end to end. */
 function playTimeLabel(seconds: number): string {
   if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s`;
   return `${Math.round(seconds / 60)} min`;
 }
 
 /**
- * A playlist's cover: what the card shows when a playlist opens, until one of
- * its points plays. Talk about the points happens on the points; here is only
+ * What the card shows when a playlist, or All points (`playlist` null), opens,
+ * until one of its points plays. Talk about the points happens on the points; here is only
  * the one main idea.
  */
-function PlaylistCover({
+function Cover({
   playlist,
   onPlayFirst,
 }: {
-  playlist: MatchPlaylist;
+  playlist: MatchPlaylist | null;
   onPlayFirst?: () => void;
 }) {
-  const { points } = useMatchData();
+  const { match, points } = useMatchData();
   const { you } = useMatchSides();
+  const mainIdea = useOptionalMatchPlaylists()?.mainIdea ?? null;
+  const writes = usePlaylistWrites();
+  // A team match opened from a player's personal workspace is the team's to
+  // write about, not theirs.
+  const personal = useOptionalMatchReport()?.meta.workspaceKind === "personal";
+  const writesIdea = writes !== null && !(personal && match.programId);
+  const playlistPointIds = playlist?.pointIds;
   const { seconds, played, won } = useMemo(() => {
-    const ids = new Set(playlist.pointIds);
-    const held = points.filter((p) => ids.has(p.id));
+    const ids = playlistPointIds && new Set(playlistPointIds);
+    const held = ids ? points.filter((p) => ids.has(p.id)) : points;
     // A replayed let is in the list, and nobody won it.
     const played = held.filter((p) => !p.letReplayed);
     return {
@@ -338,20 +350,23 @@ function PlaylistCover({
       played: played.length,
       won: played.filter((p) => p.wonByPlayer1 === you.isPlayer1).length,
     };
-  }, [points, playlist.pointIds, you.isPlayer1]);
+  }, [points, playlistPointIds, you.isPlayer1]);
   // How many there are is over the video and on the list already, so the count
   // is here only as what the player won them out of.
   const line = [
     seconds > 0 ? playTimeLabel(seconds) : null,
     played > 0
       ? `${lastNameOf(you.name)} won ${won} of ${played}`
-      : pointsWord(playlist.pointIds.length),
+      : pointsWord((playlistPointIds ?? points).length),
   ]
     .filter(Boolean)
     .join(" · ");
 
   return (
-    <div className="flex flex-1 flex-col" data-playlist-cover="">
+    <div
+      className="flex flex-1 flex-col"
+      data-cover={playlist ? "playlist" : "all-points"}
+    >
       <CardHeader
         mark={
           <span
@@ -364,7 +379,7 @@ function PlaylistCover({
             <ListVideo className="size-4" strokeWidth={1.5} />
           </span>
         }
-        title={playlist.name}
+        title={playlist?.name ?? COVER_COPY.allPoints}
         line={line}
         ruled={false}
       >
@@ -372,7 +387,7 @@ function PlaylistCover({
           <button
             type="button"
             onClick={onPlayFirst}
-            aria-label={PLAYLIST_COVER_COPY.playLabel}
+            aria-label={COVER_COPY.playLabel}
             className={cn(advButton("primary", "sm"), "gap-1.5")}
           >
             <Play
@@ -381,11 +396,26 @@ function PlaylistCover({
               strokeWidth={1.5}
               aria-hidden="true"
             />
-            {PLAYLIST_COVER_COPY.play}
+            {COVER_COPY.play}
           </button>
         )}
       </CardHeader>
-      <PlaylistMainIdea playlist={playlist} />
+      {playlist ? (
+        <MainIdea
+          note={playlist.note}
+          writerId={playlist.noteBy ?? playlist.createdBy ?? null}
+          onSave={
+            writes &&
+            ((words, by) => writes.setPlaylistNote(playlist.id, words, by))
+          }
+        />
+      ) : (
+        <MainIdea
+          note={mainIdea?.body ?? null}
+          writerId={mainIdea?.writtenBy ?? null}
+          onSave={writesIdea ? writes.setMainIdea : null}
+        />
+      )}
     </div>
   );
 }

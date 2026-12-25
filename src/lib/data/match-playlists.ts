@@ -6,6 +6,7 @@ import {
   normalizePlaylistNote,
   toPlaylistDetails,
   type MatchPlaylist,
+  type MatchMainIdea,
   type MatchPlaylistDetails,
   type MatchPlaylistRow,
 } from "./match-playlists-logic";
@@ -94,6 +95,36 @@ export async function setPlaylistNote(
   const normalized = normalizePlaylistNote(raw);
   if (!normalized.ok) return { ok: false, error: "invalid" };
   return updatePlaylist(supabase, playlistId, { note: normalized.note });
+}
+
+/** The All points cover's text (`match_main_ideas`). Empty text deletes it. */
+export async function setMatchMainIdea(
+  supabase: SupabaseClient,
+  matchId: string,
+  raw: string,
+): Promise<Result<MatchMainIdea | null>> {
+  const normalized = normalizePlaylistNote(raw);
+  if (!normalized.ok) return { ok: false, error: "invalid" };
+  if (normalized.note === null) {
+    // Already gone (a colleague) is the state we wanted.
+    const { error } = await supabase
+      .from("match_main_ideas")
+      .delete()
+      .eq("match_id", matchId);
+    return error
+      ? { ok: false, error: error.message }
+      : { ok: true, data: null };
+  }
+  const { data, error } = await supabase
+    .from("match_main_ideas")
+    .upsert(
+      { match_id: matchId, body: normalized.note },
+      { onConflict: "match_id" },
+    )
+    .select("body, written_by")
+    .single();
+  if (error || !data) return { ok: false, error: error?.message ?? "failed" };
+  return { ok: true, data: { body: data.body, writtenBy: data.written_by } };
 }
 
 /** Deletes the playlist; its items go with it (`on delete cascade`). */

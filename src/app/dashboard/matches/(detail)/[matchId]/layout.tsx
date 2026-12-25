@@ -11,7 +11,10 @@ import { MatchNewsProvider } from "@/components/dashboard/matches/match-news-con
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { getMatchDetailData } from "@/lib/data/match-detail-server";
 import { loadMatchNews, NO_NEWS } from "@/lib/data/match-news";
-import { getMatchPlaylists } from "@/lib/data/match-playlists-server";
+import {
+  getMatchMainIdea,
+  getMatchPlaylists,
+} from "@/lib/data/match-playlists-server";
 import { getMatchPageHint } from "@/lib/data/match-page-hint-server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -98,10 +101,12 @@ async function MatchData({
 }): Promise<React.JSX.Element> {
   // Playlists ride beside the match rather than after it. Their loader answers
   // `[]` on a failed read, and the catch covers a throw: a playlist problem
-  // must never take the report down. The news (the blue dots) is the same.
-  const [data, playlists, news] = await Promise.all([
+  // must never take the report down. The main idea and the news (the blue
+  // dots) are the same.
+  const [data, playlists, mainIdea, news] = await Promise.all([
     getMatchDetailData(matchId),
     getMatchPlaylists(matchId).catch(() => []),
+    getMatchMainIdea(matchId).catch(() => undefined),
     createClient()
       .then((supabase) => loadMatchNews(supabase, { matchId }))
       .catch(() => NO_NEWS),
@@ -144,6 +149,7 @@ async function MatchData({
         key={match.id}
         matchId={match.id}
         playlists={playlists}
+        mainIdea={mainIdea}
       >
         <PlaylistNotesProvider matchId={match.id}>
           <MatchNewsProvider news={news}>

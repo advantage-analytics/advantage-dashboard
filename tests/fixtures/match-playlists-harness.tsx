@@ -44,6 +44,8 @@ seedPlaylistRows([
   },
 ]);
 
+const MAIN_IDEA = { body: "Move up.", writtenBy: "coach-1" };
+
 function Probe() {
   const ctx = useMatchPlaylists();
   const [last, setLast] = useState("none");
@@ -59,6 +61,21 @@ function Probe() {
     <div>
       <p data-testid="count">{ctx.playlists.length}</p>
       <p data-testid="last">{last}</p>
+      <p data-testid="idea">
+        {ctx.mainIdea === undefined
+          ? "unread"
+          : ctx.mainIdea
+            ? `${ctx.mainIdea.body} (${ctx.mainIdea.writtenBy})`
+            : "none"}
+      </p>
+      <button
+        onClick={call("idea", () => ctx.setMainIdea(" Go deep. ", "viewer-1"))}
+      >
+        idea-write
+      </button>
+      <button onClick={call("idea", () => ctx.setMainIdea(""))}>
+        idea-clear
+      </button>
       <ul>
         {ctx.playlists.map((p) => (
           <li
@@ -113,7 +130,11 @@ function Probe() {
 
 function mount(containerId: string, playlists: MatchPlaylist[] | undefined) {
   createRoot(document.getElementById(containerId)!).render(
-    <MatchPlaylistsProvider matchId={MATCH_ID} playlists={playlists}>
+    <MatchPlaylistsProvider
+      matchId={MATCH_ID}
+      playlists={playlists}
+      mainIdea={playlists?.length ? MAIN_IDEA : undefined}
+    >
       <Probe />
     </MatchPlaylistsProvider>,
   );

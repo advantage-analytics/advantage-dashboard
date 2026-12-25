@@ -92,6 +92,8 @@ export interface MatchReportState {
    * Video tab to start it over: its first point, paused, under its cover.
    */
   playlistReopens: number;
+  /** How many times All points was chosen: the same ask, for its cover. */
+  allPointsOpens: number;
 }
 
 export interface MatchReportActions {
@@ -133,6 +135,14 @@ export interface MatchReportActions {
   choosePlaylist(playlistId: string): void;
   /** Back to All points: drops `?pl=` with `replaceState`. Stays on Video. */
   clearPlaylist(): void;
+  /**
+   * The rail's All points row: `clearPlaylist`, and All points starts over on
+   * its cover (`allPointsOpens`). Pressed while already open it also starts
+   * clean, as a playlist's row does; coming out of a playlist, the filters
+   * set aside come back. With no such cover (a share link) it only leaves the
+   * playlist.
+   */
+  chooseAllPoints(): void;
   collapseInsight(): void;
   expandInsight(): void;
 }
@@ -422,7 +432,9 @@ export function MatchReportProvider({
   // The open playlist, derived during render from `?pl=` and the loaded list,
   // so an unknown id is never in state — not even for one frame. Outside a
   // playlists provider (admin, sample, `/m/[token]`) the list is empty.
-  const playlists = useOptionalMatchPlaylists()?.playlists ?? NO_PLAYLISTS;
+  const playlistsCtx = useOptionalMatchPlaylists();
+  const playlists = playlistsCtx?.playlists ?? NO_PLAYLISTS;
+  const hasAllPointsCover = !readOnly && playlistsCtx?.mainIdea !== undefined;
   const rawPlaylistId = searchParams.get(PLAYLIST_PARAM);
   const openPlaylistId = parseOpenPlaylist(rawPlaylistId, playlists);
   const openPlaylist = useMemo(
@@ -477,6 +489,7 @@ export function MatchReportProvider({
   // its URL carries.
   const filterSwap = usePlaylistFilterSwap();
   const [playlistReopens, setPlaylistReopens] = useState(0);
+  const [allPointsOpens, setAllPointsOpens] = useState(0);
   const shownPlaylistId = useRef(openPlaylistId);
   useLayoutEffect(() => {
     const step = playlistFilterStep(shownPlaylistId.current, openPlaylistId);
@@ -628,6 +641,12 @@ export function MatchReportProvider({
           `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`,
         );
       },
+      chooseAllPoints() {
+        actions.clearPlaylist();
+        if (!hasAllPointsCover) return;
+        if (openPlaylistId === null) filterSwap.clearInPlaylist();
+        setAllPointsOpens((count) => count + 1);
+      },
       collapseInsight() {
         setInsight("collapsed");
       },
@@ -648,6 +667,7 @@ export function MatchReportProvider({
       playlists,
       openPlaylistId,
       filterSwap,
+      hasAllPointsCover,
     ],
   );
 
@@ -710,6 +730,7 @@ export function MatchReportProvider({
         openPlaylistId,
         openPlaylist,
         playlistReopens,
+        allPointsOpens,
       },
       actions,
       meta,
@@ -720,6 +741,7 @@ export function MatchReportProvider({
       openPlaylistId,
       openPlaylist,
       playlistReopens,
+      allPointsOpens,
       actions,
       meta,
     ],

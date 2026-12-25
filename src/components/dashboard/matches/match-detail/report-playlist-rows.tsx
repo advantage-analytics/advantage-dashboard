@@ -50,7 +50,7 @@ import { cn } from "@/lib/utils";
  * The match's playlists, nested under the rail's Video row (boards 3, 3b,
  * "Match rail and permissions"): All points, one row per playlist, and — for
  * whoever may write them — New playlist. Each row opens what it names in the
- * Video view through the report's own actions (`clearPlaylist`,
+ * Video view through the report's own actions (`chooseAllPoints`,
  * `choosePlaylist`); nothing here touches the URL.
  *
  * Staff see an eye on every playlist (shown to players or not) and a row menu
@@ -307,7 +307,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
             type="button"
             aria-current={allOpen || undefined}
             data-playlist-choose=""
-            onClick={() => actions.clearPlaylist()}
+            onClick={() => actions.chooseAllPoints()}
             className={cn(ROW_BUTTON, "pr-2.5", rowText(allOpen))}
           >
             <span className="min-w-0 flex-1 truncate">

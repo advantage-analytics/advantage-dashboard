@@ -17,6 +17,16 @@ export const PLAYLIST_NAME_MAX_LENGTH = 60;
 /** `match_playlists.note`: up to 600 characters once trimmed, or none. */
 export const PLAYLIST_NOTE_MAX_LENGTH = 600;
 
+/**
+ * The one text on a match's All points cover (`match_main_ideas`), the whole
+ * match's counterpart of a playlist's `note` and held to the same limit.
+ */
+export interface MatchMainIdea {
+  body: string;
+  /** Who last changed it; null once that account is deleted. */
+  writtenBy: string | null;
+}
+
 /** The id of a playlist still being created: it has no row yet. */
 export const PENDING_PLAYLIST_PREFIX = "pending-playlist-";
 
@@ -60,7 +70,7 @@ export interface MatchPlaylistDetails {
   name: string;
   /** The playlist's one message, first on its cover; null when it has none. */
   note: string | null;
-  /** Who first wrote it, and when. Absent on a share link. */
+  /** Who last changed it, and when. Absent on a share link. */
   noteBy?: string | null;
   noteAt?: string | null;
   /** The eye in the match rail. A new playlist starts hidden. */
