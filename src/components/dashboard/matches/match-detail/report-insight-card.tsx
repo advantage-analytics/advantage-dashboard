@@ -11,7 +11,10 @@ import {
   whyThisQuestion,
 } from "@/components/dashboard/matches/match-detail/insight-text";
 import { useMatchAskHref } from "@/components/dashboard/matches/match-detail/use-match-ask-href";
-import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
+import {
+  InsightFoot,
+  InsightMark,
+} from "@/components/dashboard/matches/match-detail/insight-mark";
 import {
   TEXT_ACTION_BOXED_CLASS,
   TEXT_ACTION_CLASS,
@@ -207,10 +210,7 @@ function InsightEmpty() {
           One is written when a match is analysed from video or imported from
           SwingVision: the claim first, then the numbers behind it.
         </p>
-        <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
-          <InsightMark />
-          <span className="text-micro">Advantage Intelligence</span>
-        </div>
+        <InsightFoot />
       </div>
     </section>
   );
@@ -271,10 +271,7 @@ function InsightExpanded({
         </p>
       )}
 
-      <div className="mt-1 flex items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
-        <InsightMark />
-        {/* `.text-micro` already paints ink-500, which is the credit's colour. */}
-        <span className="text-micro">Advantage Intelligence</span>
+      <InsightFoot>
         <div className="flex-1" />
         <ChromeTooltip label="Collapse summary" side="top">
           <button
@@ -286,7 +283,7 @@ function InsightExpanded({
               onFold("show");
               actions.collapseInsight();
             }}
-            className="-my-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
+            className="-mr-[5px] inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
           >
             <ChevronUp
               className="size-3.5"
@@ -295,7 +292,7 @@ function InsightExpanded({
             />
           </button>
         </ChromeTooltip>
-      </div>
+      </InsightFoot>
     </div>
   );
 }

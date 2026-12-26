@@ -342,6 +342,10 @@ test.describe("MatchReportInsight", () => {
         meta: { summary },
       }),
     },
+    // The real foot: it prints the engine credit the empty card is read for.
+    "@/components/dashboard/matches/match-detail/insight-mark": createLoader({
+      stubs: { "next/image": { __esModule: true, default: () => null } },
+    }).load(DETAIL + "insight-mark.tsx"),
     "@/components/dashboard/matches/match-detail/insight-text": {
       splitInsight: (text: string) => ({ claim: text, evidence: null }),
       whyThisQuestion: (claim: string) => `Q:${claim}`,
