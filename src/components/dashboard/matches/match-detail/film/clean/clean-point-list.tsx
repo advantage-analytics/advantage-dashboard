@@ -2059,38 +2059,26 @@ export function cleanHints(
         : hint;
     });
   const check = endingCheck(point, edit.calls);
-  if (check?.kind === "extra_shot") {
-    // Whether the shot was one comes before anything else asked of it, or of
-    // the ending it gives; so does "Was this shot out?" of the shot before,
-    // whose yes takes this same shot away.
+  if (check?.kind === "extra_shot" || check?.kind === "last_shot") {
+    // Asked alone: nothing else of that ball, or of the ending it settles,
+    // stands beside it. Whether there was a shot at all also outranks "Was
+    // this shot out?" of the shot before, whose yes takes this same shot away.
+    const extra = check.kind === "extra_shot";
     return [
       ...hints.filter(
         (hint) =>
           hint.code !== "ending_stale" &&
-          hint.code !== "shot_after_point_end" &&
+          !(extra && hint.code === "shot_after_point_end") &&
           hint.afterShotId !== check.shotId,
       ),
       {
         code: CHECK_CODE[check.kind],
         label: checkQuestion(check, names),
         afterShotId: check.shotId,
-        dismissKey: hintDismissKey(CHECK_CODE[check.kind]),
-        ...checkAnswer(check, point, names, edit),
-      },
-    ];
-  }
-  if (check?.kind === "last_shot") {
-    // The one question its check waits on: nothing else asked of that ball,
-    // or of the ending it settles, stands beside it.
-    return [
-      ...hints.filter(
-        (hint) =>
-          hint.code !== "ending_stale" && hint.afterShotId !== check.shotId,
-      ),
-      {
-        code: CHECK_CODE[check.kind],
-        label: checkQuestion(check, names),
-        afterShotId: check.shotId,
+        // The last shot's check waits on an answer, so it has no "no".
+        ...(extra && {
+          dismissKey: hintDismissKey(CHECK_CODE[check.kind]),
+        }),
         ...checkAnswer(check, point, names, edit),
       },
     ];

@@ -41,11 +41,18 @@ import { COURT_LENGTH_M } from "../film-court";
 /** The vendor's own call on a ball, before the derivation read the point. */
 export type VendorCall = "in" | "out" | "net";
 /**
- * By shot id; a shot with none was never called, or is not the vendor's.
- * `untracked`: the file has no ball off that stroke at all, so it has no call
- * worth reading, and the stroke itself may not be real.
+ * A call on a stroke the file has no ball for at all, so the stroke itself
+ * may not be real. The call stays: once a person says it is, it is asked about.
  */
-export type VendorCalls = Readonly<Record<string, VendorCall | "untracked">>;
+type UntrackedCall = `untracked_${VendorCall}`;
+/** By shot id; a shot with none was never called, or is not the vendor's. */
+export type VendorCalls = Readonly<Record<string, VendorCall | UntrackedCall>>;
+
+const isUntracked = (call: VendorCalls[string] | undefined): boolean =>
+  call?.startsWith("untracked_") ?? false;
+/** The call alone, whether or not the ball was tracked. */
+const calledAs = (call: VendorCalls[string] | undefined) =>
+  call?.replace("untracked_", "") as VendorCall | undefined;
 
 /** What the vendor's file says of each ball of a match, by shot id. */
 export interface VendorBalls {
@@ -134,7 +141,7 @@ export function endingCheck(
   if (serve && asked("double_fault")) {
     const after = live.length - 1 - at;
     const open = !missed(serve.result) && !serve.resultCalled;
-    const call = calls[serve.id];
+    const call = calledAs(calls[serve.id]);
     const straightOff =
       after === 1 && last.result === "in" && last.hitter === point.winner;
     if (open && ((missed(call) && after <= 1) || straightOff)) {
@@ -167,7 +174,7 @@ export function endingCheck(
   // Only of the analysis's own last shot: with a later one already taken out,
   // asking again would eat back into the rally.
   if (
-    calls[last.id] === "untracked" &&
+    isUntracked(calls[last.id]) &&
     live.length > 1 &&
     !last.resultCalled &&
     orderLabelShots(point.shots).at(-1)?.id === last.id &&
@@ -176,7 +183,7 @@ export function endingCheck(
     return { kind: "extra_shot", shotId: last.id };
   }
   if (last.result === "in" && !last.resultCalled && asked("last_ball")) {
-    const call = calls[last.id];
+    const call = calledAs(calls[last.id]);
     const by = beyond(last);
     const wellOut = by !== null && by >= WELL_OUT_M;
     if (missed(call) || wellOut) {

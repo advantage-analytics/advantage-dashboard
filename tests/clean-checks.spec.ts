@@ -449,7 +449,7 @@ test.describe("a last shot with no ball behind it", () => {
     ["Forehand", true, "Out"],
     ["Backhand", false, "In"],
   ];
-  const calls: VendorCalls = { s4: "untracked" };
+  const calls: VendorCalls = { s4: "untracked_in" };
   const stops = (p: LabelPoint) =>
     cleanGuide(
       {
@@ -497,7 +497,7 @@ test.describe("a last shot with no ball behind it", () => {
     expect(after).toMatchObject({ winner: "p2", ending: "error" });
     expect(kind(after, calls)).toBeNull();
     // The shot before had no ball either: not asked, or the rally goes too.
-    expect(kind(after, { ...calls, s3: "untracked" })).toBeNull();
+    expect(kind(after, { ...calls, s3: "untracked_in" })).toBeNull();
   });
 
   test("No, or a call on the ball, settles it", () => {
@@ -512,12 +512,29 @@ test.describe("a last shot with no ball behind it", () => {
     expect(kind(called, calls)).toBeNull();
   });
 
+  test("the file's own call on it is asked about once it is a real shot", () => {
+    const p = point(rally, {}, false);
+    const out: VendorCalls = { s4: "untracked_out" };
+    expect(kind(p, out)).toBe("extra_shot");
+    const { dismissKey } = hintsOf(p)[0];
+    expect(endingCheck({ ...p, dismissed: [dismissKey!] }, out)).toMatchObject({
+      kind: "last_ball",
+      shotId: "s4",
+      call: "out",
+    });
+    const net: VendorCalls = { s4: "untracked_net" };
+    expect(endingCheck({ ...p, dismissed: [dismissKey!] }, net)).toMatchObject({
+      kind: "last_ball",
+      call: "net",
+    });
+  });
+
   test("never a serve, a tracked ball or one in mid-rally", () => {
     const p = point(rally, {}, false);
     expect(kind(p, {})).toBeNull();
-    expect(kind(p, { s2: "untracked" })).toBeNull();
+    expect(kind(p, { s2: "untracked_in" })).toBeNull();
     const ace = point([["First Serve", true, "In"]]);
-    expect(kind(ace, { s1: "untracked" })).toBeNull();
+    expect(kind(ace, { s1: "untracked_in" })).toBeNull();
   });
 
   test("is read off the results file as the analyst's console reads it", async () => {
@@ -572,7 +589,7 @@ test.describe("a last shot with no ball behind it", () => {
     expect(await readVendorCalls(db, "m")).toEqual({
       s1: "out",
       s2: "out",
-      s3: "untracked",
+      s3: "untracked_out",
       s4: "out",
     });
   });

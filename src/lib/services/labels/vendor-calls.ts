@@ -74,9 +74,8 @@ export async function readVendorBalls(
   const start = Number(job.start_time_seconds ?? 0) || 0;
   const strokes = raw
     .flatMap((s: Record<string, unknown>) => {
-      const call = untracked(s)
-        ? ("untracked" as const)
-        : vendorCall(s.in, s.net_hit);
+      const said = vendorCall(s.in, s.net_hit);
+      const call = said && untracked(s) ? (`untracked_${said}` as const) : said;
       // The vendor's new name first, as `parse.ts` reads it.
       const height = s.ball_height_at_net_m ?? s.height_at_net_m;
       return typeof s.time === "number" && call
