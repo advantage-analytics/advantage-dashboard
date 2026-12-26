@@ -10,6 +10,7 @@ import {
   followAffordance,
   nextStop,
   playingStopAt,
+  ONE_SHOT_SECONDS,
   POINT_BUFFER_SECONDS,
   prevStop,
   toFilmTime,
@@ -278,6 +279,33 @@ test.describe("a negative attachment offset", () => {
 });
 
 test.describe("video bounds", () => {
+  test("an ace plays past its serve, not on to the next point", () => {
+    // One shot, so first shot to last is 0: a short point, not an untimed one.
+    const [ace, last] = filmStops(
+      [
+        pt({ id: "ace", videoTime: 100, duration: 0 }),
+        pt({ id: "last", videoTime: 160, duration: 0 }),
+      ],
+      LEGACY_ZERO,
+    );
+    const runOut = ONE_SHOT_SECONDS + POINT_BUFFER_SECONDS;
+    expect(ace.end).toBeCloseTo(100 + runOut, 6);
+    expect(last.end).toBeCloseTo(160 + runOut, 6);
+    // The time after it is dead time, which the player skips.
+    expect(playingStopAt([ace, last], 110)).toBeNull();
+  });
+
+  test("an ace still never runs into the next point", () => {
+    const [ace, next] = filmStops(
+      [
+        pt({ id: "ace", videoTime: 100, duration: 0 }),
+        pt({ id: "next", videoTime: 103, duration: 4 }),
+      ],
+      LEGACY_ZERO,
+    );
+    expect(ace.end).toBe(next.start);
+  });
+
   test("a padded window never runs past the verified duration", () => {
     const stops = filmStops(
       [pt({ id: "last", videoTime: 552, duration: 12 })],
