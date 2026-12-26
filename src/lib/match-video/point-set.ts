@@ -71,6 +71,19 @@ export function parsePointSet(
   return out.length === 0 ? null : out;
 }
 
+/**
+ * Whether a report link sends its reader to a point: one point's `?point=`, or
+ * a readable point set. The Video tab and its skeleton both ask.
+ */
+export function linkNamesPoint(
+  search: Pick<URLSearchParams, "get"> | null | undefined,
+): boolean {
+  return (
+    Boolean(search?.get("point")) ||
+    parsePointSet(search?.get(POINT_SET_PARAM) ?? null) !== null
+  );
+}
+
 /** The inverse of {@link parsePointSet}: normalised, comma-joined, `""` for none. */
 export function serializePointSet(numbers: readonly number[]): string {
   return normalise(numbers).join(",");

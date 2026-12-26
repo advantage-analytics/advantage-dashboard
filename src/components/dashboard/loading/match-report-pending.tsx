@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
 import {
   MatchReportFrame,
   MatchReportPane,
@@ -22,11 +23,28 @@ import {
 } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import { FACT_ICONS } from "@/components/dashboard/matches/match-detail/report-fact-icons";
 import type { FactShape } from "@/components/dashboard/matches/match-detail/report-facts-memory";
+import {
+  NoFilm,
+  offersVideo,
+} from "@/components/dashboard/matches/match-detail/film/film-empty-state";
+import {
+  PLAYLIST_CAPTION,
+  PLAYLIST_LIST,
+  PLAYLIST_ROW,
+  PLAYLIST_ROWS_COPY,
+} from "@/components/dashboard/matches/match-detail/report-playlist-rows";
 import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
-import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/report-insight-card";
+import {
+  INSIGHT_SURFACE,
+  InsightEmpty,
+} from "@/components/dashboard/matches/match-detail/report-insight-card";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/legend-swatch";
+import { SampleSendOwnMatch } from "@/components/dashboard/onboarding/sample-title";
 import { PlaceholderMomentum } from "@/components/dashboard/shared/placeholder-momentum";
+import { StatePill } from "@/components/ui/state-pill";
 import { cn } from "@/lib/utils";
+import { CheckBarPending } from "./check-bar-pending";
+import { CheckFirstPending } from "./check-first-pending";
 import { FilmFramePending } from "./film-frame-pending";
 import { PendingBar, PendingRegion } from "./pending";
 
@@ -42,6 +60,7 @@ import { PendingBar, PendingRegion } from "./pending";
  *                                 the whole page while `[matchId]/layout.tsx`
  *                                 awaits the match
  *   `[matchId]/page.tsx`        → `VisualizationsPanePending` / `FilmPanePending`
+ *                                 (via `film-pane-loading.tsx`)
  *                                 as the two code-split views' `loading`
  *   `film/film-player.tsx`      → `FilmFramePending` (`film-frame-pending.tsx`)
  *                                 over the element while a credential is re-signed
@@ -65,7 +84,10 @@ import { PendingBar, PendingRegion } from "./pending";
 
 /* ── Rail ──────────────────────────────────────────────────────────────── */
 
-/** `RailScoreboard`'s geometry: a label row, two 18px player rows, a caption. */
+/**
+ * `RailScoreboard`'s geometry: a label row, two player rows and a caption, each
+ * a line of the text it stands for, so the rail under it does not move.
+ */
 function ScoreboardPending() {
   return (
     <div className="px-3">
@@ -73,21 +95,24 @@ function ScoreboardPending() {
         className="flex flex-col gap-[14px] border-b border-[var(--border-hairline)]"
         style={{ padding: "18px 13px 20px" }}
       >
-        <div className="flex h-[15px] items-center gap-2">
+        <div className="text-micro flex h-[1.4em] items-center gap-2">
           <PendingBar className="h-2.5 w-10" />
           <div className="flex-1" />
           <PendingBar className="h-2.5 w-10" />
         </div>
         <div className="flex flex-col gap-[11px]">
           {[0, 1].map((row) => (
-            <div key={row} className="flex h-[18px] items-center gap-[7px]">
+            <div
+              key={row}
+              className="flex h-[1.5em] items-center gap-[7px] text-[13px]"
+            >
               <PendingBar className="w-28" />
               <div className="flex-1" />
               <PendingBar className="w-12" />
             </div>
           ))}
         </div>
-        <div className="flex h-[15px] items-center">
+        <div className="text-micro flex h-[1.4em] items-center">
           <PendingBar className="h-2.5 w-40" />
         </div>
       </div>
@@ -100,29 +125,99 @@ function ScoreboardPending() {
  * (known chrome), the incoming view's row washed active, nothing focusable
  * and nothing announced — the page is not interactive yet.
  */
-function SwitcherPending({ active }: { active: ReportView }) {
+function SwitcherPending({
+  active,
+  playlists,
+  eye = false,
+}: {
+  active: ReportView;
+  /** Staff of the match's team: the open row ends in the players' eye. */
+  eye?: boolean;
+  playlists?: PlaylistsShape | null;
+}) {
+  // An open list carries the wash, and the Video row keeps its dark label.
+  const nested = Boolean(playlists) && active === "film";
   return (
-    <div className="flex flex-col gap-0.5 px-3 pt-2.5" aria-hidden="true">
-      {REPORT_VIEWS.map((view) => {
-        const Icon = VIEW_ICONS[view.value];
-        return (
-          <div
-            key={view.value}
-            className={cn(
-              viewRowClass(view.value === active),
-              "cursor-default",
-            )}
-          >
-            <span className="flex size-10 shrink-0 items-center justify-center">
-              <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
-            </span>
-            <span className="min-w-0 flex-1 truncate text-left">
-              {view.label}
-            </span>
-          </div>
-        );
-      })}
+    <div className="px-3 pt-2.5" aria-hidden="true">
+      <div className="flex flex-col gap-0.5">
+        {REPORT_VIEWS.map((view) => {
+          const Icon = VIEW_ICONS[view.value];
+          return (
+            <div
+              key={view.value}
+              className={cn(
+                viewRowClass(view.value === active && !nested),
+                nested && view.value === "film" && "text-[var(--ink-900)]",
+                "cursor-default",
+              )}
+            >
+              <span className="flex size-10 shrink-0 items-center justify-center">
+                <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-left">
+                {view.label}
+              </span>
+              {/* A bar: whether players may open the view is not known. */}
+              {eye && view.value === active && view.value !== "film" && (
+                <span
+                  data-eye-pending=""
+                  className="mr-[7px] flex size-[26px] shrink-0 items-center justify-center"
+                >
+                  <PendingBar className="size-[15px] rounded-full" />
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {playlists && nested && <PlaylistRowsPending {...playlists} />}
     </div>
+  );
+}
+
+/** The rail's rows under Video (`report-playlist-rows.tsx`). */
+export interface PlaylistsShape {
+  /** How many this match had when it was last open here. */
+  count: number;
+  /** The viewer may make one, so the list ends in New playlist and says how. */
+  manages: boolean;
+  /** One of them opens, not All points. */
+  open?: boolean;
+}
+
+function PlaylistRowsPending({ count, manages, open }: PlaylistsShape) {
+  const text = "min-w-0 flex-1 truncate text-[13px]";
+  return (
+    <>
+      <div className={PLAYLIST_LIST}>
+        <div
+          className={cn(
+            PLAYLIST_ROW,
+            "gap-2 px-2.5",
+            open
+              ? "text-[var(--ink-700)]"
+              : "bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]",
+          )}
+        >
+          <span className={text}>{PLAYLIST_ROWS_COPY.allPoints}</span>
+          <PendingBar className="h-2 w-5" />
+        </div>
+        {Array.from({ length: count }, (_, row) => (
+          <div key={row} className={cn(PLAYLIST_ROW, "px-2.5")}>
+            <PendingBar className={row % 2 ? "w-20" : "w-28"} />
+          </div>
+        ))}
+        {manages && (
+          <div className={cn(PLAYLIST_ROW, "gap-2 px-2.5 text-[var(--blue)]")}>
+            <Plus className="size-3 shrink-0" strokeWidth={1.5} />
+            <span className={text}>{PLAYLIST_ROWS_COPY.newPlaylist}</span>
+          </div>
+        )}
+      </div>
+      {manages && (
+        <p className={PLAYLIST_CAPTION}>{PLAYLIST_ROWS_COPY.caption}</p>
+      )}
+    </>
   );
 }
 
@@ -130,21 +225,88 @@ function SwitcherPending({ active }: { active: ReportView }) {
 
 const DEFAULT_FACTS: readonly FactShape[] = [
   { kind: "points", width: 112 },
-  { kind: "date", width: 64 },
+  { kind: "date", width: 71 },
   { kind: "event", width: 128 },
+  { kind: "court", width: 100 },
 ];
+/** A match from a file says so last; "Imported" is known before the match. */
+export const IMPORTED_FACTS: readonly FactShape[] = [
+  ...DEFAULT_FACTS,
+  { kind: "status", width: 48 },
+];
+/** The sample match never changes, so its line and its key are its own. */
+const SAMPLE_FACTS: readonly FactShape[] = [
+  { kind: "points", width: 110 },
+  { kind: "date", width: 72 },
+  { kind: "event", width: 134 },
+  { kind: "court", width: 103 },
+];
+const SAMPLE_NAMES = {
+  chips: ["w-[57px]", "w-[46px]"],
+  won: ["w-[55px]", "w-[45px]"],
+  names: ["Avery", "Ellis"],
+} as const;
+/** "You" and an opponent's surname, whose length is not known yet. */
+const DEFAULT_NAMES = {
+  chips: ["w-[45px]", "w-[78px]"],
+  won: ["w-[45px]", "w-[74px]"],
+  /** As long as most surnames, for a key that says both. */
+  names: ["Player", "Players"],
+} as const;
 
+/**
+ * A bar in the place of words the page always has. The words are there, unseen,
+ * so the line is as long as the page's and wraps where it does.
+ */
+function PendingWords({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span className={cn("relative", className)}>
+      <span className="invisible">{children}</span>
+      <PendingBar className="absolute inset-x-0 top-1/2 h-2.5 -translate-y-1/2" />
+    </span>
+  );
+}
+
+/** One entry of a chart's key: its 8px mark, then its words. */
+function KeyPending({
+  mark = "size-2 rounded-[2px]",
+  children,
+}: {
+  mark?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <PendingBar className={cn("shrink-0", mark)} />
+      <PendingWords className="text-micro whitespace-nowrap">
+        {children}
+      </PendingWords>
+    </span>
+  );
+}
+
+/** Gives way on a narrow row as `report-facts.tsx`'s own line does. */
 function FactsPending({ facts }: { facts: readonly FactShape[] }) {
   return (
     <div
       aria-hidden="true"
-      className="mt-[9px] flex min-h-[18px] flex-wrap items-center gap-x-3.5 gap-y-1"
+      className="mt-[9px] flex min-h-[18px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1"
     >
       {facts.map(({ kind, width }) => (
         <span
           key={kind}
           data-fact={kind}
-          className="flex h-[18px] max-w-full items-center gap-1.5"
+          className={cn(
+            "text-micro flex h-[1.4em] items-center gap-1.5",
+            kind === "event" ? "max-w-max min-w-0 flex-[1_1_64px]" : "shrink-0",
+            kind === "points" && "@max-[680px]/title:hidden",
+          )}
         >
           {kind === "status" ? (
             <PendingBar className="size-[13px] shrink-0 rounded-full" />
@@ -164,31 +326,48 @@ function FactsPending({ facts }: { facts: readonly FactShape[] }) {
  * The real `<h1>` — the view's name is known before the match is — over the
  * facts line: each fact's own icon beside a bar for its words. A match opened
  * before draws the facts it had, at their widths; a first visit draws the
- * three nearly every match has. A check mark is a claim about the match, so
- * its fact is bars alone. With the one action every match has (the more
- * menu) as a 28px square on the right. Compare is per-match, so not drawn.
+ * four most matches have. A check mark is a claim about the match, so
+ * its fact is bars alone. The actions are 32px squares, as many as the page
+ * will draw: Ask, and the more menu for who may do something with the match.
  */
 function TitleRowPending({
   view,
-  facts = DEFAULT_FACTS,
-  actions = <PendingBar className="size-7 rounded-[var(--radius-element)]" />,
+  actionCount = 1,
+  actions = Array.from({ length: actionCount }, (_, i) => (
+    <PendingBar key={i} className="size-8 rounded-[var(--radius-element)]" />
+  )),
+  sample = false,
+  facts = sample ? SAMPLE_FACTS : DEFAULT_FACTS,
 }: {
   view: ReportView;
   facts?: readonly FactShape[];
+  actionCount?: number;
   /** The admin's read-only report has two of its own. */
   actions?: ReactNode;
+  /** The sample report says so beside its title. */
+  sample?: boolean;
 }) {
   const label =
     REPORT_VIEWS.find((v) => v.value === view)?.label ?? REPORT_VIEWS[0].label;
+  const title = (
+    <h1
+      className="text-title-lg whitespace-nowrap"
+      style={{ letterSpacing: "-0.3px" }}
+    >
+      {label}
+    </h1>
+  );
   return (
     <MatchReportTitleRow>
       <div className="min-w-0">
-        <h1
-          className="text-title-lg whitespace-nowrap"
-          style={{ letterSpacing: "-0.3px" }}
-        >
-          {label}
-        </h1>
+        {sample ? (
+          <div className="flex items-center gap-2.5">
+            {title}
+            <StatePill className="shrink-0">Sample match</StatePill>
+          </div>
+        ) : (
+          title
+        )}
         <FactsPending facts={facts} />
       </div>
       <MatchReportTitleActions>{actions}</MatchReportTitleActions>
@@ -217,16 +396,12 @@ export const H2H_GROUP_SHAPE = [
  * number so this chunk does not import the row configs;
  * `tests/differential-card.spec.ts` pins it to the filter.
  *
- * The Points group then draws 8 rows, the count for a season or match whose
- * errors are not yet split forced/unforced (one Errors row). A judged one
- * draws 9 and grows by one row when it lands. The skeleton renders before the
- * data is known, and the two kinds are an even split of analysed matches
- * (48 judged, 47 not, 2026-11-09), so it is sized for the unjudged one: the
- * video-analysed matches, where new matches come from. Those nearly all have
- * a ball-paths file (57 of 64, 2026-11-23), so the 8 include Passed the net
- * player; a view known to have no ball flight data — every SwingVision
- * import, a share link — leaves that row off (`withoutUnmeasuredPassRow`)
- * and settles one row shorter.
+ * The Points group then draws 8 rows: one Errors row, and Passed the net
+ * player. A match whose errors are split draws one more (`judged`), and one
+ * known to have no ball flight data, such as an import, one fewer
+ * (`!flight`, `withoutUnmeasuredPassRow`). The page hint knows both. Most
+ * video matches have a ball-paths file (57 of 64, 2026-11-23); one without
+ * settles a row shorter.
  */
 export const REPORT_OMITTED_POINT_ROWS = 2;
 
@@ -236,14 +411,22 @@ export const REPORT_OMITTED_POINT_ROWS = 2;
  * are bars. Shared by the report and the player profile, whose season card
  * is the same table with the same rows.
  */
-export function HeadToHeadPending() {
+export function HeadToHeadPending({
+  judged = false,
+  flight = true,
+}: {
+  /** Its errors are split in two rows, unforced and forced. */
+  judged?: boolean;
+  /** It may have ball flight data, which the Passed row needs. */
+  flight?: boolean;
+}) {
   return (
     <section
       aria-label="Head to head"
       className="surface-card flex flex-col"
       style={{ padding: "18px 20px 14px" }}
     >
-      <div className="flex items-baseline gap-3 pb-[14px]">
+      <div className="flex h-[29.4px] items-baseline gap-3 pb-[14px]">
         <span className="eyebrow">Head to head</span>
         <div className="flex-1" />
         <PendingBar className="h-2.5 w-24" />
@@ -271,7 +454,12 @@ export function HeadToHeadPending() {
           {Array.from(
             {
               length:
-                title === "Points" ? rows - REPORT_OMITTED_POINT_ROWS : rows,
+                title === "Points"
+                  ? rows -
+                    REPORT_OMITTED_POINT_ROWS +
+                    Number(judged) -
+                    Number(!flight)
+                  : rows,
             },
             (_, row) => (
               <div key={row} className="flex min-h-[30px] items-center">
@@ -299,14 +487,14 @@ function ChartCardPending({
   gap,
   className,
   micro = true,
-  header = "h-4",
+  header = "min-h-[15.4px]",
   children,
 }: {
   eyebrow: string;
-  /** The header row's height class — 28px on a card with an icon button there. */
+  /** The header row's height class: a `text-micro` line, or 28px round a button. */
   header?: string;
-  /** The right-hand caption bar; off for a card whose header has none. */
-  micro?: boolean;
+  /** The right-hand caption: the words it is as long as, else a bar. */
+  micro?: boolean | string;
   padding: string;
   /** The loaded card's own column gap — they differ (`gap-2.5` vs `gap-3`). */
   gap: string;
@@ -322,7 +510,13 @@ function ChartCardPending({
       <div className={cn("flex items-center gap-2", header)}>
         <span className="eyebrow">{eyebrow}</span>
         <div className="flex-1" />
-        {micro && <PendingBar className="h-2.5 w-20" />}
+        {typeof micro === "string" ? (
+          <PendingWords className="text-micro whitespace-nowrap">
+            {micro}
+          </PendingWords>
+        ) : (
+          micro && <PendingBar className="h-2.5 w-20" />
+        )}
       </div>
       {children}
     </section>
@@ -340,7 +534,7 @@ function SideBarPending({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex h-[17px] items-center gap-2">
+      <div className="flex h-[16.5px] items-center gap-2">
         <PendingBar className="h-2.5 w-20" />
         <div className="flex-1" />
         <PendingBar className="h-2.5 w-6" />
@@ -439,6 +633,22 @@ function GameProfilePending() {
   );
 }
 
+/** How points ended's key (`outcomesFor` in `point-endings-body.tsx`). */
+const ENDING_KEY = {
+  judged: [
+    "Winners",
+    "Aces",
+    "Service winners",
+    "Unforced",
+    "Forced",
+    "Double faults",
+  ],
+  unjudged: ["Winners", "Aces", "Service winners", "Errors", "Double faults"],
+} as const;
+
+/** Net game's key (`net-game-body.tsx`), on a match with no lobs told apart. */
+const NET_KEY = ["Winner", "Their error", "Own error", "Passed or lobbed"];
+
 /**
  * The chart column, in the loaded reading order — Performance tracker (the
  * match report) or Game profile (the player profile) → How points ended →
@@ -450,10 +660,17 @@ function GameProfilePending() {
  */
 export function ChartColumnPending({
   profile = false,
+  judged = true,
+  sample = false,
 }: {
+  /** See `StatisticsPanePending`. */
+  sample?: boolean;
+  /** How points ended has a key for forced errors too. */
+  judged?: boolean;
   /** The player profile's column: Game profile in the tracker's place. */
   profile?: boolean;
 }) {
+  const { names } = sample ? SAMPLE_NAMES : DEFAULT_NAMES;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4 *:shrink-0">
       {profile ? (
@@ -468,16 +685,17 @@ export function ChartColumnPending({
           gap="gap-2.5"
           // The tracker's header is the eyebrow alone.
           micro={false}
+          header="h-[15px]"
         >
           <PlaceholderMomentum />
           <div className="flex h-[15px] items-center justify-center">
             <PendingBar className="h-2.5 w-10" />
           </div>
-          <div className="flex h-[15px] items-center gap-3.5">
-            <PendingBar className="h-2.5 w-20" />
-            <PendingBar className="h-2.5 w-20" />
-            {/* "Break of serve". */}
-            <PendingBar className="h-2.5 w-24" />
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+            {names.map((name, i) => (
+              <KeyPending key={i}>{name} ahead</KeyPending>
+            ))}
+            <KeyPending mark="h-2 w-[18px]">Break of serve</KeyPending>
           </div>
         </ChartCardPending>
       )}
@@ -485,16 +703,15 @@ export function ChartColumnPending({
           entries (a judged match), wrapping as the loaded legend does. */}
       <ChartCardPending
         eyebrow="How points ended"
+        micro="Own outcomes"
         padding="16px 20px 14px"
         gap="gap-3"
       >
         <SideBarPending />
         <SideBarPending />
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-0.5">
-          {["w-14", "w-10", "w-24", "w-16", "w-12", "w-20"].map((w) => (
-            <div key={w} className="flex h-[17px] items-center">
-              <PendingBar className={`h-2.5 ${w}`} />
-            </div>
+          {ENDING_KEY[judged ? "judged" : "unjudged"].map((label) => (
+            <KeyPending key={label}>{label}</KeyPending>
           ))}
         </div>
       </ChartCardPending>
@@ -502,6 +719,7 @@ export function ChartColumnPending({
           three labels, then the legend row. */}
       <ChartCardPending
         eyebrow="Rally length"
+        micro="4.2 shots average"
         padding="16px 20px 14px"
         gap="gap-3"
         className="min-h-0 flex-1"
@@ -529,23 +747,25 @@ export function ChartColumnPending({
               </div>
             ))}
           </div>
-          <div className="flex h-[17px] items-center gap-3">
+          <div className="flex h-[16.5px] items-center gap-3">
             <PendingBar className="h-2.5 w-16" />
             <PendingBar className="h-2.5 w-16" />
             <PendingBar className="h-2.5 w-16" />
           </div>
         </div>
-        <div className="flex h-[15px] items-center gap-3.5">
-          <PendingBar className="h-2.5 w-20" />
-          <PendingBar className="h-2.5 w-20" />
+        <div className="flex items-center gap-3.5">
+          {names.map((name, i) => (
+            <KeyPending key={i}>{name} won</KeyPending>
+          ))}
           <div className="flex-1" />
-          <PendingBar className="h-2.5 w-24" />
+          <PendingWords className="text-micro">Width is how often</PendingWords>
         </div>
       </ChartCardPending>
       {/* Per side: the name row, the 14px endings bar, the 6px entries bar
           and the "Came in by" line; then the four-key legend. */}
       <ChartCardPending
         eyebrow="Net game"
+        micro="Estimated from movement"
         padding="16px 20px 14px"
         gap="gap-3"
         className="flex-1 justify-between"
@@ -553,16 +773,14 @@ export function ChartColumnPending({
         {[0, 1].map((side) => (
           <SideBarPending key={side} bar="h-3.5">
             <PendingBar className="h-1.5 rounded-[var(--radius-cell)]" />
-            <div className="flex h-[17px] items-center">
+            <div className="flex h-[16.5px] items-center">
               <PendingBar className="h-2.5 w-40" />
             </div>
           </SideBarPending>
         ))}
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-0.5">
-          {["w-14", "w-24", "w-16", "w-28"].map((w, i) => (
-            <div key={i} className="flex h-[15px] items-center">
-              <PendingBar className={`h-2.5 ${w}`} />
-            </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5">
+          {NET_KEY.map((label) => (
+            <KeyPending key={label}>{label}</KeyPending>
           ))}
         </div>
       </ChartCardPending>
@@ -576,33 +794,47 @@ export function ChartColumnPending({
  * is — and the claim and the evidence line pulse. `toggle` draws the
  * report's fold toggle; the profile's season slot has none.
  */
-export function InsightPending({ toggle = true }: { toggle?: boolean }) {
+export function InsightPending({
+  toggle = true,
+  why = false,
+}: {
+  toggle?: boolean;
+  /** It ends in "Why this", whose 12px word makes the last line taller. */
+  why?: boolean;
+}) {
   return (
     <section
       aria-label="Advantage Intelligence summary"
       className={INSIGHT_SURFACE}
     >
       <div className="flex flex-col gap-2 p-[16px_20px_12px]">
-        <div className="flex h-5 items-center">
+        <div className="flex h-[1.5em] items-center text-[13px]">
           <PendingBar className="h-3.5 w-[72%]" />
         </div>
         {/* The evidence runs to two lines on most matches; one bar left
             everything below to jump down when the card filled. */}
-        <div className="flex flex-col">
-          <div className="flex h-[18px] items-center">
+        <div className="flex flex-col text-[11px]">
+          <div className="flex h-[1.6em] items-center">
             <PendingBar className="h-2.5 w-[86%]" />
           </div>
-          <div className="flex h-[18px] items-center">
+          <div
+            className={cn("flex h-[1.6em] items-center", why && "text-[12px]")}
+          >
             <PendingBar className="h-2.5 w-[58%]" />
           </div>
         </div>
-        <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
+        <div
+          className={cn(
+            "mt-1 flex items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5",
+            !toggle && "h-6",
+          )}
+        >
           <InsightMark />
           <span className="text-micro">Advantage Intelligence</span>
           {toggle && (
             <>
               <div className="flex-1" />
-              <PendingBar className="size-6 rounded-[var(--radius-element)]" />
+              <PendingBar className="-my-1 size-6 rounded-[var(--radius-element)]" />
             </>
           )}
         </div>
@@ -632,7 +864,7 @@ function DifferentialPending() {
         ["w-[70%]", "w-[35%]"],
       ].map(([errors, winners]) => (
         <div key={errors} className="flex flex-col gap-1.5">
-          <div className="flex h-[17px] items-center gap-2">
+          <div className="flex h-[19.5px] items-center gap-2">
             <PendingBar className="h-2.5 w-20" />
             <div className="flex-1" />
             <PendingBar className="h-2.5 w-6" />
@@ -649,13 +881,13 @@ function DifferentialPending() {
               />
             </div>
           </div>
-          <div className="flex h-[15px] items-center justify-center gap-3">
+          <div className="flex h-[21px] items-center justify-center gap-3">
             <PendingBar className="h-2.5 w-5" />
             <PendingBar className="h-2.5 w-5" />
           </div>
         </div>
       ))}
-      <div className="flex h-[15px] items-center gap-3.5 pt-0.5">
+      <div className="flex h-[17.4px] items-center gap-3.5 pt-0.5">
         <PendingBar className="h-2.5 w-14" />
         <PendingBar className="h-2.5 w-12" />
       </div>
@@ -672,31 +904,56 @@ function DifferentialPending() {
  */
 export function StatisticsRowPending({
   profile = false,
+  judged,
+  flight,
+  sample,
 }: {
+  /** See `StatisticsPanePending`. */
+  sample?: boolean;
+  /** The errors are split into unforced and forced (`errorSplitJudged`). */
+  judged?: boolean;
+  /** See `HeadToHeadPending`. */
+  flight?: boolean;
   /** The player profile's row (`ChartColumnPending`'s `profile`). */
   profile?: boolean;
 }) {
   return (
     <div className="flex shrink-0 flex-col gap-4 @min-[720px]:flex-row">
       <div className="flex min-w-0 flex-1 flex-col gap-4 *:shrink-0">
-        <HeadToHeadPending />
+        <HeadToHeadPending judged={judged} flight={flight} />
         <DifferentialPending />
       </div>
-      <ChartColumnPending profile={profile} />
+      <ChartColumnPending profile={profile} judged={judged} sample={sample} />
     </div>
   );
 }
 
 /** `statistics-view.tsx`: the insight card, then the widgets row. */
-export function StatisticsPanePending() {
+export function StatisticsPanePending({
+  summary = true,
+  why,
+  judged,
+  flight,
+  sample,
+}: {
+  /** The sample match, whose players' names are known. */
+  sample?: boolean;
+  /** One was written; without it the card already says there is none. */
+  summary?: boolean;
+  /** See `InsightPending`. */
+  why?: boolean;
+  /** See `StatisticsRowPending`. */
+  judged?: boolean;
+  flight?: boolean;
+}) {
   return (
     <PendingRegion
       label="statistics"
       className="shrink-0"
       innerClassName="flex flex-col gap-4"
     >
-      <InsightPending />
-      <StatisticsRowPending />
+      {summary ? <InsightPending why={why} /> : <InsightEmpty />}
+      <StatisticsRowPending judged={judged} flight={flight} sample={sample} />
     </PendingRegion>
   );
 }
@@ -709,7 +966,17 @@ export function StatisticsPanePending() {
  * card's court, Serve included, is one box (`CARD_ART`) capped at 300px.
  */
 export const WALL_ART_PENDING = { aspectRatio: "388 / 270", maxHeight: 300 };
-function WallCardPending() {
+/**
+ * The key under each default chart's bar, in the wall's order, with a usual
+ * count (`wall-summary.ts`; the contact lines are the default ones, in feet).
+ */
+const WALL_KEYS = [
+  ["T", "Body", "Wide"],
+  ["Crosscourt", "Middle", "Down the line"],
+  ["Inside", "0–5 ft behind", "5 ft+ behind"],
+  ["Deep", "Mid", "Short"],
+];
+function WallCardPending({ labels }: { labels: readonly string[] }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
       <div className="w-full" style={WALL_ART_PENDING}>
@@ -721,10 +988,16 @@ function WallCardPending() {
           <PendingBar className="h-2.5 w-14" />
         </div>
         <PendingBar className="mt-[10px] h-1.5 rounded-[3px]" />
-        <div className="mt-2 flex h-4 items-center justify-between gap-3">
-          <PendingBar className="h-2.5 w-12" />
-          <PendingBar className="h-2.5 w-10" />
-          <PendingBar className="h-2.5 w-14" />
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          {labels.map((label) => (
+            <span
+              key={label}
+              className="inline-flex items-center gap-[6px] text-[11px]"
+            >
+              <PendingBar className="size-2 shrink-0 rounded-[2px]" />
+              <PendingWords className="tabular-nums">{label} 20</PendingWords>
+            </span>
+          ))}
         </div>
       </div>
     </div>
@@ -737,24 +1010,57 @@ function WallCardPending() {
  * lightbox opens over the wall once the page is there. The saved-views
  * collection is per-workspace and so not drawn.
  */
-export function VisualizationsPanePending() {
+export function VisualizationsPanePending({
+  saved = true,
+  sample = false,
+}: {
+  /** Off on a read-only report, whose wall has no Default | Saved switch. */
+  saved?: boolean;
+  /** The sample match, whose players' names are known. */
+  sample?: boolean;
+}) {
+  const names = sample ? SAMPLE_NAMES : DEFAULT_NAMES;
   return (
     <PendingRegion
       label="visualizations"
       innerClassName="@container flex flex-col gap-[18px]"
     >
-      <div className="flex h-[26px] items-center gap-2">
-        <PendingBar className="h-[26px] w-[70px] rounded-full" />
-        <PendingBar className="h-[26px] w-[60px] rounded-full" />
-        <span className="mx-2 h-4 w-px bg-[var(--border-medium)]" />
-        <PendingBar className="h-[26px] w-[48px] rounded-full" />
-        <PendingBar className="h-[26px] w-[80px] rounded-full" />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex h-[26px] items-center gap-2">
+          {saved && (
+            <>
+              <PendingBar className="h-[26px] w-[65px] rounded-full" />
+              <PendingBar className="h-[26px] w-[60px] rounded-full" />
+              <span className="mx-2 h-4 w-px bg-[var(--border-medium)]" />
+            </>
+          )}
+          {names.chips.map((width) => (
+            <PendingBar
+              key={width}
+              className={cn("h-[26px]", width, "rounded-full")}
+            />
+          ))}
+        </div>
+        <div className="flex-1" />
+        {/* The marks' key: two players' wins, Out, Ace and the two strokes. */}
+        <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[6px]">
+          {[...names.won, "w-[18px]", "w-[23px]", "w-[49px]", "w-[51px]"].map(
+            (width) => (
+              <span
+                key={width}
+                className="flex h-[1.5em] items-center gap-1.5 text-[11px]"
+              >
+                <PendingBar className="size-2 rounded-full" />
+                <PendingBar className={cn("h-2", width)} />
+              </span>
+            ),
+          )}
+        </div>
       </div>
       <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
-        <WallCardPending />
-        <WallCardPending />
-        <WallCardPending />
-        <WallCardPending />
+        {WALL_KEYS.map((labels) => (
+          <WallCardPending key={labels[0]} labels={labels} />
+        ))}
       </div>
     </PendingRegion>
   );
@@ -762,56 +1068,149 @@ export function VisualizationsPanePending() {
 
 /* ── Pane: Video ───────────────────────────────────────────────────────── */
 
+/** What the Video view opens on, as far as is known before it is here. */
+export interface FilmPaneShape {
+  /** The list ends in the check bar (`hasCheckBar`); off when unknown. */
+  checkBar?: boolean;
+  /**
+   * What the card under the player opens on: the whole list or a playlist
+   * (the card's cover), a point the link names, or no point at all, which is
+   * every report outside the match's own workspace.
+   */
+  opening?: "all-points" | "playlist" | "point" | "none";
+  /** The viewer may write there, so the card ends in a field. */
+  writes?: boolean;
+}
+
 /**
- * `film-tab.tsx`'s room: the player, the "This point" card under it and the
- * 320px point list beside them — each drawn on the shipped geometry
- * (`film-point-card.tsx`, `point-list-tone.ts`), so the page does not jump
- * when the chunk lands. What is already known renders for real: the card's
- * eyebrow, its icon row's outlines and the list's "All points" header.
+ * `film-point-card.tsx`: a 32px tile, a 20px title over an 18px line, the
+ * card's actions, and the field at its foot. "All points" is said for real:
+ * it is the name of what opens, whatever the match holds.
  */
-export function FilmPanePending() {
+function PointCardPending({
+  opening = "none",
+  writes = false,
+}: Pick<FilmPaneShape, "opening" | "writes">) {
+  const cover = opening === "all-points" || opening === "playlist";
+  return (
+    <section
+      aria-label={
+        opening === "all-points"
+          ? "All points"
+          : cover
+            ? "This playlist"
+            : "This point"
+      }
+      className="surface-card flex flex-1 flex-col"
+      style={{ padding: "16px 20px" }}
+    >
+      {opening === "none" ? (
+        // `NoPointYet`: its two lines, then "Go to the first point".
+        <>
+          <div className="mt-2.5 flex shrink-0 items-center gap-3">
+            <PendingBar className="size-[30px] shrink-0 rounded-[var(--radius-button)]" />
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-px">
+              <PendingWords className="text-[13px]">
+                No point playing
+              </PendingWords>
+              <PendingWords className="text-micro">
+                Its result and notes show here once a point plays.
+              </PendingWords>
+            </div>
+          </div>
+          <span className="mt-3 flex h-[18px] shrink-0 items-center">
+            <PendingBar className="h-2.5 w-28" />
+          </span>
+        </>
+      ) : (
+        <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border-hairline)] pb-3.5">
+          <PendingBar className="size-8 shrink-0 rounded-[var(--radius-element)]" />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="flex h-5 items-center text-[13px] leading-5 font-medium text-[var(--ink-900)]">
+              {opening === "all-points" ? (
+                "All points"
+              ) : (
+                <PendingBar className="w-32" />
+              )}
+            </span>
+            <span className="flex h-[18px] items-center">
+              <PendingBar className="h-2.5 w-44" />
+            </span>
+          </div>
+          {cover ? (
+            <PendingBar className="h-8 w-[70px] shrink-0 rounded-[var(--radius-element)]" />
+          ) : (
+            <PendingBar className="h-4 w-20 shrink-0" />
+          )}
+        </div>
+      )}
+      {/* What the field keeps above it: the main idea's own least height
+          (`main-idea.tsx`), so a short window scrolls as the page will. */}
+      <div
+        className={cn(
+          "flex flex-1 flex-col justify-end",
+          opening !== "none" && "mt-3.5",
+          cover && "min-h-[132px]",
+        )}
+      >
+        {writes && (
+          <PendingBar className="h-10 w-full rounded-[var(--radius-element)]" />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The Video view of a match that came without one (`film-empty-state.tsx`).
+ * Only the match's source decides that, so its words are already true; the
+ * way to add a video, where there is one, keeps its place.
+ */
+export function NoFilmPending({ source }: { source: string | null }) {
   return (
     <PendingRegion
       label="video"
-      className="flex min-h-0 flex-1 flex-col"
-      innerClassName="flex min-h-0 flex-1 flex-col gap-4 @min-[720px]:flex-row"
+      className="flex flex-1 flex-col"
+      innerClassName="flex flex-1 flex-col"
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+      <NoFilm sourceProvider={source}>
+        {offersVideo(source) && (
+          <>
+            <div className="flex items-center gap-3.5 pt-1">
+              <PendingBar className="h-9 w-[92px] rounded-[var(--radius-button)]" />
+              <PendingBar className="h-2.5 w-32" />
+            </div>
+            <span className="flex h-[17px] items-center">
+              <PendingBar className="h-2.5 w-72" />
+            </span>
+          </>
+        )}
+      </NoFilm>
+    </PendingRegion>
+  );
+}
+
+/**
+ * `film-tab.tsx`'s room: the player, the card under it and the
+ * 320px point list beside them — each drawn on the shipped geometry
+ * (`film-point-card.tsx`, `point-list-tone.ts`), so the page does not jump
+ * when the chunk lands. What is already known renders for real: the name of
+ * the list it opens on and the list's "All points" header.
+ */
+export function FilmPanePending({
+  checkBar = false,
+  opening = "none",
+  writes = false,
+}: FilmPaneShape) {
+  return (
+    <PendingRegion
+      label="video"
+      className="flex flex-1 flex-col"
+      innerClassName="flex flex-1 flex-col gap-4 @min-[720px]:flex-row"
+    >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 @max-[720px]:flex-none">
         <FilmFramePending />
-        <section
-          aria-label="This point"
-          className="surface-card flex min-h-0 flex-1 flex-col"
-          style={{ padding: "10px 20px 14px" }}
-        >
-          {/* Icon row: eyebrow, bookmark · link · stepper. */}
-          <div className="flex h-7 items-center gap-2">
-            <span className="eyebrow">This point</span>
-            <div className="flex-1" />
-            <PendingBar className="size-4 rounded-[var(--radius-cell)]" />
-            <PendingBar className="size-4 rounded-[var(--radius-cell)]" />
-            <PendingBar className="ml-2 h-2.5 w-14" />
-          </div>
-          {/* Summary: the winner's 30px mark, the outcome and its line. */}
-          <div className="mt-2.5 flex items-center gap-3">
-            <PendingBar className="size-[30px] rounded-[var(--radius-button)]" />
-            <div className="flex flex-col gap-1.5">
-              <PendingBar className="h-3 w-28" />
-              <PendingBar className="h-2.5 w-56" />
-            </div>
-          </div>
-          {/* The thread, under its hairline. */}
-          <div className="mt-4 flex flex-1 flex-col gap-3 border-t border-[var(--border-hairline)] pt-3">
-            <div className="flex gap-2.5">
-              <PendingBar className="size-6 rounded-full" />
-              <div className="flex flex-1 flex-col gap-1.5 pt-0.5">
-                <PendingBar className="h-2.5 w-24" />
-                <PendingBar className="h-2.5 w-3/4" />
-              </div>
-            </div>
-          </div>
-          {/* The reply field. */}
-          <PendingBar className="mt-3 h-10 w-full rounded-[var(--radius-element)]" />
-        </section>
+        <PointCardPending opening={opening} writes={writes} />
       </div>
       {/* The list column is out of flow beside the player, exactly as
           `film-tab.tsx` draws it, so it takes the row's height and never
@@ -822,18 +1221,35 @@ export function FilmPanePending() {
           className="surface-card flex min-h-0 flex-1 flex-col overflow-hidden @min-[720px]:absolute @min-[720px]:inset-0"
         >
           <div className="flex items-center gap-2 px-2.5 pt-[11px] pb-2 shadow-[inset_0_-1px_0_var(--border-hairline)]">
-            <span className="flex h-[26px] items-center px-2 text-[12px] font-medium text-[var(--ink-900)]">
-              All points
+            {/* The filter button (`film-quick-filters.tsx`), which names the
+                list: a playlist's own name is not known yet. */}
+            <span className="flex h-7 items-center gap-2 px-2 text-[12px] font-medium text-[var(--ink-900)]">
+              <SlidersHorizontal
+                className="h-[13px] w-[13px] shrink-0 text-[var(--ink-600)]"
+                strokeWidth={1.5}
+              />
+              {opening === "playlist" ? (
+                <PendingBar className="h-2.5 w-20" />
+              ) : (
+                <span>All points</span>
+              )}
+              <ChevronDown
+                className="h-3 w-3 shrink-0 text-[var(--ink-400)]"
+                strokeWidth={1.5}
+              />
             </span>
             <div className="flex-1" />
             <PendingBar className="h-2.5 w-12" />
           </div>
-          <div className="flex items-center px-[14px] pt-[13px] pb-[5px]">
-            <PendingBar className="h-2 w-24" />
-            <div className="flex-1" />
-            <PendingBar className="h-2 w-20" />
-          </div>
-          <div className="flex flex-col">
+          {/* What scrolls, once loaded: the foot stays put under it. */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden *:shrink-0">
+            <div className="flex items-center px-[14px] pt-[13px] pb-[5px]">
+              <span className="flex h-[1.5em] items-center text-[10px]">
+                <PendingBar className="h-2 w-24" />
+              </span>
+              <div className="flex-1" />
+              <PendingBar className="h-2 w-20" />
+            </div>
             {[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (
               <div
                 key={row}
@@ -855,6 +1271,7 @@ export function FilmPanePending() {
               </div>
             ))}
           </div>
+          {checkBar && <CheckBarPending />}
         </section>
       </div>
     </PendingRegion>
@@ -872,11 +1289,23 @@ export function FilmPanePending() {
 export function MatchReportPendingFrame({
   view,
   facts,
+  film,
+  noFilm,
+  playlists,
+  eye,
+  checkFirst = false,
+  actionCount,
+  summary,
+  asks,
+  judged,
+  flight,
+  saved,
+  sample,
   readOnly,
-}: {
-  view: ReportView;
-  /** The facts line this match drew last time, when it is known. */
-  facts?: readonly FactShape[];
+  undecided = false,
+}: ReportShape & {
+  /** Statistics' cards wait for what `judged`, `flight` and `summary` say. */
+  undecided?: boolean;
   readOnly?: { footer: ReactNode; actions: ReactNode };
 }) {
   return (
@@ -885,30 +1314,79 @@ export function MatchReportPendingFrame({
         <PendingRegion label="match summary">
           <ScoreboardPending />
         </PendingRegion>
-        <SwitcherPending active={view} />
+        <SwitcherPending active={view} playlists={playlists} eye={eye} />
         <MatchReportSpacer />
-        {readOnly?.footer ?? (
-          <MatchReportRailFooter>
-            <PendingBar className="h-8 rounded-[var(--radius-element)]" />
-          </MatchReportRailFooter>
-        )}
+        {readOnly?.footer ??
+          (sample ? null : (
+            <MatchReportRailFooter>
+              <PendingBar className="h-9 rounded-[var(--radius-element)]" />
+            </MatchReportRailFooter>
+          ))}
       </MatchReportRail>
       <MatchReportPane>
+        {checkFirst && view !== "film" && <CheckFirstPending />}
         <TitleRowPending
           view={view}
           facts={facts}
-          actions={readOnly?.actions}
+          actionCount={actionCount}
+          actions={
+            readOnly?.actions ?? (sample ? <SampleSendOwnMatch /> : undefined)
+          }
+          sample={sample}
         />
         {view === "statistics" ? (
-          <StatisticsPanePending />
+          undecided ? null : (
+            <StatisticsPanePending
+              summary={summary}
+              why={asks}
+              judged={judged}
+              flight={flight}
+              sample={sample}
+            />
+          )
         ) : view === "shots" ? (
-          <VisualizationsPanePending />
+          <VisualizationsPanePending
+            saved={saved ?? !readOnly}
+            sample={sample}
+          />
+        ) : noFilm ? (
+          <NoFilmPending {...noFilm} />
         ) : (
-          <FilmPanePending />
+          <FilmPanePending {...film} />
         )}
       </MatchReportPane>
     </MatchReportFrame>
   );
+}
+
+/** What is known of the report before the match is here; the rest is default. */
+export interface ReportShape {
+  view: ReportView;
+  /** The facts line this match drew last time, when it is known. */
+  facts?: readonly FactShape[];
+  film?: FilmPaneShape;
+  /** The match has no video, and what it came from (null: typed in by hand). */
+  noFilm?: { source: string | null } | null;
+  /** The rail's rows under Video; null where there are none. */
+  playlists?: PlaylistsShape | null;
+  /** The viewer sets what the team's players may open (`railPlayerViewsFor`). */
+  eye?: boolean;
+  /** The first-check notice stands above the title (`CheckFirstPending`). */
+  checkFirst?: boolean;
+  /** How many icons end the title row. */
+  actionCount?: number;
+  /** A summary was written for the match; assumed when unknown. */
+  summary?: boolean;
+  /** The report has a way into Ask, so its summary ends in one too. */
+  asks?: boolean;
+  /** Its errors are split into unforced and forced (`errorSplitJudged`). */
+  judged?: boolean;
+  /** It may have ball flight data: a video match, never an import. */
+  flight?: boolean;
+  /** See `VisualizationsPanePending`. */
+  saved?: boolean;
+  /** The sample match's report, which nobody shares or asks about. */
+  sample?: boolean;
 }
 
 /**
@@ -916,16 +1394,10 @@ export function MatchReportPendingFrame({
  * and the pane for `view`. Pure props — this is what the offline spec
  * renders — and `match-report-skeleton.tsx` is the one that reads the URL.
  */
-export function MatchReportPending({
-  view,
-  facts,
-}: {
-  view: ReportView;
-  facts?: readonly FactShape[];
-}) {
+export function MatchReportPending(shape: ReportShape) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
-      <MatchReportPendingFrame view={view} facts={facts} />
+      <MatchReportPendingFrame {...shape} />
     </div>
   );
 }

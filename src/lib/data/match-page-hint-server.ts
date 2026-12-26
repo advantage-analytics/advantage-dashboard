@@ -25,6 +25,7 @@
 
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { errorSplitJudged } from "@/lib/data/error-split";
 import {
   type MatchAnalysis,
   type MatchPageKind,
@@ -34,10 +35,53 @@ import {
   analysisFor,
   loadMatchAnalysis,
 } from "@/lib/data/match-analysis-server";
+import { showsCheckIntro } from "@/lib/data/check-intro";
+import {
+  leftToCheck,
+  ownsPersonalMatch,
+  verificationFor,
+} from "@/lib/data/match-verification";
+import { checkAdmin } from "@/lib/services/programs/admin-guard";
+import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
+
+/** What the report's skeleton draws by; handed to a client component. */
+export interface MatchReportHint {
+  /**
+   * Whether the Video tab's points list will end in the check bar
+   * (`hasCheckBar`), for its skeleton. The page's own rule on what is known
+   * this early: the match's owner or an admin, on a video-analysed match
+   * Advantage has not verified. It does not ask whether the video is still
+   * there or a review is waiting, which would each cost a read; a match in
+   * either state shows a bar in the skeleton that then goes.
+   */
+  checkBar: boolean;
+  /**
+   * Whether the first-check notice stands above the title for someone who has
+   * never opened the Check room (`showsCheckIntro`; only their browser knows).
+   */
+  checkFirst: boolean;
+  /**
+   * Whether the match came with a video: only an analysed one does. Not
+   * whether the file is still stored, which would cost a look at the store.
+   */
+  hasVideo: boolean;
+  /** Whether its errors are split into unforced and forced. */
+  errorsJudged: boolean;
+  /** Whether a summary was written for it: without one the card says so. */
+  hasSummary: boolean;
+  /** Whose match it is and where it came from. */
+  match: {
+    createdBy: string | null;
+    programId: string | null;
+    scouting: boolean;
+    sourceProvider: string | null;
+  };
+}
 
 export interface MatchPageHint {
   analysis: MatchAnalysis;
   kind: MatchPageKind;
+  report: MatchReportHint;
 }
 
 /**
@@ -52,7 +96,9 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   const supabase = await createClient();
   const { data: row, error } = await supabase
     .from("matches")
-    .select("id, source_provider")
+    .select(
+      "id, source_provider, created_by, program_id, scouting, verified, verified_at, errors_judged_at, to_check, summary1:insights->player1->>summary, summary2:insights->player2->>summary",
+    )
     .eq("id", matchId)
     .maybeSingle();
   // A failed read is "no answer", not "no match": throw so the route's error
@@ -61,9 +107,55 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   if (error) throw error;
   if (!row) return null;
 
-  const analysis = analysisFor(await loadMatchAnalysis(supabase, [matchId]), {
+  const match = {
+    createdBy: row.created_by,
+    programId: row.program_id,
+    scouting: row.scouting === true,
+    sourceProvider: row.source_provider,
+  };
+  const checking = async () => {
+    const none = { checkBar: false, checkFirst: false };
+    if (row.source_provider !== "splitstep" || verificationFor(row) !== null) {
+      return none;
+    }
+    // This and `checkAdmin` are `cache()`-wrapped and asked again by the page:
+    // no read is added.
+    const viewer = (await getWorkspaceContext())?.viewer;
+    if (!viewer) return none;
+    const owner = ownsPersonalMatch(viewer.id, match);
+    const checkBar =
+      owner || (viewer.isInternal === true && (await checkAdmin()).ok);
+    return {
+      checkBar,
+      checkFirst: showsCheckIntro({
+        canCheck: checkBar,
+        owner,
+        toCheck: leftToCheck(row),
+        seen: false,
+      }),
+    };
+  };
+  const [jobs, check] = await Promise.all([
+    loadMatchAnalysis(supabase, [matchId]),
+    checking(),
+  ]);
+  const analysis = analysisFor(jobs, {
     id: row.id,
     sourceProvider: row.source_provider ?? undefined,
   });
-  return { analysis, kind: matchPageKind(analysis) };
+  return {
+    analysis,
+    kind: matchPageKind(analysis),
+    report: {
+      ...check,
+      hasVideo: row.source_provider === "splitstep" || jobs.has(row.id),
+      errorsJudged: errorSplitJudged({
+        sourceProvider: row.source_provider,
+        verified: verificationFor(row) !== null,
+        errorsJudgedAt: row.errors_judged_at,
+      }),
+      hasSummary: Boolean(row.summary1?.trim() || row.summary2?.trim()),
+      match,
+    },
+  };
 });

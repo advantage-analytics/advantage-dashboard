@@ -171,7 +171,7 @@ test("the points-to-check bar carries the wrong game, since it hides that note",
         "@/components/dashboard/workspace-provider": {
           useOptionalWorkspace: () => ({ viewer: { id: "u" } }),
         },
-        // The server render never draws it; this is the browser's answer.
+        // The server render draws only its place; this is the browser's answer.
         react: {
           ...React,
           useSyncExternalStore: (_: unknown, get: () => unknown) => get(),

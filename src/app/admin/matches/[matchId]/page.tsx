@@ -8,6 +8,10 @@ import {
   AdminReportCrumb,
   ReadOnlyRailNote,
 } from "@/components/admin/matches/admin-report-header";
+import {
+  AdminMatchReportPageSkeleton,
+  AdminMatchReportPending,
+} from "@/components/admin/matches/admin-report-skeleton";
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
 import { AnalysisSteps } from "@/components/dashboard/matches/match-detail/analysis-steps-column";
 import {
@@ -18,7 +22,10 @@ import {
   MatchReportSpacer,
   MatchReportWhen,
 } from "@/components/dashboard/matches/match-detail/match-report";
-import type { ReportView } from "@/components/dashboard/matches/match-detail/report-view";
+import {
+  parseReportView,
+  type ReportView,
+} from "@/components/dashboard/matches/match-detail/report-view";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import {
@@ -34,12 +41,15 @@ import { getMatchSides } from "@/components/dashboard/matches/match-detail/use-m
 import { insightSummaryFor } from "@/lib/data/insight-voice";
 import {
   FilmPanePending,
-  MatchReportPending,
   VisualizationsPanePending,
 } from "@/components/dashboard/loading/match-report-pending";
 import { AdminUploadActions } from "@/components/admin/uploads/admin-upload-actions";
 import { getAdminUploadRecovery } from "@/lib/data/admin-upload-recovery-server";
-import { getAdminMatchReport } from "@/lib/data/admin-matches-server";
+import {
+  getAdminMatchReport,
+  getAdminReportHint,
+  type AdminReportHint,
+} from "@/lib/data/admin-matches-server";
 import { isStatsUnavailable, matchPageKind } from "@/lib/data/match-analysis";
 import { getSharedMatchVideo } from "@/lib/data/match-video-server";
 import { getPreferences } from "@/lib/data/preferences-server";
@@ -80,7 +90,7 @@ const ShotsTab = nextDynamic(
     import("@/components/dashboard/matches/match-detail/shots/shots-tab").then(
       (m) => m.ShotsTab,
     ),
-  { loading: () => <VisualizationsPanePending /> },
+  { loading: () => <VisualizationsPanePending saved={false} /> },
 );
 const FilmTab = nextDynamic(
   () =>
@@ -105,11 +115,30 @@ export async function generateMetadata({
   return { title: `${match.player1.name} vs ${match.player2.name}` };
 }
 
+/** The hint first, so the long load behind it waits in the match's own shape. */
 export default async function AdminMatchReportPage({
   params,
   searchParams,
 }: PageProps) {
   const [{ matchId }, query] = await Promise.all([params, searchParams]);
+  const hint = await getAdminReportHint(matchId);
+  if (!hint) notFound();
+  return (
+    <Suspense fallback={<AdminMatchReportPageSkeleton hint={hint} />}>
+      <AdminMatchReport matchId={matchId} query={query} hint={hint} />
+    </Suspense>
+  );
+}
+
+async function AdminMatchReport({
+  matchId,
+  query,
+  hint,
+}: {
+  matchId: string;
+  query: Awaited<PageProps["searchParams"]>;
+  hint: AdminReportHint;
+}) {
   const report = await getAdminMatchReport(matchId);
   if (!report) notFound();
 
@@ -208,6 +237,7 @@ export default async function AdminMatchReportPage({
     "shots",
     ...(video ? (["film"] as const) : []),
   ];
+  const tab = [query.tab].flat()[0];
 
   return (
     <div className={ADMIN_REPORT_BOX}>
@@ -222,7 +252,14 @@ export default async function AdminMatchReportPage({
           insights={insights}
           kpiHistory={null}
         >
-          <Suspense fallback={<MatchReportPending view="statistics" />}>
+          <Suspense
+            fallback={
+              <AdminMatchReportPending
+                view={parseReportView(tab, "statistics", views)}
+                hint={hint}
+              />
+            }
+          >
             <MatchFiltersProvider
               initialQuery={query[MATCH_FILTERS_PARAM]}
               bands={report.bands}

@@ -15,7 +15,7 @@ import { FACT_ICONS, type FactKind } from "./report-fact-icons";
  * Which facts each report's line drew and how wide their words were, for the
  * report's skeleton (`loading/shape-memory.ts`). Kept per match, because the
  * line differs match to match: a return visit draws its own, a first visit
- * the default three. Kinds and widths only, never the words.
+ * the default four or five. Kinds and widths only, never the words.
  */
 export interface FactShape {
   kind: FactKind;
@@ -25,6 +25,8 @@ export interface FactShape {
 interface SeenReport {
   id: string;
   facts: FactShape[];
+  /** How many playlists hung under the Video row; absent when none could. */
+  playlists?: number;
 }
 
 const SURFACE = "report-facts";
@@ -50,19 +52,20 @@ function isSeen(value: unknown): value is SeenReport[] {
         typeof seen?.id === "string" &&
         Array.isArray(seen.facts) &&
         seen.facts.length <= 6 &&
-        seen.facts.every(isFact),
+        seen.facts.every(isFact) &&
+        (seen.playlists === undefined || isCount(seen.playlists)),
     )
   );
 }
 
-/** The line this match drew last time, or undefined on a first visit. */
-export function useRecalledFacts(
+/** What this match drew last time, or undefined on a first visit. */
+export function useRecalledReport(
   workspaceId: string,
   matchId: string | undefined,
-): FactShape[] | undefined {
+): SeenReport | undefined {
   return useRecalledShape(SURFACE, workspaceId, isSeen)?.find(
     (seen) => seen.id === matchId,
-  )?.facts;
+  );
 }
 
 /** Newest first, this match once, never more than `KEEP`. */
@@ -74,9 +77,9 @@ export function withReport(
 }
 
 /**
- * Records the facts line beside it. Its own component, drawn by the signed-in
- * report alone: the shared, admin and sample reports have no workspace to
- * keep it under.
+ * Records the facts line beside it and how many playlists the rail lists. Its
+ * own component, drawn by the signed-in report alone: the shared, admin and
+ * sample reports have no workspace to keep it under.
  */
 export function RememberReportFacts() {
   const { match } = useMatchData();
@@ -100,11 +103,14 @@ export function RememberReportFacts() {
           Math.round(fact.getBoundingClientRect().width) - ICON_SPACE,
         ),
       }));
+      // In the page on every view, folded away on all but Video.
+      const rows = document.querySelector("[data-playlist-rows]");
+      const playlists = rows?.querySelectorAll("[data-playlist-row]").length;
       const seen = recallShape(SURFACE, active.id, isSeen) ?? [];
       rememberShape(
         SURFACE,
         active.id,
-        withReport(seen, { id: match.id, facts }),
+        withReport(seen, { id: match.id, facts, playlists }),
       );
     });
     return () => {

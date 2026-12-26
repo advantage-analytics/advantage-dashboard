@@ -15,6 +15,10 @@
 // looked at. Name only controls that OPEN or SWITCH something — never one that
 // sends, saves, deletes or confirms; the account is real and so is its data.
 //
+// Every address is also opened once more to screenshot it WHILE it loads
+// ("<page>.loading.png", `loadingScreenshot` in the report): the skeleton, to
+// hold against the settled page. Null means none was on screen long enough.
+//
 // A path under /dashboard/team runs in the team workspace automatically; prefix
 // any other path with "team:" to run it there too: "team:/dashboard/opponents".
 //
@@ -69,6 +73,7 @@ import {
 } from "./environment.mjs";
 import { ACTS_ON_DATA, fillSessionId, parsePathSpec } from "./path-spec.mjs";
 import { stackedGreyBars } from "./grey-bars.mjs";
+import { loadingFrame } from "./loading-frame.mjs";
 
 /** The checkout this script lives in — .env.local and `next dev` both
  * belong to it, whatever directory the caller happened to be in. */
@@ -541,6 +546,8 @@ async function main() {
     : null;
 
   // ── pages ──
+  /** Addresses whose loading frame is taken: clicks do not change it. */
+  const loadingShots = new Map();
   for (const spec of paths) {
     const parsed = parsePathSpec(spec);
     const { team: wantTeam, labeller, clicks } = parsed;
@@ -555,6 +562,7 @@ async function main() {
       finalUrl: "",
       status: null,
       screenshot: `${slugOf(spec)}.png`,
+      loadingScreenshot: null,
       title: "",
       consoleErrors: [],
       failedRequests: [],
@@ -629,6 +637,20 @@ async function main() {
     } finally {
       await p.close();
     }
+    // Second, so the route is compiled and the skeleton stays up for the data
+    // alone. Its own page: errors here would be the first visit's again.
+    const address = `${entry.workspace} ${path}`;
+    if (!loadingShots.has(address) && !/^(bounced|error)/.test(entry.note)) {
+      const waiting = await context.newPage();
+      const frame = await loadingFrame(waiting, `${baseUrl}${path}`).catch(
+        () => null,
+      );
+      await waiting.close();
+      const name = entry.screenshot.replace(/\.png$/, ".loading.png");
+      if (frame) writeFileSync(join(out, name), frame.png);
+      loadingShots.set(address, frame ? name : null);
+    }
+    entry.loadingScreenshot = loadingShots.get(address) ?? null;
     if (neededByServer.notChecked.size > 0)
       entry.notChecked = [...neededByServer.notChecked];
     if (neededByServer.page.size > 0) {

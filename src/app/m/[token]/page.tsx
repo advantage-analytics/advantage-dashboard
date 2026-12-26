@@ -15,6 +15,7 @@ import {
 } from "@/components/dashboard/matches/match-detail/match-report";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import {
+  parseReportView,
   sharedDefaultView,
   sharedReportViews,
 } from "@/components/dashboard/matches/match-detail/report-view";
@@ -98,7 +99,7 @@ const ShotsTab = nextDynamic(
     import("@/components/dashboard/matches/match-detail/shots/shots-tab").then(
       (m) => m.ShotsTab,
     ),
-  { loading: () => <VisualizationsPanePending /> },
+  { loading: () => <VisualizationsPanePending saved={false} /> },
 );
 
 const FilmTab = nextDynamic(
@@ -204,6 +205,7 @@ export default async function SharedMatchPage({
   const defaultView = sharedDefaultView(views);
   // Nothing left to show: the unavailable pane, never an empty report.
   if (!defaultView) return <UnavailableLink />;
+  const tab = [query.tab].flat()[0];
   // The playlists only ride with a playable video — they live in its view.
   const reportPlaylists = video
     ? sharedPlaylistsForReport(match.id, playlists)
@@ -223,7 +225,17 @@ export default async function SharedMatchPage({
       {/* `MatchReportProvider` reads `useSearchParams`, which needs a
           Suspense boundary above it on a page that is not itself a client
           component. */}
-      <Suspense fallback={<MatchReportPending view={defaultView} />}>
+      <Suspense
+        fallback={
+          <MatchReportPending
+            view={parseReportView(tab, defaultView, views)}
+            summary={Boolean(summary)}
+            judged={match.errorSplitJudged}
+            flight={isDerived}
+            saved={false}
+          />
+        }
+      >
         {/* The Visualizations view's filters read hands and serve order from
             this context, and the Video view's filters live in it — seeded
             from `?f=` as on the dashboard, so a reload or a forwarded URL
