@@ -755,4 +755,11 @@ test("more than any match has is turned away; the longest one is not", () => {
   expect(tooMany(rows(1001, 1))).toBe(true);
   expect(tooMany([row(1, 6001)])).toBe(true);
   expect(tooMany([row(1, 1), row(1, 1)])).toBe(true);
+  // Made by hand: a count that is no count, and one long word many times.
+  for (const length of [-1e9, "x"]) {
+    const odd = { id: "odd", shots: { length } } as never;
+    expect(tooMany([...rows(999, 8), odd])).toBe(true);
+  }
+  const wordy = { id: "w", shots: [{ stroke: "x".repeat(9000) }] } as never;
+  expect(tooMany([wordy])).toBe(true);
 });

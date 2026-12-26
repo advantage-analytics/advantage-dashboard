@@ -196,6 +196,7 @@ export function useCleanAutosave({
       setSending(true);
       tell({ rows, adScoring, from, again: true });
       const packed = packRows(rows);
+      const rebuild = statsBehind.current;
       const result = await save({
         matchId,
         sourceIds: [...clean.sourceIds],
@@ -208,6 +209,7 @@ export function useCleanAutosave({
         going: {
           opened: clean.opened,
           leaving,
+          ...(rebuild && { rebuild }),
           ...(before && packUnanswered(before, packed)),
         },
       }).catch(() => null);
@@ -224,8 +226,8 @@ export function useCleanAutosave({
         }
         return fail({ kind: "retrying" });
       }
-      // Checks alone rebuild nothing: one that failed before is still behind.
-      if (result.changed > 0 || !result.statsRebuilt) {
+      // Checks alone rebuild nothing, unless asked to: still behind if not.
+      if (rebuild || result.changed > 0 || !result.statsRebuilt) {
         statsBehind.current = !result.statsRebuilt;
       }
       const next = result.next!;
@@ -302,10 +304,13 @@ export function useCleanAutosave({
   const stopped = trouble?.kind === "changed";
   const on = (cleaning || away || leftBehind) && pending && !stopped;
   const waits = trouble?.kind === "offline" || trouble?.kind === "retrying";
+  /** The same rows would only be turned down, or held back, again. */
+  const spent = useCallback(
+    () => !waits && trouble !== null && tried.current === rows,
+    [waits, trouble, rows],
+  );
   useEffect(() => {
-    if (!on) return;
-    // The same rows would only be turned down, or held back, again.
-    if (!waits && tried.current === rows && trouble) return;
+    if (!on || spent()) return;
     firstEdit.current ??= Date.now();
     const rowOf = (list: readonly LabelPoint[] | null | undefined) =>
       trouble?.kind === "held"
@@ -336,14 +341,14 @@ export function useCleanAutosave({
     cleaning,
     tries,
     trouble,
+    spent,
     run,
   ]);
   // Back online, or about to go: no reason to wait.
   useEffect(() => {
     if (!on) return;
     const atOnce = () => {
-      // As above: the same rows would only be turned down again.
-      if (!waits && trouble && tried.current === rows) return;
+      if (spent()) return;
       if (!running.current) void run();
     };
     const hidden = () => {
@@ -355,7 +360,7 @@ export function useCleanAutosave({
       window.removeEventListener("online", atOnce);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [on, run, waits, trouble, rows]);
+  }, [on, run, spent]);
 
   // Held for as long as anything here is unsaved, so another tab never sends
   // what this one is still working on.
@@ -401,7 +406,7 @@ export function useCleanAutosave({
       if (!clean.savedSoFar && !edited(clean) && !(finish && clean.unsaved)) {
         return quiet;
       }
-      if (finish || edited(clean)) {
+      if (finish || edited(clean) || statsBehind.current) {
         const saving = drain();
         const stays = finish && !closing;
         const outcome = stays

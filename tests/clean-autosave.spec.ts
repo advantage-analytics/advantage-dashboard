@@ -838,3 +838,47 @@ test("an edit made before the finished check is read again is kept", async ({
   await status(page, "saved");
   await expect.poll(() => inMatch(page)).toEqual(["p1", "p2"]);
 });
+
+test("a check read back and left with nothing new does not come back", async ({
+  page,
+}) => {
+  await open(page);
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "saved");
+  await page.clock.runFor(300);
+  await copyRead(page);
+  await page.reload();
+  await expect(page.getByText("2 to check")).toBeVisible();
+  await copyRead(page);
+  await page.clock.runFor(300);
+  await expect.poll(async () => (await state(page)).opened).not.toBeNull();
+  await page.getByRole("button", { name: "Finish later" }).click();
+  await expect(
+    page.getByRole("button", { name: "Keep checking" }),
+  ).toBeVisible();
+  await page.clock.runFor(300);
+  await copyRead(page);
+  await page.reload();
+  await expect(page.getByText("2 to check")).toBeVisible();
+  await copyRead(page);
+  await page.clock.runFor(300);
+  // Another check, with its own backup: Undo takes back that one alone.
+  expect((await state(page)).opened).toBeNull();
+});
+
+test("stats that could not be rebuilt are asked for again on the way out", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__mode", "stats");
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "saved");
+  await call(page, "__mode", "ok");
+  await page.getByRole("button", { name: "Finish later" }).click();
+  await expect
+    .poll(async () => (await state(page)).ended)
+    .toMatchObject({ saved: true, statsBehind: false });
+  expect((await sent(page)).at(-1)).toMatchObject({ going: { rebuild: true } });
+});

@@ -2337,8 +2337,12 @@ export function useCleanSession(
     [rows, adScoring, base],
   );
   const saved = useCallback(
-    (undone = false) =>
-      setSavedFrom({ points: pagePoints, history: undone ? null : history }),
+    (undone = false) => {
+      // Over, even where nothing was changed since the copy was read: left
+      // there, the next check would go on as this one.
+      mine.current = true;
+      setSavedFrom({ points: pagePoints, history: undone ? null : history });
+    },
     [pagePoints, history],
   );
   const savedAs = useCallback(

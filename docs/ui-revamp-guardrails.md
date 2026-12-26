@@ -278,13 +278,16 @@ be. Doubles teams and existing users depend on it.
 > (`recomputeStats`: `calculate_match_stats` and
 > `backfill_returns_in_and_net_points`) when a counted fact moved, and asks
 > for the AI summary again, which rewrites `matches.insights`. It is a mutation of published match data, allowed
-> because it is one explicit action by an admin on one match, and fenced:
+> because only someone who may check the match can start it, on that one match
+> (since December 2026 its own player too, and each save goes by itself; see
+> below), and fenced:
 > a save refuses a verified match, one waiting on Advantage's review, an
 > imported match and one an analyst labelled (an undo refuses a verified
 > match, and any match whose points no longer carry a cleaning's flags); it
 > backs the match up first (`label-backups/{matchId}/none/…`, the key kept on
 > the job's `processing_jobs.label_backup_keys`, so a match with no job is
-> refused); it writes through `save_match_check` (20261223120000), service
+> refused); it writes through `save_match_check` (20261223120000, replaced by
+> 20261226120000, which also answers the version it left), service
 > role only, which refuses a match that changed since the save read it, writes
 > `matches.format` when the scoring changed, and calls `write_match_rows`
 > (20261218072419), which checks every row belongs to the match: all of it
@@ -298,9 +301,11 @@ be. Doubles teams and existing users depend on it.
 > left as stored and the rest is saved; and a check that finds the match
 > changed by anyone else stops rather than write over it. The summary is not
 > asked for at each save: `matches.insights.outdated` marks it as behind
-> (`check-summary.ts`), and Finish, or Update summary on the report, writes it.
+> (`check-summary.ts`), and Finish, Update summary on the report, an undo
+> that needs it or a change of scoring in Edit match writes it, never from
+> statistics that could not be rebuilt.
 > It never writes `matches.score` and never marks a match verified. Besides that
-> mark, the only `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
+> mark and `insights.written_at`, the only `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
 > `cleaned_at` (20261218234747, client writes blocked by trigger) and, since
 > 2026-12-21, `to_check` (20261221160000, the same trigger pattern): how much
 > is left to check, recounted at each save and undo and by

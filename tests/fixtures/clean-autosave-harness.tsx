@@ -31,7 +31,7 @@ interface Served {
   /** Ad scoring, as the match's format says. */
   ad?: boolean;
 }
-type Mode = "ok" | "down" | "lost" | "hold" | "unread";
+type Mode = "ok" | "down" | "lost" | "hold" | "unread" | "stats";
 
 const stored = () => JSON.parse(localStorage.getItem("served")!) as Served;
 let session: CleanSession;
@@ -77,7 +77,7 @@ async function save(input: SaveCleanMatchInput): Promise<SaveCleanMatchResult> {
   return {
     ok: true,
     changed: 1,
-    statsRebuilt: true,
+    statsRebuilt: mode !== "stats",
     next: {
       sourceIds: made.map((p) => p.id),
       keys: sourceKeysOf(made, input.adScoring),

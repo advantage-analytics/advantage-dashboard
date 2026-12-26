@@ -91,13 +91,27 @@ export const repeats = (ids: readonly string[]) =>
  */
 const MOST_ROWS = 1000;
 const MOST_SHOTS = 6000;
+/** No answer on a point or shot is a tenth of this. */
+const LONGEST_TEXT = 1000;
+
+const wordy = (row: object) =>
+  Object.values(row).some(
+    (value) => typeof value === "string" && value.length > LONGEST_TEXT,
+  );
 
 /** No check sends this many rows or shots, or the same row twice. */
 export function tooMany(rows: readonly WirePoint[]): boolean {
   if (rows.length > MOST_ROWS || repeats(rows.map((row) => row.id))) {
     return true;
   }
-  return rows.reduce((n, row) => n + row.shots.length, 0) > MOST_SHOTS;
+  let shots = 0;
+  for (const row of rows) {
+    // Anything else says any length it likes.
+    if (!Array.isArray(row.shots)) return true;
+    shots += row.shots.length;
+    if (shots > MOST_SHOTS || wordy(row) || row.shots.some(wordy)) return true;
+  }
+  return false;
 }
 
 export function unpackAgainst(

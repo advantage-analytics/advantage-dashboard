@@ -13,6 +13,7 @@ import {
   unlistedProgramReceivedEmail,
 } from "@/lib/services/email";
 import { programDisplayName } from "@/lib/data/programs-server";
+import { toGenderedSquad } from "@/lib/data/squad";
 import { checkClaimEmail } from "./domain-match";
 import { tooLong } from "./form-limits";
 import { toClaimRole, type ClaimRoleValue } from "./claim-roles";
@@ -1575,7 +1576,7 @@ export async function submitUnlistedProgram(input: {
 
   if (!school) return { ok: false, error: "Add the school name." };
   if (!email) return { ok: false, error: "Add an email address." };
-  if (input.team !== "mens" && input.team !== "womens") {
+  if (!toGenderedSquad(input.team)) {
     return { ok: false, error: "Choose a team." };
   }
 

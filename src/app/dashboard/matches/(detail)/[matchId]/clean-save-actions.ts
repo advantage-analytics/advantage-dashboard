@@ -127,6 +127,8 @@ export interface SaveCleanMatchInput {
     opened: string | null;
     /** The checker is leaving: write the summary if nothing is left. */
     leaving: boolean;
+    /** An earlier save's stats could not be rebuilt: try again with this one. */
+    rebuild?: boolean;
     /**
      * The rows of a save that got no answer. If they are what is stored, that
      * save landed, and the match has not changed anywhere else. Sent against
@@ -396,7 +398,9 @@ export async function saveCleanMatch(
       await markSummaryWriting(db, matchId);
       after(() => rewriteSummary(db, matchId));
     };
-    const finishSummary = async (moved: boolean) => {
+    const finishSummary = async (moved: boolean, statsRebuilt: boolean) => {
+      // One written now would be from the old statistics.
+      if (!statsRebuilt) return markSummaryBehind(db, matchId);
       // A check that goes on only marks the summary as behind.
       if (going && !(going.leaving && complete)) {
         if (moved) await markSummaryBehind(db, matchId);
@@ -407,6 +411,9 @@ export async function saveCleanMatch(
         await writeSummary();
       }
     };
+    // Moved, and by our own save (`saveLanded`), which had no answer: it may
+    // have stopped with its points in and its stats not rebuilt.
+    const rebuild = moved || going?.rebuild === true;
     const notFinished = [...held].map(([pointId, error]) => ({
       pointId,
       error,
@@ -416,15 +423,13 @@ export async function saveCleanMatch(
       // say), but the cleaning may have just been finished by it.
       // One that leaves something to check takes the word back, like any
       // other save.
-      // Sent again because it had no answer: it may have stopped with its
-      // points in and its stats not rebuilt.
       const statsRebuilt =
-        !moved ||
+        !rebuild ||
         (await recomputeStats(db, matchId).then(
           () => true,
           () => false,
         ));
-      await Promise.all([record(), finishSummary(moved)]);
+      await Promise.all([record(), finishSummary(rebuild, statsRebuilt)]);
       return {
         ok: true,
         changed: 0,
@@ -449,8 +454,7 @@ export async function saveCleanMatch(
       read: { version, format: match.format },
       format,
       opened: going?.opened,
-      // Moved, and by our own save (`saveLanded`): as above.
-      rebuild: moved,
+      rebuild,
     });
     // Cleaned once nothing is left to check; a save that leaves some (or
     // unticks what an earlier one finished) takes the word back.
@@ -470,7 +474,11 @@ export async function saveCleanMatch(
           })
         : null;
     if (saved.ok) {
-      await Promise.all([record(), finishSummary(saved.summaryDue), next]);
+      await Promise.all([
+        record(),
+        finishSummary(saved.summaryDue, saved.statsRebuilt),
+        next,
+      ]);
     }
     console.info("[clean:save]", {
       matchId,
@@ -653,6 +661,8 @@ export async function updateMatchSummary(
     const locked = await lockedNow(db, matchId);
     if (locked) return { ok: false, error: locked };
     if (!(await readSummary(db, matchId))?.due) return { ok: true };
+    // A save's rebuild may have failed, and the summary quotes these.
+    await recomputeStats(db, matchId);
     await markSummaryWriting(db, matchId);
     after(() => rewriteSummary(db, matchId));
     return { ok: true };
