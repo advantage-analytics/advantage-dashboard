@@ -232,12 +232,52 @@ const SAMPLE_FACTS: readonly FactShape[] = [
 const SAMPLE_NAMES = {
   chips: ["w-[57px]", "w-[46px]"],
   won: ["w-[55px]", "w-[45px]"],
+  names: ["Avery", "Ellis"],
 } as const;
 /** "You" and an opponent's surname, whose length is not known yet. */
 const DEFAULT_NAMES = {
   chips: ["w-[45px]", "w-[78px]"],
   won: ["w-[45px]", "w-[74px]"],
+  /** As long as most surnames, for a key that says both. */
+  names: ["Player", "Players"],
 } as const;
+
+/**
+ * A bar in the place of words the page always has. The words are there, unseen,
+ * so the line is as long as the page's and wraps where it does.
+ */
+function PendingWords({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span className={cn("relative", className)}>
+      <span className="invisible">{children}</span>
+      <PendingBar className="absolute inset-x-0 top-1/2 h-2.5 -translate-y-1/2" />
+    </span>
+  );
+}
+
+/** One entry of a chart's key: its 8px mark, then its words. */
+function KeyPending({
+  mark = "size-2 rounded-[2px]",
+  children,
+}: {
+  mark?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <PendingBar className={cn("shrink-0", mark)} />
+      <PendingWords className="text-micro whitespace-nowrap">
+        {children}
+      </PendingWords>
+    </span>
+  );
+}
 
 /** Gives way on a narrow row as `report-facts.tsx`'s own line does. */
 function FactsPending({ facts }: { facts: readonly FactShape[] }) {
@@ -435,14 +475,14 @@ function ChartCardPending({
   gap,
   className,
   micro = true,
-  header = "h-[15.4px]",
+  header = "min-h-[15.4px]",
   children,
 }: {
   eyebrow: string;
   /** The header row's height class: a `text-micro` line, or 28px round a button. */
   header?: string;
-  /** The right-hand caption bar; off for a card whose header has none. */
-  micro?: boolean;
+  /** The right-hand caption: the words it is as long as, else a bar. */
+  micro?: boolean | string;
   padding: string;
   /** The loaded card's own column gap — they differ (`gap-2.5` vs `gap-3`). */
   gap: string;
@@ -458,7 +498,13 @@ function ChartCardPending({
       <div className={cn("flex items-center gap-2", header)}>
         <span className="eyebrow">{eyebrow}</span>
         <div className="flex-1" />
-        {micro && <PendingBar className="h-2.5 w-20" />}
+        {typeof micro === "string" ? (
+          <PendingWords className="text-micro whitespace-nowrap">
+            {micro}
+          </PendingWords>
+        ) : (
+          micro && <PendingBar className="h-2.5 w-20" />
+        )}
       </div>
       {children}
     </section>
@@ -575,21 +621,21 @@ function GameProfilePending() {
   );
 }
 
-/**
- * How points ended's key, each entry as wide as the loaded one so the row
- * wraps where it does. The judged split has Unforced and Forced for Errors.
- */
-const ENDING_KEY_WIDTHS = {
+/** How points ended's key (`outcomesFor` in `point-endings-body.tsx`). */
+const ENDING_KEY = {
   judged: [
-    "w-[57px]",
-    "w-[40px]",
-    "w-[97px]",
-    "w-[62px]",
-    "w-[50px]",
-    "w-[83px]",
+    "Winners",
+    "Aces",
+    "Service winners",
+    "Unforced",
+    "Forced",
+    "Double faults",
   ],
-  unjudged: ["w-[57px]", "w-[40px]", "w-[97px]", "w-[45px]", "w-[83px]"],
+  unjudged: ["Winners", "Aces", "Service winners", "Errors", "Double faults"],
 } as const;
+
+/** Net game's key (`net-game-body.tsx`), on a match with no lobs told apart. */
+const NET_KEY = ["Winner", "Their error", "Own error", "Passed or lobbed"];
 
 /**
  * The chart column, in the loaded reading order — Performance tracker (the
@@ -603,12 +649,16 @@ const ENDING_KEY_WIDTHS = {
 export function ChartColumnPending({
   profile = false,
   judged = true,
+  sample = false,
 }: {
+  /** See `StatisticsPanePending`. */
+  sample?: boolean;
   /** How points ended has a key for forced errors too. */
   judged?: boolean;
   /** The player profile's column: Game profile in the tracker's place. */
   profile?: boolean;
 }) {
+  const { names } = sample ? SAMPLE_NAMES : DEFAULT_NAMES;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4 *:shrink-0">
       {profile ? (
@@ -629,11 +679,11 @@ export function ChartColumnPending({
           <div className="flex h-[15px] items-center justify-center">
             <PendingBar className="h-2.5 w-10" />
           </div>
-          <div className="flex h-[15.4px] items-center gap-3.5">
-            <PendingBar className="h-2.5 w-20" />
-            <PendingBar className="h-2.5 w-20" />
-            {/* "Break of serve". */}
-            <PendingBar className="h-2.5 w-24" />
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+            {names.map((name, i) => (
+              <KeyPending key={i}>{name} ahead</KeyPending>
+            ))}
+            <KeyPending mark="h-2 w-[18px]">Break of serve</KeyPending>
           </div>
         </ChartCardPending>
       )}
@@ -641,16 +691,15 @@ export function ChartColumnPending({
           entries (a judged match), wrapping as the loaded legend does. */}
       <ChartCardPending
         eyebrow="How points ended"
+        micro="Own outcomes"
         padding="16px 20px 14px"
         gap="gap-3"
       >
         <SideBarPending />
         <SideBarPending />
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-0.5">
-          {ENDING_KEY_WIDTHS[judged ? "judged" : "unjudged"].map((w) => (
-            <div key={w} className="flex h-[15.4px] items-center">
-              <PendingBar className={`h-2.5 ${w}`} />
-            </div>
+          {ENDING_KEY[judged ? "judged" : "unjudged"].map((label) => (
+            <KeyPending key={label}>{label}</KeyPending>
           ))}
         </div>
       </ChartCardPending>
@@ -658,6 +707,7 @@ export function ChartColumnPending({
           three labels, then the legend row. */}
       <ChartCardPending
         eyebrow="Rally length"
+        micro="4.2 shots average"
         padding="16px 20px 14px"
         gap="gap-3"
         className="min-h-0 flex-1"
@@ -691,17 +741,19 @@ export function ChartColumnPending({
             <PendingBar className="h-2.5 w-16" />
           </div>
         </div>
-        <div className="flex h-[15.4px] items-center gap-3.5">
-          <PendingBar className="h-2.5 w-20" />
-          <PendingBar className="h-2.5 w-20" />
+        <div className="flex items-center gap-3.5">
+          {names.map((name, i) => (
+            <KeyPending key={i}>{name} won</KeyPending>
+          ))}
           <div className="flex-1" />
-          <PendingBar className="h-2.5 w-24" />
+          <PendingWords className="text-micro">Width is how often</PendingWords>
         </div>
       </ChartCardPending>
       {/* Per side: the name row, the 14px endings bar, the 6px entries bar
           and the "Came in by" line; then the four-key legend. */}
       <ChartCardPending
         eyebrow="Net game"
+        micro="Estimated from movement"
         padding="16px 20px 14px"
         gap="gap-3"
         className="flex-1 justify-between"
@@ -715,10 +767,8 @@ export function ChartColumnPending({
           </SideBarPending>
         ))}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5">
-          {["w-[51px]", "w-[69px]", "w-[66px]", "w-[105px]"].map((w) => (
-            <div key={w} className="flex h-[15.4px] items-center">
-              <PendingBar className={`h-2.5 ${w}`} />
-            </div>
+          {NET_KEY.map((label) => (
+            <KeyPending key={label}>{label}</KeyPending>
           ))}
         </div>
       </ChartCardPending>
@@ -844,7 +894,10 @@ export function StatisticsRowPending({
   profile = false,
   judged,
   flight,
+  sample,
 }: {
+  /** See `StatisticsPanePending`. */
+  sample?: boolean;
   /** The errors are split into unforced and forced (`errorSplitJudged`). */
   judged?: boolean;
   /** See `HeadToHeadPending`. */
@@ -858,7 +911,7 @@ export function StatisticsRowPending({
         <HeadToHeadPending judged={judged} flight={flight} />
         <DifferentialPending />
       </div>
-      <ChartColumnPending profile={profile} judged={judged} />
+      <ChartColumnPending profile={profile} judged={judged} sample={sample} />
     </div>
   );
 }
@@ -869,7 +922,10 @@ export function StatisticsPanePending({
   why,
   judged,
   flight,
+  sample,
 }: {
+  /** The sample match, whose players' names are known. */
+  sample?: boolean;
   /** One was written; without it the card already says there is none. */
   summary?: boolean;
   /** See `InsightPending`. */
@@ -885,7 +941,7 @@ export function StatisticsPanePending({
       innerClassName="flex flex-col gap-4"
     >
       {summary ? <InsightPending why={why} /> : <InsightEmpty />}
-      <StatisticsRowPending judged={judged} flight={flight} />
+      <StatisticsRowPending judged={judged} flight={flight} sample={sample} />
     </PendingRegion>
   );
 }
@@ -898,7 +954,17 @@ export function StatisticsPanePending({
  * card's court, Serve included, is one box (`CARD_ART`) capped at 300px.
  */
 export const WALL_ART_PENDING = { aspectRatio: "388 / 270", maxHeight: 300 };
-function WallCardPending() {
+/**
+ * The key under each default chart's bar, in the wall's order, with a usual
+ * count (`wall-summary.ts`; the contact lines are the default ones, in feet).
+ */
+const WALL_KEYS = [
+  ["T", "Body", "Wide"],
+  ["Crosscourt", "Middle", "Down the line"],
+  ["Inside", "0–5 ft behind", "5 ft+ behind"],
+  ["Deep", "Mid", "Short"],
+];
+function WallCardPending({ labels }: { labels: readonly string[] }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
       <div className="w-full" style={WALL_ART_PENDING}>
@@ -910,10 +976,16 @@ function WallCardPending() {
           <PendingBar className="h-2.5 w-14" />
         </div>
         <PendingBar className="mt-[10px] h-1.5 rounded-[3px]" />
-        <div className="mt-2 flex h-4 items-center justify-between gap-3">
-          <PendingBar className="h-2.5 w-12" />
-          <PendingBar className="h-2.5 w-10" />
-          <PendingBar className="h-2.5 w-14" />
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          {labels.map((label) => (
+            <span
+              key={label}
+              className="inline-flex items-center gap-[6px] text-[11px]"
+            >
+              <PendingBar className="size-2 shrink-0 rounded-[2px]" />
+              <PendingWords className="tabular-nums">{label} 20</PendingWords>
+            </span>
+          ))}
         </div>
       </div>
     </div>
@@ -974,10 +1046,9 @@ export function VisualizationsPanePending({
         </div>
       </div>
       <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
-        <WallCardPending />
-        <WallCardPending />
-        <WallCardPending />
-        <WallCardPending />
+        {WALL_KEYS.map((labels) => (
+          <WallCardPending key={labels[0]} labels={labels} />
+        ))}
       </div>
     </PendingRegion>
   );
@@ -1025,14 +1096,14 @@ function PointCardPending({
         // `NoPointYet`: its two lines, then "Go to the first point".
         <>
           <div className="mt-2.5 flex shrink-0 items-center gap-3">
-            <PendingBar className="size-[30px] rounded-[var(--radius-button)]" />
-            <div className="flex flex-col gap-px">
-              <span className="flex h-[19.5px] items-center">
-                <PendingBar className="h-3 w-28" />
-              </span>
-              <span className="flex h-[15.4px] items-center">
-                <PendingBar className="h-2.5 w-56" />
-              </span>
+            <PendingBar className="size-[30px] shrink-0 rounded-[var(--radius-button)]" />
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-px">
+              <PendingWords className="text-[13px]">
+                No point playing
+              </PendingWords>
+              <PendingWords className="text-micro">
+                Its result and notes show here once a point plays.
+              </PendingWords>
             </div>
           </div>
           <span className="mt-3 flex h-[18px] shrink-0 items-center">
@@ -1257,6 +1328,7 @@ export function MatchReportPendingFrame({
               why={asks}
               judged={judged}
               flight={flight}
+              sample={sample}
             />
           )
         ) : view === "shots" ? (

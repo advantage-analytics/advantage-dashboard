@@ -257,7 +257,11 @@ function marks(page: Page): Promise<Mark[]> {
     const found: Mark[] = [];
     const add = (what: string, box: DOMRect, el: Element) => {
       if (box.width < 2 || box.height < 2) return;
-      if (!el.checkVisibility() || el.closest("[inert], .sr-only")) return;
+      if (
+        !el.checkVisibility({ visibilityProperty: true }) ||
+        el.closest("[inert], .sr-only")
+      )
+        return;
       const still = box.left < pane || row.contains(el);
       const y = Math.round((box.top + box.height / 2) * 2) / 2;
       found.push({ what, still, x: Math.round(box.left), y });
@@ -378,6 +382,41 @@ test("in every window the line under the title is as tall as the page's", async 
     expect(await heights(query, "route"), query || "a first visit").toEqual(
       await heights(query, "loaded"),
     );
+});
+
+test("in the narrowest window the cards keep the room their keys wrap into", async ({
+  page,
+}) => {
+  // Under the 768px the page is drawn for: the harness's font is narrower than
+  // Inter, and it takes this much for the same keys to wrap.
+  await page.setViewportSize({ width: 640, height: 800 });
+  // Not the cards the match itself decides: its rows, summary and net points.
+  const decided =
+    /^(Head to head|Advantage Intell|Net game|Point list)|errors/i;
+  // Their keys hold both names, which only the sample's skeleton knows.
+  const named = /^(Performance tracker|Rally length)$/;
+  for (const [tab, query] of [
+    ["statistics", ""],
+    ["statistics", "video=0"],
+    ["statistics", "sample=1"],
+    ["shots", ""],
+    ["shots", "sample=1"],
+    ["film", "sample=1"],
+  ]) {
+    const view: View = { tab, query, pending: [], rowPx: 1 };
+    await open(page, view, "loaded");
+    const loaded = await cards(page, "loaded");
+    await open(page, view, "route");
+    const off = (await cards(page, "route")).flatMap((got, i) => {
+      const want = loaded[i];
+      return decided.test(want.name) ||
+        (query !== "sample=1" && named.test(want.name)) ||
+        Math.abs(got.height - want.height) <= 1
+        ? []
+        : [`${want.name}: ${got.height}px, ${want.height}px loaded`];
+    });
+    expect(off, `${tab} ${query}`).toEqual([]);
+  }
 });
 
 test("the points list is one the strips are measured on", async ({ page }) => {
