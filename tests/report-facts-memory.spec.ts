@@ -69,6 +69,8 @@ test("a return visit's skeleton has the match's own facts, in place", async ({
   // No words are kept, only kinds and widths.
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }));
   expect(stored).not.toContain("Champaign");
+  // And that some of it was checked, for the button under the points list.
+  expect(stored).toContain('\\"checking\\":true');
 
   await page.getByRole("button", { name: "m-2" }).click();
   expect((await facts(page)).map(({ kind }) => kind)).toEqual([
