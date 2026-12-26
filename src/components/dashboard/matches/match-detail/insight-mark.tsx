@@ -10,10 +10,20 @@ import Image from "next/image";
  *
  * Its own file so the report's insight card, its empty state and the pane
  * skeleton (`loading/match-report-pending.tsx`) draw one mark.
+ *
+ * `writing`: a faint light crosses it while a summary is being written
+ * (globals.css › The summary being written).
  */
-export function InsightMark({ label }: { label?: string }) {
+export function InsightMark({
+  label,
+  writing = false,
+}: {
+  label?: string;
+  writing?: boolean;
+}) {
   return (
     <span
+      data-summary-mark={writing ? "" : undefined}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
@@ -46,10 +56,17 @@ export function InsightMark({ label }: { label?: string }) {
  */
 export const FOOT_LINE = { lineHeight: "16px" } as const;
 
-export function InsightFoot({ children }: { children?: ReactNode }) {
+export function InsightFoot({
+  children,
+  writing,
+}: {
+  children?: ReactNode;
+  /** See `InsightMark`. */
+  writing?: boolean;
+}) {
   return (
     <div className="mt-1 -mb-3 flex h-[39px] items-center gap-[7px] border-t border-[var(--border-hairline)]">
-      <InsightMark />
+      <InsightMark writing={writing} />
       <span className="text-micro" style={FOOT_LINE}>
         Advantage Intelligence
       </span>
