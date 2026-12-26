@@ -2556,6 +2556,12 @@ export function LabelConsole({
       serveFixPending ||
       orderFixPending ||
       letReplayPending);
+  // A fix runs on saved rows, and new flags wait for it. Edits only kept
+  // here (`saveNow`) would keep both waiting until their next request, so
+  // they go now.
+  useEffect(() => {
+    if (fixComing && savesWaiting) void saveNow?.();
+  }, [fixComing, savesWaiting, saveNow]);
   // The serve that fix renames is not asked about while it waits its turn.
   const railPoints = useMemo(
     () =>
