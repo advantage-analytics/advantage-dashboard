@@ -98,7 +98,7 @@ export function whatsNewIsNew({
 export interface FeatureStep {
   /** CSS selectors, best first: the step points at the first one on the page. */
   targets: readonly string[];
-  /** Pressed once while no target is on the page, to bring one there. */
+  /** Pressed until a target is on the page, to bring one there. */
   reach?: string;
   title: string;
   body: string;
@@ -113,7 +113,10 @@ export const CHECKING_TARGET = '[data-clean-bar="cleaning"]';
 export const FEATURE_TOURS: Record<Feature, readonly FeatureStep[]> = {
   "check-match": [
     {
-      targets: ["[data-point-hint]", "[data-clean-next]"],
+      targets: ["[data-point-hint]"],
+      // The room opens on the first point, which may have no question: the
+      // bar's count goes to the first one that does.
+      reach: "[data-clean-next]",
       title: "Answer the questions",
       body: "Yellow marks what the analysis wasn’t sure about. Watch the shot, then press Yes or No.",
       side: "left",

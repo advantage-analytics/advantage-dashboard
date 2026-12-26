@@ -28,7 +28,8 @@ function Harness() {
         id="way"
         onClick={() => {
           setPresses((n) => n + 1);
-          setThere(true);
+          // The first press is lost, as on a page still loading.
+          if (presses > 0) setThere(true);
         }}
       >
         Way {presses}

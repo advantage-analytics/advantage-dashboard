@@ -22,7 +22,7 @@ test("walks the steps that are on the page and ends once", async ({ page }) => {
   await page.goto(harness.origin);
   const card = page.getByRole("dialog");
   await expect(card.getByText("First", { exact: true })).toBeVisible();
-  await expect(page.locator("#way")).toHaveText("Way 1");
+  await expect(page.locator("#way")).toHaveText("Way 2");
   await expect(page.locator("#first")).toHaveAttribute("data-tour-active", "");
 
   await card.getByRole("button", { name: "Next" }).click();

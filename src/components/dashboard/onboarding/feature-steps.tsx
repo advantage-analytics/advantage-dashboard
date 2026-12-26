@@ -18,6 +18,8 @@ import type { FeatureStep } from "@/lib/onboarding/whats-new";
 /** The first step waits for the Video tab's code to arrive; the rest are there. */
 const FIRST_WAIT_MS = 8000;
 const STEP_WAIT_MS = 1000;
+/** A press the page was not ready for is lost, so `reach` is pressed again. */
+const REACH_AGAIN_MS = 2000;
 
 /** On the element a step points at, while it points: the rail's eyes show. */
 export const TOUR_ACTIVE_ATTRIBUTE = "data-tour-active";
@@ -58,7 +60,7 @@ export function FeatureSteps({
     let frame = 0;
     let missingSince = performance.now();
     let current: HTMLElement | null = null;
-    let reached = false;
+    let reachedAt = -Infinity;
     const look = (now: number) => {
       if (!current?.isConnected) {
         const found = firstOnPage(step.targets);
@@ -68,10 +70,10 @@ export function FeatureSteps({
           setAnchor(found);
           if (found) setOpened(true);
         }
-        if (!found && !reached && step.reach) {
+        if (!found && step.reach && now - reachedAt > REACH_AGAIN_MS) {
           const way = firstOnPage([step.reach]);
           way?.click();
-          reached = way !== null;
+          if (way) reachedAt = now;
         }
         if (
           !found &&
