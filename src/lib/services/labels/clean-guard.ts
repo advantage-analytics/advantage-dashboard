@@ -1,9 +1,6 @@
-import "server-only";
-
 import { ownsPersonalMatch } from "@/lib/data/match-verification";
 import { checkAdmin } from "@/lib/services/programs/admin-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 import { UUID_RE } from "@/lib/admin/validation";
 
 /**
@@ -30,6 +27,12 @@ export interface MatchChecker {
   admin: boolean;
 }
 
+/** What the guard asks; specs pass fakes. */
+export interface MatchCheckerDependencies {
+  checkAdmin: typeof checkAdmin;
+  createAdminClient: typeof createAdminClient;
+}
+
 /**
  * The signed-in caller, when they may check `matchId`; null otherwise. Reads
  * the match with the service role on purpose: the answer must not depend on
@@ -37,18 +40,16 @@ export interface MatchChecker {
  */
 export async function requireMatchChecker(
   matchId: string,
+  deps: MatchCheckerDependencies = { checkAdmin, createAdminClient },
 ): Promise<MatchChecker | null> {
-  const admin = await checkAdmin();
+  const admin = await deps.checkAdmin();
   if (admin.ok) return { id: admin.id, admin: true };
-  if (admin.status === 401 || !UUID_RE.test(matchId)) return null;
+  // On a 403, `id` is the user the auth server just confirmed, so the session
+  // is not verified a second time. Without one there is nobody to ask about.
+  if (!admin.id || !UUID_RE.test(matchId)) return null;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  const { data: match, error } = await createAdminClient()
+  const { data: match, error } = await deps
+    .createAdminClient()
     .from("matches")
     .select("created_by, program_id, scouting")
     .eq("id", matchId)
@@ -58,11 +59,11 @@ export async function requireMatchChecker(
       scouting: boolean | null;
     }>();
   if (error || !match) return null;
-  return ownsPersonalMatch(user.id, {
+  return ownsPersonalMatch(admin.id, {
     createdBy: match.created_by,
     programId: match.program_id,
     scouting: match.scouting,
   })
-    ? { id: user.id, admin: false }
+    ? { id: admin.id, admin: false }
     : null;
 }

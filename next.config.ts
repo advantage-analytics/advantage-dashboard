@@ -29,6 +29,10 @@ const nextConfig: NextConfig = {
   // no JavaScript: nothing hydrated, and sign-in could not submit. Private
   // home-network ranges only. Dev only: production ignores this key.
   allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "*.local"],
+  // `next dev` prints every server action's arguments, and a Check match save
+  // is one string of the whole match: hundreds of KB per save, every minute.
+  // The request line itself still prints. Dev only.
+  logging: { serverFunctions: false },
   // Mark exceljs as an external package for server components
   // This prevents it from being bundled in server-side code.
   //
