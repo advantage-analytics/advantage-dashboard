@@ -124,5 +124,10 @@ export async function requireLabelActorFor(
     target,
   );
   if (!sessionId) return null;
-  return requireLabelActor(sessionId, deps);
+  // Hand the answer on: a server action has no per-request cache, so asking
+  // `checkAdmin` again would verify the session with the auth server twice.
+  return requireLabelActor(sessionId, {
+    ...deps,
+    checkAdmin: async () => check,
+  });
 }

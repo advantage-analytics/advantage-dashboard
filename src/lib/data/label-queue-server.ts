@@ -862,6 +862,15 @@ export async function readLabelQueue(
   db: AdminClient,
   /** Already read by the caller (`loadAdminLabels`), so it is read once. */
   read?: Omit<LabelQueueSource, "photoUrl">,
+  options: {
+    /**
+     * Fill each held session's `lastBeatAt` and `minutesWorked`. Only the
+     * admin's board shows them, and they cost a second step that reads every
+     * work beat of every held session, so a caller that shows neither (the
+     * labeller's board, a claim, a To do removal) passes `false`.
+     */
+    workTime?: boolean;
+  } = {},
 ): Promise<LabelQueueEntry[]> {
   const source = read ?? (await readLabelSource(db));
   if (source.jobs.length === 0) return [];
@@ -870,6 +879,7 @@ export async function readLabelQueue(
     ...source,
     photoUrl: (path) => avatarUrlFor(db, path),
   });
+  if (options.workTime === false) return entries;
 
   const held = entries.flatMap((entry) =>
     entry.session ? [entry.session] : [],
@@ -897,6 +907,12 @@ export async function readLabelQueue(
   }
   return entries;
 }
+
+/** The queue for a caller that shows no work time (`readLabelQueue`). */
+export const readLabelQueueWithoutWorkTime = (
+  db: AdminClient,
+): Promise<LabelQueueEntry[]> =>
+  readLabelQueue(db, undefined, { workTime: false });
 
 /**
  * Whether `userId` holds an open analyst session — the same question
@@ -936,7 +952,7 @@ export interface LabellerBoardDependencies extends QueueReads {
 const labellerDefaults: LabellerBoardDependencies = {
   requireViewer: () => requireLabelViewerOrNotFound(),
   createAdminClient,
-  readQueue: readLabelQueue,
+  readQueue: readLabelQueueWithoutWorkTime,
   readHolding: readHoldingLabelSession,
 };
 
