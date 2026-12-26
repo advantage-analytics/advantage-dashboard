@@ -5,7 +5,6 @@ import { usePublishHeaderSlot } from "@/components/dashboard/header-slot";
 import { MatchReportPendingFrame } from "@/components/dashboard/loading/match-report-pending";
 import {
   PendingBar,
-  PendingFrame,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
 import { ADMIN_REPORT_BOX } from "@/components/admin/matches/admin-report-box";
@@ -34,11 +33,12 @@ export function AdminMatchReportPending({
   hint,
 }: {
   view: ReportView;
-  hint: AdminReportHint;
+  hint?: AdminReportHint;
 }) {
   return (
     <MatchReportPendingFrame
       view={view}
+      undecided={!hint}
       {...hint}
       readOnly={{
         footer: <ReadOnlyRailNote />,
@@ -58,13 +58,17 @@ export function AdminMatchReportPending({
  * the report pending. The header keeps its way back and gets a bar for the
  * players.
  *
+ * The route's own wait (`[matchId]/loading.tsx`) is the hint's read, so it
+ * draws this without one: the rail, the title and the view, and white where
+ * Statistics' cards would only be a guess.
+ *
  * It draws the report. A match still analysing lands on its analysis steps
  * instead, which the hint does not look up.
  */
 export function AdminMatchReportPageSkeleton({
   hint,
 }: {
-  hint: AdminReportHint;
+  hint?: AdminReportHint;
 }) {
   const search = useSearchParams();
   usePublishHeaderSlot(NAMES_PENDING);
@@ -75,20 +79,6 @@ export function AdminMatchReportPageSkeleton({
         view={parseReportView(search.get("tab"))}
         hint={hint}
       />
-    </div>
-  );
-}
-
-/**
- * The route's own wait (`[matchId]/loading.tsx`), which is only the hint's
- * read: the box's white ground and no shapes, as the dashboard's
- * `(detail)/loading.tsx` has, since a guess here would then be swapped.
- */
-export function AdminMatchReportGround() {
-  usePublishHeaderSlot(NAMES_PENDING);
-  return (
-    <div className={ADMIN_REPORT_BOX}>
-      <PendingFrame label="match">{null}</PendingFrame>
     </div>
   );
 }

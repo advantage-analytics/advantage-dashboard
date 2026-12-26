@@ -75,6 +75,7 @@ test("a return visit's skeleton has the match's own facts, in place", async ({
     "points",
     "date",
     "event",
+    "court",
   ]);
 });
 

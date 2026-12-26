@@ -15,7 +15,7 @@ import { FACT_ICONS, type FactKind } from "./report-fact-icons";
  * Which facts each report's line drew and how wide their words were, for the
  * report's skeleton (`loading/shape-memory.ts`). Kept per match, because the
  * line differs match to match: a return visit draws its own, a first visit
- * the default three. Kinds and widths only, never the words.
+ * the default four or five. Kinds and widths only, never the words.
  */
 export interface FactShape {
   kind: FactKind;

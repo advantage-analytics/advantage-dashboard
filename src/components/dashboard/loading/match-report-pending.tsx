@@ -1218,7 +1218,10 @@ export function MatchReportPendingFrame({
   saved,
   sample,
   readOnly,
+  undecided = false,
 }: ReportShape & {
+  /** Statistics' cards wait for what `judged`, `flight` and `summary` say. */
+  undecided?: boolean;
   readOnly?: { footer: ReactNode; actions: ReactNode };
 }) {
   return (
@@ -1248,12 +1251,14 @@ export function MatchReportPendingFrame({
           sample={sample}
         />
         {view === "statistics" ? (
-          <StatisticsPanePending
-            summary={summary}
-            why={asks}
-            judged={judged}
-            flight={flight}
-          />
+          undecided ? null : (
+            <StatisticsPanePending
+              summary={summary}
+              why={asks}
+              judged={judged}
+              flight={flight}
+            />
+          )
         ) : view === "shots" ? (
           <VisualizationsPanePending
             saved={saved ?? !readOnly}
