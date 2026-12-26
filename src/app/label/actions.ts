@@ -142,6 +142,11 @@ import {
   switchLabelSessionPlayers,
   type LabelUploadWriteResult,
 } from "@/lib/services/labels/upload-edits-session";
+import {
+  saveHeldLabelWrites,
+  type HeldWriteAnswer,
+} from "@/lib/services/labels/held-writes-session";
+import type { HeldWrite } from "@/lib/services/labels/held-writes";
 import { newestLabelOp } from "@/lib/services/labels/joined-op";
 import { targetId, targetIds } from "@/lib/services/labels/label-actor";
 import { withLabelOp } from "@/lib/supabase/op-context";
@@ -195,6 +200,17 @@ export async function updateLabelPoint(
   patch: Record<string, unknown>,
 ): Promise<LabelPointEditResult> {
   return withLabelOp("Edit point", () => editLabelPoint(pointId, patch));
+}
+
+/**
+ * The console's held saves (held-writes.ts): the plain edits of the last
+ * minutes in one request, each its own undo step, in the order they were made.
+ * An admin's fields are refused here as they are one at a time.
+ */
+export async function saveHeldLabelWritesAction(
+  writes: HeldWrite[],
+): Promise<HeldWriteAnswer[]> {
+  return saveHeldLabelWrites(writes, { labeller: true });
 }
 
 /**

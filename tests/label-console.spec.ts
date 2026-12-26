@@ -1477,7 +1477,8 @@ test.describe("Enter and ⌘ Enter", () => {
     );
     expect(body).toContain("acceptAsIs(point, marks)");
     expect(body).toContain(
-      "if (patch && !(await patchPoint(pointId, patch))) return;",
+      // Sent at once (`now`): the tick waits on its answer.
+      "if (patch && !(await patchPoint(pointId, patch, true))) return;",
     );
     expect(body.indexOf("await patchPoint(")).toBeLessThan(
       body.indexOf("writeChecked(pointId, value);"),

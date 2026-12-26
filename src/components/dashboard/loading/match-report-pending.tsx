@@ -43,7 +43,9 @@ import { SampleSendOwnMatch } from "@/components/dashboard/onboarding/sample-tit
 import { PlaceholderMomentum } from "@/components/dashboard/shared/placeholder-momentum";
 import { StatePill } from "@/components/ui/state-pill";
 import { cn } from "@/lib/utils";
+import type { CheckStanding } from "@/components/dashboard/matches/match-detail/film/check-bar";
 import { CheckBarPending } from "./check-bar-pending";
+import { COVER_PLAY_CLASS, CoverPlayFace } from "./cover-play";
 import { CheckFirstPending } from "./check-first-pending";
 import { FilmFramePending } from "./film-frame-pending";
 import { PendingBar, PendingRegion } from "./pending";
@@ -1070,8 +1072,8 @@ export function VisualizationsPanePending({
 
 /** What the Video view opens on, as far as is known before it is here. */
 export interface FilmPaneShape {
-  /** The list ends in the check bar (`hasCheckBar`); off when unknown. */
-  checkBar?: boolean;
+  /** The list ends in the check bar (`hasCheckBar`); none when unknown. */
+  checkBar?: CheckStanding | null;
   /**
    * What the card under the player opens on: the whole list or a playlist
    * (the card's cover), a point the link names, or no point at all, which is
@@ -1137,7 +1139,15 @@ function PointCardPending({
               <PendingBar className="h-2.5 w-44" />
             </span>
           </div>
-          {cover ? (
+          {opening === "all-points" ? (
+            <span
+              data-play=""
+              className={cn(COVER_PLAY_CLASS, "pointer-events-none")}
+            >
+              <CoverPlayFace />
+            </span>
+          ) : cover ? (
+            // A playlist with nothing in it has none.
             <PendingBar className="h-8 w-[70px] shrink-0 rounded-[var(--radius-element)]" />
           ) : (
             <PendingBar className="h-4 w-20 shrink-0" />
@@ -1198,7 +1208,7 @@ export function NoFilmPending({ source }: { source: string | null }) {
  * the list it opens on and the list's "All points" header.
  */
 export function FilmPanePending({
-  checkBar = false,
+  checkBar = null,
   opening = "none",
   writes = false,
 }: FilmPaneShape) {
@@ -1271,7 +1281,12 @@ export function FilmPanePending({
               </div>
             ))}
           </div>
-          {checkBar && <CheckBarPending />}
+          {checkBar && (
+            <CheckBarPending
+              standing={checkBar}
+              pointOpen={opening === "point"}
+            />
+          )}
         </section>
       </div>
     </PendingRegion>

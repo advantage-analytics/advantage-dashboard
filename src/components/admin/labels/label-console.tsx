@@ -713,6 +713,8 @@ export function LabelConsole({
   viewerKind = "admin",
   firstRun = null,
   onFirstRunSeen,
+  saveNow,
+  savesWaiting = false,
 }: {
   session: LabelSession;
   video: LabelVideo | null;
@@ -771,6 +773,15 @@ export function LabelConsole({
    */
   firstRun?: { viewerId: string; show: LabelFirstRunKind } | null;
   onFirstRunSeen?: (seen: LabelSeenId) => Promise<unknown>;
+  /**
+   * The saves are held (use-held-saves.ts): a plain edit's answer comes with
+   * the next request, up to minutes later. This sends what is kept now, for a
+   * step that waits on an answer (Undo, Publish, a write that follows an
+   * edit). Absent: every save goes as it is made.
+   */
+  saveNow?: () => Promise<boolean>;
+  /** Edits are kept in this browser and not yet on their way. */
+  savesWaiting?: boolean;
 }) {
   const labeller = viewerKind === "labeller";
   // A practice copy is graded, never published: its button submits.
@@ -1194,7 +1205,12 @@ export function LabelConsole({
   }
 
   const patchPoint = useCallback(
-    async (pointId: string, patch: LabelPointPatch) => {
+    async (
+      pointId: string,
+      patch: LabelPointPatch,
+      /** Something waits on this save: it is not held (`saveNow`). */
+      now = false,
+    ) => {
       const before = points.find((point) => point.id === pointId);
       if (!before || !onSavePoint) return false;
       // A draft point has no id the server knows yet; its insert is still in
@@ -1222,7 +1238,9 @@ export function LabelConsole({
       noteEdit(pointId);
       dispatchSave({ type: "start" });
       await restoring.current.get(pointId);
-      const result = await settle(onSavePoint(pointId, patch));
+      const sent = onSavePoint(pointId, patch);
+      if (now) void saveNow?.();
+      const result = await settle(sent);
       const refused = "error" in result;
       const { draw } = follow.land(
         refused
@@ -1266,7 +1284,7 @@ export function LabelConsole({
       );
       return !("error" in result);
     },
-    [points, onSavePoint, endings, marks],
+    [points, onSavePoint, endings, marks, saveNow],
   );
 
   /**
@@ -1287,6 +1305,8 @@ export function LabelConsole({
       saving?: Promise<LabelShotEditResult>,
       /** It follows another edit, whose point Undo goes back to. */
       follows = false,
+      /** Something waits on this save: it is not held (`saveNow`). */
+      now = false,
     ): Promise<LabelPoint | null> => {
       const before = findShot(rows, shotId);
       if (!before || !onSaveShot) return null;
@@ -1378,7 +1398,9 @@ export function LabelConsole({
         return null;
       }
       if (!saving) await turn;
-      const result = await settle(saving ?? onSaveShot(shotId, patch));
+      const sent = saving ?? onSaveShot(shotId, patch);
+      if (now) void saveNow?.();
+      const result = await settle(sent);
       if ("error" in result) {
         // Put back exactly the fields this edit changed, and its status.
         const prior = labelShotValues(before);
@@ -1450,7 +1472,7 @@ export function LabelConsole({
         ? { ...saved, shots: applyShotsRemoved(saved.shots, removed, reason) }
         : saved;
     },
-    [onSaveShot, marks, endings],
+    [onSaveShot, marks, endings, saveNow],
   );
 
   /**
@@ -1466,6 +1488,8 @@ export function LabelConsole({
       options?: {
         landingOnly?: boolean;
         joins?: string;
+        /** Something waits on this save: it is not held (`saveNow`). */
+        now?: boolean;
         /** The later shots of the game a hit placed across the net turns. */
         turns?: (
           rows: readonly LabelPoint[],
@@ -1505,19 +1529,30 @@ export function LabelConsole({
       ) {
         const { joins } = options ?? {};
         const saving = joins ? onSaveShot?.(shotId, patch, joins) : undefined;
-        return (await writeShot(points, shotId, patch, saving)) !== null;
+        return (
+          (await writeShot(
+            points,
+            shotId,
+            patch,
+            saving,
+            false,
+            options?.now,
+          )) !== null
+        );
       }
       const writes = [{ shotId, patch }, ...followers, ...turned];
       const answers = Promise.all([
         restoring.current.get(applied.id),
         ...writes.map((write) => addsInFlight.current.get(write.shotId)),
-      ]).then(() =>
-        onSaveShots
+      ]).then(() => {
+        const sent = onSaveShots
           ? onSaveShots(writes)
           : saveInOrder(writes, (write) =>
               onSaveShot(write.shotId, write.patch),
-            ),
-      );
+            );
+        if (options?.now) void saveNow?.();
+        return sent;
+      });
       const [own] = await Promise.all([
         writeShot(
           points,
@@ -1547,7 +1582,7 @@ export function LabelConsole({
       ]);
       return own !== null;
     },
-    [points, writeShot, marks, onSaveShot, onSaveShots],
+    [points, writeShot, marks, onSaveShot, onSaveShots, saveNow],
   );
 
   /**
@@ -1606,6 +1641,9 @@ export function LabelConsole({
   const [redoing, setRedoing] = useState(false);
   const [waitingSteps, setWaitingSteps] = useState<HistoryStep[]>([]);
   const historyOpen = editable && !statusSaving && !confirm;
+  // A write is out, and not just kept here for the next request: Publish
+  // waits for that one, and sends the kept ones itself (`askComplete`).
+  const savingNow = saveStatus.pending > 0 && !savesWaiting;
   const historyBusy =
     undoing || redoing || fixesRunning > 0 || saveStatus.pending > 0;
   const canUndo = historyOpen && Boolean(operations?.undo) && !undoEmpty;
@@ -1779,7 +1817,11 @@ export function LabelConsole({
   function pressHistory(step: HistoryStep, held = false) {
     if (!(step === "undo" ? canUndo : canRedo)) return;
     if (historyBusy || waitingSteps.length > 0) {
-      if (!held) setWaitingSteps((steps) => [...steps, step]);
+      if (!held) {
+        setWaitingSteps((steps) => [...steps, step]);
+        // What it waits for may be kept here, and not on its way.
+        void saveNow?.();
+      }
       return;
     }
     void (step === "undo" ? undoLast() : redoNext());
@@ -2514,6 +2556,12 @@ export function LabelConsole({
       serveFixPending ||
       orderFixPending ||
       letReplayPending);
+  // A fix runs on saved rows, and new flags wait for it. Edits only kept
+  // here (`saveNow`) would keep both waiting until their next request, so
+  // they go now.
+  useEffect(() => {
+    if (fixComing && savesWaiting) void saveNow?.();
+  }, [fixComing, savesWaiting, saveNow]);
   // The serve that fix renames is not asked about while it waits its turn.
   const railPoints = useMemo(
     () =>
@@ -2860,6 +2908,8 @@ export function LabelConsole({
    * forced or unforced means. One confirm for both audiences.
    */
   function askComplete() {
+    // Edits kept here go now, so they are in by the time it is confirmed.
+    void saveNow?.();
     setConfirm({
       kind: "complete-session",
       unmarked: errorsToMark.length,
@@ -3582,7 +3632,14 @@ export function LabelConsole({
     if (follow.run === "game-server") return pickGameServer(game, first);
     // Only the serve was wrong on this point: its own edit first, then the
     // game's server planned over the rows with that edit on them.
-    const saved = await writeShot(points, shotId, { hitter: follow.hitter });
+    const saved = await writeShot(
+      points,
+      shotId,
+      { hitter: follow.hitter },
+      undefined,
+      false,
+      true,
+    );
     if (!saved) return;
     const served = await pickGameServer(
       game,
@@ -3610,7 +3667,7 @@ export function LabelConsole({
     if (value && point && marks) {
       const { patch, dismiss } = acceptAsIs(point, marks);
       for (const key of dismiss) dismissSuggestion(pointId, key);
-      if (patch && !(await patchPoint(pointId, patch))) return;
+      if (patch && !(await patchPoint(pointId, patch, true))) return;
     }
     writeChecked(pointId, value);
   }
@@ -3707,7 +3764,8 @@ export function LabelConsole({
     switch (question.kind) {
       case "complete-session":
         // An edit made while the confirm was open would be refused.
-        if (saveStatus.pending > 0) {
+        // One kept here goes first, with the status write (`saveNow`).
+        if (savingNow) {
           return refuse(
             practice
               ? "Wait for your changes to save, then submit it."
@@ -4363,7 +4421,7 @@ export function LabelConsole({
         ),
       };
       const ending = shotEndingPatch(owner, called, drawsGhosts(marks));
-      const saved = patchShot(shotId, patch);
+      const saved = patchShot(shotId, patch, { now: true });
       const back = restoreShots(owner.id, run, {
         saved,
         from: ending ? applyLabelPointPatch(called, ending) : called,
@@ -5416,7 +5474,7 @@ export function LabelConsole({
               ? { "data-submit-review": "" }
               : { "data-mark-complete": "" })}
             className={STATUS_BUTTON}
-            disabled={saveStatus.pending > 0 || statusSaving !== null}
+            disabled={savingNow || statusSaving !== null}
             onClick={askComplete}
           >
             {publishButtonLabel(practice, statusSaving === "publish")}
@@ -5443,7 +5501,7 @@ export function LabelConsole({
       player2Name={labeller ? LABELLER_SIDE_NAMES.p2 : session.player2Name}
       checked={checked}
       total={total}
-      saveStatus={saveStatus}
+      saveStatus={savesWaiting ? { ...saveStatus, held: true } : saveStatus}
       onUndo={
         editable && operations?.undo ? () => pressHistory("undo") : undefined
       }
@@ -5560,7 +5618,7 @@ export function LabelConsole({
             unmarked={errorsToMark.length}
             practice={practice}
             pending={statusSaving === "publish"}
-            disabled={saveStatus.pending > 0}
+            disabled={savingNow}
             onPublish={askComplete}
             onDismiss={() => setReadyClosed(true)}
           />

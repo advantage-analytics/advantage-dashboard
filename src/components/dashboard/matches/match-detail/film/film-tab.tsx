@@ -120,7 +120,7 @@ import { useCleanRequest } from "./clean/clean-request-context";
 import type { CleanKit } from "./clean/clean-kit";
 import { isNotAPoint } from "./clean/not-a-point";
 import { FilmFramePending } from "@/components/dashboard/loading/film-frame-pending";
-import { hasCheckBar } from "./check-bar";
+import { hasCheckBar, hasSavedChecks as savedChecks } from "./check-bar";
 import { packRows } from "@/lib/services/labels/clean-save-wire";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
@@ -1796,11 +1796,7 @@ export function FilmRoom({
   const undoSaveAction = cleanRequest.undoSave;
   const cleanSource = clean?.source;
   const hasSavedChecks = useMemo(
-    () =>
-      match.scoringCorrected === true ||
-      cleanSource?.some(
-        (point) => point.cleaned || point.cleanEdited || point.gameSettled,
-      ) === true,
+    () => savedChecks(match.scoringCorrected, cleanSource ?? []),
     [match.scoringCorrected, cleanSource],
   );
   const canUndoSave =
@@ -1854,18 +1850,22 @@ export function FilmRoom({
     ? cleanKit?.ui.PageBar
     : undefined;
   const checkLeft = cleanKit?.counted ? (cleanKit.guide?.left ?? null) : null;
+  // Until then the number saved with the match, unless something is already
+  // found that it says is not there.
+  const looksChecked = match.toCheck === 0 && !cleanKit?.guide?.left;
   const checkPointId = coverUp ? null : displayedPointId;
   const checkBar = useMemo(
     () =>
       CheckBar && (
         <CheckBar
           left={checkLeft}
+          looksChecked={looksChecked}
           started={checkStarted}
           pointOpen={checkPointId !== null}
           onOpen={() => checkFrom(checkPointId)}
         />
       ),
-    [CheckBar, checkLeft, checkStarted, checkPointId, checkFrom],
+    [CheckBar, checkLeft, looksChecked, checkStarted, checkPointId, checkFrom],
   );
   const originRect = useCallback(
     () => playerRef.current?.frameRect() ?? null,
