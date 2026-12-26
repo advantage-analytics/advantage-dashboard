@@ -3,10 +3,11 @@
 
 /** Longest to wait for a skeleton to show, then for the page to replace it. */
 const LOAD_TIMEOUT = 20_000;
-/** With no skeleton for this long after one was seen, the page is in. */
+/**
+ * With no skeleton for this long, the page is in: counted from the last one
+ * seen, or from load on a page that shows none at all.
+ */
 const QUIET_MS = 1_500;
-/** A page that shows none at all is given this long after it has loaded. */
-const NONE_MS = 1_500;
 
 /** How many skeleton bars are on screen. Runs in the page. */
 function barsOnScreen() {
@@ -44,8 +45,7 @@ export async function loadingFrame(page, url) {
     const before = await count();
     if (before === 0) {
       if (loaded || best) quietSince ||= Date.now();
-      if (quietSince && Date.now() - quietSince > (best ? QUIET_MS : NONE_MS))
-        break;
+      if (quietSince && Date.now() - quietSince > QUIET_MS) break;
       await page.waitForTimeout(25);
       continue;
     }

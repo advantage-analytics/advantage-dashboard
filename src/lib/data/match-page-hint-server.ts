@@ -79,10 +79,11 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   if (!row) return null;
 
   // Both `cache()`-wrapped and asked again by the page: no read is added.
-  const checkable =
-    row.source_provider === "splitstep" && verificationFor(row) === null;
   const mayCheck = async () => {
-    const viewer = checkable ? (await getWorkspaceContext())?.viewer : null;
+    if (row.source_provider !== "splitstep" || verificationFor(row) !== null) {
+      return false;
+    }
+    const viewer = (await getWorkspaceContext())?.viewer;
     if (!viewer) return false;
     return (
       ownsPersonalMatch(viewer.id, {
