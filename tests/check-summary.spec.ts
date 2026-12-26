@@ -85,3 +85,14 @@ test("a save while it was being written leaves it behind; a failure says so", as
   expect(failed.row.insights).toMatchObject({ player1: { summary: "old" } });
   expect((await readSummary(failed.db, "m"))?.due).toBe(true);
 });
+
+test("a save while one is being written keeps saying so, and Finish still writes the rest", async () => {
+  const { row, db } = match({ player1: { summary: "old" } });
+  await markSummaryWriting(db, "m");
+  await markSummaryBehind(db, "m");
+  expect(summaryStateOf(row.insights)).toBe("writing");
+  expect((await readSummary(db, "m"))?.due).toBe(true);
+  // One asked for now has it all.
+  await markSummaryWriting(db, "m");
+  expect((await readSummary(db, "m"))?.due).toBe(false);
+});

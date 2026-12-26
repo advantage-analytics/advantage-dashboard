@@ -11,6 +11,7 @@ import {
   countImported,
   readMatchStats,
   readPublished,
+  recomputeStats,
 } from "@/lib/services/labels/apply-session";
 import {
   isEmptyPlan,
@@ -39,7 +40,6 @@ import type {
   LabelStartScore,
 } from "@/lib/services/labels/session";
 import { withCorrectedScoring } from "@/lib/services/labels/ad-scoring";
-import { recomputeStats } from "@/lib/services/labels/apply-session";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { summaryStateOf } from "@/lib/data/summary-state";
@@ -173,6 +173,18 @@ async function lockedNow(
   // A person at Advantage is working from these points, and putting an older
   // copy back would pull them away.
   return pending.has(matchId) || sent ? REVIEWING : null;
+}
+
+/**
+ * Write the summary again, after the answer. Marked first, so the report that
+ * is read again on the way out already says a new one is coming.
+ */
+async function writeSummaryAfter(
+  db: ReturnType<typeof createAdminClient>,
+  matchId: string,
+) {
+  await markSummaryWriting(db, matchId);
+  after(() => rewriteSummary(db, matchId));
 }
 
 /**
@@ -398,12 +410,6 @@ export async function saveCleanMatch(
         code: "refused",
       };
     }
-    // Asked for before the answer, so the report that is read again on the way
-    // out already says a new one is coming.
-    const writeSummary = async () => {
-      await markSummaryWriting(db, matchId);
-      after(() => rewriteSummary(db, matchId));
-    };
     const rebuildStats = () =>
       recomputeStats(db, matchId).then(
         () => true,
@@ -423,7 +429,7 @@ export async function saveCleanMatch(
         if (!moved && !(await rebuildStats())) {
           return markSummaryBehind(db, matchId);
         }
-        await writeSummary();
+        await writeSummaryAfter(db, matchId);
       }
     };
     // Moved, and by our own save (`saveLanded`), which had no answer: it may
@@ -637,8 +643,7 @@ export async function undoCleanMatch(
     if (mark && !ofFixes) {
       if (mark.at >= undone.since) await clearSummaryMark(db, matchId);
     } else if (undone.summaryDue) {
-      await markSummaryWriting(db, matchId);
-      after(() => rewriteSummary(db, matchId));
+      await writeSummaryAfter(db, matchId);
     }
     return { ok: true };
   } catch (err) {
@@ -655,8 +660,8 @@ export type UpdateMatchSummaryResult =
  * left with points still to check (`requireMatchChecker`). Answers at once:
  * writing takes most of a minute, and a browser sends its server calls one at
  * a time, so a check's saves would wait behind it. The mark says how it went.
- * A summary that already has every fix is not written again. Refused where a
- * save is.
+ * Only a summary a check has left behind is written: with no mark on it no save
+ * moved its statistics, which also keeps this off a match nobody may save.
  */
 export async function updateMatchSummary(
   matchId: string,
@@ -670,11 +675,11 @@ export async function updateMatchSummary(
   try {
     const locked = await lockedNow(db, matchId);
     if (locked) return { ok: false, error: locked };
-    if (!(await readSummary(db, matchId))?.due) return { ok: true };
+    const summary = await readSummary(db, matchId);
+    if (!summary?.mark || !summary.due) return { ok: true };
     // A save's rebuild may have failed, and the summary quotes these.
     await recomputeStats(db, matchId);
-    await markSummaryWriting(db, matchId);
-    after(() => rewriteSummary(db, matchId));
+    await writeSummaryAfter(db, matchId);
     return { ok: true };
   } catch (err) {
     console.error("[clean:summary]", err);

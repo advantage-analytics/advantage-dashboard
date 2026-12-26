@@ -150,14 +150,32 @@ function Room({
   refresh: () => void;
 }) {
   const [cleaning, setCleaning] = useState(checking);
-  const now = useCleanSession(served.points, served.ad ?? false, "m-auto");
+  const now = useCleanSession(
+    served.points,
+    served.ad ?? false,
+    "m-auto",
+    undefined,
+    false,
+    null,
+    undefined,
+    localStorage.getItem("viewer") ?? "player",
+  );
+  // The ball calls are not in yet: what is left cannot be said.
+  const [counted, setCounted] = useState(
+    sessionStorage.getItem("counting") === null,
+  );
+  useLayoutEffect(() => {
+    Object.assign(window, {
+      __counted: () => flushSync(() => setCounted(true)),
+    });
+  }, []);
   const left = now.total - now.checked;
   const auto = useCleanAutosave({
     clean: now,
     matchId: "m-auto",
     save,
     cleaning,
-    left,
+    left: counted ? left : null,
     onAway: refresh,
   });
   useLayoutEffect(() => {
