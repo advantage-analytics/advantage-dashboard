@@ -39,7 +39,13 @@ export function MatchReportSkeleton({
   const seen = useRecalledReport(active.id, matchId);
   if (!hint)
     return (
-      <MatchReportPending view={view} sample judged={false} flight={false} />
+      <MatchReportPending
+        view={view}
+        sample
+        saved={false}
+        judged={false}
+        flight={false}
+      />
     );
   const { match } = hint;
   const { film, playlists } = filmPaneShape({

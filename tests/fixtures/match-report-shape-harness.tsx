@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { FilmPaneLoading } from "@/components/dashboard/loading/film-pane-loading";
@@ -41,6 +42,10 @@ import { WorkspaceProvider } from "@/components/dashboard/workspace-provider";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import { sampleMatchData, sampleMatchVideo } from "@/lib/sample-match";
 import { errorSplitJudged } from "@/lib/data/error-split";
+import {
+  SampleSendOwnMatch,
+  SampleTitle,
+} from "@/components/dashboard/onboarding/sample-title";
 import type { WorkspaceContextValue } from "@/lib/workspace/types";
 
 /**
@@ -65,6 +70,8 @@ const canClean = params.get("check") === "1";
 const notice = params.get("notice") === "1";
 const hasVideo = params.get("video") !== "0";
 const hasSummary = params.get("summary") !== "0";
+/** The sample match (`matches/sample`): read-only, and nobody's own. */
+const isSample = params.get("sample") === "1";
 const OWNER = {
   createdBy: "viewer-1",
   programId: null,
@@ -94,6 +101,22 @@ const WORKSPACE = {
 /** The vendor's calls, never answered: the bar stays counting. */
 const neverAnswers = () => new Promise<never>(() => {});
 
+/** The sample report mounts none, so its rail has no rows under Video. */
+function Playlists({
+  matchId,
+  children,
+}: {
+  matchId: string;
+  children: ReactNode;
+}) {
+  if (isSample) return children;
+  return (
+    <MatchPlaylistsProvider matchId={matchId} playlists={[]} mainIdea={null}>
+      {children}
+    </MatchPlaylistsProvider>
+  );
+}
+
 function Report() {
   const { statsResult, points, keyMoments, insights, kpiHistory, ...sample } =
     sampleMatchData();
@@ -117,11 +140,7 @@ function Report() {
         insights={insights}
         kpiHistory={kpiHistory}
       >
-        <MatchPlaylistsProvider
-          matchId={match.id}
-          playlists={[]}
-          mainIdea={null}
-        >
+        <Playlists matchId={match.id}>
           <MatchFiltersProvider>
             <MatchReportProvider
               matchId={match.id}
@@ -129,7 +148,9 @@ function Report() {
               isDerived={hasVideo}
               statsPublished
               hasPlayableVideo={hasVideo}
-              canManage
+              canManage={!isSample}
+              readOnly={isSample}
+              sample={isSample}
               savedViews={[]}
               workspaceRole="owner"
               workspaceKind="personal"
@@ -153,12 +174,18 @@ function Report() {
                   <CheckFirstNotice />
                   <MatchReportTitleRow>
                     <div className="min-w-0">
-                      <MatchReportTitle />
+                      {isSample ? <SampleTitle /> : <MatchReportTitle />}
                       <MatchReportFacts />
                     </div>
                     <MatchReportTitleActions>
-                      <MatchReportAskLink />
-                      <MatchReportMoreMenu />
+                      {isSample ? (
+                        <SampleSendOwnMatch />
+                      ) : (
+                        <>
+                          <MatchReportAskLink />
+                          <MatchReportMoreMenu />
+                        </>
+                      )}
                     </MatchReportTitleActions>
                   </MatchReportTitleRow>
                   <MatchReportWhen view="statistics">
@@ -182,7 +209,7 @@ function Report() {
               </MatchReportFrame>
             </MatchReportProvider>
           </MatchFiltersProvider>
-        </MatchPlaylistsProvider>
+        </Playlists>
       </MatchDataProvider>
     </div>
   );
@@ -197,14 +224,18 @@ createRoot(document.getElementById("root")!).render(
   <WorkspaceProvider value={WORKSPACE}>
     {state === "route" ? (
       <MatchReportSkeleton
-        hint={{
-          checkBar: canClean,
-          checkFirst: canClean,
-          hasVideo,
-          hasSummary,
-          errorsJudged,
-          match: { ...OWNER, scouting: false },
-        }}
+        hint={
+          isSample
+            ? undefined
+            : {
+                checkBar: canClean,
+                checkFirst: canClean,
+                hasVideo,
+                hasSummary,
+                errorsJudged,
+                match: { ...OWNER, scouting: false },
+              }
+        }
       />
     ) : (
       <Report />

@@ -80,7 +80,7 @@ const ShotsTab = nextDynamic(
     import("@/components/dashboard/matches/match-detail/shots/shots-tab").then(
       (m) => m.ShotsTab,
     ),
-  { loading: () => <VisualizationsPanePending /> },
+  { loading: () => <VisualizationsPanePending saved={false} /> },
 );
 const FilmTab = nextDynamic(
   () =>

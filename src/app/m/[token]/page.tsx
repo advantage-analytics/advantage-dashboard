@@ -98,7 +98,7 @@ const ShotsTab = nextDynamic(
     import("@/components/dashboard/matches/match-detail/shots/shots-tab").then(
       (m) => m.ShotsTab,
     ),
-  { loading: () => <VisualizationsPanePending /> },
+  { loading: () => <VisualizationsPanePending saved={false} /> },
 );
 
 const FilmTab = nextDynamic(
@@ -223,7 +223,9 @@ export default async function SharedMatchPage({
       {/* `MatchReportProvider` reads `useSearchParams`, which needs a
           Suspense boundary above it on a page that is not itself a client
           component. */}
-      <Suspense fallback={<MatchReportPending view={defaultView} />}>
+      <Suspense
+        fallback={<MatchReportPending view={defaultView} saved={false} />}
+      >
         {/* The Visualizations view's filters read hands and serve order from
             this context, and the Video view's filters live in it — seeded
             from `?f=` as on the dashboard, so a reload or a forwarded URL

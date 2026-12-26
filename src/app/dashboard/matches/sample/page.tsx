@@ -104,7 +104,7 @@ const ShotsTab = dynamic(
     import("@/components/dashboard/matches/match-detail/shots/shots-tab").then(
       (m) => m.ShotsTab,
     ),
-  { loading: () => <VisualizationsPanePending /> },
+  { loading: () => <VisualizationsPanePending saved={false} /> },
 );
 const FilmTab = dynamic(
   () =>

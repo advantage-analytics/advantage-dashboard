@@ -899,7 +899,12 @@ function WallCardPending() {
  * lightbox opens over the wall once the page is there. The saved-views
  * collection is per-workspace and so not drawn.
  */
-export function VisualizationsPanePending() {
+export function VisualizationsPanePending({
+  saved = true,
+}: {
+  /** Off on a read-only report, whose wall has no Default | Saved switch. */
+  saved?: boolean;
+}) {
   return (
     <PendingRegion
       label="visualizations"
@@ -907,9 +912,13 @@ export function VisualizationsPanePending() {
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex h-[26px] items-center gap-2">
-          <PendingBar className="h-[26px] w-[65px] rounded-full" />
-          <PendingBar className="h-[26px] w-[60px] rounded-full" />
-          <span className="mx-2 h-4 w-px bg-[var(--border-medium)]" />
+          {saved && (
+            <>
+              <PendingBar className="h-[26px] w-[65px] rounded-full" />
+              <PendingBar className="h-[26px] w-[60px] rounded-full" />
+              <span className="mx-2 h-4 w-px bg-[var(--border-medium)]" />
+            </>
+          )}
           <PendingBar className="h-[26px] w-[45px] rounded-full" />
           <PendingBar className="h-[26px] w-[78px] rounded-full" />
         </div>
@@ -983,13 +992,23 @@ function PointCardPending({
       style={{ padding: "16px 20px" }}
     >
       {opening === "none" ? (
-        <div className="mt-2.5 flex shrink-0 items-center gap-3">
-          <PendingBar className="size-[30px] rounded-[var(--radius-button)]" />
-          <div className="flex flex-col gap-1.5">
-            <PendingBar className="h-3 w-28" />
-            <PendingBar className="h-2.5 w-56" />
+        // `NoPointYet`: its two lines, then "Go to the first point".
+        <>
+          <div className="mt-2.5 flex shrink-0 items-center gap-3">
+            <PendingBar className="size-[30px] rounded-[var(--radius-button)]" />
+            <div className="flex flex-col gap-px">
+              <span className="flex h-[19.5px] items-center">
+                <PendingBar className="h-3 w-28" />
+              </span>
+              <span className="flex h-[15.4px] items-center">
+                <PendingBar className="h-2.5 w-56" />
+              </span>
+            </div>
           </div>
-        </div>
+          <span className="mt-3 flex h-[18px] shrink-0 items-center">
+            <PendingBar className="h-2.5 w-28" />
+          </span>
+        </>
       ) : (
         <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border-hairline)] pb-3.5">
           <PendingBar className="size-8 shrink-0 rounded-[var(--radius-element)]" />
@@ -1016,7 +1035,8 @@ function PointCardPending({
           (`main-idea.tsx`), so a short window scrolls as the page will. */}
       <div
         className={cn(
-          "mt-3.5 flex flex-1 flex-col justify-end",
+          "flex flex-1 flex-col justify-end",
+          opening !== "none" && "mt-3.5",
           cover && "min-h-[132px]",
         )}
       >
@@ -1165,6 +1185,7 @@ export function MatchReportPendingFrame({
   asks,
   judged,
   flight,
+  saved,
   sample,
   readOnly,
 }: ReportShape & {
@@ -1204,7 +1225,7 @@ export function MatchReportPendingFrame({
             flight={flight}
           />
         ) : view === "shots" ? (
-          <VisualizationsPanePending />
+          <VisualizationsPanePending saved={saved} />
         ) : noFilm ? (
           <NoFilmPending {...noFilm} />
         ) : (
@@ -1237,6 +1258,8 @@ export interface ReportShape {
   judged?: boolean;
   /** It may have ball flight data: a video match, never an import. */
   flight?: boolean;
+  /** See `VisualizationsPanePending`. */
+  saved?: boolean;
   /** The sample match's report, which nobody shares or asks about. */
   sample?: boolean;
 }

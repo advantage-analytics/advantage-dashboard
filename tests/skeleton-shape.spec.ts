@@ -111,6 +111,22 @@ const VIEWS: Record<string, View> = {
     width: 1000,
     long: /^Point list/,
   },
+  "visualizations, on the sample match": {
+    tab: "shots",
+    query: "sample=1",
+    pending: ["route"],
+    rowPx: 3,
+    width: 1000,
+    later: /^(Approaches|Errors),/,
+  },
+  "video, on the sample match": {
+    tab: "film",
+    query: "sample=1",
+    pending: ["route"],
+    rowPx: 1,
+    width: 1000,
+    long: /^Point list/,
+  },
   "video, on a match without one": {
     tab: "film",
     query: "video=0",
@@ -235,7 +251,8 @@ interface Mark {
 function marks(page: Page): Promise<Mark[]> {
   return page.evaluate(() => {
     const title = document.querySelector("h1")!;
-    const row = title.parentElement!.parentElement!;
+    // The sample's title shares a line with its pill, a level further down.
+    const row = title.closest(".items-end")!;
     const pane = row.parentElement!.getBoundingClientRect().left;
     const found: Mark[] = [];
     const add = (what: string, box: DOMRect, el: Element) => {
