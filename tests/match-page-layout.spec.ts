@@ -128,7 +128,7 @@ test.describe("the page hint's boundaries", () => {
     expect(HINT).toContain("if (!row) return null;");
     // The jobs are read through the same RLS-scoped client as the match.
     expect(HINT).toMatch(
-      /const \[jobs, checkBar\] = await Promise\.all\(\[\s*loadMatchAnalysis\(supabase, \[matchId\]\),/,
+      /const \[jobs, check\] = await Promise\.all\(\[\s*loadMatchAnalysis\(supabase, \[matchId\]\),/,
     );
     expect(HINT).toContain("analysisFor(jobs, {");
     expect(HINT).toContain("matchPageKind(analysis)");

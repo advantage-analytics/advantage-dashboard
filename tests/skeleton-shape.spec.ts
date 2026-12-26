@@ -11,6 +11,11 @@ import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
  * the card shadow, and a card's head and foot are what is left above and
  * below its largest part, the part that scrolls.
  *
+ * What a skeleton says for real, a view's name or "All points", has to stand
+ * where the page then has it, and so does what the page puts at fixed places:
+ * the title, its icons and the first row of a list. Anything the page adds
+ * above them moves them, so nothing new can push the page down unseen.
+ *
  * It fails when a card is added, removed or resized on one side only, and when
  * a list gains or loses a fixed strip above or below its rows. Fix the
  * skeleton; add to `later` or `rowPx` only for what the match itself decides.
@@ -30,6 +35,12 @@ interface View {
    * table row on Statistics, where the match decides which rows it has.
    */
   rowPx: number;
+  /** The window's, when not a laptop's 1280. */
+  width?: number;
+  /** The fewest cards the page has, so an empty page cannot pass. */
+  cards?: number;
+  /** Cards as long as the match, which the skeleton cannot know. */
+  long?: RegExp;
   /** Cards only some matches have, which the skeleton leaves out. */
   later?: RegExp;
 }
@@ -42,6 +53,12 @@ const VIEWS: Record<string, View> = {
     rowPx: 3,
     later: /^(Approaches|Errors),/,
   },
+  "statistics, before the first check": {
+    tab: "statistics",
+    query: "check=1&notice=1",
+    pending: ["route"],
+    rowPx: 32,
+  },
   "video, for who may check it": {
     tab: "film",
     query: "check=1",
@@ -52,6 +69,22 @@ const VIEWS: Record<string, View> = {
     tab: "film",
     pending: ["route", "chunk"],
     rowPx: 3,
+  },
+  // Under 720px of pane the list goes under the player and the page scrolls.
+  "video, in a narrow window": {
+    tab: "film",
+    query: "check=1",
+    pending: ["route", "chunk"],
+    rowPx: 3,
+    width: 1000,
+    long: /^Point list/,
+  },
+  "video, on a match without one": {
+    tab: "film",
+    query: "video=0",
+    pending: ["route", "chunk"],
+    rowPx: 3,
+    cards: 0,
   },
 };
 
@@ -113,7 +146,8 @@ async function open(page: Page, view: View, state: string) {
     await expect(
       page.locator('[data-check-bar][aria-busy="true"]'),
     ).toBeVisible();
-  } else await expect(bars.first()).toBeVisible();
+  } else if (view.cards !== 0) await expect(bars.first()).toBeVisible();
+  else await expect(page.locator("h1")).toBeVisible();
 }
 
 /** Every card in the pane, in reading order of the page's own source. */
@@ -157,16 +191,60 @@ function cards(page: Page, state: string): Promise<Card[]> {
   );
 }
 
+interface Mark {
+  what: string;
+  /** In the rail or the title row, where nothing may move at all. */
+  still: boolean;
+  x: number;
+  y: number;
+}
+
+/** Every word on screen, the title's icons and each list's first row. */
+function marks(page: Page): Promise<Mark[]> {
+  return page.evaluate(() => {
+    const title = document.querySelector("h1")!;
+    const row = title.parentElement!.parentElement!;
+    const pane = row.parentElement!.getBoundingClientRect().left;
+    const found: Mark[] = [];
+    const add = (what: string, box: DOMRect, el: Element) => {
+      if (box.width < 2 || box.height < 2) return;
+      if (!el.checkVisibility() || el.closest("[inert], .sr-only")) return;
+      const still = box.left < pane || row.contains(el);
+      const y = Math.round((box.top + box.height / 2) * 2) / 2;
+      found.push({ what, still, x: Math.round(box.left), y });
+    };
+    const texts = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      const words = node.textContent!.trim();
+      if (!words || node.parentElement!.closest("script, style")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      add(words, range.getBoundingClientRect(), node.parentElement!);
+    }
+    for (const icon of row.lastElementChild!.children)
+      add("an icon beside the title", icon.getBoundingClientRect(), icon);
+    const first = document.querySelector(
+      '[aria-label="Point list"] .min-h-\\[52px\\]',
+    );
+    if (first) add("the first point", first.getBoundingClientRect(), first);
+    return found;
+  });
+}
+
 for (const [name, view] of Object.entries(VIEWS)) {
   test(`${name}: the skeleton has the loaded page's parts`, async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: view.width ?? 1280, height: 800 });
     await open(page, view, "loaded");
     const loaded = (await cards(page, "loaded")).filter(
       (card) => !view.later?.test(card.name),
     );
-    expect(loaded.length).toBeGreaterThan(1);
+    expect(loaded.length).toBeGreaterThanOrEqual(view.cards ?? 2);
+    const settled = await marks(page);
 
     for (const state of view.pending) {
       await open(page, view, state);
@@ -186,12 +264,44 @@ for (const [name, view] of Object.entries(VIEWS)) {
           ).toBeLessThanOrEqual(px);
         near(got.x, want.x, "left edge", 2);
         near(got.width, want.width, "width", 2);
+        if (view.long?.test(want.name)) continue;
         near(got.height, want.height, "height", view.rowPx);
         if (!want.strips) continue;
         expect(got.strips, `${card}: rows that fill the card`).not.toBeNull();
         near(got.strips!.head, want.strips.head, "strip above its rows", 4);
         near(got.strips!.foot, want.strips.foot, "strip under its rows", 4);
       }
+
+      const early = await marks(page);
+      expect(early.length, `${said}: words to compare`).toBeGreaterThan(3);
+      const off = early.flatMap(({ what, still, x, y }) => {
+        const [there] = settled
+          .filter((mark) => mark.what === what)
+          .map((mark) => ({ dx: mark.x - x, dy: mark.y - y }))
+          .sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
+        if (!there) return [`"${what}" is not on the page`];
+        const px = still ? 1 : view.rowPx;
+        return Math.abs(there.dy) > px || Math.abs(there.dx) > 2
+          ? [`"${what}" moves by ${there.dx}, ${there.dy}`]
+          : [];
+      });
+      expect(off, `${said}: what moves when the page lands`).toEqual([]);
+      // The other way round in the rail: its rows' names never wait.
+      const tabs = settled.find(({ what }) => what === "Statistics")!;
+      const unsaid = settled.filter(
+        ({ what, still, x, y }) =>
+          still &&
+          Math.abs(x - tabs.x) < 40 &&
+          y > tabs.y &&
+          !/^\d+$/.test(what) &&
+          !early.some((mark) => mark.what === what && mark.still),
+      );
+      expect(unsaid, `${said}: rail rows with no place`).toEqual([]);
+      const icons = (all: Mark[]) =>
+        all.filter(({ what }) => what === "an icon beside the title").length;
+      expect(icons(early), `${said}: icons beside the title`).toBe(
+        icons(settled),
+      );
     }
   });
 }

@@ -75,7 +75,7 @@ export default async function MatchLayout({
           hint.kind === "steps" ? (
             <AnalysisStepsPending />
           ) : (
-            <MatchReportSkeleton checkBar={hint.checkBar} />
+            <MatchReportSkeleton hint={hint.report} />
           )
         }
       >

@@ -1,10 +1,14 @@
 import { createRoot } from "react-dom/client";
 
 import { FilmPaneLoading } from "@/components/dashboard/loading/film-pane-loading";
-import { MatchReportPending } from "@/components/dashboard/loading/match-report-pending";
+import { MatchReportSkeleton } from "@/components/dashboard/loading/match-report-skeleton";
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
 import { FilmTab } from "@/components/dashboard/matches/match-detail/film/film-tab";
-import { SKIP_DEAD_HINT_SEEN_STORAGE_KEY } from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
+import { CheckFirstNotice } from "@/components/dashboard/matches/match-detail/check-first-notice";
+import {
+  CHECK_INTRO_SEEN_STORAGE_KEY,
+  SKIP_DEAD_HINT_SEEN_STORAGE_KEY,
+} from "@/components/dashboard/matches/match-detail/film/film-room-prefs";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import {
   MatchReportFrame,
@@ -17,8 +21,11 @@ import {
 } from "@/components/dashboard/matches/match-detail/match-report";
 import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/report-facts";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
+import { MatchReportMoreMenu } from "@/components/dashboard/matches/match-detail/report-more-menu";
 import {
+  MatchReportAskLink,
   MatchReportTitle,
+  MatchReportTitleActions,
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
 import {
@@ -29,6 +36,7 @@ import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-de
 import { ShotsTab } from "@/components/dashboard/matches/match-detail/shots/shots-tab";
 import { StatisticsView } from "@/components/dashboard/matches/match-detail/statistics-view";
 import { getMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
+import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { WorkspaceProvider } from "@/components/dashboard/workspace-provider";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import { sampleMatchData, sampleMatchVideo } from "@/lib/sample-match";
@@ -44,12 +52,21 @@ import type { WorkspaceContextValue } from "@/lib/workspace/types";
  *   ?state=route     the route's skeleton, drawn before the match is here
  *   ?state=chunk     Video only: the report with the tab's code on its way
  *   ?state=counting  Video only: loaded, with "to check" still being counted
- *   ?check=1         the viewer may check the match
+ *   ?check=1         the match is the viewer's own and may be checked
+ *   ?notice=1        its owner has never opened the Check room
+ *   ?video=0         a SwingVision match, which has none
  */
 const params = new URLSearchParams(window.location.search);
 const view: ReportView = parseReportView(params.get("tab"));
 const state = params.get("state") ?? "loaded";
 const canClean = params.get("check") === "1";
+const notice = params.get("notice") === "1";
+const hasVideo = params.get("video") !== "0";
+const OWNER = {
+  createdBy: "viewer-1",
+  programId: null,
+  sourceProvider: hasVideo ? "splitstep" : "swing-vision",
+};
 
 const WORKSPACE = {
   active: {
@@ -72,8 +89,9 @@ const WORKSPACE = {
 const neverAnswers = () => new Promise<never>(() => {});
 
 function Report() {
-  const { match, statsResult, points, keyMoments, insights, kpiHistory } =
+  const { statsResult, points, keyMoments, insights, kpiHistory, ...sample } =
     sampleMatchData();
+  const match = { ...sample.match, ...OWNER, toCheck: 4 };
   const sides = getMatchSides(match, statsResult);
   const summary =
     sides.pick(insights?.player1, insights?.player2)?.summary?.trim() || null;
@@ -88,60 +106,72 @@ function Report() {
         insights={insights}
         kpiHistory={kpiHistory}
       >
-        <MatchFiltersProvider>
-          <MatchReportProvider
-            matchId={match.id}
-            summary={summary}
-            isDerived
-            statsPublished
-            hasPlayableVideo
-            savedViews={[]}
-            workspaceRole="owner"
-            workspaceKind="personal"
-            workspaceName=""
-            bandSettings={DEFAULT_BANDS}
-            canEditBands={false}
-            unit="ft"
-            canClean={canClean}
-            loadVendorCalls={state === "counting" ? neverAnswers : undefined}
-          >
-            <MatchReportFrame>
-              <MatchReportRail>
-                <MatchReportScoreboard />
-                <MatchReportViewSwitcher />
-                <MatchReportSpacer />
-                <MatchReportRailFooter>
-                  <div className="h-8" />
-                </MatchReportRailFooter>
-              </MatchReportRail>
-              <MatchReportPane>
-                <MatchReportTitleRow>
-                  <div className="min-w-0">
-                    <MatchReportTitle />
-                    <MatchReportFacts />
-                  </div>
-                </MatchReportTitleRow>
-                <MatchReportWhen view="statistics">
-                  <StatisticsView />
-                </MatchReportWhen>
-                <MatchReportWhen view="shots">
-                  <ShotsTab />
-                </MatchReportWhen>
-                <MatchReportWhen view="film">
-                  {state === "chunk" ? (
-                    <FilmPaneLoading />
-                  ) : (
-                    <FilmTab
-                      video={sampleMatchVideo()}
-                      unit="ft"
-                      pending={<FilmPaneLoading />}
-                    />
-                  )}
-                </MatchReportWhen>
-              </MatchReportPane>
-            </MatchReportFrame>
-          </MatchReportProvider>
-        </MatchFiltersProvider>
+        <MatchPlaylistsProvider
+          matchId={match.id}
+          playlists={[]}
+          mainIdea={null}
+        >
+          <MatchFiltersProvider>
+            <MatchReportProvider
+              matchId={match.id}
+              summary={summary}
+              isDerived
+              statsPublished
+              hasPlayableVideo={hasVideo}
+              canManage
+              savedViews={[]}
+              workspaceRole="owner"
+              workspaceKind="personal"
+              workspaceName=""
+              bandSettings={DEFAULT_BANDS}
+              canEditBands={false}
+              unit="ft"
+              canClean={canClean}
+              loadVendorCalls={state === "counting" ? neverAnswers : undefined}
+            >
+              <MatchReportFrame>
+                <MatchReportRail>
+                  <MatchReportScoreboard />
+                  <MatchReportViewSwitcher />
+                  <MatchReportSpacer />
+                  <MatchReportRailFooter>
+                    <div className="h-8" />
+                  </MatchReportRailFooter>
+                </MatchReportRail>
+                <MatchReportPane>
+                  <CheckFirstNotice />
+                  <MatchReportTitleRow>
+                    <div className="min-w-0">
+                      <MatchReportTitle />
+                      <MatchReportFacts />
+                    </div>
+                    <MatchReportTitleActions>
+                      <MatchReportAskLink />
+                      <MatchReportMoreMenu />
+                    </MatchReportTitleActions>
+                  </MatchReportTitleRow>
+                  <MatchReportWhen view="statistics">
+                    <StatisticsView />
+                  </MatchReportWhen>
+                  <MatchReportWhen view="shots">
+                    <ShotsTab />
+                  </MatchReportWhen>
+                  <MatchReportWhen view="film">
+                    {state === "chunk" ? (
+                      <FilmPaneLoading />
+                    ) : (
+                      <FilmTab
+                        video={hasVideo ? sampleMatchVideo() : null}
+                        unit="ft"
+                        pending={<FilmPaneLoading />}
+                      />
+                    )}
+                  </MatchReportWhen>
+                </MatchReportPane>
+              </MatchReportFrame>
+            </MatchReportProvider>
+          </MatchFiltersProvider>
+        </MatchPlaylistsProvider>
       </MatchDataProvider>
     </div>
   );
@@ -149,11 +179,20 @@ function Report() {
 
 // The one-card hint over the player is not part of the page's shape.
 localStorage.setItem(SKIP_DEAD_HINT_SEEN_STORAGE_KEY, "1");
+if (notice) localStorage.removeItem(CHECK_INTRO_SEEN_STORAGE_KEY);
+else localStorage.setItem(CHECK_INTRO_SEEN_STORAGE_KEY, "1");
 
 createRoot(document.getElementById("root")!).render(
   <WorkspaceProvider value={WORKSPACE}>
     {state === "route" ? (
-      <MatchReportPending view={view} checkBar={canClean} />
+      <MatchReportSkeleton
+        hint={{
+          checkBar: canClean,
+          checkFirst: canClean,
+          hasVideo,
+          match: { ...OWNER, scouting: false },
+        }}
+      />
     ) : (
       <Report />
     )}

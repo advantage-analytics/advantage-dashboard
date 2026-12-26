@@ -5,7 +5,7 @@ import { MatchReportPending } from "@/components/dashboard/loading/match-report-
 import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/report-facts";
 import {
   RememberReportFacts,
-  useRecalledFacts,
+  useRecalledReport,
 } from "@/components/dashboard/matches/match-detail/report-facts-memory";
 
 /** The loaded facts line, then the skeleton it leaves behind. */
@@ -13,7 +13,7 @@ function Skeleton({ id }: { id: string }) {
   return (
     <MatchReportPending
       view="statistics"
-      facts={useRecalledFacts("ws-1", id)}
+      facts={useRecalledReport("ws-1", id)?.facts}
     />
   );
 }

@@ -34,7 +34,7 @@ any file outside `pending.tsx` that writes either by hand.
 
 A part only some viewers get is drawn only for them, by the same rule the
 loaded page uses; a skeleton drawn before the data asks what the server
-already knows (`MatchPageHint.checkBar`), and leaves the part out when unsure.
+already knows (`MatchPageHint.report`), and leaves the part out when unsure.
 `tests/skeleton-shape.spec.ts` measures the match report against its
 skeletons and fails when a part is on one side only.
 

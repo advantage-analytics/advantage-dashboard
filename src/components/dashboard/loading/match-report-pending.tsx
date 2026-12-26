@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { ChevronDown, Plus, SlidersHorizontal } from "lucide-react";
 import {
   MatchReportFrame,
   MatchReportPane,
@@ -22,12 +23,23 @@ import {
 } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import { FACT_ICONS } from "@/components/dashboard/matches/match-detail/report-fact-icons";
 import type { FactShape } from "@/components/dashboard/matches/match-detail/report-facts-memory";
+import {
+  NoFilm,
+  offersVideo,
+} from "@/components/dashboard/matches/match-detail/film/film-empty-state";
+import {
+  PLAYLIST_CAPTION,
+  PLAYLIST_LIST,
+  PLAYLIST_ROW,
+  PLAYLIST_ROWS_COPY,
+} from "@/components/dashboard/matches/match-detail/report-playlist-rows";
 import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
 import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/report-insight-card";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/legend-swatch";
 import { PlaceholderMomentum } from "@/components/dashboard/shared/placeholder-momentum";
 import { cn } from "@/lib/utils";
 import { CheckBarPending } from "./check-bar-pending";
+import { CheckFirstPending } from "./check-first-pending";
 import { FilmFramePending } from "./film-frame-pending";
 import { PendingBar, PendingRegion } from "./pending";
 
@@ -67,7 +79,10 @@ import { PendingBar, PendingRegion } from "./pending";
 
 /* ── Rail ──────────────────────────────────────────────────────────────── */
 
-/** `RailScoreboard`'s geometry: a label row, two 18px player rows, a caption. */
+/**
+ * `RailScoreboard`'s geometry: a label row, two player rows and a caption, each
+ * a line of the text it stands for, so the rail under it does not move.
+ */
 function ScoreboardPending() {
   return (
     <div className="px-3">
@@ -75,21 +90,24 @@ function ScoreboardPending() {
         className="flex flex-col gap-[14px] border-b border-[var(--border-hairline)]"
         style={{ padding: "18px 13px 20px" }}
       >
-        <div className="flex h-[15px] items-center gap-2">
+        <div className="text-micro flex h-[1.4em] items-center gap-2">
           <PendingBar className="h-2.5 w-10" />
           <div className="flex-1" />
           <PendingBar className="h-2.5 w-10" />
         </div>
         <div className="flex flex-col gap-[11px]">
           {[0, 1].map((row) => (
-            <div key={row} className="flex h-[18px] items-center gap-[7px]">
+            <div
+              key={row}
+              className="flex h-[1.5em] items-center gap-[7px] text-[13px]"
+            >
               <PendingBar className="w-28" />
               <div className="flex-1" />
               <PendingBar className="w-12" />
             </div>
           ))}
         </div>
-        <div className="flex h-[15px] items-center">
+        <div className="text-micro flex h-[1.4em] items-center">
           <PendingBar className="h-2.5 w-40" />
         </div>
       </div>
@@ -102,29 +120,92 @@ function ScoreboardPending() {
  * (known chrome), the incoming view's row washed active, nothing focusable
  * and nothing announced — the page is not interactive yet.
  */
-function SwitcherPending({ active }: { active: ReportView }) {
+function SwitcherPending({
+  active,
+  playlists,
+}: {
+  active: ReportView;
+  playlists?: PlaylistsShape | null;
+}) {
+  // An open list carries the wash, and the Video row keeps its dark label.
+  const nested = Boolean(playlists) && active === "film";
   return (
-    <div className="flex flex-col gap-0.5 px-3 pt-2.5" aria-hidden="true">
-      {REPORT_VIEWS.map((view) => {
-        const Icon = VIEW_ICONS[view.value];
-        return (
+    <div className="px-3 pt-2.5" aria-hidden="true">
+      <div className="flex flex-col gap-0.5">
+        {REPORT_VIEWS.map((view) => {
+          const Icon = VIEW_ICONS[view.value];
+          return (
+            <div
+              key={view.value}
+              className={cn(
+                viewRowClass(view.value === active && !nested),
+                nested && view.value === "film" && "text-[var(--ink-900)]",
+                "cursor-default",
+              )}
+            >
+              <span className="flex size-10 shrink-0 items-center justify-center">
+                <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1 truncate text-left">
+                {view.label}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {playlists && nested && <PlaylistRowsPending {...playlists} />}
+    </div>
+  );
+}
+
+/** The rail's rows under Video (`report-playlist-rows.tsx`). */
+export interface PlaylistsShape {
+  /** How many this match had when it was last open here. */
+  count: number;
+  /** The viewer may make one, so the list ends in New playlist and says how. */
+  manages: boolean;
+  /** One of them opens, not All points. */
+  open?: boolean;
+}
+
+function PlaylistRowsPending({ count, manages, open }: PlaylistsShape) {
+  const text = "min-w-0 flex-1 truncate text-[13px]";
+  return (
+    <>
+      <div className={PLAYLIST_LIST}>
+        <div
+          className={cn(
+            PLAYLIST_ROW,
+            "gap-2 pr-2.5 pl-2.5",
+            open
+              ? "text-[var(--ink-700)]"
+              : "bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]",
+          )}
+        >
+          <span className={text}>{PLAYLIST_ROWS_COPY.allPoints}</span>
+          <PendingBar className="h-2 w-5" />
+        </div>
+        {Array.from({ length: count }, (_, row) => (
+          <div key={row} className={cn(PLAYLIST_ROW, "pr-2.5 pl-2.5")}>
+            <PendingBar className={row % 2 ? "w-20" : "w-28"} />
+          </div>
+        ))}
+        {manages && (
           <div
-            key={view.value}
             className={cn(
-              viewRowClass(view.value === active),
-              "cursor-default",
+              PLAYLIST_ROW,
+              "gap-2 pr-2.5 pl-2.5 text-[var(--blue)]",
             )}
           >
-            <span className="flex size-10 shrink-0 items-center justify-center">
-              <Icon className="size-4" strokeWidth={1.5} aria-hidden="true" />
-            </span>
-            <span className="min-w-0 flex-1 truncate text-left">
-              {view.label}
-            </span>
+            <Plus className="size-3 shrink-0" strokeWidth={1.5} />
+            <span className={text}>{PLAYLIST_ROWS_COPY.newPlaylist}</span>
           </div>
-        );
-      })}
-    </div>
+        )}
+      </div>
+      {manages && (
+        <p className={PLAYLIST_CAPTION}>{PLAYLIST_ROWS_COPY.caption}</p>
+      )}
+    </>
   );
 }
 
@@ -167,16 +248,20 @@ function FactsPending({ facts }: { facts: readonly FactShape[] }) {
  * facts line: each fact's own icon beside a bar for its words. A match opened
  * before draws the facts it had, at their widths; a first visit draws the
  * three nearly every match has. A check mark is a claim about the match, so
- * its fact is bars alone. With the one action every match has (the more
- * menu) as a 28px square on the right. Compare is per-match, so not drawn.
+ * its fact is bars alone. The actions are 32px squares, as many as the page
+ * will draw: Ask, and the more menu for who may do something with the match.
  */
 function TitleRowPending({
   view,
   facts = DEFAULT_FACTS,
-  actions = <PendingBar className="size-7 rounded-[var(--radius-element)]" />,
+  actionCount = 1,
+  actions = Array.from({ length: actionCount }, (_, i) => (
+    <PendingBar key={i} className="size-8 rounded-[var(--radius-element)]" />
+  )),
 }: {
   view: ReportView;
   facts?: readonly FactShape[];
+  actionCount?: number;
   /** The admin's read-only report has two of its own. */
   actions?: ReactNode;
 }) {
@@ -764,61 +849,138 @@ export function VisualizationsPanePending() {
 
 /* ── Pane: Video ───────────────────────────────────────────────────────── */
 
-/**
- * `film-tab.tsx`'s room: the player, the "This point" card under it and the
- * 320px point list beside them — each drawn on the shipped geometry
- * (`film-point-card.tsx`, `point-list-tone.ts`), so the page does not jump
- * when the chunk lands. What is already known renders for real: the card's
- * eyebrow, its icon row's outlines and the list's "All points" header.
- */
-export function FilmPanePending({
-  checkBar = false,
-}: {
+/** What the Video view opens on, as far as is known before it is here. */
+export interface FilmPaneShape {
   /** The list ends in the check bar (`hasCheckBar`); off when unknown. */
   checkBar?: boolean;
-}) {
+  /**
+   * What the card under the player opens on: the whole list or a playlist
+   * (the card's cover), a point the link names, or no point at all, which is
+   * every report outside the match's own workspace.
+   */
+  opening?: "all-points" | "playlist" | "point" | "none";
+  /** The viewer may write there, so the card ends in a field. */
+  writes?: boolean;
+}
+
+/**
+ * `film-point-card.tsx`: a 32px tile, a 20px title over an 18px line, the
+ * card's actions, and the field at its foot. "All points" is said for real:
+ * it is the name of what opens, whatever the match holds.
+ */
+function PointCardPending({
+  opening = "none",
+  writes = false,
+}: Pick<FilmPaneShape, "opening" | "writes">) {
+  const cover = opening === "all-points" || opening === "playlist";
+  return (
+    <section
+      aria-label={
+        opening === "all-points"
+          ? "All points"
+          : cover
+            ? "This playlist"
+            : "This point"
+      }
+      className="surface-card flex flex-1 flex-col"
+      style={{ padding: "16px 20px" }}
+    >
+      {opening === "none" ? (
+        <div className="mt-2.5 flex shrink-0 items-center gap-3">
+          <PendingBar className="size-[30px] rounded-[var(--radius-button)]" />
+          <div className="flex flex-col gap-1.5">
+            <PendingBar className="h-3 w-28" />
+            <PendingBar className="h-2.5 w-56" />
+          </div>
+        </div>
+      ) : (
+        <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border-hairline)] pb-3.5">
+          <PendingBar className="size-8 shrink-0 rounded-[var(--radius-element)]" />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="flex h-5 items-center text-[13px] leading-5 font-medium text-[var(--ink-900)]">
+              {opening === "all-points" ? (
+                "All points"
+              ) : (
+                <PendingBar className="w-32" />
+              )}
+            </span>
+            <span className="flex h-[18px] items-center">
+              <PendingBar className="h-2.5 w-44" />
+            </span>
+          </div>
+          {cover ? (
+            <PendingBar className="h-8 w-[70px] shrink-0 rounded-[var(--radius-element)]" />
+          ) : (
+            <PendingBar className="h-4 w-20 shrink-0" />
+          )}
+        </div>
+      )}
+      {/* What the field keeps above it: the main idea's own least height
+          (`main-idea.tsx`), so a short window scrolls as the page will. */}
+      <div
+        className={cn(
+          "mt-3.5 flex flex-1 flex-col justify-end",
+          cover && "min-h-[132px]",
+        )}
+      >
+        {writes && (
+          <PendingBar className="h-10 w-full rounded-[var(--radius-element)]" />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The Video view of a match that came without one (`film-empty-state.tsx`).
+ * Only the match's source decides that, so its words are already true; the
+ * way to add a video, where there is one, keeps its place.
+ */
+export function NoFilmPending({ source }: { source: string | null }) {
   return (
     <PendingRegion
       label="video"
-      className="flex min-h-0 flex-1 flex-col"
-      innerClassName="flex min-h-0 flex-1 flex-col gap-4 @min-[720px]:flex-row"
+      className="flex flex-1 flex-col"
+      innerClassName="flex flex-1 flex-col"
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+      <NoFilm sourceProvider={source}>
+        {offersVideo(source) && (
+          <>
+            <div className="flex items-center gap-3.5 pt-1">
+              <PendingBar className="h-9 w-[92px] rounded-[var(--radius-button)]" />
+              <PendingBar className="h-2.5 w-32" />
+            </div>
+            <span className="flex h-[17px] items-center">
+              <PendingBar className="h-2.5 w-72" />
+            </span>
+          </>
+        )}
+      </NoFilm>
+    </PendingRegion>
+  );
+}
+
+/**
+ * `film-tab.tsx`'s room: the player, the card under it and the
+ * 320px point list beside them — each drawn on the shipped geometry
+ * (`film-point-card.tsx`, `point-list-tone.ts`), so the page does not jump
+ * when the chunk lands. What is already known renders for real: the name of
+ * the list it opens on and the list's "All points" header.
+ */
+export function FilmPanePending({
+  checkBar = false,
+  opening = "none",
+  writes = false,
+}: FilmPaneShape) {
+  return (
+    <PendingRegion
+      label="video"
+      className="flex flex-1 flex-col"
+      innerClassName="flex flex-1 flex-col gap-4 @min-[720px]:flex-row"
+    >
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 @max-[720px]:flex-none">
         <FilmFramePending />
-        <section
-          aria-label="This point"
-          className="surface-card flex min-h-0 flex-1 flex-col"
-          style={{ padding: "10px 20px 14px" }}
-        >
-          {/* Icon row: eyebrow, bookmark · link · stepper. */}
-          <div className="flex h-7 items-center gap-2">
-            <span className="eyebrow">This point</span>
-            <div className="flex-1" />
-            <PendingBar className="size-4 rounded-[var(--radius-cell)]" />
-            <PendingBar className="size-4 rounded-[var(--radius-cell)]" />
-            <PendingBar className="ml-2 h-2.5 w-14" />
-          </div>
-          {/* Summary: the winner's 30px mark, the outcome and its line. */}
-          <div className="mt-2.5 flex items-center gap-3">
-            <PendingBar className="size-[30px] rounded-[var(--radius-button)]" />
-            <div className="flex flex-col gap-1.5">
-              <PendingBar className="h-3 w-28" />
-              <PendingBar className="h-2.5 w-56" />
-            </div>
-          </div>
-          {/* The thread, under its hairline. */}
-          <div className="mt-4 flex flex-1 flex-col gap-3 border-t border-[var(--border-hairline)] pt-3">
-            <div className="flex gap-2.5">
-              <PendingBar className="size-6 rounded-full" />
-              <div className="flex flex-1 flex-col gap-1.5 pt-0.5">
-                <PendingBar className="h-2.5 w-24" />
-                <PendingBar className="h-2.5 w-3/4" />
-              </div>
-            </div>
-          </div>
-          {/* The reply field. */}
-          <PendingBar className="mt-3 h-10 w-full rounded-[var(--radius-element)]" />
-        </section>
+        <PointCardPending opening={opening} writes={writes} />
       </div>
       {/* The list column is out of flow beside the player, exactly as
           `film-tab.tsx` draws it, so it takes the row's height and never
@@ -829,8 +991,22 @@ export function FilmPanePending({
           className="surface-card flex min-h-0 flex-1 flex-col overflow-hidden @min-[720px]:absolute @min-[720px]:inset-0"
         >
           <div className="flex items-center gap-2 px-2.5 pt-[11px] pb-2 shadow-[inset_0_-1px_0_var(--border-hairline)]">
-            <span className="flex h-[26px] items-center px-2 text-[12px] font-medium text-[var(--ink-900)]">
-              All points
+            {/* The filter button (`film-quick-filters.tsx`), which names the
+                list: a playlist's own name is not known yet. */}
+            <span className="flex h-7 items-center gap-2 px-2 text-[12px] font-medium text-[var(--ink-900)]">
+              <SlidersHorizontal
+                className="h-[13px] w-[13px] shrink-0 text-[var(--ink-600)]"
+                strokeWidth={1.5}
+              />
+              {opening === "playlist" ? (
+                <PendingBar className="h-2.5 w-20" />
+              ) : (
+                <span>All points</span>
+              )}
+              <ChevronDown
+                className="h-3 w-3 shrink-0 text-[var(--ink-400)]"
+                strokeWidth={1.5}
+              />
             </span>
             <div className="flex-1" />
             <PendingBar className="h-2.5 w-12" />
@@ -838,7 +1014,9 @@ export function FilmPanePending({
           {/* What scrolls, once loaded: the foot stays put under it. */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden *:shrink-0">
             <div className="flex items-center px-[14px] pt-[13px] pb-[5px]">
-              <PendingBar className="h-2 w-24" />
+              <span className="flex h-[1.5em] items-center text-[10px]">
+                <PendingBar className="h-2 w-24" />
+              </span>
               <div className="flex-1" />
               <PendingBar className="h-2 w-20" />
             </div>
@@ -881,14 +1059,13 @@ export function FilmPanePending({
 export function MatchReportPendingFrame({
   view,
   facts,
-  checkBar,
+  film,
+  noFilm,
+  playlists,
+  checkFirst = false,
+  actionCount,
   readOnly,
-}: {
-  view: ReportView;
-  /** The facts line this match drew last time, when it is known. */
-  facts?: readonly FactShape[];
-  /** Its points list ends in the check bar, as far as is known. */
-  checkBar?: boolean;
+}: ReportShape & {
   readOnly?: { footer: ReactNode; actions: ReactNode };
 }) {
   return (
@@ -897,30 +1074,50 @@ export function MatchReportPendingFrame({
         <PendingRegion label="match summary">
           <ScoreboardPending />
         </PendingRegion>
-        <SwitcherPending active={view} />
+        <SwitcherPending active={view} playlists={playlists} />
         <MatchReportSpacer />
         {readOnly?.footer ?? (
           <MatchReportRailFooter>
-            <PendingBar className="h-8 rounded-[var(--radius-element)]" />
+            <PendingBar className="h-9 rounded-[var(--radius-element)]" />
           </MatchReportRailFooter>
         )}
       </MatchReportRail>
       <MatchReportPane>
+        {checkFirst && view !== "film" && <CheckFirstPending />}
         <TitleRowPending
           view={view}
           facts={facts}
+          actionCount={actionCount}
           actions={readOnly?.actions}
         />
         {view === "statistics" ? (
           <StatisticsPanePending />
         ) : view === "shots" ? (
           <VisualizationsPanePending />
+        ) : noFilm ? (
+          <NoFilmPending {...noFilm} />
         ) : (
-          <FilmPanePending checkBar={checkBar} />
+          <FilmPanePending {...film} />
         )}
       </MatchReportPane>
     </MatchReportFrame>
   );
+}
+
+/** What is known of the report before the match is here; the rest is default. */
+export interface ReportShape {
+  view: ReportView;
+  /** The facts line this match drew last time, when it is known. */
+  facts?: readonly FactShape[];
+  film?: FilmPaneShape;
+  /** The match has no video, and what it came from (null: typed in by hand). */
+  noFilm?: { source: string | null } | null;
+  /** The rail's rows under Video; null where there are none. */
+  playlists?: PlaylistsShape | null;
+  /** The first-check notice stands above the title (`CheckFirstPending`). */
+  checkFirst?: boolean;
+  /** How many icons end the title row. */
+  actionCount?: number;
 }
 
 /**
@@ -928,18 +1125,10 @@ export function MatchReportPendingFrame({
  * and the pane for `view`. Pure props — this is what the offline spec
  * renders — and `match-report-skeleton.tsx` is the one that reads the URL.
  */
-export function MatchReportPending({
-  view,
-  facts,
-  checkBar,
-}: {
-  view: ReportView;
-  facts?: readonly FactShape[];
-  checkBar?: boolean;
-}) {
+export function MatchReportPending(shape: ReportShape) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
-      <MatchReportPendingFrame view={view} facts={facts} checkBar={checkBar} />
+      <MatchReportPendingFrame {...shape} />
     </div>
   );
 }

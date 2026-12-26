@@ -168,3 +168,37 @@ test("a report is remembered once, newest first, and the oldest drops off", () =
   expect(fresh).toHaveLength(40);
   expect(fresh.at(-1)?.id).toBe("m-38");
 });
+
+/**
+ * The first-check notice's place is in the server's HTML for every owner who
+ * may see it; only their browser knows whether they already have. A script in
+ * the same HTML answers before the first paint.
+ */
+for (const [seen, shown] of [
+  [null, true],
+  ["1", false],
+] as const) {
+  test(`the first-check notice's place is ${shown ? "kept for who has never checked" : "gone before paint for who has"}`, async ({
+    page,
+  }) => {
+    const { CheckFirstPending } = loader.load(
+      "src/components/dashboard/loading/check-first-pending.tsx",
+    ) as { CheckFirstPending: React.ComponentType };
+    const html = renderToStaticMarkup(React.createElement(CheckFirstPending));
+    await page.route("http://notice.test/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: html }),
+    );
+    if (seen)
+      await page.addInitScript(
+        (value) => localStorage.setItem("film-room:check-intro-seen", value),
+        seen,
+      );
+    await page.goto("http://notice.test/");
+    await expect(page.locator("[data-check-first-pending]")).toHaveCount(1);
+    expect(
+      await page
+        .locator("[data-check-first-pending]")
+        .evaluate((el) => getComputedStyle(el).display !== "none"),
+    ).toBe(shown);
+  });
+}

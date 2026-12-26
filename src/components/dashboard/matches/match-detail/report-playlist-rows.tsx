@@ -87,22 +87,41 @@ export function canManagePlaylists(
   return isProgramStaff({ kind, role });
 }
 
+export interface PlaylistWorkspace {
+  id: string;
+  kind: WorkspaceKind;
+  role: ProgramRole;
+}
+
 /**
- * `canManagePlaylists` for the match on screen. A team's match can be opened
- * from another workspace (a shared playlist's email does), where the viewer's
- * say comes from their role on that team, not from the one they are in.
+ * `canManagePlaylists` for one match. A team's match can be opened from
+ * another workspace (a shared playlist's email does), where the viewer's say
+ * comes from their role on that team, not from the one they are in.
  */
+export function managesMatchPlaylists(
+  programId: string | null | undefined,
+  active: Pick<PlaylistWorkspace, "kind" | "role">,
+  available: readonly PlaylistWorkspace[] | undefined,
+): boolean {
+  const team = available?.find((w) => w.id === programId);
+  if (team) return canManagePlaylists(team.kind, team.role);
+  // A team the viewer is not on (a match reached through a claimed player
+  // profile): their role anywhere else says nothing about it.
+  if (programId && available?.length) return false;
+  return canManagePlaylists(active.kind, active.role);
+}
+
+/** `managesMatchPlaylists` for the match on screen. */
 export function useManagesPlaylists(): boolean {
   const { match } = useMatchData();
   const available = useOptionalWorkspace()?.available;
   const meta = useOptionalMatchReport()?.meta;
   if (!meta || meta.readOnly) return false;
-  const team = available?.find((w) => w.id === match.programId);
-  if (team) return canManagePlaylists(team.kind, team.role);
-  // A team the viewer is not on (a match reached through a claimed player
-  // profile): their role anywhere else says nothing about it.
-  if (match.programId && available?.length) return false;
-  return canManagePlaylists(meta.workspaceKind, meta.workspaceRole);
+  return managesMatchPlaylists(
+    match.programId,
+    { kind: meta.workspaceKind, role: meta.workspaceRole },
+    available,
+  );
 }
 
 export const PLAYLIST_ROWS_COPY = {
@@ -146,8 +165,12 @@ export function usePlaylistRowsShown(): boolean {
 }
 
 /** One nested row's frame: the board's 32px, 13px (the rail rows' body size), element radius. */
-const ROW =
+export const PLAYLIST_ROW =
   "group/row relative flex h-8 shrink-0 items-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] ease-[var(--ease-primary)]";
+/** The nested list, hung off the Video row's icon. */
+export const PLAYLIST_LIST =
+  "mt-0.5 mb-1 ml-5 flex flex-col gap-0.5 border-l border-[var(--border-hairline)] pl-[19px]";
+export const PLAYLIST_CAPTION = "text-micro mx-3 mt-2.5 leading-[1.5]";
 const ROW_BUTTON =
   "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[var(--radius-element)] pl-2.5 text-left text-[13px]";
 const COUNT =
@@ -321,9 +344,9 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
         ref={list}
         aria-label={PLAYLIST_ROWS_COPY.group}
         data-playlist-rows=""
-        className="mt-0.5 mb-1 ml-5 flex flex-col gap-0.5 border-l border-[var(--border-hairline)] pl-[19px]"
+        className={PLAYLIST_LIST}
       >
-        <li className={cn(ROW, rowWash(allOpen))}>
+        <li className={cn(PLAYLIST_ROW, rowWash(allOpen))}>
           <button
             type="button"
             aria-current={allOpen || undefined}
@@ -405,7 +428,9 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
               />
             </li>
           ) : (
-            <li className={cn(ROW, "hover:bg-[var(--surface-subtle)]")}>
+            <li
+              className={cn(PLAYLIST_ROW, "hover:bg-[var(--surface-subtle)]")}
+            >
               <button
                 ref={newButton}
                 type="button"
@@ -436,7 +461,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
       </ul>
 
       {canManage && (naming || !quietCaption) && (
-        <p className="text-micro mx-3 mt-2.5 leading-[1.5]">
+        <p className={PLAYLIST_CAPTION}>
           {naming
             ? PLAYLIST_ROWS_COPY.namingCaption
             : PLAYLIST_ROWS_COPY.caption}
@@ -561,7 +586,10 @@ function PlaylistRow({
 
   if (!canManage) {
     return (
-      <li data-playlist-row={playlist.id} className={cn(ROW, rowWash(open))}>
+      <li
+        data-playlist-row={playlist.id}
+        className={cn(PLAYLIST_ROW, rowWash(open))}
+      >
         {choose}
       </li>
     );
@@ -582,7 +610,7 @@ function PlaylistRow({
       }}
       inert={folding}
       className={cn(
-        ROW,
+        PLAYLIST_ROW,
         "pr-1",
         rowWash(open),
         arriving && !folding && "playlist-row-in",

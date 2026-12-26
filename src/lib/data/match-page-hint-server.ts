@@ -34,16 +34,17 @@ import {
   analysisFor,
   loadMatchAnalysis,
 } from "@/lib/data/match-analysis-server";
+import { showsCheckIntro } from "@/lib/data/check-intro";
 import {
+  leftToCheck,
   ownsPersonalMatch,
   verificationFor,
 } from "@/lib/data/match-verification";
 import { checkAdmin } from "@/lib/services/programs/admin-guard";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 
-export interface MatchPageHint {
-  analysis: MatchAnalysis;
-  kind: MatchPageKind;
+/** What the report's skeleton draws by; handed to a client component. */
+export interface MatchReportHint {
   /**
    * Whether the Video tab's points list will end in the check bar
    * (`hasCheckBar`), for its skeleton. The page's own rule on what is known
@@ -53,6 +54,29 @@ export interface MatchPageHint {
    * either state shows a bar in the skeleton that then goes.
    */
   checkBar: boolean;
+  /**
+   * Whether the first-check notice stands above the title for someone who has
+   * never opened the Check room (`showsCheckIntro`; only their browser knows).
+   */
+  checkFirst: boolean;
+  /**
+   * Whether the match came with a video: only an analysed one does. Not
+   * whether the file is still stored, which would cost a look at the store.
+   */
+  hasVideo: boolean;
+  /** Whose match it is and where it came from. */
+  match: {
+    createdBy: string | null;
+    programId: string | null;
+    scouting: boolean;
+    sourceProvider: string | null;
+  };
+}
+
+export interface MatchPageHint {
+  analysis: MatchAnalysis;
+  kind: MatchPageKind;
+  report: MatchReportHint;
 }
 
 /**
@@ -68,7 +92,7 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   const { data: row, error } = await supabase
     .from("matches")
     .select(
-      "id, source_provider, created_by, program_id, scouting, verified, verified_at",
+      "id, source_provider, created_by, program_id, scouting, verified, verified_at, to_check",
     )
     .eq("id", matchId)
     .maybeSingle();
@@ -79,28 +103,47 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   if (!row) return null;
 
   // Both `cache()`-wrapped and asked again by the page: no read is added.
-  const mayCheck = async () => {
+  const match = {
+    createdBy: row.created_by,
+    programId: row.program_id,
+    scouting: row.scouting === true,
+    sourceProvider: row.source_provider,
+  };
+  const checking = async () => {
+    const none = { checkBar: false, checkFirst: false };
     if (row.source_provider !== "splitstep" || verificationFor(row) !== null) {
-      return false;
+      return none;
     }
     const viewer = (await getWorkspaceContext())?.viewer;
-    if (!viewer) return false;
-    return (
-      ownsPersonalMatch(viewer.id, {
-        createdBy: row.created_by,
-        programId: row.program_id,
-        scouting: row.scouting,
-      }) ||
-      (viewer.isInternal === true && (await checkAdmin()).ok)
-    );
+    if (!viewer) return none;
+    const owner = ownsPersonalMatch(viewer.id, match);
+    const checkBar =
+      owner || (viewer.isInternal === true && (await checkAdmin()).ok);
+    return {
+      checkBar,
+      checkFirst: showsCheckIntro({
+        canCheck: checkBar,
+        owner,
+        toCheck: leftToCheck(row),
+        seen: false,
+      }),
+    };
   };
-  const [jobs, checkBar] = await Promise.all([
+  const [jobs, check] = await Promise.all([
     loadMatchAnalysis(supabase, [matchId]),
-    mayCheck(),
+    checking(),
   ]);
   const analysis = analysisFor(jobs, {
     id: row.id,
     sourceProvider: row.source_provider ?? undefined,
   });
-  return { analysis, kind: matchPageKind(analysis), checkBar };
+  return {
+    analysis,
+    kind: matchPageKind(analysis),
+    report: {
+      ...check,
+      hasVideo: row.source_provider === "splitstep" || jobs.has(row.id),
+      match,
+    },
+  };
 });

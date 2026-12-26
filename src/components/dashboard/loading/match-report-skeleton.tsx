@@ -2,8 +2,11 @@
 
 import { useParams, useSearchParams } from "next/navigation";
 import { parseReportView } from "@/components/dashboard/matches/match-detail/report-view";
-import { useRecalledFacts } from "@/components/dashboard/matches/match-detail/report-facts-memory";
+import { useRecalledReport } from "@/components/dashboard/matches/match-detail/report-facts-memory";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
+import { mayManageMatch } from "@/lib/matches/manage-match";
+import type { MatchReportHint } from "@/lib/data/match-page-hint-server";
+import { filmPaneShape } from "./film-pane-shape";
 import { MatchReportPending } from "./match-report-pending";
 
 /**
@@ -15,21 +18,48 @@ import { MatchReportPending } from "./match-report-pending";
  * under a "Video" title would be a promise the page then breaks. A `?cut=`
  * link draws the wall too: its lightbox opens over the wall once loaded.
  *
- * A match opened before draws the facts line it had (`useRecalledFacts`).
+ * A match opened before draws the facts line and as many playlists as it had
+ * (`useRecalledReport`). What else depends on the match, its owner, its video
+ * and whether it has points to check, comes with the page hint.
  *
  * Separate from `match-report-pending.tsx` so that module stays free of
  * `next/navigation` and renders anywhere (the offline spec, a harness).
  */
 export function MatchReportSkeleton({
-  checkBar = false,
+  hint,
 }: {
-  /** `MatchPageHint.checkBar`: the points list ends in the check bar. */
-  checkBar?: boolean;
+  /** Absent on the sample report, which is read-only and nobody's own. */
+  hint?: MatchReportHint;
 }) {
   const params = useSearchParams();
   const view = parseReportView(params.get("tab"));
   const { matchId } = useParams<{ matchId: string }>();
-  const { active } = useWorkspace();
-  const facts = useRecalledFacts(active.id, matchId);
-  return <MatchReportPending view={view} facts={facts} checkBar={checkBar} />;
+  const { active, available, viewer } = useWorkspace();
+  const seen = useRecalledReport(active.id, matchId);
+  if (!hint) return <MatchReportPending view={view} />;
+  const { match } = hint;
+  const { film, playlists } = filmPaneShape({
+    match,
+    viewer,
+    active,
+    available,
+    search: params,
+    playlistCount: seen?.playlists,
+    checkBar: hint.checkBar,
+  });
+  // `useMatchAskHref`'s rule, then `MatchReportMoreMenu`'s.
+  const asks = Boolean(match.programId) === (active.kind === "team");
+  const role = available.find((w) => w.id === match.programId)?.role;
+  const menu = hint.checkBar || mayManageMatch(viewer.id, match, role);
+  return (
+    <MatchReportPending
+      view={view}
+      facts={seen?.facts}
+      film={film}
+      noFilm={hint.hasVideo ? null : { source: match.sourceProvider }}
+      playlists={hint.hasVideo ? playlists : null}
+      checkFirst={hint.checkFirst}
+      actionCount={Number(asks) + Number(menu)}
+    />
+  );
 }
