@@ -47,7 +47,8 @@ let ended: unknown = null;
 let leaveCheck: (closing?: boolean) => Promise<unknown> = async () => null;
 let shutRoom: () => void = () => {};
 
-async function save(input: SaveCleanMatchInput): Promise<SaveCleanMatchResult> {
+async function save(text: string): Promise<SaveCleanMatchResult> {
+  const input = JSON.parse(text) as SaveCleanMatchInput;
   sent.push(input);
   const ticked = new Set(
     input.rows.filter((row) => row.checkedAt).map((row) => row.id),

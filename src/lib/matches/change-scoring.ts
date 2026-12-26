@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 
-import { saveCleanMatch } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
+import {
+  saveCleanMatch,
+  type SaveCleanMatchInput,
+} from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
 import {
   countedAsAdScoring,
   toLabelPoints,
@@ -65,18 +68,22 @@ export async function changeMatchScoring(input: {
       parseMatchScore(match.score ?? null),
       null,
     );
-    const saved = await saveCleanMatch({
-      matchId,
-      sourceIds: source.map((point) => point.id),
-      sourceKey: sourceKeysOf(source, countedAsAdScoring(match.format, source))
-        .exact,
-      rows: packRows(rows),
-      adScoring,
-      startScore: null,
-      // A checked match stays checked if it still adds up; one nobody has
-      // finished checking is not finished by this.
-      complete: match.cleaned_at !== null,
-    });
+    const saved = await saveCleanMatch(
+      JSON.stringify({
+        matchId,
+        sourceIds: source.map((point) => point.id),
+        sourceKey: sourceKeysOf(
+          source,
+          countedAsAdScoring(match.format, source),
+        ).exact,
+        rows: packRows(rows),
+        adScoring,
+        startScore: null,
+        // A checked match stays checked if it still adds up; one nobody has
+        // finished checking is not finished by this.
+        complete: match.cleaned_at !== null,
+      } satisfies SaveCleanMatchInput),
+    );
     if (!saved.ok) return { ok: false, error: saved.error };
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/matches");

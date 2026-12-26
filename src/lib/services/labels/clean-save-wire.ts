@@ -7,7 +7,7 @@
  * Pure, no I/O, safe on both sides.
  */
 
-import type { LabelPoint, LabelShot } from "./session";
+import type { LabelPoint, LabelShot, LabelStartScore } from "./session";
 
 export type WireShot = Omit<LabelShot, "seed"> & { seed?: LabelShot["seed"] };
 export type WirePoint = Omit<LabelPoint, "shots"> & { shots: WireShot[] };
@@ -84,34 +84,53 @@ export function packAgainst(
 export const repeats = (ids: readonly string[]) =>
   new Set(ids).size !== ids.length;
 
-/**
- * Five times the longest match there is (201 points, 1,229 shots; December
- * 2026). A small request can name one row or shot any number of times, and
- * each is a copy once unpacked.
- */
+/** Five times the longest match there is (201 points, 1,229 shots; 2026). */
 const MOST_ROWS = 1000;
 const MOST_SHOTS = 6000;
-/** No answer on a point or shot is a tenth of this. */
-const LONGEST_TEXT = 1000;
 
-const wordy = (row: object) =>
-  Object.values(row).some(
-    (value) => typeof value === "string" && value.length > LONGEST_TEXT,
-  );
+/** A set, a game or a count of either: the scoring counts up from it. */
+const smallCount = (value: unknown) =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) < 1000;
 
-/** No check sends this many rows or shots, or the same row twice. */
+/** No check sends this many rows or shots, the same row twice, or set -5. */
 export function tooMany(rows: readonly WirePoint[]): boolean {
   if (rows.length > MOST_ROWS || repeats(rows.map((row) => row.id))) {
     return true;
   }
   let shots = 0;
-  for (const row of rows) {
+  for (const { shots: own, setNumber, gameNumber } of rows) {
     // Anything else says any length it likes.
-    if (!Array.isArray(row.shots)) return true;
-    shots += row.shots.length;
-    if (shots > MOST_SHOTS || wordy(row) || row.shots.some(wordy)) return true;
+    if (!Array.isArray(own)) return true;
+    shots += own.length;
+    if (shots > MOST_SHOTS) return true;
+    if (setNumber !== null && !smallCount(setNumber)) return true;
+    if (gameNumber !== null && !smallCount(gameNumber)) return true;
   }
   return false;
+}
+
+/** The score a check began at is one, or none was given. */
+export function soundScore(start: LabelStartScore | null | undefined): boolean {
+  if (start == null) return true;
+  return [start.sets, start.games, start.points].every(
+    (pair) =>
+      Array.isArray(pair) && pair.length === 2 && pair.every(smallCount),
+  );
+}
+
+/**
+ * Whether a save nobody heard back from added a point that is stored now and
+ * that the check does not know is: it landed, though no point it began from
+ * looks any different.
+ */
+export function addedUnheard(
+  sourceIds: readonly string[],
+  unanswered: readonly string[] | undefined,
+  stored: ReadonlyMap<string, unknown>,
+): boolean {
+  if (!unanswered) return false;
+  const known = new Set(sourceIds);
+  return unanswered.some((id) => stored.has(id) && !known.has(id));
 }
 
 export function unpackAgainst(

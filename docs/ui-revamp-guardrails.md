@@ -276,8 +276,8 @@ be. Doubles teams and existing users depend on it.
 > also the set and game scores and the set and match point marks of every
 > point, counted again from the rows), then rebuilds the statistics
 > (`recomputeStats`: `calculate_match_stats` and
-> `backfill_returns_in_and_net_points`) when a counted fact moved, and asks
-> for the AI summary again, which rewrites `matches.insights`. It is a mutation of published match data, allowed
+> `backfill_returns_in_and_net_points`) when a counted fact moved. The AI
+> summary, which rewrites `matches.insights`, follows as said below. It is a mutation of published match data, allowed
 > because only someone who may check the match can start it, on that one match
 > (since December 2026 its own player too, and each save goes by itself; see
 > below), and fenced:

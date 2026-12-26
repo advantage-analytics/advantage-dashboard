@@ -5,7 +5,6 @@ import { createContext, use, type ReactNode } from "react";
 import type { CleanCompareResult } from "@/app/dashboard/matches/(detail)/[matchId]/clean-compare-actions";
 
 import type {
-  SaveCleanMatchInput,
   SaveCleanMatchResult,
   UndoCleanMatchResult,
 } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
@@ -18,10 +17,8 @@ export type LoadCleanCompare = (matchId: string) => Promise<CleanCompareResult>;
 /** `loadVendorCalls`, the server action, as the page hands it down. */
 export type LoadVendorCalls = (matchId: string) => Promise<VendorBalls>;
 
-/** `saveCleanMatch`, the server action, as the page hands it down. */
-export type SaveCleanMatch = (
-  input: SaveCleanMatchInput,
-) => Promise<SaveCleanMatchResult>;
+/** `saveCleanMatch`, the server action: a `SaveCleanMatchInput` as JSON. */
+export type SaveCleanMatch = (input: string) => Promise<SaveCleanMatchResult>;
 
 /** `undoCleanMatch`, the server action, as the page hands it down. */
 export type UndoCleanMatch = (matchId: string) => Promise<UndoCleanMatchResult>;

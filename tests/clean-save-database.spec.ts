@@ -26,7 +26,12 @@ import {
   withLosses,
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
-import { repeats, tooMany } from "@/lib/services/labels/clean-save-wire";
+import {
+  addedUnheard,
+  repeats,
+  soundScore,
+  tooMany,
+} from "@/lib/services/labels/clean-save-wire";
 import type { LabelPoint } from "@/lib/services/labels/session";
 import type { AdminClient } from "@/lib/supabase/admin";
 
@@ -744,22 +749,43 @@ test("a point named twice in a save is seen, and one named once is not", () => {
   expect(repeats([id(101), id(102), id(101)])).toBe(true);
 });
 
-test("more than any match has is turned away; the longest one is not", () => {
-  const row = (n: number, shots: number) =>
-    ({ id: `p${n}`, shots: Array(shots).fill({}) }) as unknown as Parameters<
-      typeof tooMany
-    >[0][number];
+test("what no check sends is turned away; the longest match is not", () => {
+  const row = (n: number, shots: number, more = {}) =>
+    ({
+      id: `p${n}`,
+      setNumber: 1,
+      gameNumber: null,
+      shots: Array(shots).fill({}),
+      ...more,
+    }) as unknown as Parameters<typeof tooMany>[0][number];
   const rows = (n: number, shots: number) =>
     Array.from({ length: n }, (_, i) => row(i, shots));
   expect(tooMany(rows(300, 8))).toBe(false);
   expect(tooMany(rows(1001, 1))).toBe(true);
   expect(tooMany([row(1, 6001)])).toBe(true);
   expect(tooMany([row(1, 1), row(1, 1)])).toBe(true);
-  // Made by hand: a count that is no count, and one long word many times.
+  // Made by hand: a count that is no count, and a set to count up from.
   for (const length of [-1e9, "x"]) {
-    const odd = { id: "odd", shots: { length } } as never;
-    expect(tooMany([...rows(999, 8), odd])).toBe(true);
+    expect(tooMany([row(1, 1, { shots: { length } })])).toBe(true);
   }
-  const wordy = { id: "w", shots: [{ stroke: "x".repeat(9000) }] } as never;
-  expect(tooMany([wordy])).toBe(true);
+  expect(tooMany([row(1, 1, { setNumber: -1e15 })])).toBe(true);
+  expect(tooMany([row(1, 1, { gameNumber: 1.5 })])).toBe(true);
+});
+
+test("a score to start from is one, or none", () => {
+  const start = { sets: [1, 0], games: [3, 2], points: [0, 0], server: "p1" };
+  const sound = (more: object) => soundScore({ ...start, ...more } as never);
+  expect(soundScore(null)).toBe(true);
+  expect(sound({})).toBe(true);
+  expect(sound({ sets: [-1e15, 0] })).toBe(false);
+  expect(sound({ games: undefined })).toBe(false);
+});
+
+test("a lost save that only added a point is seen to have landed", () => {
+  const stored = new Map([1, 2, 9].map((n) => [`p${n}`, {}]));
+  const known = ["p1", "p2"];
+  expect(addedUnheard(known, ["p1", "p2", "p9"], stored)).toBe(true);
+  // Not in yet, and nothing unheard.
+  expect(addedUnheard(known, ["p1", "p2", "p8"], stored)).toBe(false);
+  expect(addedUnheard(known, undefined, stored)).toBe(false);
 });

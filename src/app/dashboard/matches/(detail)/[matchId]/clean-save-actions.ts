@@ -24,7 +24,9 @@ import {
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
 import {
+  addedUnheard,
   repeats,
+  soundScore,
   tooMany,
   unpackAgainst,
   unpackRows,
@@ -180,29 +182,22 @@ async function lockedNow(
  * refuses a match Advantage verified or an analyst labelled.
  */
 export async function saveCleanMatch(
-  input: SaveCleanMatchInput,
+  /**
+   * A `SaveCleanMatchInput` as JSON. As text it is never more than was sent:
+   * an action's own arguments can name one list or shot thousands of times.
+   */
+  sentInput: string,
 ): Promise<SaveCleanMatchResult> {
   const arrived = Date.now();
-  const { matchId } = input;
-  if (
-    typeof matchId !== "string" ||
-    !UUID_RE.test(matchId) ||
-    !Array.isArray(input.rows) ||
-    !Array.isArray(input.sourceIds) ||
-    repeats(input.sourceIds) ||
-    repeats(input.going?.unanswered?.ids ?? [])
-  ) {
-    return { ok: false, error: "Nothing to save." };
-  }
+  const nothing = { ok: false, error: "Nothing to save." } as const;
+  let input: SaveCleanMatchInput;
   try {
-    // Before anything is unpacked or read.
-    const { unanswered, before } = input.going ?? {};
-    if ([input.rows, unanswered?.rows ?? [], before ?? []].some(tooMany)) {
-      return refused("This match is too long to save here.");
-    }
+    input = JSON.parse(sentInput) as SaveCleanMatchInput;
   } catch {
-    return { ok: false, error: "Nothing to save." };
+    return nothing;
   }
+  const matchId = input?.matchId;
+  if (typeof matchId !== "string" || !UUID_RE.test(matchId)) return nothing;
   const db = createAdminClient();
 
   try {
@@ -214,6 +209,18 @@ export async function saveCleanMatch(
     ]);
     if (!actor) return refused("Not allowed.");
     const began = Date.now();
+    if (!Array.isArray(input.rows) || !Array.isArray(input.sourceIds)) {
+      return nothing;
+    }
+    const { unanswered, before: asStored = [] } = input.going ?? {};
+    if (
+      repeats(input.sourceIds) ||
+      repeats(unanswered?.ids ?? []) ||
+      [input.rows, unanswered?.rows ?? [], asStored].some(tooMany) ||
+      !soundScore(input.startScore)
+    ) {
+      return refused("This check can't be saved. Reload the page.");
+    }
 
     // Everything the save reads, at once: each is its own round trip.
     const [
@@ -283,6 +290,8 @@ export async function saveCleanMatch(
     const start = input.startScore ?? null;
     const moved =
       source.length !== sourceIds.length ||
+      // A save with no answer that only added points moved none of these.
+      addedUnheard(sourceIds, going?.unanswered?.ids, byId) ||
       sourceKeysOf(source, adBefore).exact !== input.sourceKey;
     if (moved) {
       const sent =
@@ -398,6 +407,11 @@ export async function saveCleanMatch(
       await markSummaryWriting(db, matchId);
       after(() => rewriteSummary(db, matchId));
     };
+    const rebuildStats = () =>
+      recomputeStats(db, matchId).then(
+        () => true,
+        () => false,
+      );
     const finishSummary = async (moved: boolean, statsRebuilt: boolean) => {
       // One written now would be from the old statistics.
       if (!statsRebuilt) return markSummaryBehind(db, matchId);
@@ -408,6 +422,10 @@ export async function saveCleanMatch(
       }
       // Writing it marks it too, so no mark goes first.
       if (moved || (going && (await readSummary(db, matchId))?.due)) {
+        // An earlier save's rebuild may have failed on a page since left.
+        if (!moved && !(await rebuildStats())) {
+          return markSummaryBehind(db, matchId);
+        }
         await writeSummary();
       }
     };
@@ -423,12 +441,7 @@ export async function saveCleanMatch(
       // say), but the cleaning may have just been finished by it.
       // One that leaves something to check takes the word back, like any
       // other save.
-      const statsRebuilt =
-        !rebuild ||
-        (await recomputeStats(db, matchId).then(
-          () => true,
-          () => false,
-        ));
+      const statsRebuilt = !rebuild || (await rebuildStats());
       await Promise.all([record(), finishSummary(rebuild, statsRebuilt)]);
       return {
         ok: true,

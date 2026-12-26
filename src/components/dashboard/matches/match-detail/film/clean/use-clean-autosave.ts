@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { SaveCleanMatchInput } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
 import { flushSync } from "react-dom";
 
 import {
@@ -197,7 +198,7 @@ export function useCleanAutosave({
       tell({ rows, adScoring, from, again: true });
       const packed = packRows(rows);
       const rebuild = statsBehind.current;
-      const result = await save({
+      const input: SaveCleanMatchInput = {
         matchId,
         sourceIds: [...clean.sourceIds],
         sourceKey: clean.beganFrom.exact,
@@ -212,7 +213,8 @@ export function useCleanAutosave({
           ...(rebuild && { rebuild }),
           ...(before && packUnanswered(before, packed)),
         },
-      }).catch(() => null);
+      };
+      const result = await save(JSON.stringify(input)).catch(() => null);
       // No answer, or saved and not read back: the same one asks again.
       if (!result || (result.ok && !result.next)) {
         return fail({ kind: navigator.onLine ? "retrying" : "offline" });
