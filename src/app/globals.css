@@ -1439,3 +1439,101 @@
     }
   }
 }
+
+/* ── The summary being written (report-insight-card.tsx) ─────────────────────
+   One faint light crosses the logo, then the words "Writing a new summary…",
+   then rests: both animations share one 3.4s clock. The new summary then
+   writes itself in, word by word, over the old one leaving. It says that work
+   is going on, never how far along it is. Reduced motion: nothing moves. */
+@keyframes summary-light-mark {
+  0% {
+    transform: translateX(-120%);
+  }
+  32%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+@keyframes summary-light-words {
+  0%,
+  16% {
+    mask-position: 100% 0;
+  }
+  72%,
+  100% {
+    mask-position: 0% 0;
+  }
+}
+
+@keyframes summary-word {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+
+@keyframes summary-leave {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Leaves the page's clicks to the new text, and stays gone once faded. */
+[data-summary-old] {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-summary-mark] {
+    position: relative;
+    overflow: hidden;
+  }
+
+  [data-summary-mark]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      105deg,
+      transparent 15%,
+      rgb(255 255 255 / 0.34) 50%,
+      transparent 85%
+    );
+    animation: summary-light-mark 3.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  [data-summary-status] {
+    animation: fadeIn var(--duration-hover) var(--ease-primary) both;
+  }
+
+  /* Full ink under a mask, so the light is the words themselves. */
+  [data-summary-status="writing"].text-micro {
+    color: var(--ink-900);
+    mask-image: linear-gradient(
+      100deg,
+      rgb(0 0 0 / 0.6) 32%,
+      rgb(0 0 0 / 0.92) 50%,
+      rgb(0 0 0 / 0.6) 68%
+    );
+    mask-size: 300% 100%;
+    animation:
+      fadeIn var(--duration-hover) var(--ease-primary) both,
+      summary-light-words 3.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  [data-summary-word] {
+    animation: summary-word 260ms ease-out both;
+    animation-delay: calc(140ms + var(--word-delay, 0ms));
+  }
+
+  [data-summary-old] {
+    animation: summary-leave 160ms linear both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-summary-old] {
+    display: none;
+  }
+}
