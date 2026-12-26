@@ -1,9 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { reconcileBeforePageRead } from "@/lib/services/splitstep/reconcile";
-import {
-  analysisFor,
-  loadMatchAnalysis,
-} from "@/lib/data/match-analysis-server";
+import { loadCurrentMatchAnalysis } from "@/lib/data/match-analysis-current-server";
+import { analysisFor } from "@/lib/data/match-analysis-server";
 import {
   type DbMatch,
   type DisplayMatch,
@@ -127,23 +124,15 @@ export async function enrichMatches(
           .select("id, hand, backhand")
           .in("id", opponentIds)
       : Promise.resolve({ data: null }),
-    (async () => {
-      // Vendor-status reconciliation, sequenced before the analysis read
-      // so what the poll learns is what this list renders. Never fatal.
-      // Lives here and on the match detail page, not in
-      // loadMatchAnalysis — client components import that module, and the
-      // reconciler's admin/Azure dependencies must never enter a client
-      // module graph.
-      await reconcileBeforePageRead(
-        data.map((r) => r.id),
-        "matches",
-      );
-      return loadMatchAnalysis(
-        supabase,
-        data.map((r) => r.id),
-        { reap: true },
-      );
-    })(),
+    // Caught up with the vendor before it is read, when any of these matches
+    // has a job still in flight, and the viewer's stalled uploads retired
+    // (`loadCurrentMatchAnalysis`). Never fatal.
+    loadCurrentMatchAnalysis(
+      supabase,
+      data.map((r) => r.id),
+      "matches",
+      { reap: true },
+    ),
   ]);
 
   const opponentMap = new Map<

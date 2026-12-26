@@ -25,23 +25,48 @@ export async function readMissingLegalDocuments(
   userId: string,
   role: string | null,
 ): Promise<LegalDocument[]> {
-  const required = requiredLegalDocuments(role);
+  return missingFromAcceptances(
+    await readCurrentAcceptances(supabase, userId),
+    role,
+  );
+}
+
+/** One account's acceptances at a current version, or null on a failed read. */
+export type CurrentAcceptances = { document: string; version: string }[] | null;
+
+/**
+ * The read half of `readMissingLegalDocuments`, for a caller that knows the
+ * account before it knows the role (the dashboard layout, which starts this
+ * beside the workspace lookup rather than after it). It asks for every
+ * document's current version, since which ones the account needs depends on
+ * the role; `missingFromAcceptances` narrows it.
+ */
+export async function readCurrentAcceptances(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<CurrentAcceptances> {
   const { data, error } = await supabase
     .from("legal_acceptances")
     .select("document, version")
     .eq("user_id", userId)
-    .in(
-      "version",
-      required.map((document) => LEGAL_VERSIONS[document]),
-    );
+    .in("version", [...new Set(Object.values(LEGAL_VERSIONS))]);
 
   if (error) {
     console.error("[legal] could not read acceptances", {
       message: error.message,
     });
-    return [];
+    return null;
   }
-  return missingLegalDocuments(required, data ?? []);
+  return data ?? [];
+}
+
+/** What `role` still has to agree to. A failed read answers "nothing". */
+export function missingFromAcceptances(
+  acceptances: CurrentAcceptances,
+  role: string | null,
+): LegalDocument[] {
+  if (!acceptances) return [];
+  return missingLegalDocuments(requiredLegalDocuments(role), acceptances);
 }
 
 /**

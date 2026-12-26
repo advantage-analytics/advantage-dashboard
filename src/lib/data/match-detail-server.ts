@@ -744,8 +744,11 @@ export interface ViewerMatchDetailOptions extends LoadMatchDetailOptions {
    * and called only for a team match: a personal match never asks.
    */
   viewerRoleOn: (programId: string) => Promise<ProgramRole | null>;
-  /** The viewer's login. Null when nobody is signed in. */
-  viewerId?: string | null;
+  /**
+   * The viewer's login. Null when nobody is signed in. May be a promise, so
+   * the match's own read does not wait for the auth check to come back.
+   */
+  viewerId?: string | null | Promise<string | null>;
 }
 
 /**
@@ -901,7 +904,7 @@ async function readMatchDetail(
     verificationPending,
     cleanedFlags,
   ] = await Promise.all([
-    getMatchStatisticsFromSupabase(matchId, supabase),
+    getMatchStatisticsFromSupabase(matchId, supabase, dbRow),
     // With the replayed lets, which are split off below: one read serves the
     // counted points and the Video tab's let rows.
     getMatchPointsFromSupabase(matchId, supabase, {
@@ -995,7 +998,7 @@ async function readMatchDetail(
   match.verificationPending = verificationPending;
   match.toCheck = leftToCheck(dbRow);
   // "Cleaned by you" to the cleaner, their name to the match's other readers.
-  match.cleanedBy = cleanedByFor(dbRow, options.viewerId);
+  match.cleanedBy = cleanedByFor(dbRow, await options.viewerId);
   // What "Cleaned" covers: a cleaning is finished when nothing is left to
   // check, which is rarely every point (`cleanedFlags`, read above).
   if (match.cleanedBy) {
@@ -1142,12 +1145,15 @@ export async function loadMatchDetailForViewer(
 export const getMatchDetailData = cache(async (matchId: string) => {
   const supabase = await createClient();
   // The render's one verified user, shared with the layout and every loader.
-  const user = await getAuthUser();
+  // Not awaited here: the match's row is the viewer's own read under row
+  // security whoever they turn out to be, so it starts beside the auth check
+  // rather than a round trip behind it.
+  const viewer = getAuthUser().then((user) => user?.id ?? null);
 
   return loadMatchDetailForViewer(supabase, matchId, {
-    myPlayerIds: () => (user?.id ? getMyPlayerIds() : Promise.resolve([])),
+    myPlayerIds: async () => ((await viewer) ? getMyPlayerIds() : []),
     kpiHistory: true,
-    viewerId: user?.id ?? null,
+    viewerId: viewer,
     // The role on the match's own team, wherever the viewer's switcher is
     // pointing: a team workspace's id is its program's. `cache()`d, and the
     // dashboard layout above this route has already resolved it.

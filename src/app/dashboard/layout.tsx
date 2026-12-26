@@ -15,7 +15,11 @@ import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { SIDEBAR_COOKIE } from "@/components/dashboard/sidebar/sidebar-cookie";
 import { ToastProvider } from "@/components/dashboard/toast/toast-provider";
 import { UploadFailureListener } from "@/components/dashboard/toast/upload-failure-listener";
-import { readMissingLegalDocuments } from "@/lib/legal/acceptance-server";
+import {
+  missingFromAcceptances,
+  readCurrentAcceptances,
+} from "@/lib/legal/acceptance-server";
+import { getClaimedUserId } from "@/lib/supabase/auth-user-server";
 import { createClient } from "@/lib/supabase/server";
 import { loginRedirectPath, requestedPath } from "@/lib/auth/request-path";
 import { termsUpdateHref } from "@/lib/legal/terms-return";
@@ -39,6 +43,16 @@ export default async function Layout({
 }: {
   children: React.ReactNode;
 }) {
+  // The terms check below needs only the account, so its read starts here,
+  // beside the workspace lookup, on the id the session token carries
+  // (`getClaimedUserId`). It used to wait for the workspace: one more round
+  // trip in front of every dashboard page.
+  const supabase = await createClient();
+  const claimedId = await getClaimedUserId();
+  const earlyAcceptances = claimedId
+    ? readCurrentAcceptances(supabase, claimedId).catch(() => null)
+    : null;
+
   const workspace = await getWorkspaceContext();
   // The sidebar's last width in this browser, so the shell renders it as the
   // reader left it rather than opening it after hydration.
@@ -63,10 +77,12 @@ export default async function Layout({
   // document it needs (Terms, Privacy, and for a guardian the Guardian Terms)
   // agrees once on `/terms-update` before the dashboard opens. One indexed
   // read of the viewer's own rows; a failed read lets them through
-  // (`readMissingLegalDocuments`).
-  const missingLegal = await readMissingLegalDocuments(
-    await createClient(),
-    workspace.viewer.id,
+  // (`missingFromAcceptances`). The early read counts only when it was made
+  // for the account the auth server confirmed.
+  const missingLegal = missingFromAcceptances(
+    claimedId === workspace.viewer.id
+      ? await earlyAcceptances
+      : await readCurrentAcceptances(supabase, workspace.viewer.id),
     workspace.viewer.role,
   );
   // Carrying the requested page, so a link to a match lands on the match once
