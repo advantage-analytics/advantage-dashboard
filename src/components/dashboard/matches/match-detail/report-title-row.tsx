@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { Flag, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { REPORT_VIEWS } from "@/components/dashboard/matches/match-detail/report-view";
 import { useMatchAskHref } from "@/components/dashboard/matches/match-detail/use-match-ask-href";
@@ -92,69 +91,6 @@ export function MatchReportAskLink() {
           aria-hidden="true"
         />
       </Link>
-    </ChromeTooltip>
-  );
-}
-
-/**
- * Clean match (prototype, Match Cleaning canvas board FlagCta option D): a
- * grey flag beside Ask with a small blue count of what is left to check there
- * (`match.toCheck`): a circle for one digit, an oval for two. Clicking it opens the Video
- * view with the film room in clean mode. Admins and internal accounts only
- * (`meta.canClean`), and absent at 0 — the ⋯ menu's "Clean match" row is
- * always there for them.
- */
-export function MatchReportCleanFlag({
-  countLeft,
-}: {
-  /** Counts a match nobody has counted yet, and keeps the number. */
-  countLeft?: (matchId: string) => Promise<number | null>;
-}) {
-  const { meta, actions } = useMatchReport();
-  const { match } = useMatchData();
-  const counted = match.toCheck ?? null;
-  const [fetched, setFetched] = useState<{ id: string; left: number } | null>(
-    null,
-  );
-  const missing = meta.canClean && counted === null;
-  useEffect(() => {
-    if (!missing || !countLeft) return;
-    let live = true;
-    countLeft(match.id)
-      .then((left) => {
-        if (live && left !== null) setFetched({ id: match.id, left });
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [missing, countLeft, match.id]);
-  if (!meta.canClean) return null;
-  // No number until there is a true one: points and games together, as the
-  // room and the Matches list count them.
-  const count = counted ?? (fetched?.id === match.id ? fetched.left : 0);
-  // Shown at 0 too while this is a prototype, so a cleaner can always reach
-  // it; the count badge alone is what 0 hides.
-  const label = count === 0 ? "Check match" : `${count} to check. Check match`;
-  return (
-    <ChromeTooltip label={label}>
-      <button
-        type="button"
-        aria-label={label}
-        data-clean-flag
-        onClick={actions.openCleaning}
-        className="relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]"
-      >
-        <Flag className="size-4" strokeWidth={1.5} aria-hidden="true" />
-        {count > 0 && (
-          <span
-            aria-hidden="true"
-            className="absolute top-0.5 right-0.5 inline-flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-[var(--blue)] px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums"
-          >
-            {count}
-          </span>
-        )}
-      </button>
     </ChromeTooltip>
   );
 }

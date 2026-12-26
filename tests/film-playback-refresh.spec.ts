@@ -4745,6 +4745,38 @@ test("Edit this point opens Check match on that point, and leaving keeps it", as
   await expect(openToCheck(page, "c")).toBeVisible();
 });
 
+const PAGE_BAR = "[data-check-bar]";
+
+test("the page's list ends in the room's own count, and opens the room checking", async ({
+  page,
+}) => {
+  await openShell(page, "clean-page-bar", { clean: "1" });
+  await page.click(SHELL_ROW("c"));
+  await expect.poll(() => cardPoint(page)).toBe("c");
+  const bar = page.locator(PAGE_BAR);
+  await expect(bar).toContainText(/^\d+ to check/);
+  const count = (await bar.locator("span").first().innerText()).trim();
+  // Only the number: no question of the room's is on the page.
+  await expect(page.locator("[data-point-hint]")).toHaveCount(0);
+
+  await bar.getByRole("button", { name: "Check match" }).click();
+  await expect(page.locator('[data-clean-action="done"]')).toBeVisible();
+  await expect(openToCheck(page, "c")).toBeVisible();
+  await expect(page.locator("[data-clean-next]")).toContainText(count);
+});
+
+test("no bar for who may not check, nor on a verified match", async ({
+  page,
+}) => {
+  await openShell(page, "clean-page-bar-none");
+  await expect(page.locator(PAGE_BAR)).toHaveCount(0);
+  await openShell(page, "clean-page-bar-verified", {
+    clean: "1",
+    verified: "1",
+  });
+  await expect(page.locator(PAGE_BAR)).toHaveCount(0);
+});
+
 test("a point is not editable by who may not check, nor once verified", async ({
   page,
 }) => {

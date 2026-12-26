@@ -94,6 +94,13 @@ export interface MatchReportState {
   playlistReopens: number;
   /** How many times All points was chosen: the same ask, for its cover. */
   allPointsOpens: number;
+  /**
+   * What is left to check, counted from the points as they are now, by the
+   * Video tab or for the ⋯ menu. Null until then: `match.toCheck` is the
+   * number the match was last saved with, and a newer version of the checks
+   * can count differently.
+   */
+  checkLeft: number | null;
 }
 
 export interface MatchReportActions {
@@ -124,6 +131,8 @@ export interface MatchReportActions {
    * mode. A no-op without a playable video or when the viewer may not clean.
    */
   openCleaning(): void;
+  /** Keep a fresh count of what is left to check (`state.checkLeft`). */
+  setCheckLeft(left: number | null): void;
   /**
    * Open a playlist: `?pl=` is written with `replaceState`, so choosing one
    * adds no history entry and asks nothing of the server. Off the Video view
@@ -224,6 +233,8 @@ export interface MatchReportMeta {
    * match with a playable video. Done saves the edits (`saveCleanMatch`).
    */
   canClean: boolean;
+  /** May open Check match's compare with the analyst's labels: admins only. */
+  canCompare: boolean;
   /**
    * Forced or unforced: the viewer may set the workspace's own call on an
    * error (`canTagErrors`). A team's owner, coaches and staff; a personal
@@ -333,6 +344,7 @@ export interface MatchReportProviderProps extends Omit<
   | "views"
   | "canManage"
   | "canClean"
+  | "canCompare"
   | "canTagErrors"
   | "verifyOffer"
 > {
@@ -545,6 +557,17 @@ export function MatchReportProvider({
   // read by the film tab through `CleanRequestProvider`.
   const [pendingClean, setPendingClean] = useState(false);
   const clearPendingClean = useCallback(() => setPendingClean(false), []);
+  const canCompare = canClean && loadCleanCompare !== undefined;
+  const [counted, setCounted] = useState<{
+    matchId: string;
+    left: number;
+  } | null>(null);
+  const setCheckLeft = useCallback(
+    (left: number | null) =>
+      setCounted(left === null ? null : { matchId, left }),
+    [matchId],
+  );
+  const checkLeft = counted?.matchId === matchId ? counted.left : null;
 
   // Every hand-off to Video starts from nothing applied: the list shows what
   // was clicked, never that AND whatever an earlier visit left behind. The
@@ -608,6 +631,7 @@ export function MatchReportProvider({
         const query = filmHandOffQuery(window.location.search);
         window.history.pushState(null, "", `${pathname}?${query.toString()}`);
       },
+      setCheckLeft,
       choosePlaylist(playlistId) {
         if (!hasPlayableVideo || !views.includes("film")) return;
         if (!playlists.some((p) => p.id === playlistId)) return;
@@ -672,6 +696,7 @@ export function MatchReportProvider({
       matchId,
       clearFilters,
       canClean,
+      setCheckLeft,
       views,
       playlists,
       openPlaylistId,
@@ -697,6 +722,7 @@ export function MatchReportProvider({
       canEditBands,
       canManage,
       canClean,
+      canCompare,
       canTagErrors,
       verifyOffer,
       unit,
@@ -722,6 +748,7 @@ export function MatchReportProvider({
       canEditBands,
       canManage,
       canClean,
+      canCompare,
       canTagErrors,
       verifyOffer,
       unit,
@@ -742,6 +769,7 @@ export function MatchReportProvider({
         openPlaylist,
         playlistReopens,
         allPointsOpens,
+        checkLeft,
       },
       actions,
       meta,
@@ -753,6 +781,7 @@ export function MatchReportProvider({
       openPlaylist,
       playlistReopens,
       allPointsOpens,
+      checkLeft,
       actions,
       meta,
     ],
@@ -777,6 +806,7 @@ export function MatchReportProvider({
             recordMinute={recordCheckMinute ?? null}
             requested={pendingClean}
             onClear={clearPendingClean}
+            reportLeft={setCheckLeft}
           >
             <FilmHeadProvider>
               {/* The Visualizations wall's player and collection, kept across

@@ -8,7 +8,7 @@ import type { AdminClient } from "@/lib/supabase/admin";
 
 /**
  * `matches.to_check`: how much of a match is left to check in the film room,
- * kept on the row so the report's flag and the Matches list can say
+ * kept on the row so the report and the Matches list can say
  * "3 to check" without loading a match's points.
  *
  * Written by the server at the three moments the answer changes: an analysis

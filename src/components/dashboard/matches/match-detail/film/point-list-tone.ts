@@ -104,9 +104,10 @@ export const ROW_TONE = {
     detailStyle: { color: "var(--ink-600)" } as const,
     score: `mono tabular inline-block min-w-[52px] shrink-0 text-right whitespace-nowrap ${FILM_ROW_SLIDE_TRANSITION}`,
     scoreStyle: { fontSize: "11px", color: "var(--ink-700)" } as const,
-    save: `absolute right-[14px] inline-flex cursor-pointer items-center justify-center rounded-[var(--radius-cell)] p-0.5 ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,
+    // A row action: the point card's icon button at the row's size. Its
+    // hover box is a step darker than the row's own wash, which it sits on.
+    save: `absolute right-[12px] inline-flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-600)] hover:bg-[var(--ink-200)] hover:text-[var(--ink-900)] ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,
     savedInk: "var(--blue)",
-    restingInk: "var(--ink-400)",
   },
   dark: {
     // Frame R3: full-bleed rows on the drawer's own 14px side padding, so the
@@ -127,11 +128,10 @@ export const ROW_TONE = {
     // scoreboard face, so the dark branch does not borrow the class at all.
     score: `mono tabular inline-block min-w-[52px] shrink-0 text-right whitespace-nowrap ${FILM_ROW_SLIDE_TRANSITION}`,
     scoreStyle: { fontSize: "11px", color: "var(--on-dark-strong)" } as const,
-    save: `absolute right-[14px] inline-flex cursor-pointer items-center justify-center rounded-[var(--radius-cell)] p-0.5 ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,
+    save: `absolute right-[12px] inline-flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-white/75 hover:bg-white/[0.14] hover:text-white ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,
     // Saving is the room's one filled glyph (R9) — white, not blue: blue on
     // the dark scope is reserved for the progress rule and the serve dot.
     savedInk: "rgba(255,255,255,1)",
-    restingInk: "var(--on-dark)",
   },
 } satisfies Record<FilmListTone, Record<string, unknown>>;
 

@@ -45,7 +45,7 @@ test("the report offers edit and delete on that rule alone", () => {
     "src/components/dashboard/matches/match-detail/report-more-menu.tsx",
     "utf8",
   );
-  for (const row of ['label="Review score"', 'label="Delete match"']) {
+  for (const row of ['label="Edit match"', 'label="Delete match"']) {
     const before = menu.slice(0, menu.indexOf(row));
     expect(before.lastIndexOf("{canManage && (")).toBeGreaterThan(
       before.lastIndexOf("</FloatMenuItem>"),

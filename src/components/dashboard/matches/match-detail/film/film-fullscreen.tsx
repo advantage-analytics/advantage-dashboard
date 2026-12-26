@@ -53,6 +53,7 @@ import {
   type CourtView,
 } from "./film-court";
 import { enteredMatchScore } from "./entered-score";
+import type { CleanGuide } from "./clean/clean-flags";
 import type { CleanUi } from "./clean/clean-kit";
 import { sideNames } from "@/components/admin/labels/label-format";
 import { allows } from "@/components/admin/labels/label-row-parts";
@@ -321,6 +322,10 @@ export interface FilmFullscreenProps {
      * cannot check never downloads them.
      */
     ui: CleanUi;
+    /** What is left to check with no point open (`CleanKit.guide`). */
+    guide: CleanGuide | null;
+    /** Some of the match has been checked, saved or not. */
+    started: boolean;
     active: boolean;
     onStart: () => void;
     /**
@@ -1808,10 +1813,6 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const cleanSession = p.clean?.session ?? null;
   const cleanVerified = Boolean(match.verification) && !cleanSession?.compare;
   const flagInput = cleanSession && !cleanVerified ? cleanSession : null;
-  const flagRows = flagInput?.rows;
-  const flagStart = flagInput?.startScore;
-  const flagCalls = flagInput?.calls;
-  const flagAd = flagInput?.adScoring;
   const cleanNames = useMemo(
     () => sideNames(match.player1.name, match.player2.name),
     [match.player1.name, match.player2.name],
@@ -1821,22 +1822,15 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     [match.score.sets],
   );
   const openCleanId = cleanPoint?.id ?? null;
-  const guideAt = (openId: string | null) =>
-    flagInput && cleanUi
-      ? cleanUi.guide(flagInput, cleanScore, cleanNames, openId)
-      : null;
-  // The session is a new object each render; its scores and marks are worked
-  // out from its rows, scoring, start score and vendor calls alone.
-  const guideRead = useMemo(
-    () => guideAt(null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [flagRows, flagAd, flagStart, flagCalls, cleanScore, cleanNames],
-  );
+  const guideRead = p.clean?.guide ?? null;
   // Only a set a game short reads the open point, whose game stays listed
   // while it is checked through: any other time, opening one changes nothing.
   const shortOpenId = guideRead?.games.short ? openCleanId : null;
   const guide = useMemo(
-    () => (shortOpenId === null ? guideRead : guideAt(shortOpenId)),
+    () =>
+      shortOpenId === null || !flagInput || !cleanUi
+        ? guideRead
+        : cleanUi.guide(flagInput, cleanScore, cleanNames, shortOpenId),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [guideRead, shortOpenId],
   );
@@ -2587,6 +2581,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             p.clean?.saveError) ? (
             <CleanBarPart
               words={guide?.words ?? null}
+              left={guide?.left ?? 0}
+              started={p.clean?.started === true}
               cleaning={cleaning}
               pointOpen={displayedPointId !== null}
               verified={cleanVerified}

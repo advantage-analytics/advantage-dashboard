@@ -25,7 +25,7 @@ export const FILM_ROW_SLIDE_ON_REACH =
 
 /** The action's transition, and its own keyboard focus showing it. */
 export const FILM_ROW_ACTION_TRANSITION =
-  "transition-opacity duration-[var(--duration-hover)] focus-visible:opacity-100";
+  "transition-[opacity,background-color,color] duration-[var(--duration-hover)] focus-visible:opacity-100";
 
 /** The action, lit at rest. */
 export const FILM_ROW_ACTION_HELD = "opacity-100";

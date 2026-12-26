@@ -534,7 +534,8 @@ export function flaggedPointOf(
  * opens "Something still wrong? Tell us" on this point, the report the
  * Verified fact already files for the admin queue. Drawn only where that
  * fact may report (`useOptionalPointReport`), so never on an unverified
- * match, the share page or the sample.
+ * match, the share page or the sample. Once sent it stays filled, as a kept
+ * bookmark does, until Advantage closes the report.
  */
 function FlagPointButton({ point }: { point: MatchPoint }) {
   const report = useOptionalPointReport();
@@ -543,19 +544,29 @@ function FlagPointButton({ point }: { point: MatchPoint }) {
   if (!report?.available) return null;
   const winner =
     point.wonByPlayer1 === sides.you.isPlayer1 ? sides.you : sides.opp;
-  const label = "Flag this point for Advantage to look at";
+  // Sent and not answered yet: the flag stays filled and asks nothing more.
+  const sent = report.sent.has(point.id);
+  const label = sent ? "Sent to Advantage" : "Flag this point for Advantage";
   return (
     <ChromeTooltip label={label}>
       <button
         type="button"
         aria-label={label}
         data-flag-point=""
-        onClick={() =>
-          report.ask(flaggedPointOf(point, winner.name, filterContext))
-        }
+        // Not `disabled`, which would take its tooltip away.
+        aria-disabled={sent || undefined}
+        onClick={() => {
+          if (sent) return;
+          report.ask(flaggedPointOf(point, winner.name, filterContext));
+        }}
         className={ICON_BUTTON}
+        style={sent ? { color: "var(--blue)", cursor: "default" } : undefined}
       >
-        <Flag className="size-3.5" strokeWidth={1.5} />
+        <Flag
+          className="size-3.5"
+          strokeWidth={1.5}
+          fill={sent ? "currentColor" : "none"}
+        />
       </button>
     </ChromeTooltip>
   );

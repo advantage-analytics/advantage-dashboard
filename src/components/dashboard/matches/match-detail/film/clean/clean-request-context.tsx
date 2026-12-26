@@ -31,7 +31,7 @@ export type RecordCheckMinute = (matchId: string) => Promise<unknown>;
 
 /**
  * Clean match (prototype): whether this viewer may clean, and the one-off
- * "open the film room in clean mode" request the title row's flag and the ⋯
+ * "open the film room in clean mode" request the first-check line and the ⋯
  * menu make. Its own context, like the pending cut (`film-cut-context.tsx`),
  * because the film subtree must not depend on the report context.
  */
@@ -50,6 +50,8 @@ interface CleanRequest {
   recordMinute: RecordCheckMinute | null;
   requested: boolean;
   clear: () => void;
+  /** What the Video tab counted as left to check; null: not counted. */
+  reportLeft: (left: number | null) => void;
 }
 
 const CleanRequestContext = createContext<CleanRequest>({
@@ -61,6 +63,7 @@ const CleanRequestContext = createContext<CleanRequest>({
   recordMinute: null,
   requested: false,
   clear: () => {},
+  reportLeft: () => {},
 });
 
 export function CleanRequestProvider({
@@ -72,6 +75,7 @@ export function CleanRequestProvider({
   recordMinute,
   requested,
   onClear,
+  reportLeft,
   children,
 }: {
   canClean: boolean;
@@ -82,6 +86,7 @@ export function CleanRequestProvider({
   recordMinute: RecordCheckMinute | null;
   requested: boolean;
   onClear: () => void;
+  reportLeft: (left: number | null) => void;
   children: ReactNode;
 }) {
   return (
@@ -95,6 +100,7 @@ export function CleanRequestProvider({
         recordMinute,
         requested,
         clear: onClear,
+        reportLeft,
       }}
     >
       {children}

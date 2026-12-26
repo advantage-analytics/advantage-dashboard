@@ -62,10 +62,10 @@ import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-de
 import { railPlayerViewsFor } from "@/components/dashboard/matches/match-detail/report-player-views";
 import { setMatchPlayerView } from "./player-view-actions";
 import { PointReportProvider } from "@/components/dashboard/matches/match-detail/point-report-context";
+import { getFlaggedPoints } from "@/lib/data/flagged-points-server";
 import { CheckFirstNotice } from "@/components/dashboard/matches/match-detail/check-first-notice";
 import {
   MatchReportAskLink,
-  MatchReportCleanFlag,
   MatchReportTitle,
   MatchReportTitleActions,
   MatchReportTitleRow,
@@ -398,13 +398,17 @@ export default async function MatchDetailPage({
   // Saved views are the Visualizations view's alone, so a reader who is not
   // offered it is not sent them. The bands stay: the Video view's filters
   // bucket by them.
-  const [savedViews, bandSettings] =
+  const [savedViews, bandSettings, flaggedPoints] =
     !isAwaitingAnalysis && activeWorkspace
       ? await Promise.all([
           visualizationsOpen ? getSavedViews(activeWorkspace.id) : [],
           getBandSettings(activeWorkspace.id),
+          // Only a verified match has a flag on its points.
+          match.verification && workspace
+            ? getFlaggedPoints(matchId, workspace.viewer.email)
+            : [],
         ])
-      : [[], DEFAULT_BANDS];
+      : [[], DEFAULT_BANDS, []];
   // On the request's workspace context already — no read of its own.
   const firstReportTourDoneAt = workspace?.viewer.firstReportTourDoneAt ?? null;
   // The sample-report line's audience: a player who has never seen a report
@@ -612,7 +616,7 @@ export default async function MatchDetailPage({
         >
           {/* Flag a point: the Video view's flag opens the Verified
               fact's report dialog on that point. */}
-          <PointReportProvider>
+          <PointReportProvider initialSent={flaggedPoints}>
             <MatchReportFrame>
               <MatchReportRail>
                 <MatchReportScoreboard />
@@ -622,9 +626,9 @@ export default async function MatchDetailPage({
               </MatchReportRail>
 
               <MatchReportPane>
-                {/* First check: one grey line above the title, in every view,
-                  for the owner who has never opened the Check room. It
-                  draws nothing for anyone else. */}
+                {/* First check: one grey line above the title, on every view
+                  but Video, for the owner who has never opened the Check
+                  room. It draws nothing for anyone else. */}
                 <CheckFirstNotice />
                 <MatchReportTitleRow>
                   {/* `min-w-0` (F1): a long facts line shrinks its block rather
@@ -638,9 +642,8 @@ export default async function MatchDetailPage({
                     <VerificationWatch />
                   </div>
                   <MatchReportTitleActions>
-                    <MatchReportCleanFlag countLeft={countLeftToCheck} />
                     <MatchReportAskLink />
-                    <MatchReportMoreMenu />
+                    <MatchReportMoreMenu countLeft={countLeftToCheck} />
                   </MatchReportTitleActions>
                 </MatchReportTitleRow>
 

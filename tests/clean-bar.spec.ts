@@ -56,5 +56,18 @@ test("all checked with no point open, the button does not promise one", async ({
   page,
 }) => {
   await page.goto(`${origin}?state=checked-none`);
-  await expect(page.locator("[data-clean-action]")).toHaveText("Check match");
+  await expect(page.locator("[data-clean-action]")).toHaveText("Edit points");
+});
+
+test("not started it says Check match, and part way Keep checking", async ({
+  page,
+}) => {
+  for (const [state, label] of [
+    ["new", "Check match"],
+    ["some", "Keep checking"],
+  ]) {
+    await page.goto(`${origin}?state=${state}`);
+    await expect(page.getByText("2 to check")).toBeVisible();
+    await expect(page.locator("[data-clean-action]")).toHaveText(label);
+  }
 });

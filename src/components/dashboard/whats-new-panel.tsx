@@ -195,7 +195,7 @@ function CheckPicture() {
         cells={["12", "Ellis", "Forehand", "Flat", "Crosscourt", "In"]}
       />
       <div className="flex h-12 items-center border-t border-white/[0.12] pr-2.5 pl-3.5 text-[12px] text-white/90">
-        <span className="flex-1">14 points to check</span>
+        <span className="flex-1">14 to check</span>
         <span className="inline-flex h-[30px] items-center rounded-[var(--radius-button)] bg-[var(--blue)] px-[13px] font-medium text-white">
           Done
         </span>

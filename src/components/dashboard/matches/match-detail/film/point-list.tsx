@@ -319,6 +319,12 @@ interface PointListProps {
    * identity while nothing it holds has changed.
    */
   tools?: PointListTools;
+  /**
+   * The report column's foot, under the rows and inside the card: how much is
+   * left to check (`CleanPageBar`). The room's drawer has a foot of its own.
+   * Stable identity while it says the same.
+   */
+  footer?: React.ReactNode;
 }
 
 /**
@@ -509,6 +515,7 @@ export const PointList = memo(function PointList({
   nowPlaying = null,
   letPoints = NO_LETS,
   tools,
+  footer,
 }: PointListProps) {
   const t = LIST_TONE[tone];
   const cleaning = tools?.on === true;
@@ -1116,6 +1123,7 @@ export const PointList = memo(function PointList({
           </>
         )}
       </ColumnSwap>
+      {footer}
     </section>
   );
 });
@@ -1685,16 +1693,14 @@ export const PointRow = memo(function PointRow({
               point.saved ? FILM_ROW_ACTION_HELD : FILM_ROW_ACTION_ON_REACH,
               End && "group-data-[cleaning]/list:hidden",
               // One place in, for the error's ⋯ at the edge.
-              errorMenu && "right-[40px]",
+              errorMenu && "right-[38px]",
             )}
           >
             <Bookmark
-              className="h-[13px] w-[13px]"
-              strokeWidth={1.6}
-              style={{
-                color: point.saved ? t.savedInk : t.restingInk,
-                fill: point.saved ? t.savedInk : "none",
-              }}
+              className="size-3.5"
+              strokeWidth={1.5}
+              style={point.saved ? { color: t.savedInk } : undefined}
+              fill={point.saved ? "currentColor" : "none"}
               aria-hidden="true"
             />
           </button>
@@ -1714,15 +1720,10 @@ export const PointRow = memo(function PointRow({
             className={cn(
               t.save,
               FILM_ROW_ACTION_ON_REACH,
-              errorMenu ? "right-[66px]" : "right-[40px]",
+              errorMenu ? "right-[64px]" : "right-[38px]",
             )}
           >
-            <Minus
-              className="h-[13px] w-[13px]"
-              strokeWidth={1.6}
-              style={{ color: t.restingInk }}
-              aria-hidden="true"
-            />
+            <Minus className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
           </button>
         </ChromeTooltip>
       )}

@@ -124,7 +124,7 @@ export function saysCheck(
 
 /**
  * What is left to check, or that it was all checked. Grey, like "Analyzed": on
- * a list it informs; the report's flag is where it asks.
+ * a list it informs; the report is where it asks.
  */
 export function RowCheck({
   check,

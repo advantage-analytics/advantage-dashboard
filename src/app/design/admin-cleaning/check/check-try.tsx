@@ -180,6 +180,7 @@ export function CheckTry() {
           recordMinute={null}
           requested={requested}
           onClear={() => setRequested(false)}
+          reportLeft={() => {}}
         >
           <main className="mx-auto max-w-[1280px] px-6 py-8">
             <button

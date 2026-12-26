@@ -802,8 +802,8 @@ export default function HelpCenterPage() {
               <p className={`${proseClass} max-w-[560px]`}>
                 Advantage Intelligence charts every point, and it can get some
                 wrong. On a match you uploaded to your personal workspace, you
-                can fix them yourself: open the match and press the flag, or
-                choose Check match from its ⋯ menu.
+                can fix them yourself: press Check match under the points on the
+                Video tab, or choose it from the match&apos;s ⋯ menu.
               </p>
 
               <div className="flex flex-col gap-2.5">

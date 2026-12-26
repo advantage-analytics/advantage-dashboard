@@ -84,7 +84,8 @@ export function VerifiedFact({
 
   // The Video view's flag on a point opens this same dialog on that point
   // (`point-report-context.tsx`). Registered only where a report may be sent.
-  const register = useOptionalPointReport()?.register;
+  const pointReport = useOptionalPointReport();
+  const register = pointReport?.register;
   useEffect(() => {
     if (!canReport || !register) return;
     return register(openReport);
@@ -159,7 +160,10 @@ export function VerifiedFact({
           onRemovePoint={() => setReportPoint(null)}
           note={note}
           onNoteChange={setNote}
-          onSent={() => setNote("")}
+          onSent={() => {
+            setNote("");
+            if (reportPoint) pointReport?.markSent(reportPoint.id);
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             // Cancel reopens the popover, which takes focus itself.

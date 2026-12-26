@@ -34,7 +34,7 @@ import { FilmSkipDeadHint } from "./film-skip-dead-hint";
 import { FilmPlayer, type FilmPlayerHandle } from "./film-player";
 import { PointList } from "./point-list";
 import { useReadPointNotes } from "./use-read-point-notes";
-import { roomParam } from "./film-room-prefs";
+import { roomParam, writeCheckIntroSeen } from "./film-room-prefs";
 import { scoreColumns } from "./film-score";
 import {
   activeShotAt,
@@ -1659,8 +1659,8 @@ export function FilmRoom({
   );
 
   /**
-   * Door three (Clean match prototype): the title row's flag or the ⋯ menu's
-   * "Clean match" asked for the room in clean mode. It opens paused on the
+   * Door three (Clean match prototype): the first-check line or the ⋯ menu's
+   * "Check match" asked for the room in clean mode. It opens paused on the
    * point the viewer has open, else on the match's first, and the ask is
    * cleared so a later visit to Video does not open it again.
    */
@@ -1670,6 +1670,8 @@ export function FilmRoom({
   const openCheckOn = useCallback(
     (pointId: string | null) => {
       const stop = stops.find((s) => s.point.id === pointId) ?? stops[0];
+      // The first-check line has done its job, whichever door this was.
+      writeCheckIntroSeen();
       playerRef.current?.pause();
       setRoom({ time: stop?.start ?? 0, playing: false, clean: true });
       writeRoomParam(true);
@@ -1691,18 +1693,23 @@ export function FilmRoom({
     openCheckOn,
   ]);
   /**
-   * "Edit this point" on the card, before and after a match is all checked.
-   * Never on a match Verified by Advantage, where the card draws Flag in its
-   * place. As in the room, checking is of every point: the cut goes.
+   * The button under the points list, and "Edit this point" on the card,
+   * before and after a match is all checked. Never on a match Verified by
+   * Advantage, where the card draws Flag in its place. As in the room,
+   * checking is of every point: the cut goes.
    */
   const { clearAll: clearFilmFilters } = filmFilters;
-  const editPoint = useCallback(
-    (point: MatchPoint) => {
+  const checkFrom = useCallback(
+    (pointId: string | null) => {
       leavePlaylist?.();
       clearFilmFilters();
-      openCheckOn(point.id);
+      openCheckOn(pointId);
     },
     [leavePlaylist, clearFilmFilters, openCheckOn],
+  );
+  const editPoint = useCallback(
+    (point: MatchPoint) => checkFrom(point.id),
+    [checkFrom],
   );
 
   // The room hands the playhead back as its exit starts (so the report frame
@@ -1787,15 +1794,22 @@ export function FilmRoom({
   // a match with a saved cleaning and no edit waiting, which an undo would
   // drop.
   const undoSaveAction = cleanRequest.undoSave;
+  const cleanSource = clean?.source;
+  const hasSavedChecks = useMemo(
+    () =>
+      match.scoringCorrected === true ||
+      cleanSource?.some(
+        (point) => point.cleaned || point.cleanEdited || point.gameSettled,
+      ) === true,
+    [match.scoringCorrected, cleanSource],
+  );
   const canUndoSave =
     undoSaveAction !== null &&
     clean !== null &&
     !clean.unsaved &&
     clean.compare === null &&
-    (match.scoringCorrected === true ||
-      clean.source.some(
-        (point) => point.cleaned || point.cleanEdited || point.gameSettled,
-      ));
+    hasSavedChecks;
+  const checkStarted = hasSavedChecks || clean?.unsaved === true;
   const undoCleaning = useCallback(async () => {
     if (!undoSaveAction || !clean) return;
     setCleanSave({ busy: false, error: null, undoing: true });
@@ -1816,6 +1830,8 @@ export function FilmRoom({
       ? {
           session: clean,
           ui: cleanKit.ui,
+          guide: cleanKit.guide,
+          started: checkStarted,
           active: cleaning,
           onStart: startCleaning,
           onDone: finishCleaning,
@@ -1827,6 +1843,27 @@ export function FilmRoom({
           onUndoSave: canUndoSave ? () => void undoCleaning() : undefined,
         }
       : null;
+  // The list's foot: how much is left and the way in. One element while
+  // nothing it says has changed, so the list beside a playing film is not
+  // drawn again for it.
+  const CheckBar =
+    canClean && !match.verification && points.length > 0
+      ? cleanKit?.ui.PageBar
+      : undefined;
+  const checkLeft = cleanKit?.counted ? (cleanKit.guide?.left ?? null) : null;
+  const checkPointId = coverUp ? null : displayedPointId;
+  const checkBar = useMemo(
+    () =>
+      CheckBar && (
+        <CheckBar
+          left={checkLeft}
+          started={checkStarted}
+          pointOpen={checkPointId !== null}
+          onOpen={() => checkFrom(checkPointId)}
+        />
+      ),
+    [CheckBar, checkLeft, checkStarted, checkPointId, checkFrom],
+  );
   const originRect = useCallback(
     () => playerRef.current?.frameRect() ?? null,
     [],
@@ -2012,6 +2049,7 @@ export function FilmRoom({
               onFollow={followPlayback}
               nowPlaying={nowPlaying}
               letPoints={letPoints}
+              footer={checkBar}
             />
           </div>
         </div>

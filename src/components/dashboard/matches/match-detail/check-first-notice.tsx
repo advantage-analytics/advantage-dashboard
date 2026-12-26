@@ -41,11 +41,11 @@ function subscribe(onChange: () => void) {
  * down, so the page never shows two.
  */
 export function useCheckFirstCount(): number | null {
-  const { meta } = useMatchReport();
+  const { meta, state } = useMatchReport();
   const { match } = useMatchData();
   const viewerId = useOptionalWorkspace()?.viewer.id;
   const seen = useSyncExternalStore(subscribe, readCheckIntroSeen, () => true);
-  const toCheck = match.toCheck;
+  const toCheck = state.checkLeft ?? match.toCheck;
   return typeof toCheck === "number" &&
     showsCheckIntro({
       canCheck: meta.canClean,
@@ -65,14 +65,15 @@ export function useCheckFirstCount(): number | null {
  * The first-check notice (canvas "Check, verify, flag", board First time):
  * the wizard's grey note strip, one line, above the report's numbers. No
  * tour and no panel. It retires once the Check room has been opened on this
- * browser (`writeCheckIntroSeen`, in the report's `openCleaning`), and the
- * server render never draws it (the flag is the browser's), so it cannot
- * flash for someone who has already been in.
+ * browser (`writeCheckIntroSeen`), and the server render never draws it (that
+ * mark is the browser's), so it cannot flash for someone who has already been
+ * in. Never on Video, whose points list ends in the same number and button
+ * (`CleanPageBar`).
  */
 export function CheckFirstNotice() {
-  const { actions, meta } = useMatchReport();
+  const { actions, meta, state } = useMatchReport();
   const toCheck = useCheckFirstCount();
-  if (toCheck === null) return null;
+  if (toCheck === null || state.view === "film") return null;
   return (
     <div
       className={cn(noteStripCls, "shrink-0")}
