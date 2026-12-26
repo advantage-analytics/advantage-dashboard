@@ -34,10 +34,25 @@ import {
   analysisFor,
   loadMatchAnalysis,
 } from "@/lib/data/match-analysis-server";
+import {
+  ownsPersonalMatch,
+  verificationFor,
+} from "@/lib/data/match-verification";
+import { checkAdmin } from "@/lib/services/programs/admin-guard";
+import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 
 export interface MatchPageHint {
   analysis: MatchAnalysis;
   kind: MatchPageKind;
+  /**
+   * Whether the Video tab's points list will end in the check bar
+   * (`hasCheckBar`), for its skeleton. The page's own rule on what is known
+   * this early: the match's owner or an admin, on a video-analysed match
+   * Advantage has not verified. It does not ask whether the video is still
+   * there or a review is waiting, which would each cost a read; a match in
+   * either state shows a bar in the skeleton that then goes.
+   */
+  checkBar: boolean;
 }
 
 /**
@@ -52,7 +67,9 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   const supabase = await createClient();
   const { data: row, error } = await supabase
     .from("matches")
-    .select("id, source_provider")
+    .select(
+      "id, source_provider, created_by, program_id, scouting, verified, verified_at",
+    )
     .eq("id", matchId)
     .maybeSingle();
   // A failed read is "no answer", not "no match": throw so the route's error
@@ -61,9 +78,28 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   if (error) throw error;
   if (!row) return null;
 
-  const analysis = analysisFor(await loadMatchAnalysis(supabase, [matchId]), {
+  // Both `cache()`-wrapped and asked again by the page: no read is added.
+  const checkable =
+    row.source_provider === "splitstep" && verificationFor(row) === null;
+  const mayCheck = async () => {
+    const viewer = checkable ? (await getWorkspaceContext())?.viewer : null;
+    if (!viewer) return false;
+    return (
+      ownsPersonalMatch(viewer.id, {
+        createdBy: row.created_by,
+        programId: row.program_id,
+        scouting: row.scouting,
+      }) ||
+      (viewer.isInternal === true && (await checkAdmin()).ok)
+    );
+  };
+  const [jobs, checkBar] = await Promise.all([
+    loadMatchAnalysis(supabase, [matchId]),
+    mayCheck(),
+  ]);
+  const analysis = analysisFor(jobs, {
     id: row.id,
     sourceProvider: row.source_provider ?? undefined,
   });
-  return { analysis, kind: matchPageKind(analysis) };
+  return { analysis, kind: matchPageKind(analysis), checkBar };
 });

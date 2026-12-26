@@ -78,10 +78,8 @@ import {
 import { StatisticsView } from "@/components/dashboard/matches/match-detail/statistics-view";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { MATCH_FILTERS_PARAM } from "@/components/dashboard/matches/match-detail/match-filters/model";
-import {
-  FilmPanePending,
-  VisualizationsPanePending,
-} from "@/components/dashboard/loading/match-report-pending";
+import { FilmPaneLoading } from "@/components/dashboard/loading/film-pane-loading";
+import { VisualizationsPanePending } from "@/components/dashboard/loading/match-report-pending";
 import { getMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { insightSummaryFor } from "@/lib/data/insight-voice";
 import { playedSets } from "@/lib/ui/score-format";
@@ -122,7 +120,7 @@ const FilmTab = dynamic(
     import("@/components/dashboard/matches/match-detail/film/film-tab").then(
       (m) => m.FilmTab,
     ),
-  { loading: () => <FilmPanePending /> },
+  { loading: () => <FilmPaneLoading /> },
 );
 
 interface PageProps {
@@ -663,7 +661,7 @@ export default async function MatchDetailPage({
                   <FilmTab
                     video={video}
                     unit={unit}
-                    pending={<FilmPanePending />}
+                    pending={<FilmPaneLoading />}
                   />
                 </MatchReportWhen>
               </MatchReportPane>

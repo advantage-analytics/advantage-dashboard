@@ -119,6 +119,7 @@ import { useCleanRequest } from "./clean/clean-request-context";
 import type { CleanKit } from "./clean/clean-kit";
 import { isNotAPoint } from "./clean/not-a-point";
 import { FilmFramePending } from "@/components/dashboard/loading/film-frame-pending";
+import { hasCheckBar } from "./check-bar";
 import { packRows } from "@/lib/services/labels/clean-save-wire";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
@@ -176,7 +177,7 @@ export function FilmTab({
    * The Video pane's skeleton, drawn while a checker's cleaning chunk loads
    * (`FilmRoomWithClean`): the same one the page shows while this tab's own
    * chunk loads, so the pane does not change shape between the two. The
-   * match page passes `FilmPanePending`; without one the player's frame
+   * match page passes `FilmPaneLoading`; without one the player's frame
    * stands in.
    */
   pending?: ReactNode;
@@ -1846,10 +1847,13 @@ export function FilmRoom({
   // The list's foot: how much is left and the way in. One element while
   // nothing it says has changed, so the list beside a playing film is not
   // drawn again for it.
-  const CheckBar =
-    canClean && !match.verification && points.length > 0
-      ? cleanKit?.ui.PageBar
-      : undefined;
+  const CheckBar = hasCheckBar({
+    canClean,
+    verified: Boolean(match.verification),
+    points: points.length,
+  })
+    ? cleanKit?.ui.PageBar
+    : undefined;
   const checkLeft = cleanKit?.counted ? (cleanKit.guide?.left ?? null) : null;
   const checkPointId = coverUp ? null : displayedPointId;
   const checkBar = useMemo(

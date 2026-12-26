@@ -20,11 +20,16 @@ import { MatchReportPending } from "./match-report-pending";
  * Separate from `match-report-pending.tsx` so that module stays free of
  * `next/navigation` and renders anywhere (the offline spec, a harness).
  */
-export function MatchReportSkeleton() {
+export function MatchReportSkeleton({
+  checkBar = false,
+}: {
+  /** `MatchPageHint.checkBar`: the points list ends in the check bar. */
+  checkBar?: boolean;
+}) {
   const params = useSearchParams();
   const view = parseReportView(params.get("tab"));
   const { matchId } = useParams<{ matchId: string }>();
   const { active } = useWorkspace();
   const facts = useRecalledFacts(active.id, matchId);
-  return <MatchReportPending view={view} facts={facts} />;
+  return <MatchReportPending view={view} facts={facts} checkBar={checkBar} />;
 }

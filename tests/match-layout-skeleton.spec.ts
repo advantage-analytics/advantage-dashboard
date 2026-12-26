@@ -40,7 +40,7 @@ test("the hint and its notFound() come before the Suspense boundary", () => {
 test("the fallback is picked by the hint's kind", () => {
   const suspense = LAYOUT.slice(SUSPENSE);
   expect(suspense).toMatch(
-    /hint\.kind === "steps" \?\s*\(?\s*<AnalysisStepsPending \/>\s*\)?\s*:\s*\(?\s*<MatchReportSkeleton \/>/,
+    /hint\.kind === "steps" \?\s*\(?\s*<AnalysisStepsPending \/>\s*\)?\s*:\s*\(?\s*<MatchReportSkeleton checkBar=\{hint\.checkBar\} \/>/,
   );
   // Inside the same fixed-height box as before.
   const box = LAYOUT.indexOf("h-[calc(100dvh-var(--header-h))]");

@@ -37,6 +37,18 @@ check every caller.
 - [ ] **Skeleton mirrors the loaded layout**: same frame/chrome (real title,
       eyebrow, engine mark render immediately — Carbon: show what you already
       know), bars at the loaded content's positions and proportions.
+- [ ] **A part added to the page is added to its skeleton, in the same
+      change.** The skeleton is another file, often another folder: find it
+      (`grep -rn "<name>Pending" src`), and check every stage it has (the
+      route's, the tab's own code loading, the part still counting). Only some
+      viewers get the part? Ask the same question in both places
+      (`hasCheckBar` in `film/check-bar.ts`). `tests/skeleton-shape.spec.ts`
+      measures the two against each other for the match report; a page it does
+      not cover yet gets a view there when you touch its skeleton.
+- [ ] **Nothing waiting is blank.** Search the widget for a value that is
+      `null` until it is known (`=== null ? null`, `!== null && (`): each one
+      needs the placeholder its kind calls for (empty-and-loading.md → "Which
+      placeholder").
 - [ ] **A list's skeleton draws the size it last had.** The loaded list
       records its shape (`useRememberShape`) and the skeleton reads it back
       (`useRecalledShape`, `loading/shape-memory.ts`), per workspace, with a

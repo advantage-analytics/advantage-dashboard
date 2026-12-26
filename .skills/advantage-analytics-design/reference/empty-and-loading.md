@@ -22,6 +22,22 @@ The colour is the `--surface-skeleton` token, never a hex, and the pulse is
 always `motion-safe:animate-pulse`. `tests/skeleton-primitives.spec.ts` fails
 any file outside `pending.tsx` that writes either by hand.
 
+**Which placeholder.** By what is arriving, never a blank:
+
+| What is arriving                         | What stands in for it                   |
+| ---------------------------------------- | --------------------------------------- |
+| A page, a card, a list, a strip or a bar | Its skeleton: same box, same place      |
+| A number, a word or a button inside one  | One bar of its size, in its place       |
+| The result of a button just pressed      | The button's own label: "Saving…"       |
+| Video                                    | `FilmFramePending`, at the film's size  |
+| Nothing: there is no data                | The empty state below, never a skeleton |
+
+A part only some viewers get is drawn only for them, by the same rule the
+loaded page uses; a skeleton drawn before the data asks what the server
+already knows (`MatchPageHint.checkBar`), and leaves the part out when unsure.
+`tests/skeleton-shape.spec.ts` measures the match report against its
+skeletons and fails when a part is on one side only.
+
 **Carbon and this system.** The
 [Carbon loading pattern](https://carbondesignsystem.com/patterns/loading-pattern/)
 is the reference; where it differs, this system wins.

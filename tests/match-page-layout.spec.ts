@@ -126,9 +126,11 @@ test.describe("the page hint's boundaries", () => {
     expect(HINT).not.toContain("@/lib/services/splitstep/reconcile");
     expect(HINT).toContain('.from("matches")');
     expect(HINT).toContain("if (!row) return null;");
-    expect(HINT).toContain(
-      "analysisFor(await loadMatchAnalysis(supabase, [matchId]),",
+    // The jobs are read through the same RLS-scoped client as the match.
+    expect(HINT).toMatch(
+      /const \[jobs, checkBar\] = await Promise\.all\(\[\s*loadMatchAnalysis\(supabase, \[matchId\]\),/,
     );
+    expect(HINT).toContain("analysisFor(jobs, {");
     expect(HINT).toContain("matchPageKind(analysis)");
   });
 

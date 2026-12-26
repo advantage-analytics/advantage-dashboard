@@ -27,6 +27,7 @@ import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/rep
 import { LegendMark } from "@/components/dashboard/matches/match-detail/legend-swatch";
 import { PlaceholderMomentum } from "@/components/dashboard/shared/placeholder-momentum";
 import { cn } from "@/lib/utils";
+import { CheckBarPending } from "./check-bar-pending";
 import { FilmFramePending } from "./film-frame-pending";
 import { PendingBar, PendingRegion } from "./pending";
 
@@ -42,6 +43,7 @@ import { PendingBar, PendingRegion } from "./pending";
  *                                 the whole page while `[matchId]/layout.tsx`
  *                                 awaits the match
  *   `[matchId]/page.tsx`        → `VisualizationsPanePending` / `FilmPanePending`
+ *                                 (via `film-pane-loading.tsx`)
  *                                 as the two code-split views' `loading`
  *   `film/film-player.tsx`      → `FilmFramePending` (`film-frame-pending.tsx`)
  *                                 over the element while a credential is re-signed
@@ -769,7 +771,12 @@ export function VisualizationsPanePending() {
  * when the chunk lands. What is already known renders for real: the card's
  * eyebrow, its icon row's outlines and the list's "All points" header.
  */
-export function FilmPanePending() {
+export function FilmPanePending({
+  checkBar = false,
+}: {
+  /** The list ends in the check bar (`hasCheckBar`); off when unknown. */
+  checkBar?: boolean;
+}) {
   return (
     <PendingRegion
       label="video"
@@ -828,12 +835,13 @@ export function FilmPanePending() {
             <div className="flex-1" />
             <PendingBar className="h-2.5 w-12" />
           </div>
-          <div className="flex items-center px-[14px] pt-[13px] pb-[5px]">
-            <PendingBar className="h-2 w-24" />
-            <div className="flex-1" />
-            <PendingBar className="h-2 w-20" />
-          </div>
-          <div className="flex flex-col">
+          {/* What scrolls, once loaded: the foot stays put under it. */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden *:shrink-0">
+            <div className="flex items-center px-[14px] pt-[13px] pb-[5px]">
+              <PendingBar className="h-2 w-24" />
+              <div className="flex-1" />
+              <PendingBar className="h-2 w-20" />
+            </div>
             {[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (
               <div
                 key={row}
@@ -855,6 +863,7 @@ export function FilmPanePending() {
               </div>
             ))}
           </div>
+          {checkBar && <CheckBarPending />}
         </section>
       </div>
     </PendingRegion>
@@ -872,11 +881,14 @@ export function FilmPanePending() {
 export function MatchReportPendingFrame({
   view,
   facts,
+  checkBar,
   readOnly,
 }: {
   view: ReportView;
   /** The facts line this match drew last time, when it is known. */
   facts?: readonly FactShape[];
+  /** Its points list ends in the check bar, as far as is known. */
+  checkBar?: boolean;
   readOnly?: { footer: ReactNode; actions: ReactNode };
 }) {
   return (
@@ -904,7 +916,7 @@ export function MatchReportPendingFrame({
         ) : view === "shots" ? (
           <VisualizationsPanePending />
         ) : (
-          <FilmPanePending />
+          <FilmPanePending checkBar={checkBar} />
         )}
       </MatchReportPane>
     </MatchReportFrame>
@@ -919,13 +931,15 @@ export function MatchReportPendingFrame({
 export function MatchReportPending({
   view,
   facts,
+  checkBar,
 }: {
   view: ReportView;
   facts?: readonly FactShape[];
+  checkBar?: boolean;
 }) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
-      <MatchReportPendingFrame view={view} facts={facts} />
+      <MatchReportPendingFrame view={view} facts={facts} checkBar={checkBar} />
     </div>
   );
 }
