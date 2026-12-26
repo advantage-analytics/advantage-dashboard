@@ -130,13 +130,24 @@ test.describe("a ball placed inside the court answers for itself", () => {
   });
   const place = (p: LabelPoint, id: string, x: number, y: number) =>
     placeShotRows([p], id, "landing", { x, y })[0];
+  /** A second serve the point was played on from. */
+  const served: Spec[] = [
+    SERVES[0],
+    ["Second Serve", false, "In", 17],
+    ["Backhand", true, "In", 4],
+  ];
+  /** A last ball from the near end, landing where the analysis had it in. */
+  const rallied = from(
+    point([
+      ["First Serve", true, "In", 17],
+      ["Backhand", false, "In", 4],
+      ["Forehand", true, "In", 20],
+    ]),
+    "s3",
+    1,
+  );
 
   test("a second serve placed in is no double fault", () => {
-    const served: Spec[] = [
-      SERVES[0],
-      ["Second Serve", false, "In", 17],
-      ["Backhand", true, "In", 4],
-    ];
     const winner = from(point(served), "s2", 0);
     expect(kind(winner)).toBe("double_fault");
     expect(kind(place(winner, "s2", -2.5, 16.5))).toBeNull();
@@ -147,18 +158,27 @@ test.describe("a ball placed inside the court answers for itself", () => {
     expect(place(winner, "s2", -2.5, 20).shots[1].result).toBe("out");
   });
 
+  test("a second serve with no hit position: in the box answers, long does not", () => {
+    const winner = point(served);
+    expect(kind(winner)).toBe("double_fault");
+    expect(kind(place(winner, "s2", 2, 16))).toBeNull();
+    expect(kind(place(winner, "s2", 2, 20))).toBe("double_fault");
+  });
+
   test("a last ball placed in is not asked about", () => {
-    const rally = from(
-      point([
-        ["First Serve", true, "In", 17],
-        ["Backhand", false, "In", 4],
-        ["Forehand", true, "In", 20],
-      ]),
-      "s3",
-      1,
-    );
-    expect(kind(rally, { s3: "out" })).toBe("last_ball");
-    expect(kind(place(rally, "s3", 2, 19), { s3: "out" })).toBeNull();
+    expect(kind(rallied, { s3: "out" })).toBe("last_ball");
+    expect(kind(place(rallied, "s3", 2, 19), { s3: "out" })).toBeNull();
+  });
+
+  test("a landing worked out for a direction picked answers nothing", () => {
+    const [turned] = patchShotRows([rallied], "s3", {
+      landing_x: -3,
+      landing_y: 20,
+      result: "in",
+      result_called: false,
+    });
+    expect(turned.shots[2].landingX).toBe(-3);
+    expect(kind(turned, { s3: "out" })).toBe("last_ball");
   });
 
   test("a last ball with no hit position is in where it is placed in", () => {

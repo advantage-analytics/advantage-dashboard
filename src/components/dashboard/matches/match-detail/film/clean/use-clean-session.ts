@@ -153,7 +153,7 @@ import {
   hitterFarAt,
   landingAcross,
   settleEnds,
-  withHitPlaced,
+  withPlaced,
 } from "./clean-ends";
 import { GAME_RIGHT_KEY, unlocked } from "./clean-games";
 import {
@@ -949,10 +949,12 @@ export function placeShotRows(
 ): LabelPoint[] {
   const shot = pointOfShot(rows, shotId)?.shots.find((s) => s.id === shotId);
   if (!shot) return [...rows];
-  const placed = placedRows(rows, shot, end, at, startScore);
-  return end === "contact"
-    ? settleEnds(withHitPlaced(placed, shotId), startScore)
-    : placed;
+  const placed = withPlaced(
+    placedRows(rows, shot, end, at, startScore),
+    shotId,
+    end,
+  );
+  return end === "contact" ? settleEnds(placed, startScore) : placed;
 }
 
 /**

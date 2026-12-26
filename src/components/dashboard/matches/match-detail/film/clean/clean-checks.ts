@@ -13,6 +13,7 @@
  * Pure, no I/O, safe on the client.
  */
 
+import { labelShotValues } from "@/lib/services/labels/edit";
 import { MARK_LABEL } from "@/lib/services/labels/marks-copy";
 import {
   deriveEnding,
@@ -29,11 +30,16 @@ import {
   type LabelSide,
 } from "@/lib/services/labels/session";
 import { groundstrokeAtNet } from "@/lib/services/labels/marks-state";
-import { landedOnOwnSide, missCall } from "@/lib/services/labels/shot-derived";
+import {
+  deriveShotResult,
+  landedOnOwnSide,
+  missCall,
+} from "@/lib/services/labels/shot-derived";
 import { hintDismissKey, volleyKey } from "@/lib/services/labels/suggestions";
 import { lastPlayed, playedOffVideo } from "@/lib/services/labels/unseen";
 import { SINGLES_HALF_WIDTH_M } from "@/lib/services/splitstep/derivation/court";
 import { COURT_LENGTH_M } from "../film-court";
+import { isLandingPlaced } from "./clean-ends";
 
 /** The vendor's own call on a ball, before the derivation read the point. */
 export type VendorCall = "in" | "out" | "net";
@@ -87,14 +93,16 @@ function beyond(shot: LabelShot): number | null {
 
 /**
  * Whether a person has said this ball was in: called it, or placed its
- * landing inside the court. The analysis often had it in already, so a
- * placing changes no call; asking "out?" after it asks what they just said.
+ * landing where its two ends read in. The analysis often had it in already,
+ * so a placing changes no call; asking "out?" after it asks what they just
+ * said. A landing the room worked out (for a direction picked, or a volley
+ * after it) is nobody's word. With no hit position the ends say nothing, and
+ * a landing placed in was written as their call (`placeShotRows`).
  */
 function saidIn(shot: LabelShot): boolean {
   if (shot.resultCalled) return true;
-  if (shot.result !== "in") return false;
-  const by = beyond(shot);
-  if (by === null || by > 0) return false;
+  if (shot.result !== "in" || !isLandingPlaced(shot)) return false;
+  if (deriveShotResult(labelShotValues(shot)) !== "in") return false;
   if (shot.status === "added") return true;
   return (
     shot.seed !== null &&
