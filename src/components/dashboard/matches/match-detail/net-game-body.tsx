@@ -6,8 +6,11 @@ import { motion, useReducedMotion } from "framer-motion";
 import { watchableSegmentProps } from "@/components/dashboard/matches/match-detail/film-cut-context";
 import {
   segmentMotion,
+  type SegmentFigure,
   SegmentTooltip,
+  shareWords,
 } from "@/components/dashboard/matches/match-detail/point-endings-body";
+import { readoutAlign } from "@/components/dashboard/matches/match-detail/chart-readout";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/legend-swatch";
 import { hatch } from "@/components/dashboard/matches/match-detail/chart-fills";
 import type {
@@ -122,6 +125,9 @@ const ENTRIES: SegmentMeta<NetEntry>[] = [
  */
 export const PASSED_OR_LOBBED = "Passed or lobbed";
 
+/** The ways in the card draws. */
+export const NET_ENTRIES: NetEntry[] = ENTRIES.map((e) => e.key);
+
 /** The endings the card draws: Lobbed only when lobs are known. */
 export function netEndingsFor(hasLobs: boolean): NetEnding[] {
   return ENDINGS.map((e) => e.key).filter((k) => hasLobs || k !== "lobbed");
@@ -159,6 +165,11 @@ export interface NetGameBodyProps {
   hasLobs: boolean;
   /** Opens a segment's points in Video; absent, nothing here takes a click. */
   watch?: NetSegmentWatch;
+  /** How many points that opens, for the readout's "Watch all N". */
+  watchCount?: (
+    side: "you" | "opp",
+    by: { netEnding: NetEnding } | { netEntry: NetEntry },
+  ) => number;
   /** The heading's id, for the section's `aria-labelledby`. */
   headingId?: string;
   /** The one sentence under the empty tracks. */
@@ -172,6 +183,7 @@ export function NetGameBody({
   oppName,
   hasLobs,
   watch: onWatch,
+  watchCount,
   headingId = "net-game-heading",
   emptySentence = REPORT_EMPTY_SENTENCE,
 }: NetGameBodyProps) {
@@ -263,45 +275,49 @@ export function NetGameBody({
   const rows: {
     id: "you" | "opp";
     name: string;
-    otherName: string;
     own: NetGameTally;
-    other: NetGameTally;
   }[] = [
-    {
-      id: "you",
-      name: youName,
-      otherName: oppName,
-      own: youTally,
-      other: oppTally,
-    },
-    {
-      id: "opp",
-      name: oppName,
-      otherName: youName,
-      own: oppTally,
-      other: youTally,
-    },
+    { id: "you", name: youName, own: youTally },
+    { id: "opp", name: oppName, own: oppTally },
   ];
+
+  /** Both players' figures for one segment, as counts and shares. */
+  const figures = (count: (t: NetGameTally) => number) => {
+    const of = (name: string, t: NetGameTally): SegmentFigure => ({
+      name,
+      value: String(count(t)),
+      detail: shareWords(count(t), t.total),
+    });
+    return { you: of(youName, youTally), opp: of(oppName, oppTally) };
+  };
 
   /** One clickable, hoverable segment of either bar. */
   const segment = ({
     id,
+    side,
+    figures: { you, opp },
+    opens,
     label,
     fill,
     share,
+    before,
     isFirst,
     isLast,
-    detail,
     watch,
     tall,
   }: {
     id: string;
+    side: "you" | "opp";
+    figures: { you: SegmentFigure; opp: SegmentFigure };
+    /** Points a click opens, when it opens any. */
+    opens: number | undefined;
     label: string;
     fill: string;
     share: number;
+    /** The share of the bar that sits left of this segment. */
+    before: number;
     isFirst: boolean;
     isLast: boolean;
-    detail: string;
     watch: (() => void) | undefined;
     tall: boolean;
   }) => (
@@ -323,7 +339,13 @@ export function NetGameBody({
         shouldReduceMotion,
       )}
       tabIndex={0}
-      {...watchableSegmentProps(watch, `${label}. ${detail}.`)}
+      {...watchableSegmentProps(
+        watch,
+        // Read the hovered bar's player first.
+        side === "you"
+          ? `${label}. ${you.name} ${you.value} · ${opp.name} ${opp.value}.`
+          : `${label}. ${opp.name} ${opp.value} · ${you.name} ${you.value}.`,
+      )}
       onPointerDown={(e) => {
         if (fingerTap.press(e, hovered === id)) setHovered(id);
       }}
@@ -336,9 +358,12 @@ export function NetGameBody({
       <SegmentTooltip
         open={hovered === id}
         label={label}
-        detail={detail}
-        align={isFirst ? "start" : isLast ? "end" : "center"}
-        watchable={Boolean(watch)}
+        aside="of net points"
+        side={side}
+        you={you}
+        opp={opp}
+        align={readoutAlign(before + share / 2)}
+        watchCount={watch && opens}
       />
     </motion.div>
   );
@@ -398,12 +423,20 @@ export function NetGameBody({
                   {endingSegs.map((e, i) =>
                     segment({
                       id: `${row.id}-ending-${e.key}`,
+                      side: row.id,
+                      figures: figures((t) => t.endings[e.key]),
+                      opens: watchCount?.(row.id, { netEnding: e.key }),
                       label: e.label,
                       fill: fillOf(e),
                       share: (row.own.endings[e.key] / row.own.total) * 100,
+                      before:
+                        (endingSegs
+                          .slice(0, i)
+                          .reduce((sum, s) => sum + row.own.endings[s.key], 0) /
+                          row.own.total) *
+                        100,
                       isFirst: i === 0,
                       isLast: i === endingSegs.length - 1,
-                      detail: `${row.name} ${row.own.endings[e.key]} · ${row.otherName} ${row.other.endings[e.key]}`,
                       watch: watchFor({ netEnding: e.key }, e.label),
                       tall: true,
                     }),
@@ -413,15 +446,23 @@ export function NetGameBody({
                   {entrySegs.map((e, i) =>
                     segment({
                       id: `${row.id}-entry-${e.key}`,
+                      side: row.id,
+                      figures: figures((t) => t.entries[e.key]),
+                      opens: watchCount?.(row.id, { netEntry: e.key }),
                       label: e.label,
                       fill: fillOf(e),
                       share:
                         entryTotal > 0
                           ? (row.own.entries[e.key] / entryTotal) * 100
                           : 0,
+                      before:
+                        (entrySegs
+                          .slice(0, i)
+                          .reduce((sum, s) => sum + row.own.entries[s.key], 0) /
+                          entryTotal) *
+                        100,
                       isFirst: i === 0,
                       isLast: i === entrySegs.length - 1,
-                      detail: `${row.name} ${row.own.entries[e.key]} · ${row.otherName} ${row.other.entries[e.key]}`,
                       watch: watchFor({ netEntry: e.key }, e.label),
                       tall: false,
                     }),

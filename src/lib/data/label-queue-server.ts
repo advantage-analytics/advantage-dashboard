@@ -28,9 +28,10 @@ import {
   readLastLabelBeats,
   readOpenCounts,
 } from "@/lib/data/labels-server";
+import type { FlagCounts } from "@/lib/services/labels/job-groups";
+import { one } from "@/lib/data/embed";
 import { programDisplayName } from "@/lib/data/programs-server";
 import { labellerName } from "@/lib/services/labels/assign-session";
-import { idChunks } from "@/lib/services/labels/chunks";
 import {
   canAddToTodo,
   claimableJobIds,
@@ -204,6 +205,11 @@ export interface LabelQueueEntrySession extends QueueSession {
    */
   sentBack: LabelSentBack | null;
   flags: BoardFlags;
+  /**
+   * What the console last counted still open: amber to fix, grey worth a
+   * look. Null until the console has opened the session once.
+   */
+  open?: FlagCounts | null;
   /** `label_sessions.labeller`, for `countLabelWorkMinutes`. */
   labellerId: string | null;
   /** The holder's newest work beat on it; filled in by `readLabelQueue`. */
@@ -399,6 +405,7 @@ export function buildLabelQueue(source: LabelQueueSource): LabelQueueEntry[] {
                 : null,
             sentBack: sentBackOf(session),
             flags: boardFlags(session.start_open_counts, session.open_counts),
+            open: readOpenCounts(session.open_counts),
             labellerId: session.labeller,
             lastBeatAt: null,
             minutesWorked: 0,
@@ -482,6 +489,10 @@ export interface LabellerSessionRow {
   labellerFirstName: string | null;
   labellerPhotoUrl: string | null;
   flags: BoardFlags;
+  /** What is still open, amber and grey. Set only on the viewer's own row. */
+  open?: FlagCounts | null;
+  /** The viewer's own row, assigned by an admin and not claimed. */
+  given?: boolean;
   videoSeconds: number;
   urgency: UrgencyLevel;
   /** ISO moment. */
@@ -542,7 +553,13 @@ export function toLabellerBoard(
     }
     const mine = session.assignedTo === viewerId;
     board[lane].push({
-      ...(mine ? { sessionId: session.id } : {}),
+      ...(mine
+        ? {
+            sessionId: session.id,
+            open: session.open ?? null,
+            given: session.claimedAt === null,
+          }
+        : {}),
       mine,
       labellerFirstName: session.assignee?.firstName ?? null,
       labellerPhotoUrl: session.assignee?.photoUrl ?? null,
@@ -600,6 +617,8 @@ export interface AdminLabelBoardRow {
   /** Minutes of labelling work on the session (`countLabelWorkMinutes`). */
   minutesWorked: number;
   flags: BoardFlags;
+  /** What is still open; null until the console has opened the session. */
+  open?: FlagCounts | null;
 }
 
 export interface AdminLabelBoard {
@@ -655,6 +674,7 @@ export function toAdminLabelBoard(
       lastBeatAt: session?.lastBeatAt ?? null,
       minutesWorked: session?.minutesWorked ?? 0,
       flags: session?.flags ?? null,
+      open: session?.open ?? null,
     });
   }
   return board;
@@ -720,68 +740,28 @@ export function buildTodoCandidates(
 const SESSION_COLUMNS =
   "id, job_id, status, started_at, completed_at, open_counts, start_open_counts, assigned_to, assigned_at, claimed_at, submitted_at, checked_at, sent_back_at, sent_back_note, labeller, assignee:users!assigned_to(id, email, first_name, last_name, avatar_path)";
 
-async function readQueueSessions(
-  db: AdminClient,
-  jobIds: readonly string[],
-): Promise<QueueSessionRow[]> {
-  const chunks = await Promise.all(
-    idChunks(jobIds).map(async (ids) => {
-      const { data, error } = await db
-        .from("label_sessions")
-        .select(SESSION_COLUMNS)
-        .in("job_id", ids)
-        // Practice copies are graded on their own page; they never enter a lane.
-        .neq("kind", "practice")
-        .returns<QueueSessionRow[]>();
-      if (error) {
-        throw new Error(`Could not read label sessions: ${error.message}`);
-      }
-      return data ?? [];
-    }),
+/** Every session but practice copies, which never enter a lane. */
+async function readQueueSessions(db: AdminClient): Promise<QueueSessionRow[]> {
+  return readAllPages<QueueSessionRow>(
+    db
+      .from("label_sessions")
+      .select(SESSION_COLUMNS)
+      // Practice copies are graded on their own page; they never enter a lane.
+      .neq("kind", "practice")
+      .order("id")
+      .returns<QueueSessionRow[]>(),
+    "Could not read label sessions",
   );
-  return chunks.flat();
 }
 
-async function readQueueMatches(
-  db: AdminClient,
-  matchIds: readonly string[],
-): Promise<QueueMatchRow[]> {
-  const chunks = await Promise.all(
-    idChunks(matchIds).map(async (ids) => {
-      const { data, error } = await db
-        .from("matches")
-        .select(
-          "id, player1_name, player2_name, created_by, program_id, verified, programs!matches_program_id_fkey(school_name, team)",
-        )
-        .in("id", ids)
-        .returns<QueueMatchRow[]>();
-      if (error) throw new Error(`Could not read matches: ${error.message}`);
-      return data ?? [];
-    }),
-  );
-  return chunks.flat();
-}
+type EmbeddedOne<T> = T | T[] | null;
 
-async function readOwnerEmails(
-  db: AdminClient,
-  ownerIds: readonly string[],
-): Promise<Map<string, string | null>> {
-  const emails = new Map<string, string | null>();
-  await Promise.all(
-    idChunks(ownerIds).map(async (ids) => {
-      const { data, error } = await db
-        .from("users")
-        .select("id, email")
-        .in("id", ids)
-        .returns<{ id: string; email: string | null }[]>();
-      if (error) {
-        throw new Error(`Could not read match owners: ${error.message}`);
-      }
-      for (const user of data ?? []) emails.set(user.id, user.email);
-    }),
-  );
-  return emails;
-}
+/** A queue job with its match, and that match's owner, embedded. */
+type QueueJobRead = QueueJobRow & {
+  matches: EmbeddedOne<
+    QueueMatchRow & { owner: EmbeddedOne<{ email: string | null }> }
+  >;
+};
 
 /** `label_todo` as the queue reads it: when each job was added, by job id. */
 async function readTodo(db: AdminClient): Promise<Map<string, string>> {
@@ -806,12 +786,15 @@ async function readTodo(db: AdminClient): Promise<Map<string, string>> {
 export async function readLabelSource(
   db: AdminClient,
 ): Promise<Omit<LabelQueueSource, "photoUrl">> {
-  const [allJobs, todo] = await Promise.all([
-    readAllPages<QueueJobRow>(
+  // One step, not four: a page waits for each step in turn, so the match and
+  // its owner's email ride along on the job, and the sessions are read whole
+  // (there is one per labelled match) rather than by job id afterwards.
+  const [allJobs, allSessions, todo] = await Promise.all([
+    readAllPages<QueueJobRead>(
       db
         .from("processing_jobs")
         .select(
-          "id, match_id, completed_at, priority, start_time_seconds, end_time_seconds, billable_seconds",
+          "id, match_id, completed_at, priority, start_time_seconds, end_time_seconds, billable_seconds, matches(id, player1_name, player2_name, created_by, program_id, verified, programs!matches_program_id_fkey(school_name, team), owner:users!matches_created_by_fkey(email))",
         )
         .eq("provider", PROVIDER_ID)
         .eq("status", "completed")
@@ -819,27 +802,31 @@ export async function readLabelSource(
         .not("completed_at", "is", null)
         .order("completed_at", { ascending: false })
         .order("id")
-        .returns<QueueJobRow[]>(),
+        .returns<QueueJobRead[]>(),
       "Could not read the label queue's jobs",
     ),
+    readQueueSessions(db),
     readTodo(db),
   ]);
-  const jobs = newestCompletedJobPerMatch(allJobs);
-  if (jobs.length === 0) {
-    return { jobs, matches: [], sessions: [], ownerEmails: new Map(), todo };
-  }
-  const [matches, sessions] = await Promise.all([
-    readQueueMatches(db, [...new Set(jobs.map((job) => job.match_id))]),
-    readQueueSessions(
-      db,
-      jobs.map((job) => job.id),
-    ),
-  ]);
-  const ownerEmails = await readOwnerEmails(db, [
-    ...new Set(
-      matches.flatMap((match) => (match.created_by ? [match.created_by] : [])),
-    ),
-  ]);
+
+  const matches: QueueMatchRow[] = [];
+  const ownerEmails = new Map<string, string | null>();
+  const jobs = newestCompletedJobPerMatch(allJobs).map(
+    ({ matches: embedded, ...job }): QueueJobRow => {
+      const read = one(embedded);
+      if (read) {
+        const { owner, ...match } = read;
+        matches.push(match);
+        const login = one(owner);
+        if (match.created_by && login) {
+          ownerEmails.set(match.created_by, login.email);
+        }
+      }
+      return job;
+    },
+  );
+  const jobIds = new Set(jobs.map((job) => job.id));
+  const sessions = allSessions.filter((session) => jobIds.has(session.job_id));
   return { jobs, matches, sessions, ownerEmails, todo };
 }
 
@@ -865,13 +852,14 @@ export async function readTodoSource(
 
 /**
  * Read the queue: what an admin added to To do, plus work already past it,
- * filtered and sorted by `queue.ts`'s rules.
+ * filtered and sorted by `queue.ts`'s rules. Each held session's work time
+ * (`lastBeatAt`, `minutesWorked`) is left unfilled: see `readLabelQueue`.
  *
  * Takes the service-role client rather than making one: call it only after
  * `requireLabelViewerOrNotFound` or `requireAdminOrNotFound`, and never send
  * its entries to a labeller — project them with `toLabellerBoard` first.
  */
-export async function readLabelQueue(
+export async function readLabelQueueWithoutWorkTime(
   db: AdminClient,
   /** Already read by the caller (`loadAdminLabels`), so it is read once. */
   read?: Omit<LabelQueueSource, "photoUrl">,
@@ -883,7 +871,21 @@ export async function readLabelQueue(
     ...source,
     photoUrl: (path) => avatarUrlFor(db, path),
   });
+  return entries;
+}
 
+/**
+ * The queue with each held session's work time filled in. Only the admin's
+ * board shows it, and it is a second step that reads every work beat of every
+ * held session, so the labeller's board, a claim and a To do removal call
+ * `readLabelQueueWithoutWorkTime`.
+ */
+export async function readLabelQueue(
+  db: AdminClient,
+  /** Already read by the caller (`loadAdminLabels`), so it is read once. */
+  read?: Omit<LabelQueueSource, "photoUrl">,
+): Promise<LabelQueueEntry[]> {
+  const entries = await readLabelQueueWithoutWorkTime(db, read);
   const held = entries.flatMap((entry) =>
     entry.session ? [entry.session] : [],
   );
@@ -949,7 +951,7 @@ export interface LabellerBoardDependencies extends QueueReads {
 const labellerDefaults: LabellerBoardDependencies = {
   requireViewer: () => requireLabelViewerOrNotFound(),
   createAdminClient,
-  readQueue: readLabelQueue,
+  readQueue: readLabelQueueWithoutWorkTime,
   readHolding: readHoldingLabelSession,
 };
 
@@ -1000,11 +1002,8 @@ export interface AdminLabelsDependencies {
     db: AdminClient,
     source: Omit<LabelQueueSource, "photoUrl">,
   ) => Promise<LabelQueueEntry[]>;
-  /** Automatic To do's panel, from the same read. Absent or null: no panel. */
-  readAutoTodo?: (
-    db: AdminClient,
-    source: Omit<LabelQueueSource, "photoUrl">,
-  ) => Promise<AutoTodoPanel | null>;
+  /** Automatic To do's panel, read beside the queue. Absent or null: no panel. */
+  readAutoTodo?: (db: AdminClient) => Promise<AutoTodoPanel | null>;
 }
 const labelsDefaults: AdminLabelsDependencies = {
   // A failed read hides the panel rather than the page: the board and Not
@@ -1036,10 +1035,13 @@ export async function loadAdminLabels(
 }> {
   await deps.requireAdmin();
   const db = deps.createAdminClient();
-  const source = await deps.readSource(db);
-  const [entries, autoTodo] = await Promise.all([
-    deps.readQueue(db, source),
-    deps.readAutoTodo ? deps.readAutoTodo(db, source) : null,
+  const [{ source, entries }, autoTodo] = await Promise.all([
+    deps.readSource(db).then(async (source) => ({
+      source,
+      entries: await deps.readQueue(db, source),
+    })),
+    // Needs nothing from the queue, so it does not wait for it.
+    deps.readAutoTodo ? deps.readAutoTodo(db) : null,
   ]);
   return {
     board: toAdminLabelBoard(entries),
@@ -1090,7 +1092,10 @@ function personName(
 export async function readAutoTodoPanel(
   db: AdminClient,
 ): Promise<AutoTodoPanel> {
-  const [setting, exclusions] = await Promise.all([
+  // Every team that has members and every account, not only those with an
+  // analysed match: a workspace must be excludable before its first upload,
+  // or that upload is added (and emailed) before the admin can say no.
+  const [setting, exclusions, members, users] = await Promise.all([
     db
       .from("label_auto_todo")
       .select("enabled")
@@ -1113,6 +1118,26 @@ export async function readAutoTodoPanel(
           } | null;
         }[]
       >(),
+    readAllPages<{
+      program_id: string;
+      programs: QueueProgramRow | QueueProgramRow[] | null;
+    }>(
+      db
+        .from("program_members")
+        .select("program_id, programs(school_name, team)")
+        .order("program_id")
+        .order("user_id"),
+      "Could not read teams",
+    ),
+    readAllPages<{
+      id: string;
+      first_name: string | null;
+      last_name: string | null;
+      email: string | null;
+    }>(
+      db.from("users").select("id, first_name, last_name, email").order("id"),
+      "Could not read players",
+    ),
   ]);
   if (setting.error) {
     throw new Error(`Could not read Automatic To do: ${setting.error.message}`);
@@ -1138,32 +1163,6 @@ export async function readAutoTodoPanel(
           },
   );
   const taken = new Set(excluded.map((row) => row.key));
-
-  // Every team that has members and every account, not only those with an
-  // analysed match: a workspace must be excludable before its first upload,
-  // or that upload is added (and emailed) before the admin can say no.
-  const [members, users] = await Promise.all([
-    readAllPages<{
-      program_id: string;
-      programs: QueueProgramRow | QueueProgramRow[] | null;
-    }>(
-      db
-        .from("program_members")
-        .select("program_id, programs(school_name, team)")
-        .order("program_id")
-        .order("user_id"),
-      "Could not read teams",
-    ),
-    readAllPages<{
-      id: string;
-      first_name: string | null;
-      last_name: string | null;
-      email: string | null;
-    }>(
-      db.from("users").select("id, first_name, last_name, email").order("id"),
-      "Could not read players",
-    ),
-  ]);
 
   const options = new Map<string, AutoTodoPanelWorkspace>();
   for (const member of members) {

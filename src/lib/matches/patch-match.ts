@@ -156,6 +156,9 @@ export interface StoredMatchForPatch {
   /** Seat two's school as stored, for telling a changed one from a re-send. */
   opponentProgramId?: string | null;
   opponentSchool?: string | null;
+  /** Seat one's, on scouting film. */
+  player1ProgramId?: string | null;
+  player1School?: string | null;
 }
 
 /**
@@ -182,25 +185,46 @@ function schoolKey(school: unknown): string {
   return normalizedPersonName(typeof school === "string" ? school : null);
 }
 
-/** Whether the update moves seat two to a different school. */
+/**
+ * Each seat's team: a directory program OR a school as typed, never both.
+ * Seat two is every match's opponent; seat one's pair is scouting film's alone.
+ */
+const SEAT_TEAMS = {
+  one: {
+    programId: "player1_program_id",
+    school: "player1_school",
+    storedProgramId: "player1ProgramId",
+    storedSchool: "player1School",
+    codes: "player1",
+    whose: "A player's",
+  },
+  two: {
+    programId: "opponent_program_id",
+    school: "opponent_school",
+    storedProgramId: "opponentProgramId",
+    storedSchool: "opponentSchool",
+    codes: "opponent",
+    whose: "An opponent's",
+  },
+} as const;
+
+type SeatTeam = (typeof SEAT_TEAMS)[keyof typeof SEAT_TEAMS];
+
+/** Whether the update moves this seat to a different school. */
 function scoutedSchoolChanged(
   update: Record<string, unknown>,
-  stored: Pick<StoredMatchForPatch, "opponentProgramId" | "opponentSchool">,
+  stored: StoredMatchForPatch,
+  team: SeatTeam,
 ): boolean {
-  if (!("opponent_program_id" in update) && !("opponent_school" in update)) {
-    return false;
-  }
+  if (!(team.programId in update) && !(team.school in update)) return false;
+  const storedProgramId = stored[team.storedProgramId] ?? null;
+  const storedSchool = stored[team.storedSchool];
   const programId =
-    "opponent_program_id" in update
-      ? update.opponent_program_id
-      : stored.opponentProgramId;
-  const school =
-    "opponent_school" in update
-      ? update.opponent_school
-      : stored.opponentSchool;
+    team.programId in update ? update[team.programId] : storedProgramId;
+  const school = team.school in update ? update[team.school] : storedSchool;
   return (
-    (programId ?? null) !== (stored.opponentProgramId ?? null) ||
-    schoolKey(school) !== schoolKey(stored.opponentSchool)
+    (programId ?? null) !== storedProgramId ||
+    schoolKey(school) !== schoolKey(storedSchool)
   );
 }
 
@@ -220,11 +244,73 @@ export type PatchResult =
   | { ok: true; update: Record<string, unknown> }
   | { ok: false; error: string; field?: string; code?: string };
 
-/** The longest school name `opponent_school` keeps as typed. */
+/** The longest school name either seat keeps as typed. */
 export const OPPONENT_SCHOOL_MAX = 120;
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * One seat's team, read from the body into `update`; a refusal, or null.
+ * Program and school are either/or on the row
+ * (`matches_opponent_program_or_school_check`). Each key is read only when
+ * the body carries it, so a save that did not touch the team cannot clear
+ * one. The route checks that the program exists before it is written.
+ */
+function readSeatTeam(
+  body: Record<string, unknown>,
+  update: Record<string, unknown>,
+  { programId, school: schoolField, codes, whose }: SeatTeam,
+): Extract<PatchResult, { ok: false }> | null {
+  if (programId in body) {
+    const v = body[programId];
+    if (v === null || v === "") {
+      update[programId] = null;
+    } else if (typeof v === "string" && UUID_PATTERN.test(v.trim())) {
+      update[programId] = v.trim().toLowerCase();
+    } else {
+      return {
+        ok: false,
+        error: "Choose their team from the list.",
+        field: programId,
+        code: `${codes}_program_invalid`,
+      };
+    }
+  }
+  if (schoolField in body) {
+    const school = trimOrNull(body[schoolField]);
+    if (school === undefined) {
+      return {
+        ok: false,
+        error: "Enter their school as text.",
+        field: schoolField,
+        code: `${codes}_school_invalid`,
+      };
+    }
+    if (school !== null && school.length > OPPONENT_SCHOOL_MAX) {
+      return {
+        ok: false,
+        error: `Keep their school to ${OPPONENT_SCHOOL_MAX} characters.`,
+        field: schoolField,
+        code: `${codes}_school_too_long`,
+      };
+    }
+    update[schoolField] = school;
+  }
+  if (update[programId] != null && update[schoolField] != null) {
+    return {
+      ok: false,
+      error: `${whose} team is a program or a school as typed, not both. Send one and null the other.`,
+      field: schoolField,
+      code: `${codes}_team_exclusive`,
+    };
+  }
+  // Setting one clears the other, so a body carrying a single key can never
+  // meet a leftover on the row and trip the either/or CHECK.
+  if (update[programId] != null) update[schoolField] = null;
+  else if (update[schoolField] != null) update[programId] = null;
+  return null;
+}
 
 /** Fields a scheduled line decides. */
 const EVENT_OWNED_FIELDS = [
@@ -412,7 +498,9 @@ export function normalizeMatchPatch(
   if ("player1_name" in update && update.player1_name === null) {
     return {
       ok: false,
-      error: "Enter your player's name.",
+      error: isScoutingMatch(stored)
+        ? "Enter player 1's name."
+        : "Enter your player's name.",
       field: "player1_name",
     };
   }
@@ -467,7 +555,9 @@ export function normalizeMatchPatch(
   if ("player2_name" in update && update.player2_name === null) {
     return {
       ok: false,
-      error: "Enter the opponent's name.",
+      error: isScoutingMatch(stored)
+        ? "Enter player 2's name."
+        : "Enter the opponent's name.",
       field: "player2_name",
     };
   }
@@ -486,59 +576,26 @@ export function normalizeMatchPatch(
     update.date = `${day}T12:00:00`;
   }
 
-  // The opponent's team: a directory program OR a school as typed, never both
-  // (`matches_opponent_program_or_school_check`). Each key is read only when
-  // the body carries it, so a save that did not touch the team cannot clear
-  // one. The route checks that the program exists before it is written.
-  if ("opponent_program_id" in body) {
-    const v = body.opponent_program_id;
-    if (v === null || v === "") {
-      update.opponent_program_id = null;
-    } else if (typeof v === "string" && UUID_PATTERN.test(v.trim())) {
-      update.opponent_program_id = v.trim().toLowerCase();
-    } else {
+  // Player 1's school is a scouting seat's own: a played match's player is on
+  // the team the match is filed under, and `matches_scouting_shape` keeps
+  // these two columns null there.
+  if (!isScoutingMatch(stored)) {
+    const key = [SEAT_TEAMS.one.programId, SEAT_TEAMS.one.school].find(
+      (column) => column in body,
+    );
+    if (key) {
       return {
         ok: false,
-        error: "Choose their team from the list.",
-        field: "opponent_program_id",
-        code: "opponent_program_invalid",
+        error: "This player's school is the team this match belongs to.",
+        field: key,
+        code: "player1_school_scouting_only",
       };
     }
   }
-  if ("opponent_school" in body) {
-    const v = body.opponent_school;
-    const school = trimOrNull(v);
-    if (school === undefined) {
-      return {
-        ok: false,
-        error: "Enter their school as text.",
-        field: "opponent_school",
-        code: "opponent_school_invalid",
-      };
-    }
-    if (school !== null && school.length > OPPONENT_SCHOOL_MAX) {
-      return {
-        ok: false,
-        error: `Keep their school to ${OPPONENT_SCHOOL_MAX} characters.`,
-        field: "opponent_school",
-        code: "opponent_school_too_long",
-      };
-    }
-    update.opponent_school = school;
+  for (const team of [SEAT_TEAMS.one, SEAT_TEAMS.two]) {
+    const refused = readSeatTeam(body, update, team);
+    if (refused) return refused;
   }
-  if (update.opponent_program_id != null && update.opponent_school != null) {
-    return {
-      ok: false,
-      error:
-        "An opponent's team is a program or a school as typed, not both. Send one and null the other.",
-      field: "opponent_school",
-      code: "opponent_team_exclusive",
-    };
-  }
-  // Setting one clears the other, so a body carrying a single key can never
-  // meet a leftover on the row and trip the either/or CHECK.
-  if (update.opponent_program_id != null) update.opponent_school = null;
-  else if (update.opponent_school != null) update.opponent_program_id = null;
 
   for (const [key, allowed] of Object.entries(HAND_FIELDS)) {
     if (!(key in body)) continue;
@@ -639,9 +696,14 @@ export function normalizeMatchPatch(
         update[idKey] = null;
       }
     }
-    // A scouted player is a name AT A SCHOOL, so seat two given another
-    // school is somebody else too. Seat one's school has no edit path.
-    if (scoutedSchoolChanged(update, stored)) update.scouted_player2_id = null;
+    // A scouted player is a name AT A SCHOOL, so a seat given another school
+    // is somebody else too.
+    if (scoutedSchoolChanged(update, stored, SEAT_TEAMS.one)) {
+      update.scouted_player1_id = null;
+    }
+    if (scoutedSchoolChanged(update, stored, SEAT_TEAMS.two)) {
+      update.scouted_player2_id = null;
+    }
   }
 
   if (

@@ -117,7 +117,7 @@ test.describe("standing: the tag every surface shares", () => {
   test("a player's is their plan's name", () => {
     expect(standing(FREE).name).toBe("Free");
     expect(standing(PLAYER).name).toBe("Player");
-    expect(standing(PLAYER_PRO).name).toBe("Player Pro");
+    expect(standing(PLAYER_PRO).name).toBe("Player Verified");
     // The legacy Lifetime value reads as Free; nothing says "Lifetime".
     expect(standing({ ...FREE, plan: "pro" }).name).toBe("Free");
   });
@@ -209,6 +209,32 @@ test.describe("the header pill", () => {
     });
   });
 
+  test("Free with the free match unused never reads 0h", () => {
+    const free = { remainingSeconds: 0, capSeconds: 0 };
+    expect(
+      planPillView(standing(FREE), { ...free, freeMatchSeconds: 2 * H }),
+    ).toEqual({
+      tag: "Free",
+      figure: { strong: "1", rest: "free match" },
+      label: "Free plan",
+      detail: "Your next match is free, up to 2 hours of video.",
+      ariaLabel: "Free: Your next match is free, up to 2 hours of video.",
+      share: 1,
+    });
+    // Extra hours held: the figure stays theirs.
+    expect(
+      planPillView(standing(FREE), {
+        ...free,
+        creditSeconds: 2 * H,
+        freeMatchSeconds: 2 * H,
+      }).figure,
+    ).toEqual({ strong: "2h", rest: "extra" });
+    // Used.
+    expect(
+      planPillView(standing(FREE), { ...free, freeMatchSeconds: 0 }).figure,
+    ).toEqual({ strong: "0h", rest: "left" });
+  });
+
   test("Free holding extra hours", () => {
     const view = planPillView(standing(FREE), {
       remainingSeconds: 0,
@@ -282,12 +308,12 @@ test.describe("the header pill", () => {
     );
   });
 
-  test("Player Pro reads its own ten hours", () => {
+  test("Player Verified reads its own ten hours", () => {
     const view = planPillView(standing(PLAYER_PRO), {
       remainingSeconds: 10 * H,
       capSeconds: 10 * H,
     });
-    expect(view.tag).toBe("Player Pro");
+    expect(view.tag).toBe("Player Verified");
     expect(view.detail).toContain("10 of 10 plan hours left this month.");
   });
 
@@ -335,7 +361,7 @@ test.describe("the header pill", () => {
       figure: { strong: "0h", rest: "left" },
       label: "No plan",
       detail:
-        "Your team has no plan or video hours yet. Click for the team's page.",
+        "Your team needs a plan to analyze video. Click for the team's page.",
     });
   });
 
@@ -415,7 +441,39 @@ test.describe("Home's usage card", () => {
     });
   });
 
-  test("Free: the one sentence and See plans", () => {
+  test("Free, free match unused: one free match, and the wizard", () => {
+    const free = {
+      standing: standing(FREE),
+      owner: "Jordan Reyes",
+      usedSeconds: 0,
+      capSeconds: 0,
+      analyzed: 4,
+      today: TODAY,
+      freeMatchOpen: true,
+    };
+    expect(homeCardView(free)).toEqual({
+      eyebrow: "Jordan Reyes · Free",
+      figure: "1",
+      line1: "free match,",
+      line2: "up to 2 hours of video",
+      sentence: "No card or plan needed.",
+      facts: [
+        { text: "20 Ask questions a month" },
+        { text: "4 matches analyzed" },
+      ],
+      cta: "Upload a match",
+      href: "/dashboard/matches/new",
+      ariaLabel: "Free plan: upload your free match",
+    });
+    // Extra hours held: the card stays the hours, as the pill does.
+    expect(homeCardView({ ...free, creditSeconds: 2 * H })).toMatchObject({
+      figure: "2",
+      line2: "left in extra hours",
+      cta: "See plans",
+    });
+  });
+
+  test("Free, free match used: the one sentence and See plans", () => {
     const view = homeCardView({
       standing: standing(FREE),
       owner: "Jordan Reyes",
@@ -423,15 +481,13 @@ test.describe("Home's usage card", () => {
       capSeconds: 0,
       analyzed: 4,
       today: TODAY,
-      firstMonthEligible: true,
     });
     expect(view).toMatchObject({
       eyebrow: "Jordan Reyes · Free",
       figure: "0",
       line1: "hours of match video",
       line2: "on the Free plan",
-      sentence:
-        "Choose a plan or buy extra hours to analyze your next match. You joined during the beta, so your first month is 30% off through March 31.",
+      sentence: "For your next match, choose a plan or buy hours as you go.",
       facts: [
         { text: "20 Ask questions a month" },
         { text: "4 matches analyzed" },
@@ -441,20 +497,20 @@ test.describe("Home's usage card", () => {
     });
   });
 
-  test("Free does not promise the first-month offer to a returning subscriber", () => {
-    const view = homeCardView({
-      standing: standing(FREE),
-      owner: "Jordan Reyes",
-      usedSeconds: 0,
-      capSeconds: 0,
-      analyzed: 1,
-      today: TODAY,
-      firstMonthEligible: false,
-    });
-    expect(view.sentence).toBe(
-      "Choose a plan or buy extra hours to analyze your next match.",
-    );
-    expect(view.facts[1]).toEqual({ text: "1 match analyzed" });
+  test("Free promises no discount, whoever is looking: the beta offer is gone", () => {
+    for (const freeMatchOpen of [true, false]) {
+      const view = homeCardView({
+        standing: standing(FREE),
+        owner: "Jordan Reyes",
+        usedSeconds: 0,
+        capSeconds: 0,
+        analyzed: 1,
+        today: TODAY,
+        freeMatchOpen,
+      });
+      expect(view.sentence).not.toMatch(/beta|% off|first month/i);
+      expect(view.facts[1]).toEqual({ text: "1 match analyzed" });
+    }
   });
 
   test("a season team: this season, the term's end, days left", () => {
@@ -522,22 +578,29 @@ test.describe("Home's usage card", () => {
     });
   });
 
-  test("a team with no plan says so and links to its page", () => {
-    const view = homeCardView({
-      standing: standing(NO_PLAN),
-      owner: "Northfield University",
-      programId: PROGRAM_ID,
-      usedSeconds: 0,
-      capSeconds: 0,
-      analyzed: 12,
-      today: TODAY,
-    });
+  test("a team with no plan says who can set one up, and links to its page", () => {
+    const card = (canManage: boolean) =>
+      homeCardView({
+        standing: standing(NO_PLAN),
+        owner: "Northfield University",
+        programId: PROGRAM_ID,
+        usedSeconds: 0,
+        capSeconds: 0,
+        analyzed: 12,
+        today: TODAY,
+        canManage,
+      });
+    const view = card(true);
+    // A player cannot buy, so is never told to choose.
+    expect(card(false).sentence).toBe(
+      "Your matches and reports stay. Your coach sets up the team's plan.",
+    );
     expect(view).toMatchObject({
       eyebrow: "Northfield University · No plan",
       figure: "0",
       line2: "for team uploads",
       sentence:
-        "Your team has no plan yet. A plan is set up from your team's page.",
+        "Your matches and reports stay. Choose a plan to analyze more video.",
       href: `/dashboard/settings/teams/${PROGRAM_ID}`,
     });
     expect(JSON.stringify(view)).not.toMatch(/pilot/i);

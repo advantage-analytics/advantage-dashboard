@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { FullRequestsPreview } from "./full-requests-preview";
 
+export const metadata = { title: "Requests page" };
+
 /**
  * Admin › Requests, full screen, with the HZCU request open in its drawer —
  * the shipped header and `RequestsPageContent` on fixture rows. Reads no data

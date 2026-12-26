@@ -22,6 +22,9 @@ export interface FilmRefreshHarnessWindow {
    * one mount with a report provider).
    */
   watchCutFromStatistics?: () => void;
+  /** The rail's rows (`?idea=` only): All points, or the one playlist. */
+  chooseAllPoints?: () => void;
+  choosePlaylist?: () => void;
   /**
    * Hand the (still mounted) provider a fresh points array — the fixture with
    * the given points' saved flags overridden — the way `router.refresh()`

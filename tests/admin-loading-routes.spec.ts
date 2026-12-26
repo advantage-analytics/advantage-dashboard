@@ -103,7 +103,8 @@ const ROUTES: Route[] = [
   {
     path: "/admin/labels/[sessionId]",
     dir: "admin/labels/[sessionId]",
-    chrome: ["Labels", "Before you publish", "Entered at upload"],
+    // The console's full window: all bars, no words to draw early.
+    chrome: [],
   },
   {
     path: "/admin/labels/pay",
@@ -139,11 +140,7 @@ const ROUTES: Route[] = [
   {
     path: "/admin/matches/[matchId]",
     dir: "admin/matches/[matchId]",
-    chrome: [
-      "Matches",
-      "Statistics",
-      "Share and Ask are hidden while viewing as admin.",
-    ],
+    chrome: ["Statistics", "Share and Ask are hidden while viewing as admin."],
   },
   {
     path: "/admin/teams",
@@ -290,23 +287,24 @@ const ROUTES: Route[] = [
     dir: "admin/pilots",
     chrome: [
       "Pilots",
-      "Set hours",
-      "Add pilot",
-      "Player",
+      "Start a pilot",
+      "Schools",
+      "Players",
+      "School",
       "This month",
-      "Matches",
-      "Added",
+      "Last upload",
+      "Last day",
+      "Free until",
+      "Status",
     ],
   },
 ];
 
-/** The "‹" way back each detail route keeps, and where it goes. */
+/**
+ * The "‹" way back each detail route keeps, and where it goes. A match's is
+ * in the admin header instead (`admin-report-header.spec.ts`).
+ */
 const BACK_LINKS: Record<string, { label: string; href: string }> = {
-  "/admin/labels/[sessionId]": { label: "Labels", href: "/admin/labels" },
-  "/admin/matches/[matchId]": {
-    label: "Matches",
-    href: "/admin/matches?id=match-1",
-  },
   "/admin/teams/[programId]": { label: "Teams", href: "/admin/teams" },
   "/admin/conferences/[conferenceId]": {
     label: "Conferences",

@@ -5,14 +5,15 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
 import { isAnalysisReady } from "@/lib/data/match-analysis";
+import { loadOpenedReportIds } from "@/lib/data/report-views";
 import { unseenReportIds } from "@/lib/ui/seen-reports";
 
 /**
  * The greeting row's "N new report(s) →" link, or the day-zero help line.
  *
- * "New" has no column of its own (see `seen-reports.ts`) — a report is unread
- * until its match page has been opened on this device, so this is a small,
- * self-contained fetch rather than data threaded down from the server render.
+ * "New" is a report this account has not opened (`match_report_views`, with
+ * this browser's own memory beside it — see `seen-reports.ts`), read by a
+ * small, self-contained fetch rather than threaded down from the server.
  */
 export function NewReportsSubline({
   userId,
@@ -43,8 +44,13 @@ export function NewReportsSubline({
         if (!cancelled) setCount(0);
         return;
       }
-      const analysis = await loadMatchAnalysis(supabase, ids);
+      const [analysis, opened] = await Promise.all([
+        loadMatchAnalysis(supabase, ids),
+        loadOpenedReportIds(supabase, ids),
+      ]);
+      const openedIds = new Set(opened);
       const readyIds = ids.filter((id) => {
+        if (openedIds.has(id)) return false;
         const a = analysis.get(id);
         return a ? isAnalysisReady(a.status) : true; // no job row = imported/manual, already ready
       });

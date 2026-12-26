@@ -15,14 +15,12 @@ import {
 import { spinRows } from "./label-format";
 import {
   LABEL_SPINS,
-  toggledShotTags,
   isLetServe,
   isServeStroke,
   liveShotsInOrder,
   type LabelErrorKind,
   type LabelPoint,
   type LabelShot,
-  type LabelShotTag,
   type LabelStroke,
 } from "@/lib/services/labels/session";
 
@@ -209,14 +207,14 @@ export function letKeyPatch(
     : { result: "let", result_called: true };
 }
 
-/** What the Forced | Unforced pair and E read off a point. */
+/** What the tray's error toggle and E read off a point. */
 export type ErrorKindPoint = Pick<
   LabelPoint,
   "winner" | "shots" | "ending" | "endedBy" | "status" | "errorKind"
 >;
 
 /**
- * The stroke the Forced | Unforced pair sits on, and the one E answers on:
+ * The stroke the tray's error toggle sits on, and the one E answers on:
  * the last stroke the publish writes (a let aside), while the point will
  * publish as an error (`isMarkableError`, the Mark complete warning's reading).
  * Null on any other point. Never read off a stored `errorKind`: a kind stays
@@ -231,7 +229,7 @@ export function errorKindShotId(point: ErrorKindPoint): string | null {
 /**
  * The stroke a shot key takes when none of the open point's is selected and
  * a flag's question is about one (`ReviewStep.target.shotId`): that stroke,
- * while it is still live. A question with nothing to place — "Extra shots?"
+ * while it is still live. A question with nothing to place — "Extra shot at the end?"
  * on the last shot, a winner pick — lands with no stroke selected, and its
  * keys are meant for the stroke it asks about, not the serve. Null with no
  * such stroke: the caller falls back to the point's first.
@@ -242,6 +240,15 @@ export function flagKeyShot<T extends { id: string }>(
 ): T | null {
   return shotId ? (live.find((shot) => shot.id === shotId) ?? null) : null;
 }
+
+/** An error's two kinds, in order, with their words. */
+export const ERROR_KIND_CHOICES: readonly {
+  kind: LabelErrorKind;
+  label: string;
+}[] = [
+  { kind: "forced", label: "Forced" },
+  { kind: "unforced", label: "Unforced" },
+];
 
 /** E's next kind: forced when unmarked, then unforced, then forced again. */
 export function nextErrorKind(current: LabelErrorKind | null): LabelErrorKind {
@@ -260,7 +267,7 @@ export function isUnforcedKey(key: string): boolean {
 
 /**
  * E on `shotId`: the point patch that moves its kind on (`nextErrorKind`),
- * or null when the stroke is not the one the pair sits on
+ * or null when the stroke is not the one the toggle sits on
  * (`errorKindShotId`) — E anywhere else writes nothing.
  */
 export function errorKindKeyPatch(
@@ -269,61 +276,4 @@ export function errorKindKeyPatch(
 ): LabelPointPatch | null {
   if (errorKindShotId(point) !== shotId) return null;
   return { error_kind: nextErrorKind(point.errorKind) };
-}
-
-/**
- * The tag each key toggles: G approach, L lob, D drop shot, P passing. L is
- * the let key first: on a serve it marks a let, and only on a rally stroke
- * does it reach here (the console's `letKey`). D's old binding, Skip dead
- * time, moved to ⇧D (label-video.tsx).
- */
-const TAG_OF_KEY: Record<string, LabelShotTag> = {
-  g: "approach",
-  l: "lob",
-  d: "drop_shot",
-  p: "passing",
-};
-
-/** The shot kind a key toggles (`label_shots.tags`), or null. */
-export function shotTagForKey(key: string): LabelShotTag | null {
-  return key.length === 1 ? (TAG_OF_KEY[key.toLowerCase()] ?? null) : null;
-}
-
-/**
- * The tags `shot` holds after its key: `tag` added, or taken away when it is
- * there. Null on a serve or an untyped stroke, which the Kind strip does not
- * offer either.
- */
-export function tagKeyPatch(
-  shot: Pick<LabelShot, "stroke" | "tags">,
-  tag: LabelShotTag,
-): LabelShotPatch | null {
-  if (shot.stroke === null || isServeStroke(shot.stroke)) return null;
-  return { tags: toggledShotTags(shot.tags, tag) };
-}
-
-/** Whether a key is N, the net key. */
-export function isNetKey(key: string): boolean {
-  return key === "n" || key === "N";
-}
-
-/**
- * N on `shot`: the call made Net, as the Result menu's Net item writes it, or
- * — on a stroke already called Net — the result its landing reads given back
- * (`deriveShotResult`, the menu's first item; none when nothing is placed).
- * Null on a stroke with no type yet, which has no Result menu, and on one
- * whose landing itself reads Net, where there is nothing to take back. Any
- * stroke takes it, a serve included: a labeller's key as much as an admin's.
- *
- * Net is written as the labeller's call (`result_called`), so it outranks the
- * landing even on a vendor stroke the seed already called Net; the reading
- * given back is not, so the landing decides again.
- */
-export function netKeyPatch(shot: LabelShot): LabelShotPatch | null {
-  if (shot.stroke === null) return null;
-  if (effectiveShotResult(shot) !== "net") {
-    return { result: "net", result_called: true };
-  }
-  const derived = deriveShotResult(labelShotValues(shot));
-  return derived === "net" ? null : { result: derived, result_called: false };
 }

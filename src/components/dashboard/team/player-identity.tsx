@@ -61,6 +61,7 @@ export function PlayerIdentity({
   losses = 0,
   form = [],
   noRecordLabel = "No record yet",
+  lineup = true,
   lineupSpot = null,
   scouted = false,
   lineupAsOf = null,
@@ -79,6 +80,8 @@ export function PlayerIdentity({
   form?: readonly FormBar[];
   /** What an empty Record says to a reader. */
   noRecordLabel?: string;
+  /** False where no lineup can exist (a personal opponent): no row at all. */
+  lineup?: boolean;
   /** Their singles line, or null. */
   lineupSpot?: number | null;
   /**
@@ -145,19 +148,26 @@ export function PlayerIdentity({
             <EmptyMark label={noRecordLabel} />
           )}
         </dd>
-        <dt className="text-[var(--ink-600)]">Lineup</dt>
-        <dd className="tabular text-[var(--ink-900)]">
-          {lineupSpot !== null ? (
-            <>
-              {`#${lineupSpot} singles`}
-              {asOf && (
-                <span className="text-[var(--ink-600)]"> · As of {asOf}</span>
+        {lineup && (
+          <>
+            <dt className="text-[var(--ink-600)]">Lineup</dt>
+            <dd className="tabular text-[var(--ink-900)]">
+              {lineupSpot !== null ? (
+                <>
+                  {`#${lineupSpot} singles`}
+                  {asOf && (
+                    <span className="text-[var(--ink-600)]">
+                      {" "}
+                      · As of {asOf}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <EmptyMark label="No lineup spot recorded" />
               )}
-            </>
-          ) : (
-            <EmptyMark label="No lineup spot recorded" />
-          )}
-        </dd>
+            </dd>
+          </>
+        )}
         <dt className="text-[var(--ink-600)]">Plays</dt>
         <dd className="text-[var(--ink-900)]">
           {plays ?? <EmptyMark label="Hand and backhand not recorded" />}

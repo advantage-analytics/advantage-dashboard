@@ -16,9 +16,35 @@
  * they were previously two regexes and five copies of the sentence, free to
  * drift apart.
  */
-export const PASSWORD_REGEX = /^(?=.*\d)(?=.*[!@#$%^&*]).{8,}$/;
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_NUMBER = /\d/;
+const PASSWORD_SPECIAL = /[!@#$%^&*]/;
+export const PASSWORD_REGEX = new RegExp(
+  `^(?=.*${PASSWORD_NUMBER.source})(?=.*${PASSWORD_SPECIAL.source}).{${PASSWORD_MIN_LENGTH},}$`,
+);
 export const PASSWORD_RULE =
   "Password must be 8+ characters, include a number and a special character.";
+
+/** One part of PASSWORD_REGEX, as a fixed slug for analytics. */
+export type PasswordPart = "length" | "number" | "special";
+
+// Built from the same pieces as PASSWORD_REGEX, so the parts a refusal names
+// are the parts the rule checks: no part missing exactly when it passes.
+const PASSWORD_PARTS: ReadonlyArray<readonly [PasswordPart, RegExp]> = [
+  ["length", new RegExp(`^.{${PASSWORD_MIN_LENGTH},}$`)],
+  ["number", PASSWORD_NUMBER],
+  ["special", PASSWORD_SPECIAL],
+];
+
+/**
+ * Which parts of the password rule a value misses, in the rule's order.
+ * Slugs only — never the value, its length or any character in it.
+ */
+export function passwordMissing(value: string): PasswordPart[] {
+  return PASSWORD_PARTS.filter(([, re]) => !re.test(value)).map(
+    ([part]) => part,
+  );
+}
 
 /** Which field owns the message. `form` is the fallback for anything unattributable. */
 export type AuthErrorField =

@@ -3,7 +3,11 @@ import { expect, test } from "@playwright/test";
 import { freeHoursReturnOn } from "@/lib/services/splitstep/config";
 import {
   buildPeek,
+  defaultCreditKind,
+  hasPaidMatch,
   monthlyCapSecondsFor,
+  peekQuota,
+  readCreditBalance,
   peekRefusalMessage,
   personalRefusalMessage,
   quotaTierFor,
@@ -202,4 +206,228 @@ test("no refusal mentions splitstep or a shared booking", () => {
     expect(message?.toLowerCase()).not.toContain("splitstep");
     expect(message?.toLowerCase()).not.toContain("fully booked");
   }
+});
+
+test.describe("January 2027: two kinds of hours and the free match", () => {
+  test("an upload spends the plan's kind unless something chooses otherwise", () => {
+    expect(defaultCreditKind("player-pro")).toBe("verified");
+    expect(defaultCreditKind("player")).toBe("ai");
+    expect(defaultCreditKind("free")).toBe("ai");
+    expect(defaultCreditKind(null)).toBe("ai");
+  });
+
+  test("the free match covers a video up to 2 hours on its own, never added to credits", () => {
+    const peek = { ...buildPeek(0, 0, HOUR), freeMatchSeconds: 2 * HOUR };
+    expect(peekRefusalMessage(peek, 2 * HOUR, PERSONAL)).toBeNull();
+    expect(peekRefusalMessage(peek, 90 * 60, PERSONAL)).toBeNull();
+    // 2h30m: the free match is too short and an hour of credits too few.
+    expect(peekRefusalMessage(peek, 2.5 * HOUR, PERSONAL)).not.toBeNull();
+    // Used: nothing but credits.
+    const used = buildPeek(0, 0, HOUR);
+    expect(peekRefusalMessage(used, 90 * 60, PERSONAL)).not.toBeNull();
+  });
+
+  test("the credit balance can read one kind", async () => {
+    const filters: [string, unknown][] = [];
+    const query = {
+      select: () => query,
+      eq: (column: string, value: unknown) => {
+        filters.push([column, value]);
+        return query;
+      },
+      gt: () => query,
+      order: async () => ({ data: [], error: null }),
+    };
+    const supabase = { from: () => query } as never;
+    await readCreditBalance(supabase, "u1", new Date(), "verified");
+    expect(filters).toContainEqual(["kind", "verified"]);
+    filters.length = 0;
+    await readCreditBalance(supabase, "u1", new Date());
+    expect(filters.some(([column]) => column === "kind")).toBe(false);
+  });
+});
+
+test.describe("a paid match: one upload, then ordinary verified hours", () => {
+  const client = (
+    credits: { id: string }[],
+    spent: { credit_id: string }[],
+  ) => {
+    const query = (rows: unknown[]) => {
+      const q = {
+        select: () => q,
+        eq: () => q,
+        gt: () => q,
+        in: () => q,
+        then: (resolve: (v: unknown) => void) =>
+          resolve({ data: rows, error: null }),
+      };
+      return q;
+    };
+    return {
+      from: (table: string) =>
+        query(table === "video_credit_spends" ? spent : credits),
+    } as never;
+  };
+
+  test("an unused paid match makes the next upload verified", async () => {
+    expect(await hasPaidMatch(client([{ id: "m1" }], []), "u1")).toBe(true);
+  });
+
+  test("once an upload uses it, it no longer does", async () => {
+    expect(
+      await hasPaidMatch(client([{ id: "m1" }], [{ credit_id: "m1" }]), "u1"),
+    ).toBe(false);
+  });
+
+  test("no paid match, no change", async () => {
+    expect(await hasPaidMatch(client([], []), "u1")).toBe(false);
+  });
+});
+
+test.describe("the upload's pre-check reads the hours that upload spends", () => {
+  const NOW = new Date("2027-02-10T12:00:00Z");
+  /** A database with usage rows, credits by kind, and free matches used. */
+  const client = (input: {
+    usedSeconds?: number;
+    credits?: Partial<Record<"ai" | "verified", number>>;
+    freeMatchesUsed?: number;
+  }) => {
+    const kindsRead: unknown[] = [];
+    const from = (table: string) => {
+      const filters: [string, unknown][] = [];
+      let head = false;
+      const rows = () => {
+        if (table === "processing_usage") {
+          if (head) return { count: input.freeMatchesUsed ?? 0, error: null };
+          return {
+            data: [
+              {
+                reserved_seconds: input.usedSeconds ?? 0,
+                actual_seconds: null,
+              },
+            ],
+            error: null,
+          };
+        }
+        if (table === "video_credits") {
+          // The paid-match read selects ids only: none here.
+          if (filters.some(([column]) => column === "pack")) {
+            return { data: [], error: null };
+          }
+          const kind = filters.find(([column]) => column === "kind")?.[1];
+          kindsRead.push(kind);
+          const seconds = input.credits?.[kind as "ai" | "verified"] ?? 0;
+          return {
+            data:
+              seconds > 0
+                ? [
+                    {
+                      remaining_seconds: seconds,
+                      expires_at: "2028-01-01T00:00:00Z",
+                      source: "pack",
+                    },
+                  ]
+                : [],
+            error: null,
+          };
+        }
+        return { data: [], error: null };
+      };
+      const q = {
+        select: (_columns: string, options?: { head?: boolean }) => {
+          head = options?.head === true;
+          return q;
+        },
+        eq: (column: string, value: unknown) => {
+          filters.push([column, value]);
+          return q;
+        },
+        gt: () => q,
+        gte: () => q,
+        lt: () => q,
+        in: () => q,
+        order: () => q,
+        then: (resolve: (v: unknown) => void) => resolve(rows()),
+      };
+      return q;
+    };
+    return { supabase: { from } as never, kindsRead };
+  };
+  const workspace = (plan: string) =>
+    ({
+      id: "u1",
+      kind: "personal",
+      orgType: null,
+      timeZone: "UTC",
+      plan,
+      planPeriodStart: "2027-02-01T00:00:00Z",
+      planStatus: "active",
+    }) as never;
+
+  test("Player Verified sending unverified: AI credits count, the plan's verified hours do not", async () => {
+    const { supabase, kindsRead } = client({ credits: { ai: 3 * HOUR } });
+    const peek = await peekQuota(supabase, workspace("player-pro"), NOW, false);
+    expect(kindsRead).toEqual(["ai"]);
+    expect(peek.remainingSeconds).toBe(3 * HOUR);
+    expect(peekRefusalMessage(peek, 2 * HOUR, PERSONAL)).toBeNull();
+    expect(peekRefusalMessage(peek, 4 * HOUR, PERSONAL)).not.toBeNull();
+  });
+
+  test("Player with Verify on: verified credits count, the plan's AI hours do not", async () => {
+    const { supabase, kindsRead } = client({ credits: { verified: 2 * HOUR } });
+    const peek = await peekQuota(supabase, workspace("player"), NOW, true);
+    // Verified hours, and a paid check (a Player's other way to send one).
+    expect(kindsRead).toEqual(["verified", "check"]);
+    expect(peek.remainingSeconds).toBe(2 * HOUR);
+  });
+
+  test("Player with Verify on and a paid check: the video may be as long as the check and the plan hours left", async () => {
+    // 10 plan hours, 4 used: 6 left. A check for a 3 hour video.
+    const { supabase } = client({
+      usedSeconds: 4 * HOUR,
+      credits: { check: 3 * HOUR } as never,
+    });
+    const peek = await peekQuota(supabase, workspace("player"), NOW, true);
+    expect(peek.remainingSeconds).toBe(3 * HOUR);
+    // Never added to verified hours: one way or the other.
+    const both = client({
+      usedSeconds: 4 * HOUR,
+      credits: { check: 3 * HOUR, verified: 5 * HOUR } as never,
+    });
+    expect(
+      (await peekQuota(both.supabase, workspace("player"), NOW, true))
+        .remainingSeconds,
+    ).toBe(5 * HOUR);
+  });
+
+  test("no answer, or the plan's own kind: the plan's hours as before", async () => {
+    for (const verify of [undefined, null, true] as const) {
+      const { supabase } = client({ usedSeconds: 4 * HOUR });
+      const peek = await peekQuota(
+        supabase,
+        workspace("player-pro"),
+        NOW,
+        verify,
+      );
+      expect(peek.remainingSeconds).toBe(6 * HOUR);
+    }
+  });
+
+  test("the free match is AI only: Verify on does not offer it", async () => {
+    const off = await peekQuota(client({}).supabase, workspace("free"), NOW);
+    expect(off.freeMatchSeconds).toBe(2 * HOUR);
+    const on = await peekQuota(
+      client({}).supabase,
+      workspace("free"),
+      NOW,
+      true,
+    );
+    expect(on.freeMatchSeconds).toBeUndefined();
+    const used = await peekQuota(
+      client({ freeMatchesUsed: 1 }).supabase,
+      workspace("free"),
+      NOW,
+    );
+    expect(used.freeMatchSeconds).toBeUndefined();
+  });
 });

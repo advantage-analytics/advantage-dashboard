@@ -26,6 +26,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAST_DUE_SENTENCE } from "@/lib/billing/checkout-view";
 import {
+  creditKindForPlan,
+  FREE_MATCH_HOURS,
+  type CreditKind,
+} from "@/lib/billing/plans";
+import {
   formatHoursLong,
   secondsLeft,
   UNLIMITED_CAP_SECONDS,
@@ -234,6 +239,12 @@ export async function reserveQuota(params: {
   /** The workspace being billed. Decides both the ledger and the cap. */
   workspace: Workspace;
   seconds: number;
+  /**
+   * Whether a person checks this match (the upload's verify switch). Null or
+   * absent: as the plan says (`reserve_plan_personal_quota`'s `p_verify`
+   * null). Personal workspaces only; a team's plan decides for it.
+   */
+  verify?: boolean | null;
   now?: Date;
 }): Promise<QuotaReservation> {
   const { supabase, jobId, userId, workspace, seconds, now } = params;
@@ -307,6 +318,7 @@ export async function reserveQuota(params: {
       workspace,
       allowance,
       seconds,
+      verify: params.verify ?? null,
       now,
     });
   }
@@ -376,10 +388,19 @@ async function reservePersonal(params: {
   workspace: Workspace;
   allowance: VideoAllowance;
   seconds: number;
+  verify: boolean | null;
   now?: Date;
 }): Promise<QuotaReservation> {
-  const { supabase, jobId, userId, workspace, allowance, seconds, now } =
-    params;
+  const {
+    supabase,
+    jobId,
+    userId,
+    workspace,
+    allowance,
+    seconds,
+    verify,
+    now,
+  } = params;
 
   // The personal workspace's id IS the user's id; the SQL keys both the free
   // ledger and the credits on it. A mismatch would spend one person's credits
@@ -401,6 +422,7 @@ async function reservePersonal(params: {
           ...windowArgs(allowance),
           p_seconds: Math.ceil(seconds),
           p_cap_seconds: allowance.capSeconds,
+          p_verify: verify,
         })
       : supabase.rpc("reserve_personal_quota", {
           p_job_id: jobId,
@@ -429,6 +451,19 @@ async function reservePersonal(params: {
     };
   }
 
+  if (
+    verify === true &&
+    allowance.windowed &&
+    defaultCreditKind(workspace.plan) !== "verified"
+  ) {
+    return {
+      ok: false,
+      usedSeconds: row.used_seconds,
+      capSeconds: row.cap_seconds,
+      message: verifiedRefusalMessage(seconds),
+    };
+  }
+
   return {
     ok: false,
     usedSeconds: row.used_seconds,
@@ -441,6 +476,20 @@ async function reservePersonal(params: {
       pastDue: allowance.pastDue === true,
     }),
   };
+}
+
+/**
+ * The refusal for a match sent to be verified without the verified hours to
+ * cover it: a Player or Free account switched verification on and has not
+ * paid for this match. The wizard asks for the payment before Send, so this
+ * is the server's answer to a stale page or a lost payment.
+ */
+export function verifiedRefusalMessage(neededSeconds: number): string {
+  return (
+    `Verifying this match needs ${formatHoursLong(neededSeconds)} of ` +
+    `verified hours. Pay for this match, or turn verification off to send ` +
+    `it with AI analysis.`
+  );
 }
 
 /**
@@ -575,6 +624,12 @@ export interface QuotaPeek {
   allowanceKind?: AllowanceKind;
   /** `VideoAllowance.pastDue`: the plan's hours are waiting on a payment. */
   pastDue?: boolean;
+  /**
+   * The free first match still open to this account: up to this long, on its
+   * own (it never adds to credits). 0 or absent once used, or when the account
+   * has a plan.
+   */
+  freeMatchSeconds?: number;
 }
 
 /**
@@ -605,6 +660,8 @@ export interface HoursLeft {
    * nothing either way.
    */
   pastDue?: boolean;
+  /** `QuotaPeek.freeMatchSeconds`: absent once used, or on a plan. */
+  freeMatchSeconds?: number;
 }
 
 /**
@@ -617,6 +674,10 @@ export function peekRefusalMessage(
   workspace: Pick<Workspace, "kind">,
 ): string | null {
   if (neededSeconds <= peek.remainingSeconds) {
+    return null;
+  }
+  // The free first match covers a short enough video by itself.
+  if (peek.freeMatchSeconds && neededSeconds <= peek.freeMatchSeconds) {
     return null;
   }
   if (workspace.kind === "personal") {
@@ -633,6 +694,102 @@ export function peekRefusalMessage(
     resetsOn: peek.resetsOn,
     kind: peek.allowanceKind,
   });
+}
+
+export type { CreditKind };
+
+/**
+ * The kind of extra hours an upload spends when nothing chooses otherwise:
+ * what `reserve_plan_personal_quota` does with `p_verify` null.
+ */
+export const defaultCreditKind = creditKindForPlan;
+
+/**
+ * Whether the account holds a verified match it paid for that no upload has
+ * used yet (`video_credits.pack = 'match'` with no live spend). While it does,
+ * the next upload is a verified match: `reserve_plan_personal_quota` spends
+ * verified hours. Reads `video_credit_spends`: the service-role client
+ * `peekQuota()` is given, or the player's own (both tables let an owner read
+ * their rows), which is how the upload wizard's verify switch asks.
+ */
+export async function hasPaidMatch(
+  supabase: SupabaseClient,
+  userId: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("video_credits")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("pack", "match")
+    .gt("remaining_seconds", 0)
+    .gt("expires_at", now.toISOString());
+  if (error) throw new Error(`Could not read a paid match: ${error.message}`);
+  const ids = ((data ?? []) as { id: string }[]).map((row) => row.id);
+  if (ids.length === 0) return false;
+  const spent = await supabase
+    .from("video_credit_spends")
+    .select("credit_id")
+    .in("credit_id", ids)
+    .eq("released", false);
+  if (spent.error) {
+    throw new Error(`Could not read a paid match: ${spent.error.message}`);
+  }
+  const used = new Set(
+    ((spent.data ?? []) as { credit_id: string }[]).map((row) => row.credit_id),
+  );
+  return ids.some((id) => !used.has(id));
+}
+
+/**
+ * `video_credits.kind` of a paid check: one person's check of a match,
+ * bought at upload "on top of plan hours". It pays for no analysis, so it is
+ * never an hour of anything.
+ */
+export const CHECK_CREDIT_KIND = "check";
+
+/**
+ * The longest video an unspent check covers, in seconds; 0 with none. The
+ * reservation uses one check per upload, and only one that covers the whole
+ * video (`reserve_plan_personal_quota`). Either client: an owner reads their
+ * own rows. Throws on a failed read.
+ */
+export async function readCheckSeconds(
+  supabase: SupabaseClient,
+  userId: string,
+  now: Date = new Date(),
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("video_credits")
+    .select("remaining_seconds")
+    .eq("user_id", userId)
+    .eq("kind", CHECK_CREDIT_KIND)
+    .gt("remaining_seconds", 0)
+    .gt("expires_at", now.toISOString());
+  if (error) throw new Error(`Could not read a paid check: ${error.message}`);
+  return ((data ?? []) as { remaining_seconds: number }[]).reduce(
+    (longest, row) => Math.max(longest, row.remaining_seconds),
+    0,
+  );
+}
+
+/**
+ * The longest video a VERIFIED upload can be, as the reservation decides it:
+ * verified hours that cover it, or, for a Player, a paid check that covers
+ * it with plan hours that cover it too. The two never add up: an upload goes
+ * one way or the other.
+ */
+export function verifiedFitSeconds(input: {
+  plan: string | null | undefined;
+  verifiedSeconds: number;
+  planLeftSeconds: number;
+  checkSeconds: number;
+}): number {
+  const onPlanHours =
+    input.plan === "player"
+      ? Math.min(input.planLeftSeconds, input.checkSeconds)
+      : 0;
+  return Math.max(input.verifiedSeconds, onPlanHours);
 }
 
 /** A player's usable credit balance and when the next of it expires. */
@@ -663,24 +820,32 @@ export async function readCreditBalance(
   supabase: SupabaseClient,
   userId: string,
   now: Date = new Date(),
+  /** Only this kind (`video_credits.kind`); every kind when omitted. */
+  kind?: CreditKind,
 ): Promise<CreditBalance> {
-  const { data, error } = await supabase
+  let query = supabase
     .from("video_credits")
-    .select("remaining_seconds, expires_at, source")
+    .select("remaining_seconds, expires_at, source, kind")
     .eq("user_id", userId)
     .gt("remaining_seconds", 0)
-    .gt("expires_at", now.toISOString())
-    .order("expires_at", { ascending: true });
+    .gt("expires_at", now.toISOString());
+  if (kind) query = query.eq("kind", kind);
+  const { data, error } = await query.order("expires_at", { ascending: true });
 
   if (error) {
     throw new Error(`Could not read video credits: ${error.message}`);
   }
 
-  const rows = (data ?? []) as {
-    remaining_seconds: number;
-    expires_at: string;
-    source: string;
-  }[];
+  // A paid check (`kind = 'check'`) is a person's time on one match, never
+  // hours: no balance counts it, whichever kinds were asked for.
+  const rows = (
+    (data ?? []) as {
+      remaining_seconds: number;
+      expires_at: string;
+      source: string;
+      kind?: string | null;
+    }[]
+  ).filter((row) => row.kind !== CHECK_CREDIT_KIND);
   return {
     seconds: rows.reduce((sum, row) => sum + row.remaining_seconds, 0),
     grantedSeconds: rows
@@ -715,11 +880,35 @@ export async function peekQuota(
   supabase: SupabaseClient,
   workspace: Workspace,
   now: Date = new Date(),
+  /**
+   * The upload's own answer to the verify switch, when it has one: the peek
+   * then counts the hours THAT upload spends (`reserve_plan_personal_quota`'s
+   * `p_verify`), not the plan's default kind. A Player with verified hours
+   * and Verify on spends those and not the plan's AI hours; a Player Verified
+   * account sending unverified spends its AI extra hours and not the plan's.
+   * Left out, as the plan says. Personal workspaces under plans only.
+   */
+  verify?: boolean | null,
 ): Promise<QuotaPeek> {
   const allowance = allowanceFor(workspace, now);
   const capSeconds = allowance.capSeconds;
 
-  const [usage, credits] = await Promise.all([
+  const personal = workspace.kind === "personal";
+  // The free first match: an unpaid personal account once plans apply, until
+  // a live `free_match` row says it is used.
+  const chosenKind: CreditKind | null =
+    personal && allowance.windowed && typeof verify === "boolean"
+      ? verify
+        ? "verified"
+        : "ai"
+      : null;
+  // The free first match is AI only: Verify on never spends it.
+  const freeMatchOpen =
+    personal &&
+    allowance.windowed &&
+    allowance.kind === "none" &&
+    verify !== true;
+  const [usage, credits, freeMatch, checkSeconds] = await Promise.all([
     scopeToAllowance(
       supabase
         .from("processing_usage")
@@ -729,21 +918,70 @@ export async function peekQuota(
         .eq("released", false),
       allowance,
     ),
-    workspace.kind === "personal"
-      ? readCreditBalance(supabase, workspace.id, now)
+    personal
+      ? readCreditBalance(
+          supabase,
+          workspace.id,
+          now,
+          // Before plans begin the reservation has no kinds to follow.
+          chosenKind ??
+            (allowance.windowed &&
+            (await hasPaidMatch(supabase, workspace.id, now))
+              ? "verified"
+              : defaultCreditKind(workspace.plan)),
+        )
       : Promise.resolve<CreditBalance>(NO_CREDITS),
+    freeMatchOpen
+      ? supabase
+          .from("processing_usage")
+          .select("id", { count: "exact", head: true })
+          .eq("account_id", workspace.id)
+          .eq("paid_basis", "free_match")
+          .eq("released", false)
+      : Promise.resolve(null),
+    // A Player's verified upload can also go on plan hours, with a paid check.
+    chosenKind === "verified" && workspace.plan === "player"
+      ? readCheckSeconds(supabase, workspace.id, now)
+      : Promise.resolve(0),
   ]);
+  if (freeMatch?.error) {
+    throw new Error(
+      `Could not read the free match: ${freeMatch.error.message}`,
+    );
+  }
+  const freeMatchSeconds =
+    freeMatchOpen && (freeMatch?.count ?? 0) === 0
+      ? FREE_MATCH_HOURS * 3600
+      : 0;
 
   if (usage.error) {
     throw new Error(`Could not read processing usage: ${usage.error.message}`);
   }
 
   const usedSeconds = sumUsedSeconds((usage.data ?? []) as UsageRow[]);
+  // Plan hours are the plan's own kind. An upload that spends the other kind
+  // gets none of them, so they read as used up for this peek.
+  const planHoursFit =
+    chosenKind === null || chosenKind === defaultCreditKind(workspace.plan);
+  // That paid check is counted as what a verified upload may be, never added
+  // to verified hours.
+  const creditSeconds = verifiedFitSeconds({
+    plan: workspace.plan,
+    verifiedSeconds: credits.seconds,
+    planLeftSeconds: secondsLeft(usedSeconds, capSeconds),
+    checkSeconds,
+  });
   return {
-    ...buildPeek(usedSeconds, capSeconds, credits.seconds, credits),
+    ...buildPeek(
+      planHoursFit ? usedSeconds : Math.max(usedSeconds, capSeconds),
+      capSeconds,
+      creditSeconds,
+      credits,
+    ),
     resetsOn: allowanceResetsOn(allowance),
     allowanceKind: allowance.kind,
     ...(allowance.pastDue ? { pastDue: true } : {}),
+    ...(freeMatchSeconds > 0 ? { freeMatchSeconds } : {}),
   };
 }
 

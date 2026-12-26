@@ -1,5 +1,6 @@
 "use client";
 
+import { VerifySwitchCard } from "./VerifySwitchCard";
 import { AdvSelect } from "@/components/ui/adv-select";
 import { useAdminWizardMode, AdminResultLock } from "./admin-mode";
 import { AdminBillingField, AdminWorkspaceRow } from "./AdminTargetField";
@@ -9,6 +10,7 @@ import { isProgramStaff } from "@/lib/workspace/types";
 import { canSaveRosterStyle } from "./style-save-offer";
 import { AnimatedHeight } from "./AnimatedHeight";
 import { DetailsStepContent } from "./DetailsStepContent";
+import { DuplicateMatchNotice } from "./DuplicateMatchNotice";
 import { workspaceLabel } from "./RosterMenu";
 import { teammateOptions } from "./teammates";
 import { EligibilityNotice } from "./EligibilityNotice";
@@ -19,12 +21,11 @@ import { TrimStepContent } from "./TrimStepContent";
 import { useAddSelfOffer } from "./useAddSelfOffer";
 import { useUploadWizard } from "./UploadWizardProvider";
 import { WizardNotice } from "./WizardNotice";
+import { wizardHoursNote } from "./wizard-view";
 import { ArrowRight, Info, XCircle } from "lucide-react";
-import {
-  fileStepHoursNote,
-  type FileStepHoursNote,
-} from "@/lib/billing/checkout-view";
+import type { FileStepHoursNote } from "@/lib/billing/checkout-view";
 import { formatHoursLong } from "@/lib/data/usage-format";
+import { uploadedAgo } from "@/lib/matches/duplicate-match";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { errorStripCls, noteIconCls, noteStripCls } from "./styles";
@@ -191,22 +192,10 @@ export function FileStep() {
     handleFileChange,
     handleRemoveFile,
     handleRemoveVideo,
-    plansActive,
-    quotaPlanId,
-    quotaPastDue,
-    remainingQuotaSeconds,
     openAddHours,
   } = wizard;
 
-  // Hours are the news on this step in two cases only — see
-  // `fileStepHoursNote()`. Never on the import path: an export is free.
-  const hoursNote = fileStepHoursNote({
-    enabled: plansActive && isProcessingProvider,
-    plan: quotaPlanId,
-    remainingSeconds: remainingQuotaSeconds,
-    videoSeconds: uploadedFile ? videoProbe?.durationSeconds : null,
-    pastDue: quotaPastDue,
-  });
+  const hoursNote = wizardHoursNote(wizard);
 
   const onDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
@@ -259,7 +248,9 @@ export function FileStep() {
         warnings={isProcessingProvider ? videoWarnings : []}
         notes={isProcessingProvider ? videoNotes : []}
         notices={isProcessingProvider ? videoNotices : []}
-        busy={isProbing || isUploading || parsingState.isParsing}
+        busy={
+          isProbing || view.movingOn || isUploading || parsingState.isParsing
+        }
         error={uploadError}
         parsingState={parsingState}
         formData={formData}
@@ -302,6 +293,23 @@ export function FileHoursNote({
       <HoursNote
         lead="No video hours yet."
         rest="You'll choose a plan or buy hours before it's analyzed."
+        onSeePlans={() => onSeePlans()}
+      />
+    );
+  }
+  if (note.kind === "free-match") {
+    return (
+      <HoursNote
+        lead="Your next match is on us."
+        rest={`Up to ${formatHoursLong(note.seconds)} of video, with no card or plan.`}
+      />
+    );
+  }
+  if (note.kind === "free-match-too-long") {
+    return (
+      <HoursNote
+        lead={`Your free match covers ${formatHoursLong(note.seconds)}.`}
+        rest="Trim this video to fit, or choose a plan for the whole of it."
         onSeePlans={() => onSeePlans()}
       />
     );
@@ -433,6 +441,7 @@ function IdentityQuestion() {
       <ImportIdentityNotice
         comparison={importIdentity.comparison}
         workspaceKind={workspaceKind}
+        uploaderIsPlayer={whoPlayed.uploaderIsPlayer}
         confirmed={importIdentity.confirmed}
         rejected={importIdentity.rejected}
         onConfirm={importIdentity.confirm}
@@ -544,8 +553,16 @@ export function MatchStep() {
       detachLine,
       parsingState,
       error,
+      verifyOffer,
+      setVerifyChosen,
     },
-    view: { scoreCheckVisible, oneSetSettled, trimSelected, flaggedMissing },
+    view: {
+      scoreCheckVisible,
+      oneSetSettled,
+      trimSelected,
+      flaggedMissing,
+      duplicate,
+    },
     actions: { dismissScoreCheck, chooseOneSet, undoOneSet },
     meta: { workspaceKind, preset },
   } = useUploadWizard();
@@ -585,6 +602,7 @@ export function MatchStep() {
         whoPlayed.subject?.kind !== "roster" &&
         !scouting &&
         !adminOwner,
+      uploaderIsPlayer: whoPlayed.uploaderIsPlayer,
       playerId,
       userId: workspaces.viewer.id,
       rosterStyle: rosterRow ?? null,
@@ -599,6 +617,7 @@ export function MatchStep() {
   }, [
     formData.playerName,
     whoPlayed.uploaderName,
+    whoPlayed.uploaderIsPlayer,
     whoPlayed.subject,
     whoPlayed.roster,
     preset,
@@ -680,6 +699,30 @@ export function MatchStep() {
     [heldFile, videoName, videoSize, videoProbe, trimSelected],
   );
 
+  // Stable while nothing about it changes: the details step is `memo()`'d.
+  const duplicateNotice = useMemo(
+    () =>
+      duplicate.found ? (
+        <div data-duplicate-notice="">
+          <DuplicateMatchNotice
+            existing={{
+              href: `/dashboard/matches/${duplicate.found.matchId}`,
+              uploaded: duplicate.found.uploadedAt
+                ? uploadedAgo(duplicate.found.uploadedAt)
+                : null,
+              sameLength: duplicate.found.sameLength,
+            }}
+            count={duplicate.found.count}
+            team={workspaceKind === "team"}
+            again={duplicate.again}
+            onUploadAgain={duplicate.uploadAgain}
+            onChange={duplicate.change}
+          />
+        </div>
+      ) : null,
+    [duplicate, workspaceKind],
+  );
+
   if (admin?.attachment)
     return (
       <div className="flex flex-col gap-6">
@@ -742,31 +785,35 @@ export function MatchStep() {
       </div>
     );
   return (
-    <DetailsStepContent
-      formData={formData}
-      onInputChange={handleInputChange}
-      onFormatChange={handleFormatChange}
-      onScoreChange={handleScoreChange}
-      onTiebreakChange={handleTiebreakChange}
-      isProcessingProvider={isProcessingProvider}
-      workspaceKind={workspaceKind}
-      subject={subject}
-      teammates={teammates}
-      preset={preset}
-      attachedLine={attachedLine}
-      onAttach={attachLine}
-      onDetach={detachLine}
-      exportRead={parsingState.parseSuccess}
-      error={error}
-      scoreCheckVisible={scoreCheckVisible}
-      onScoreCheckDismiss={dismissScoreCheck}
-      oneSetSettled={oneSetSettled}
-      onOneSet={chooseOneSet}
-      onUndoOneSet={undoOneSet}
-      video={video}
-      flaggedMissing={flaggedMissing}
-      scouting={scoutingDetails}
-      teamProgram={teamProgram}
-    />
+    <>
+      <DetailsStepContent
+        formData={formData}
+        onInputChange={handleInputChange}
+        onFormatChange={handleFormatChange}
+        onScoreChange={handleScoreChange}
+        onTiebreakChange={handleTiebreakChange}
+        isProcessingProvider={isProcessingProvider}
+        workspaceKind={workspaceKind}
+        subject={subject}
+        teammates={teammates}
+        preset={preset}
+        attachedLine={attachedLine}
+        onAttach={attachLine}
+        onDetach={detachLine}
+        exportRead={parsingState.parseSuccess}
+        error={error}
+        scoreCheckVisible={scoreCheckVisible}
+        onScoreCheckDismiss={dismissScoreCheck}
+        oneSetSettled={oneSetSettled}
+        onOneSet={chooseOneSet}
+        onUndoOneSet={undoOneSet}
+        video={video}
+        flaggedMissing={flaggedMissing}
+        scouting={scoutingDetails}
+        teamProgram={teamProgram}
+        duplicateNotice={duplicateNotice}
+      />
+      <VerifySwitchCard offer={verifyOffer} onChange={setVerifyChosen} />
+    </>
   );
 }

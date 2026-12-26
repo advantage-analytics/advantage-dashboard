@@ -5,7 +5,10 @@ import type {
 } from "@/lib/services/labels/session";
 import type { LabelGame } from "@/lib/services/labels/operations";
 import type { InsertPosition } from "@/lib/services/labels/point-insert";
-import type { CombineDirection } from "@/lib/services/labels/point-combine";
+import type {
+  CombineDirection,
+  OpeningServeCall,
+} from "@/lib/services/labels/point-combine";
 import type {
   LabelPointPatch,
   LabelShotPatch,
@@ -19,6 +22,75 @@ import type { RailTone } from "./label-rail-tone";
  * the requests a row can make of the console, and the two sides' names. It
  * imports neither kind of row, so both can import it without a cycle.
  */
+
+/**
+ * Everything the rail lets a person change, one name each. The label console
+ * passes none and so allows all of them; the film room's review allows a
+ * preset. A value field not allowed draws as plain text; an action not
+ * allowed is not offered at all (no greyed item).
+ */
+export type RailAction =
+  // A shot's values.
+  | "time"
+  | "hitter"
+  | "stroke"
+  | "spin"
+  | "positions"
+  | "result"
+  // A point's forced / unforced, on its error.
+  | "errorKind"
+  // The shot tray.
+  | "addShot"
+  | "splitPoint"
+  | "resetShot"
+  | "deleteShot"
+  // The point menu.
+  | "insertPoint"
+  | "combinePoints"
+  | "movePoint"
+  | "deletePoint"
+  | "letOrNotAPoint"
+  | "switchPlayers"
+  | "resetPoint"
+  // Games.
+  | "gameBoundary"
+  | "tiebreakFold";
+
+/**
+ * A player or coach reviewing an analysed match (Match Cleaning canvas,
+ * "Final screens"; widened 2026-12-14): the shot's hitter, stroke, spin,
+ * call and court positions, a point's players, splitting a point, combining two, deleting a shot the analysis found that was never
+ * hit, calling a point a let or not a point (how a reviewer takes out an
+ * extra one), moving a game's end, and resets. Adding a shot the analysis missed too
+ * (2026-12-18, asked for beside Delete and Split: it takes its time from its
+ * neighbours and is placed on the court). No deleting or inserting points,
+ * or retiming. No forced / unforced either: it is to be its
+ * own step, offered once the match is clean (2026-12-17).
+ */
+export const USER_REVIEW_ACTIONS: ReadonlySet<RailAction> = new Set([
+  "hitter",
+  "stroke",
+  "spin",
+  "positions",
+  "switchPlayers",
+  "combinePoints",
+  "letOrNotAPoint",
+  "result",
+  "splitPoint",
+  "addShot",
+  "deleteShot",
+  "resetShot",
+  "resetPoint",
+  "gameBoundary",
+]);
+
+/** Whether the rail lets this person do `action`. No set: everything. */
+export function allows(
+  edit: Pick<EditContext, "permissions">,
+  action: RailAction,
+): boolean {
+  return edit.permissions === undefined || edit.permissions.has(action);
+}
 
 /** What a row can ask of the console, which decides and does the write. */
 export interface LabelRowOperations {
@@ -55,11 +127,21 @@ export interface LabelRowOperations {
   /** Split a point at one of its shots (`point-split.ts`). */
   onSplitPoint: (pointId: string, shotId: string) => void;
   /**
-   * Combine a point with a live neighbour in its game (`point-combine.ts`).
+   * Combine a point with a live neighbour in its game (`point-combine.ts`),
+   * calling the earlier one's serve with it where that was the question.
    */
-  onCombinePoints: (pointId: string, direction: CombineDirection) => void;
+  onCombinePoints: (
+    pointId: string,
+    direction: CombineDirection,
+    openingServe?: OpeningServeCall,
+  ) => void;
   /** Switch a point's players by hand (`player-swap.ts`). */
   onSwitchPlayers: (pointId: string) => void;
+  /**
+   * "Can't see" on these points, or taken off again (unseen.ts); absent: not
+   * offered.
+   */
+  onSetUnseen?: (pointIds: readonly string[], unseen: boolean) => void;
 }
 
 /**
@@ -72,12 +154,11 @@ export interface LabelRowOperations {
 export interface EditContext {
   editable: boolean;
   /**
-   * Shot kinds (`label_shots.tags`): the Kind track, the Kind strip and the
-   * G / K / J / P keys. On for an admin only — the tags are the stats' answer
-   * key — so a labeller's well, practice copies included, keeps the tracks
-   * it had before kinds existed. Absent is off.
+   * What the rail may change (`RailAction`). Absent: everything — the label
+   * console. The film room's review passes a preset (`USER_REVIEW_ACTIONS`);
+   * read it through `allows`, never directly.
    */
-  shotKinds?: boolean;
+  permissions?: ReadonlySet<RailAction>;
   names: SideNames;
   selectedShotId: string | null;
   /**
@@ -103,9 +184,14 @@ export interface EditContext {
   onPatchPoint?: (pointId: string, patch: LabelPointPatch) => void;
   /**
    * The stroke the rail is asking forced or unforced about
-   * (`LabelErrorQuestion`): its answers sit under it, so its tray drops the pair.
+   * (`LabelErrorQuestion`): its answers stand in its tray's place.
    */
   errorAskedShotId?: string | null;
+  /**
+   * The errors are being stepped through, so all but the two strokes in
+   * question step back. Not when a labeller came back to one by hand.
+   */
+  errorWalking?: boolean;
   onPatchShot?: (shotId: string, patch: LabelShotPatch) => void;
   operations?: LabelRowOperations;
   /**
@@ -115,7 +201,7 @@ export interface EditContext {
    */
   onRemoveShotsAfter?: (pointId: string, shotId: string) => void;
   onRestoreShots?: (pointId: string, shotIds: string[]) => void;
-  /** Ghosts folded open to their struck-through row. */
+  /** Ghosts folded open to their faint row. */
   openGhostIds?: ReadonlySet<string>;
   onToggleGhost?: (id: string) => void;
   /** Every row, for the move menu's neighbouring games. */

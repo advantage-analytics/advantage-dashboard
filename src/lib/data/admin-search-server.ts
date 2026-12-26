@@ -145,7 +145,9 @@ export async function adminSearch(term: string): Promise<AdminSearchHit[]> {
           id: row.id,
           title,
           subtitle,
-          href: team ? `/admin/teams/${team.programId}` : "/admin/pilots",
+          href: team
+            ? `/admin/teams/${team.programId}`
+            : "/admin/pilots?view=players",
           markUrl: publicUrl(USER_AVATARS_BUCKET, text(extra.avatarPath)),
           shortCode: null,
         };

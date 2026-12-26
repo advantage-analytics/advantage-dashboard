@@ -1,11 +1,16 @@
 "use client";
 
+import { Suspense, use } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AdminAccountMenu } from "@/components/admin/admin-account-menu";
 import { useConfirmLeave } from "@/components/dashboard/leave-guard-context";
+import { useHeaderSlot } from "@/components/dashboard/header-slot";
+import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { reportBackHref } from "@/components/admin/matches/admin-report-header";
 import { AdminSearch } from "@/components/admin/admin-search";
 
 /**
@@ -25,6 +30,11 @@ import { AdminSearch } from "@/components/admin/admin-search";
  * **Counts are plain text in the label**, "Matches · 3", never a numeric
  * badge: the design system bans numeric badges anywhere in the chrome. Zero
  * prints nothing — "Matches · 0" is a sentence about nothing.
+ *
+ * On one match the area's name gives way to the way back, "Matches › Avery vs
+ * Ellis", as the player's own header has it, so the report needs no bar of
+ * its own. The link comes from the address; the page publishes the names
+ * (`AdminReportCrumb`), and its skeleton a bar in their place.
  *
  * Nav active is the neutral wash (`--surface-subtle` + `--ink-900`), never
  * blue: blue is reserved for actions, and being where you already are is not
@@ -50,10 +60,25 @@ function withCount(label: string, count: number | undefined): string {
   return count && count > 0 ? `${label} · ${count}` : label;
 }
 
+/** A tab's label with its count, once the counts have streamed in. */
+function CountedLabel({
+  tab,
+  nav,
+}: {
+  tab: (typeof ADMIN_TABS)[number];
+  nav: AdminNavCounts | Promise<AdminNavCounts>;
+}) {
+  const counts = "then" in nav ? use(nav) : nav;
+  return withCount(tab.label, counts.tabs[tab.key]);
+}
+
 function isActive(pathname: string, href: string): boolean {
   if (href === "/admin") return pathname === "/admin";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
+
+/** `/admin/matches/<id>`: one match, not the list. */
+const MATCH_PAGE = /^\/admin\/matches\/([^/]+)$/;
 
 const TAB_CLASS =
   "flex h-[30px] items-center rounded-[var(--radius-button)] px-2.5 text-[12px] whitespace-nowrap transition-colors duration-200";
@@ -65,7 +90,8 @@ export function AdminHeader({
   nav,
   viewer,
 }: {
-  nav: AdminNavCounts;
+  /** A promise from the layout, which does not wait for the counts. */
+  nav: AdminNavCounts | Promise<AdminNavCounts>;
   viewer: {
     name: string;
     email: string;
@@ -74,17 +100,25 @@ export function AdminHeader({
   };
 }) {
   const pathname = usePathname();
+  const matchId = pathname.match(MATCH_PAGE)?.[1];
+  const crumb = useHeaderSlot();
   // Asks first while an upload screen is busy, as the dashboard's chrome does.
   const guardLeave = useConfirmLeave();
 
   return (
-    <header className="sticky top-0 z-30 grid h-[var(--header-h)] shrink-0 grid-cols-[1fr_auto_1fr] items-center bg-[var(--surface-card)] px-6">
+    <header
+      className={cn(
+        "sticky top-0 z-30 grid h-[var(--header-h)] shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 bg-[var(--surface-card)] px-6",
+        // The report's rail and pane start right under the bar.
+        matchId && "border-b border-[var(--border-hairline)]",
+      )}
+    >
       {/* Wordmark · divider · area name */}
       <div className="flex min-w-0 items-center gap-2.5">
         <Link
           href="/admin"
           onClick={(event) => guardLeave(event, "/admin", "Today")}
-          className="flex items-center"
+          className="flex shrink-0 items-center"
         >
           <Image
             src="/logos/logo4.svg"
@@ -99,9 +133,39 @@ export function AdminHeader({
           aria-hidden="true"
           className="h-[14px] w-px shrink-0 bg-[var(--border-medium)]"
         />
-        <span className="text-[12px] whitespace-nowrap text-[var(--ink-600)]">
-          Admin
-        </span>
+        {matchId ? (
+          <nav
+            aria-label="Breadcrumb"
+            className="flex min-w-0 items-center gap-0.5 text-[12px]"
+          >
+            <ChromeTooltip label="Back to Matches" detail="Esc">
+              <Link
+                href={reportBackHref(matchId)}
+                onClick={(event) =>
+                  guardLeave(event, reportBackHref(matchId), "Matches")
+                }
+                aria-keyshortcuts="Escape"
+                className="shrink-0 text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--ink-900)]"
+              >
+                Matches
+              </Link>
+            </ChromeTooltip>
+            {crumb && (
+              <>
+                <ChevronRight
+                  className="size-3 shrink-0 text-[#CCCCCC]"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                {crumb}
+              </>
+            )}
+          </nav>
+        ) : (
+          <span className="text-[12px] whitespace-nowrap text-[var(--ink-600)]">
+            Admin
+          </span>
+        )}
       </div>
 
       {/* The destinations */}
@@ -116,7 +180,11 @@ export function AdminHeader({
               aria-current={active ? "page" : undefined}
               className={cn(TAB_CLASS, active ? TAB_ON : TAB_OFF)}
             >
-              {withCount(tab.label, nav.tabs[tab.key])}
+              {/* The bare label until the counts land; a failed count is
+                  the bare label too. */}
+              <Suspense fallback={tab.label}>
+                <CountedLabel tab={tab} nav={nav} />
+              </Suspense>
             </Link>
           );
         })}

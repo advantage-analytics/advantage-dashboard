@@ -94,8 +94,8 @@ import type {
  *      `drawerAnalysisStepsView()` the body's `DrawerAnalysisSteps` draws, at
  *      the same clock, so the footer and the steps cannot disagree. A class with nothing to
  *      press adds nothing and leaves the primary to the next follow-up.
- *      `EntryMatch` carries no uploader, so `canEdit` gates it and the routes
- *      refuse anyone else (T10's rule).
+ *      A teammate's job (`uploadedByOther`) offers none: only its uploader
+ *      may act on it, and the routes refuse anyone else (T10's rule).
  *   3. "Add video" — a scored singles line nothing was sent for.
  *   4. A tournament round's next step — `nextResultHref`, "Add result" into
  *      the score flow at the round after the run's last match — so every
@@ -223,15 +223,16 @@ export function EventLineDrawer({
   const analysis = played && !doubles ? entryAnalysis(played) : null;
   const now = useStallClock(analysis?.status);
   // The stopped step — a failed job, or an `uploaded` one whose hand-off
-  // stalled — and its recovery class. `canEdit` is this drawer's own
+  // stalled — and its recovery class. `canAct` is this drawer's own
   // access-control clause: it decides who reads the step's body and note, and
-  // who gets its action.
+  // who gets its action. A teammate's job is seen, never acted on.
+  const canAct = canEdit && !played?.uploadedByOther;
   const stopped = analysis
-    ? drawerAnalysisStepsView(analysis, now, canEdit)?.failure
+    ? drawerAnalysisStepsView(analysis, now, canAct)?.failure
     : undefined;
   const showRecovery =
     !doubles &&
-    canEdit &&
+    canAct &&
     recoveryHasAction(stopped?.recovery, played?.jobId, stopped?.stalled);
   // The first follow-up on offer is the footer's one primary; "View match"
   // is primary only when there is none (the Matches drawer's rule).
@@ -414,7 +415,7 @@ export function EventLineDrawer({
               // The stopped step shows the stored note and the class body
               // only to a viewer who can act; anyone else reads only that
               // analysis stopped and where the details are.
-              canAct={canEdit}
+              canAct={canAct}
             />
             {settled && isAnalysisReady(played.status) ? (
               <LineSnapshot matchId={played.id} />

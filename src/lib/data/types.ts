@@ -45,6 +45,33 @@ export interface Match {
    * absent reads as not judged ("Errors").
    */
   errorSplitJudged?: boolean;
+  /**
+   * How games were scored, from `matches.format.ad_scoring`: true ad, false
+   * no-ad, null when the match does not say. Set by the match-detail loader.
+   */
+  adScoring?: boolean | null;
+  /** Its owner changed the scoring after it was analysed, so Undo can apply. */
+  scoringCorrected?: boolean;
+  /**
+   * Set once a cleaning that left nothing to check was saved
+   * (`matches.cleaned_at`); null on a match never cleaned or only part-way.
+   * Who finished it, as this reader may know: `you` for the cleaner
+   * themself, else their name. A share link, with nobody signed in, is told
+   * no name and the report says "Cleaned" alone.
+   */
+  cleanedBy?: {
+    you: boolean;
+    name: string | null;
+    checked?: number;
+    total?: number;
+  } | null;
+  /**
+   * How much is left to check in the film room (`matches.to_check`): the
+   * number in the report’s ⋯ menu, and 0 on a verified match (`leftToCheck`).
+   * Null or absent until the server has counted; the ⋯ menu has it counted
+   * then (`countLeftToCheck`).
+   */
+  toCheck?: number | null;
   round?: string;
   matchContext?: string;
   duration?: string;
@@ -94,7 +121,7 @@ export interface Match {
    * Scouting film: two players who are both somebody else's
    * (`isScoutingMatch` over `matches.scouting`). Set by
    * `transformDbMatchToMatch`; absent reads as not scouting. The report reads
-   * it to draw `ScoutingBadge` beside its title.
+   * it to say Scouting in its facts line.
    */
   isScouting?: boolean;
   /**

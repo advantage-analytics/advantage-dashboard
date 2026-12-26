@@ -31,6 +31,8 @@ export type BillingRefusalCode =
    * and has been cancelled and refunded (`detail: "duplicate_subscription"`).
    */
   | "already_subscribed"
+  /** The match cannot be sent for verification (verified, sent, not analysed). */
+  | "match_not_verifiable"
   /** No subscription to upgrade, open a portal for, or change. */
   | "no_subscription"
   /**
@@ -42,6 +44,10 @@ export type BillingRefusalCode =
   | "past_due"
   /** A change is already scheduled for renewal, so no other can be made. */
   | "has_schedule"
+  /** Not a move that waits for renewal from the plan the account is on. */
+  | "not_a_change"
+  /** The plan is set to end: it is kept first, then changed. */
+  | "plan_ending"
   /** The card on file was declined; nothing was changed. */
   | "payment_failed"
   /** The same upgrade is already being made, or was just tried. */

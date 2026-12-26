@@ -1,14 +1,17 @@
 "use client";
 
-import type { CSSProperties, ReactNode, Ref } from "react";
+import { useState, type CSSProperties, type ReactNode, type Ref } from "react";
 
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+  ChartReadout,
+  type ReadoutSide,
+} from "@/components/dashboard/matches/match-detail/chart-readout";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/legend-swatch";
-import type { H2HValue } from "@/components/dashboard/matches/match-detail/head-to-head-rows";
+import {
+  missingNote,
+  type H2HValue,
+} from "@/components/dashboard/matches/match-detail/head-to-head-rows";
+import { isFingerPointer, useTouchReadout } from "@/hooks/use-touch-readout";
 import { cn } from "@/lib/utils";
 
 /**
@@ -31,7 +34,7 @@ import { cn } from "@/lib/utils";
  * takes `youName`/`oppName` and rows already written as `you`/`opp`, and
  * nothing here reads `player1`/`player2` to pick a column.
  *
- * A `"use client"` module because the em-dash tooltip is Radix; a Server
+ * A `"use client"` module because an em dash opens a readout on hover; a Server
  * Component may render it with plain data (the season card does) but cannot
  * pass `interaction`, which is a function.
  */
@@ -109,12 +112,14 @@ export function RowLabel({
 /**
  * What the table needs of a row: the match report's `H2HRow` and the season
  * fold's `SeasonRow` both carry it. A value's `display` of `""` is the shared
- * contract for "no data", drawn as the em dash.
+ * contract for a missing figure, drawn as the em dash.
  */
 export interface HeadToHeadTableRow {
   label: string;
-  /** Why both figures are a dash, for the dash's tooltip. */
+  /** Why both figures are a dash, for the dash's readout. */
   note?: string;
+  /** What the row counts ("break points"), for a dash with none to count. */
+  noun?: string;
   you: H2HValue;
   opp: H2HValue;
   leader: "you" | "opp" | null;
@@ -155,8 +160,8 @@ export interface CellInteraction {
   washed: boolean;
   /**
    * The figure as a hover target. Every figure with a readout is one, video
-   * or not; it clicks through only when its cut has points to open in Video.
-   * The em-dash cell ignores it — it keeps its own "No data" tooltip.
+   * or not, an em dash included; it clicks through only when its cut has
+   * points to open in Video.
    */
   target?: FigureTarget;
   readout?: ReactNode;
@@ -181,87 +186,133 @@ export interface RowInteraction {
   opp: CellInteraction;
 }
 
+/**
+ * An em dash on a table with no `interaction` (the season card): it opens the
+ * same readout the report's dash does, from its own hover, focus or tap.
+ */
+function MissingFigure({
+  row,
+  side,
+  name,
+  spokenName,
+}: {
+  row: HeadToHeadTableRow;
+  side: ReadoutSide;
+  name: string;
+  /** The name inside the note's sentence. */
+  spokenName: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useTouchReadout<HTMLSpanElement>(open, () => setOpen(false));
+  const note = missingNote(row, row[side], spokenName);
+  return (
+    <span
+      ref={ref}
+      tabIndex={0}
+      role="note"
+      aria-label={`${row.label}, ${name}. ${note}`}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+      onPointerDown={(e) => {
+        if (isFingerPointer(e)) setOpen(true);
+      }}
+      className={cn(FIGURE, "relative z-[1] cursor-default")}
+      style={{
+        color: "var(--ink-600)",
+        backgroundColor: open ? "var(--surface-subtle)" : "transparent",
+      }}
+    >
+      <Dash />
+      <ChartReadout
+        open={open}
+        align="end"
+        title={row.label}
+        rows={[{ side, name, value: "—" }]}
+        note={note}
+      />
+    </span>
+  );
+}
+
+/**
+ * The missing-data mark: an italic em dash, never a zero. The slant is on the
+ * mark alone, so the readout inside the same target stays upright.
+ */
+function Dash() {
+  return <span className="italic">—</span>;
+}
+
 function ValueCell({
-  value,
+  row,
+  side,
+  name,
+  spokenName,
   emphasised,
-  note,
   washed,
   target,
   readout,
 }: {
-  value: H2HValue;
+  row: HeadToHeadTableRow;
+  side: ReadoutSide;
+  name: string;
+  spokenName: string;
   emphasised: boolean;
-  note?: string;
   /** The cursor or focus is on this figure. */
   washed: boolean;
   target?: FigureTarget;
   readout?: ReactNode;
 }) {
-  if (value.display) {
-    const style: CSSProperties = {
-      fontWeight: emphasised ? 500 : 400,
-      color: emphasised ? "var(--ink-900)" : "var(--ink-600)",
-      backgroundColor: washed ? "var(--surface-subtle)" : "transparent",
-    };
-    if (target) {
-      // One element for every figure, so a figure with nothing to open is
-      // the same hit area, wash and focus ring as one that plays. With no
-      // click it is a button with nothing to do — `aria-disabled` says so and
-      // keeps it reachable by Tab, which `disabled` would not. `relative z-[1]`
-      // lifts it over the row's stretched target. Focus is `focus.css`'s
-      // ring — nothing written here.
-      return (
-        <span className={COLUMN}>
-          <button
-            type="button"
-            aria-disabled={target.onClick ? undefined : true}
-            aria-label={target.label}
-            {...target.handlers}
-            className={cn(
-              FIGURE,
-              "relative z-[1] border-0",
-              target.onClick ? "cursor-pointer" : "cursor-default",
-            )}
-            style={style}
-          >
-            {value.display}
-            {readout}
-          </button>
-        </span>
-      );
-    }
+  const { display } = row[side];
+  const style: CSSProperties = {
+    fontWeight: emphasised ? 500 : 400,
+    color: emphasised ? "var(--ink-900)" : "var(--ink-600)",
+    backgroundColor: washed ? "var(--surface-subtle)" : "transparent",
+  };
+
+  if (target) {
+    // One element for every figure, so a figure with nothing to open is
+    // the same hit area, wash and focus ring as one that plays. With no
+    // click it is a button with nothing to do — `aria-disabled` says so and
+    // keeps it reachable by Tab, which `disabled` would not. `relative z-[1]`
+    // lifts it over the row's stretched target. Focus is `focus.css`'s
+    // ring — nothing written here.
     return (
       <span className={COLUMN}>
-        <span className={FIGURE} style={style}>
-          {value.display}
-        </span>
+        <button
+          type="button"
+          aria-disabled={target.onClick ? undefined : true}
+          aria-label={target.label}
+          {...target.handlers}
+          className={cn(
+            FIGURE,
+            "relative z-[1] border-0",
+            target.onClick ? "cursor-pointer" : "cursor-default",
+          )}
+          style={style}
+        >
+          {display || <Dash />}
+          {readout}
+        </button>
       </span>
     );
   }
 
-  // The card's missing-data convention (match-statistics-card.tsx): an italic
-  // em dash that says why on hover, never a zero. Lifted over the row's
-  // stretched target so its tooltip still gets the hover.
   return (
     <span className={COLUMN}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            tabIndex={0}
-            aria-label="No data recorded for this stat"
-            className="tabular relative z-[1] cursor-help text-[13px] font-light text-[var(--ink-600)] italic"
-          >
-            —
-          </span>
-        </TooltipTrigger>
-        <TooltipContent
-          side="top"
-          sideOffset={6}
-          className="px-2.5 py-1.5 text-[11px] leading-[14px]"
-        >
-          {note ?? "No data"}
-        </TooltipContent>
-      </Tooltip>
+      {display ? (
+        <span className={FIGURE} style={style}>
+          {display}
+        </span>
+      ) : (
+        <MissingFigure
+          row={row}
+          side={side}
+          name={name}
+          spokenName={spokenName}
+        />
+      )}
     </span>
   );
 }
@@ -276,6 +327,8 @@ export interface HeadToHeadTableProps<Row extends HeadToHeadTableRow> {
   youName: string;
   /** The second column's — the opponent, or "Opponents" over a season. */
   oppName: string;
+  /** `oppName` inside a sentence, where the two differ ("opponents"). */
+  oppSpokenName?: string;
   /** The right micro: what the figures cover — "Whole match · 148 points". */
   caption: ReactNode;
   eyebrow?: string;
@@ -293,6 +346,7 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
   groups,
   youName,
   oppName,
+  oppSpokenName = oppName,
   caption,
   eyebrow = "Head to head",
   headingId = "head-to-head-heading",
@@ -380,17 +434,21 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
                   </span>
                 )}
                 <ValueCell
-                  value={row.you}
+                  row={row}
+                  side="you"
+                  name={youName}
+                  spokenName={youName}
                   emphasised={row.leader === "you"}
-                  note={row.note}
                   washed={you.washed && Boolean(you.target)}
                   target={you.target}
                   readout={you.readout}
                 />
                 <ValueCell
-                  value={row.opp}
+                  row={row}
+                  side="opp"
+                  name={oppName}
+                  spokenName={oppSpokenName}
                   emphasised={row.leader === "opp"}
-                  note={row.note}
                   washed={opp.washed && Boolean(opp.target)}
                   target={opp.target}
                   readout={opp.readout}

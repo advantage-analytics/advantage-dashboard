@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 
 import { readFileSync } from "node:fs";
 
-import { labelConfirmCopy } from "@/components/admin/labels/label-confirm";
 import {
   applyPointReset,
   applyShotReset,
@@ -584,13 +583,23 @@ test.describe("the session's ad scoring", () => {
     expect(resolveLabelAdScoring(null, null)).toBe(true);
     expect(resolveLabelAdScoring(null, undefined)).toBe(true);
     // The match's format only when neither the session nor the job says.
-    expect(resolveLabelAdScoring(null, null, false)).toBe(false);
-    expect(resolveLabelAdScoring(null, undefined, false)).toBe(false);
+    expect(resolveLabelAdScoring(null, null, { ad_scoring: false })).toBe(
+      false,
+    );
+    expect(resolveLabelAdScoring(null, undefined, { ad_scoring: false })).toBe(
+      false,
+    );
     expect(resolveLabelAdScoring(null, null, null)).toBe(true);
-    expect(resolveLabelAdScoring(null, true, false)).toBe(true);
-    expect(resolveLabelAdScoring(true, null, false)).toBe(true);
+    expect(resolveLabelAdScoring(null, true, { ad_scoring: false })).toBe(true);
+    expect(resolveLabelAdScoring(true, null, { ad_scoring: false })).toBe(true);
     // The job wins over the match where they disagree (PR #297).
-    expect(resolveLabelAdScoring(null, false, true)).toBe(false);
+    expect(resolveLabelAdScoring(null, false, { ad_scoring: true })).toBe(
+      false,
+    );
+    // Its owner's correction comes before the job, after the labeller.
+    const corrected = { ad_scoring: true, scoring_corrected: true };
+    expect(resolveLabelAdScoring(null, false, corrected)).toBe(true);
+    expect(resolveLabelAdScoring(false, true, corrected)).toBe(false);
   });
 
   test("the match's format is read as a boolean or not at all", () => {
@@ -990,47 +999,6 @@ test("a seeded game type is never part of the point reset's write", () => {
   if ("error" in plan) throw new Error(plan.error);
   expect(plan.write).toEqual({ ...POINT_SEED, status: "unchanged" });
   expect(plan.write).not.toHaveProperty("game_type");
-});
-
-test.describe("the point's Reset confirm", () => {
-  const copy = (
-    fields: boolean,
-    shots: number,
-    added?: number,
-    deleted?: number,
-    fieldsKept?: boolean,
-  ) =>
-    labelConfirmCopy(
-      {
-        kind: "reset-point",
-        pointId: "p",
-        pointNumber: 7,
-        fields,
-        shots,
-        added,
-        deleted,
-        fieldsKept,
-      },
-      { p1: "Lee", p2: "Vargas" },
-    );
-
-  test("says what goes back, what comes back, what goes, and that Undo takes it all", () => {
-    const all = copy(true, 2, 1, 3);
-    expect(all.title).toBe("Reset point 7 to its original values?");
-    expect(all.description).toBe(
-      "Its game, server, serve side, winner, ending and who ended it go back to the values they were seeded with. The 2 shots you edited go back to their seeded values. The 3 shots you deleted come back. The 1 shot you added is deleted. Its note and checked mark stay as they are. Undo takes it all back.",
-    );
-    expect(copy(false, 0, 2, 1).description).toBe(
-      "The 1 shot you deleted comes back. The 2 shots you added are deleted. Its note and checked mark stay as they are. Undo takes it all back.",
-    );
-    // A split half: its edited fields stay, and the confirm says why.
-    expect(copy(false, 1, 0, 0, true).description).toBe(
-      "The 1 shot you edited goes back to its seeded values. Its game, server, serve side, winner, ending and who ended it stay as you set them: it was split from another point, which shares its original values. Its note and checked mark stay as they are. Undo takes it all back.",
-    );
-    expect(copy(false, 1).description).toBe(
-      "The 1 shot you edited goes back to its seeded values. Its note and checked mark stay as they are. Undo takes it all back.",
-    );
-  });
 });
 
 test("the whole Reset reads the point and the session's rallies together, never the session whole", () => {

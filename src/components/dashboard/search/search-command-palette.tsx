@@ -1,20 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Search,
   X,
   Clock,
-  Calendar,
   CalendarPlus,
   CircleHelp,
   CreditCard,
+  GalleryHorizontalEnd,
   KeyRound,
   MessageSquare,
   SlidersHorizontal,
   Timer,
-  Trophy,
   Upload,
   UserPlus,
   UserRound,
@@ -28,7 +34,9 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { AssetIcon } from "@/components/ui/asset-icon";
 import { Kbd } from "@/components/ui/kbd";
+import { PersonAvatar } from "@/components/ui/person-avatar";
 import { FloatMenuLabel } from "@/components/ui/float-menu";
 import { ResultMark } from "@/components/dashboard/result-mark";
 import { ScoreLine } from "@/components/dashboard/score-line";
@@ -36,6 +44,8 @@ import { WorkspaceScopeChip } from "@/components/dashboard/shared/workspace-scop
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { type ScoreLineSet } from "@/lib/ui/score-format";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
+import { getInitials } from "@/lib/data/match-utils";
+import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
 import { createClient } from "@/lib/supabase/client";
 import {
   PERSONAL_BOTTOM,
@@ -99,9 +109,9 @@ import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
  * is scoped to one of them, advertising matches it then could not show.
  *
  * ── Commands ───────────────────────────────────────────────────────────────
- * Only real destinations. Statistics and — while `SCHEDULE_ENABLED` is off
- * — Schedule are still `ComingSoonPage` stubs, and a command that opens a
- * placeholder is worse than no command. Program verbs are ABSENT in a
+ * Only real destinations. While `SCHEDULE_ENABLED` is off, Schedule is still
+ * a `ComingSoonPage` stub, and a command that opens a placeholder is worse
+ * than no command. Program verbs are ABSENT in a
  * personal workspace, never disabled — a greyed-out "Invite a player" is a
  * promise the workspace cannot keep. Each command's hint is the route
  * table's own label for its href, so a rename in `nav.ts` reaches here
@@ -212,6 +222,8 @@ interface GroupedResult {
 interface RosterResult {
   playerId: string;
   name: string;
+  /** Their account's photo; null draws initials. */
+  photoUrl: string | null;
   /** "No. 3", or null where the ladder has never been set. */
   spot: string | null;
 }
@@ -534,9 +546,12 @@ export function SearchCommandPalette({
   // ones. Fetched once when the palette opens (the roster only in a program)
   // and read from here by every search.
   const mineRef = useRef<Set<string> | null>(null);
-  const rosterRef = useRef<{ programId: string; rows: RosterFullRow[] } | null>(
-    null,
-  );
+  const rosterRef = useRef<{
+    programId: string;
+    rows: RosterFullRow[];
+    /** Members' photos by login, as the Roster page draws them. */
+    photos: Map<string, string>;
+  } | null>(null);
 
   // Debounce query. Commands are local, so they do not wait.
   useEffect(() => {
@@ -549,23 +564,23 @@ export function SearchCommandPalette({
     return () => clearTimeout(timer);
   }, [query, mode]);
 
-  // Reset on open/close. The scope toggle resets too: widening is a thing you
-  // do to one search, not a setting. `isLoading` resets as well — a fetch
+  // Reset on open, before the first paint. Not on close: the palette is still
+  // fading out then, and clearing it emptied the field and swapped the rows
+  // while they were in view. The scope toggle resets too: widening is a thing
+  // you do to one search, not a setting. `isLoading` resets as well — a fetch
   // abandoned mid-flight by a close used to leave the skeleton up forever.
-  useEffect(() => {
-    if (open) {
-      setRecentSearches(loadRecent());
-    } else {
-      setQuery("");
-      setDebouncedQuery("");
-      setMode(null);
-      setAllWorkspaces(false);
-      setResults(null);
-      setIsLoading(false);
-      setHighlightIndex(0);
-      mineRef.current = null;
-      rosterRef.current = null;
-    }
+  useLayoutEffect(() => {
+    if (!open) return;
+    setRecentSearches(loadRecent());
+    setQuery("");
+    setDebouncedQuery("");
+    setMode(null);
+    setAllWorkspaces(false);
+    setResults(null);
+    setIsLoading(false);
+    setHighlightIndex(0);
+    mineRef.current = null;
+    rosterRef.current = null;
   }, [open]);
 
   // Fetch results
@@ -599,10 +614,14 @@ export function SearchCommandPalette({
       // through the same session, so it answers with exactly what that page
       // would show this viewer. Fetched once per open and filtered here.
       const wantsRoster = mode === "@" && activeKind === "team";
-      const rosterPromise =
-        wantsRoster && rosterRef.current?.programId !== activeId
-          ? supabase.rpc("program_roster_full", { p_program_id: activeId })
-          : Promise.resolve({ data: null });
+      const readsRoster =
+        wantsRoster && rosterRef.current?.programId !== activeId;
+      const rosterPromise = readsRoster
+        ? supabase.rpc("program_roster_full", { p_program_id: activeId })
+        : Promise.resolve({ data: null });
+      const photosPromise = readsRoster
+        ? getMemberAvatarUrls(supabase, activeId)
+        : null;
 
       // Not just `user.id`. A match a coach recorded for this athlete before
       // they had an account carries their roster PROFILE's id, and
@@ -647,11 +666,13 @@ export function SearchCommandPalette({
         { count: everywhereCount },
         { data: rosterRows },
         { data: idRows },
+        photos,
       ] = await Promise.all([
         scoped,
         everywherePromise,
         rosterPromise,
         minePromise,
+        photosPromise,
       ]);
 
       if (stale) return;
@@ -682,6 +703,7 @@ export function SearchCommandPalette({
         rosterRef.current = {
           programId: activeId,
           rows: rosterRows as RosterFullRow[],
+          photos: photos ?? new Map(),
         };
       }
       // `rosterPlayerOptions` is the roster's own transform — players only,
@@ -695,6 +717,10 @@ export function SearchCommandPalette({
             .map((player) => ({
               playerId: player.playerId,
               name: player.name,
+              photoUrl:
+                (player.userId &&
+                  rosterRef.current?.photos.get(player.userId)) ||
+                null,
               spot:
                 player.ladderPosition !== null
                   ? `No. ${player.ladderPosition}`
@@ -1021,13 +1047,19 @@ export function SearchCommandPalette({
             `/dashboard/team/roster/${encodeURIComponent(item.data.playerId)}`,
           );
           return;
-        default:
-          router.push(
-            `/dashboard/matches?q=${encodeURIComponent(item.data.name)}`,
-          );
+        default: {
+          const href = `/dashboard/matches?q=${encodeURIComponent(item.data.name)}`;
+          // Already on the list: it has every match, so it filters at once
+          // instead of waiting for the server to send them again.
+          if (pathname === "/dashboard/matches") {
+            window.history.pushState(null, "", href);
+          } else {
+            router.push(href);
+          }
+        }
       }
     },
-    [query, onOpenChange, router],
+    [query, onOpenChange, router, pathname],
   );
 
   /**
@@ -1212,7 +1244,9 @@ export function SearchCommandPalette({
                 >
                   {[0, 1, 2].map((i) => (
                     <div key={i} className="flex items-center gap-3">
-                      <PendingBar className="size-3 shrink-0" />
+                      <RowMark>
+                        <PendingBar className="size-3.5" />
+                      </RowMark>
                       <div className="flex flex-1 flex-col gap-1.5">
                         <PendingBar className="h-3 w-40" />
                         <PendingBar className="h-2.5 w-28" />
@@ -1290,6 +1324,7 @@ export function SearchCommandPalette({
                           onMouseEnter={() => setHighlightIndex(idx)}
                           className={cn(
                             ROW_CLASS,
+                            "group",
                             isActiveRow && "bg-[var(--surface-subtle)]",
                           )}
                           role="option"
@@ -1323,14 +1358,19 @@ export function SearchCommandPalette({
                       "mt-1 cursor-pointer hover:bg-[var(--surface-subtle)]",
                     )}
                   >
-                    <span className="w-[14px] shrink-0" aria-hidden="true" />
+                    <span className="w-[26px] shrink-0" aria-hidden="true" />
                     <span className="min-w-0 flex-1 text-[12px] text-[var(--ink-600)]">
                       {pluralize(results.elsewhereCount, "more result")} in your
                       other workspace{available.length > 2 ? "s" : ""}
                     </span>
-                    <Kbd size="xs" variant="flat">
-                      ⇧↵
-                    </Kbd>
+                    <span className="flex shrink-0 gap-1">
+                      <Kbd size="xs" variant="flat">
+                        ⇧
+                      </Kbd>
+                      <Kbd size="xs" variant="flat">
+                        ↵
+                      </Kbd>
+                    </span>
                   </button>
                 )}
               </motion.div>
@@ -1376,11 +1416,51 @@ function FooterHint({
 }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-[10px] text-[var(--ink-600)]">
-      <Kbd size="xs" variant="flat" mono={mono}>
-        {keycap}
-      </Kbd>
+      <span className="flex gap-1">
+        {[...keycap].map((key) => (
+          <Kbd key={key} size="xs" variant="flat" mono={mono}>
+            {key}
+          </Kbd>
+        ))}
+      </span>
       {children}
     </span>
+  );
+}
+
+/**
+ * What leads a row: 26px wide on every kind, a person's circle or an icon
+ * centred in the same box, so the words start in one column.
+ */
+function RowMark({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="flex size-[26px] shrink-0 items-center justify-center">
+      {children}
+    </span>
+  );
+}
+
+/** A bare icon's size and ink in a result row. */
+const RESULT_ICON = "size-3.5 text-[var(--ink-500)]";
+
+/**
+ * Someone found by the search. An opponent is a name on a match with no
+ * account behind it, so theirs is always initials. White on the highlighted
+ * row, whose wash is the circle's own grey.
+ */
+function PersonMark({
+  name,
+  photoUrl,
+}: {
+  name: string;
+  photoUrl?: string | null;
+}) {
+  return (
+    <PersonAvatar
+      initials={getInitials(name)}
+      photoUrl={photoUrl}
+      className="size-[26px] text-[9px] group-aria-selected:bg-[var(--surface-card)]"
+    />
   );
 }
 
@@ -1424,11 +1504,13 @@ export function ResultRow({ item }: { item: FlatItem }) {
     case "match":
       return (
         <>
-          <Calendar
-            className="size-3.5 shrink-0 text-[var(--ink-500)]"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
+          <RowMark>
+            <GalleryHorizontalEnd
+              className={RESULT_ICON}
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </RowMark>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate text-[13px] text-[var(--ink-900)]">
@@ -1461,11 +1543,13 @@ export function ResultRow({ item }: { item: FlatItem }) {
     case "ask":
       return (
         <>
-          <MessageSquare
-            className="size-3.5 shrink-0 text-[var(--ink-500)]"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
+          <RowMark>
+            <MessageSquare
+              className={RESULT_ICON}
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </RowMark>
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.label}
           </span>
@@ -1477,11 +1561,7 @@ export function ResultRow({ item }: { item: FlatItem }) {
     case "roster":
       return (
         <>
-          <Users
-            className="size-3.5 shrink-0 text-[var(--ink-500)]"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
+          <PersonMark name={item.data.name} photoUrl={item.data.photoUrl} />
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.name}
           </span>
@@ -1491,15 +1571,19 @@ export function ResultRow({ item }: { item: FlatItem }) {
         </>
       );
     case "opponent":
-    case "event": {
-      const Icon = item.type === "event" ? Trophy : Users;
+    case "event":
       return (
         <>
-          <Icon
-            className="size-3.5 shrink-0 text-[var(--ink-500)]"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
+          {item.type === "event" ? (
+            <RowMark>
+              <AssetIcon
+                src="/icons/tournament-icon.svg"
+                className="size-3.5 bg-[var(--ink-500)]"
+              />
+            </RowMark>
+          ) : (
+            <PersonMark name={item.data.name} />
+          )}
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.data.name}
           </span>
@@ -1508,15 +1592,16 @@ export function ResultRow({ item }: { item: FlatItem }) {
           </span>
         </>
       );
-    }
     case "recent":
       return (
         <>
-          <Clock
-            className="size-3.5 shrink-0 text-[var(--ink-500)]"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
+          <RowMark>
+            <Clock
+              className={RESULT_ICON}
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </RowMark>
           <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-900)]">
             {item.query}
           </span>

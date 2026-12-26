@@ -1,5 +1,5 @@
 /**
- * Corrections made on the overview's "Entered at upload" card that are kept
+ * Corrections made in the match dialog's details that are kept
  * with the session (`label_sessions.upload_edits`), never written over what
  * the uploader entered or what the vendor was sent:
  *

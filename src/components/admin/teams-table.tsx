@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { GalleryHorizontalEnd } from "lucide-react";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { EmptyMark } from "@/components/ui/empty-mark";
@@ -23,6 +22,7 @@ import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { cn } from "@/lib/utils";
 import { squadLabel } from "@/lib/data/squad";
 import {
@@ -294,7 +294,9 @@ function TeamRow({
   onOpen?: (row: AdminTeamRow) => void;
 }) {
   return (
-    <Link
+    // Loads a team only on hover or focus: a plain link renders every row's
+    // team page on the server as the list appears (about 19 requests each).
+    <IntentLink
       href={`/admin/teams/${row.id}`}
       onClick={(event) => {
         // The Approve chip prevents default; that click opens nothing.
@@ -386,7 +388,7 @@ function TeamRow({
       <span className={cn(COL.chevron, "flex items-center")}>
         <RowChevron />
       </span>
-    </Link>
+    </IntentLink>
   );
 }
 

@@ -400,6 +400,26 @@ while shut — `.filter-strip-reveal` in `globals.css`. Under reduced motion it
 snaps to place with only a 150ms fade in (opacity is kept, travel is dropped)
 and shuts at once.
 
+### Nothing on screen jumps
+
+If a click changes where something already on screen stands, it travels there.
+Fading in only the new part is not enough: what it pushed still jumps. Use the
+piece that fits, never a new one:
+
+| What moves                                     | Use                                                                         |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| A row opens or shuts and pushes its neighbours | `.inline-reveal` (`globals.css`), 220ms in, 160ms out                       |
+| A block changes size as its content is swapped | `AnimatedHeight`, 220ms                                                     |
+| The same rows stand in a new order or place    | Read where they stood, then `translateY` to rest (`list-change.tsx`), 280ms |
+| One thing becomes another in the same place    | Fade only (`note-word-in`), 200ms                                           |
+
+- Keep a row that can open in the page, shut and `inert`. One drawn only when
+  open has no way out, so it leaves with a jump.
+- Never move what a key press is typing into, and never on page load, on
+  scroll or as data arrives: a skeleton of the right size does that job.
+- Hold it with `glides()` (`tests/fixtures/glides.ts`), which reads the
+  thing's place on every frame of the move.
+
 ### Reduced Motion
 
 Always respect `prefers-reduced-motion` — skip transforms, keep opacity transitions.

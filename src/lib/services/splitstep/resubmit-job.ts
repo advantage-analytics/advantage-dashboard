@@ -141,7 +141,13 @@ import { loadEligibleRoster } from "./eligible-roster";
 import { uploadEligibility } from "@/lib/workspace/upload-eligibility";
 import type { RosterIdentity } from "@/lib/workspace/upload-eligibility";
 import type { Workspace } from "@/lib/workspace/types";
-import { readPlanWindow, readProgramPlanRef } from "@/lib/billing/plan-fields";
+import {
+  pilotHoursOf,
+  readPlanWindow,
+  readProgramPlanRef,
+  withPilotHours,
+  type PilotHoursEmbed,
+} from "@/lib/billing/plan-fields";
 
 import {
   classifyFailure,
@@ -150,7 +156,10 @@ import {
   MAX_TOTAL_ATTEMPTS,
 } from "@/lib/data/match-analysis";
 import { byClass } from "@/components/dashboard/matches/analysis-failure-copy";
-import { readCorrectedAdScoring } from "@/lib/services/labels/ad-scoring";
+import {
+  ownerCorrectedScoring,
+  readCorrectedAdScoring,
+} from "@/lib/services/labels/ad-scoring";
 import { readJobUploadState } from "@/lib/services/labels/upload-edits-session";
 
 // Defined in match-analysis.ts so client code can classify with them (this
@@ -268,6 +277,8 @@ export interface ResubmitIo {
     userId: string;
     workspace: Workspace;
     seconds: number;
+    /** The parent's `verify`: a verified match is retried verified. */
+    verify: boolean | null;
   }): Promise<QuotaReservation>;
   /** `releaseQuota()`. */
   releaseQuota(jobId: string): Promise<void>;
@@ -340,6 +351,8 @@ interface ParentJob {
   initial_top_player_is_player1: boolean | null;
   ad_scoring: boolean | null;
   fixed_camera: boolean | null;
+  /** What the parent's reservation decided (`processing_jobs.verify`). */
+  verify?: boolean | null;
   resubmitted_from_job_id: string | null;
   playback_object_key: string | null;
   playback_status: string | null;
@@ -431,7 +444,7 @@ export async function resubmitJob(params: {
   const { data: parentRow, error: parentError } = await supabase
     .from("processing_jobs")
     .select(
-      "id, match_id, created_by, status, error_category, error_code, error_step, video_object_key, start_time_seconds, end_time_seconds, initial_top_player_is_player1, ad_scoring, fixed_camera, resubmitted_from_job_id, playback_object_key, playback_status, playback_store",
+      "id, match_id, created_by, status, error_category, error_code, error_step, video_object_key, start_time_seconds, end_time_seconds, initial_top_player_is_player1, ad_scoring, fixed_camera, verify, resubmitted_from_job_id, playback_object_key, playback_status, playback_store",
     )
     .eq("id", jobId)
     .maybeSingle();
@@ -768,7 +781,7 @@ export async function resubmitJob(params: {
     corrected.edits.nextAnalysis?.end ?? parent.end_time_seconds,
   );
   const effectiveAdScoring = retryAdScoring({
-    corrected: correctedResult.data,
+    corrected: correctedResult.data ?? ownerCorrectedScoring(match.format),
     parent: parent.ad_scoring,
     format: match.format?.ad_scoring,
     onLine: match.event_entry_id !== null,
@@ -1277,6 +1290,10 @@ async function reserveForChild(params: {
     userId: parent.created_by,
     workspace: effectiveWorkspace,
     seconds,
+    // A parent sent to be verified is retried verified. A false is also the
+    // default every job that never chose carries, so it is no answer: the
+    // plan decides, as it did for the parent.
+    verify: parent.verify === true ? true : null,
   });
   return reservation.ok
     ? { ok: true }
@@ -1344,39 +1361,33 @@ async function resolveAutoRetryWorkspace(params: {
     };
   }
 
-  const { data, error } = await supabase
-    .from("program_members")
-    .select(
-      "role, upload_enabled, programs!inner(status, players_can_upload, upload_policy, org_type, pilot_eligible, pilot_ends_on, pilot_ended_at)",
-    )
-    .eq("program_id", programId)
-    .eq("user_id", userId)
-    .maybeSingle();
+  const { data, error } = await withPilotHours((embed) =>
+    supabase
+      .from("program_members")
+      .select(
+        `role, upload_enabled, programs!inner(status, players_can_upload, upload_policy, org_type, pilot_eligible, pilot_ends_on, pilot_ended_at${embed})`,
+      )
+      .eq("program_id", programId)
+      .eq("user_id", userId)
+      .maybeSingle(),
+  );
 
   if (error || !data) return null;
 
-  const row = data as {
+  interface RetryProgram {
+    status: string;
+    players_can_upload: boolean;
+    upload_policy: string;
+    org_type: string;
+    pilot_eligible: boolean;
+    pilot_ends_on?: string | null;
+    pilot_ended_at?: string | null;
+    program_pilot_hours?: PilotHoursEmbed;
+  }
+  const row = data as unknown as {
     role: string;
     upload_enabled: boolean;
-    programs:
-      | {
-          status: string;
-          players_can_upload: boolean;
-          upload_policy: string;
-          org_type: string;
-          pilot_eligible: boolean;
-          pilot_ends_on?: string | null;
-          pilot_ended_at?: string | null;
-        }
-      | {
-          status: string;
-          players_can_upload: boolean;
-          upload_policy: string;
-          org_type: string;
-          pilot_eligible: boolean;
-          pilot_ends_on?: string | null;
-          pilot_ended_at?: string | null;
-        }[];
+    programs: RetryProgram | RetryProgram[];
   };
   const program = Array.isArray(row.programs) ? row.programs[0] : row.programs;
   if (!program) return null;
@@ -1400,6 +1411,7 @@ async function resolveAutoRetryWorkspace(params: {
     // plan — the same three facts `listProgramWorkspaces()` carries.
     pilotEndsOn: program.pilot_ends_on ?? null,
     pilotEndedAt: program.pilot_ended_at ?? null,
+    pilotMonthlyHours: pilotHoursOf(program.program_pilot_hours),
     programPlan: await readProgramPlanRef(supabase, programId),
     role: row.role as Workspace["role"],
     mark: "",

@@ -2,16 +2,25 @@
 import { SortTrigger } from "@/components/dashboard/shared/list-toolbar-trigger";
 import { FloatMenu, FloatMenuItem } from "@/components/ui/float-menu";
 
-import { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import {
+  useState,
+  useMemo,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+} from "react";
 import { useSearchParams, usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { GalleryHorizontalEnd } from "lucide-react";
 import { AppliedFilterStrip } from "@/components/dashboard/shared/applied-filter-strip";
 import { EmptyMatches } from "./empty-matches";
+import { CutPickerHairline } from "@/components/dashboard/shared/cut-picker";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
 import { ScoutingEmptyBody } from "@/components/dashboard/shared/scouting-empty-body";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import type { DraftRowData } from "./draft-row";
+import { PlayerPicker } from "./player-picker";
 import {
   isAnalysisReady,
   isInFlight,
@@ -29,7 +38,9 @@ import { normalizedPersonName } from "@/lib/data/person-name";
 import {
   playedByRosterPlayer,
   ROSTER_PLAYER_PARAM,
-  rosterPlayerCutName,
+  rosterPlayerChoices,
+  rosterPlayerCounts,
+  rosterPlayerNamed,
 } from "@/lib/data/roster-player-cut";
 import {
   OPPONENT_MATCHES_PARAM,
@@ -43,13 +54,30 @@ import {
   type FilterOption,
   type FilterPanelSection,
 } from "./matches-filter-panel";
-import { LifecycleChips, type LifecycleValue } from "./lifecycle-chips";
-import { MATCHES_PAGE_SIZE, matchesListShape } from "./match-list-layout";
+import {
+  LifecycleChips,
+  matchViews,
+  type LifecycleValue,
+} from "./lifecycle-chips";
+import {
+  compareByLastChange,
+  compareByUpload,
+  isNewUpload,
+  NEW_UPLOAD_DAYS,
+  uploadedAt,
+  uploadedLabel,
+} from "@/lib/data/match-change";
+import { ListPager } from "@/components/dashboard/shared/list-pager";
+import { restoreListScroll, scrollListToTop } from "./list-scroll";
+import {
+  datesNeedYear,
+  matchesListShape,
+  MATCHES_PAGE_SIZE,
+} from "./match-list-layout";
 import { rememberMatchesShape } from "./matches-shape-memory";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { isProgramStaff } from "@/lib/workspace/types";
 import { foldDrafts, matchIdsWithJob } from "@/lib/wizard/draft-target";
-import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 function providerName(id: string): string {
   return providers.find((p) => p.id === id)?.name ?? id;
@@ -57,6 +85,8 @@ function providerName(id: string): string {
 
 interface MatchesPageContentProps {
   matches: DisplayMatch[];
+  /** Reports opened on this account; null when that could not be read. */
+  openedIds?: readonly string[] | null;
   /** The viewer's saved drafts in this workspace, newest first. */
   drafts?: DraftRowData[];
   /** Signed-in user, for the live job subscription. Absent = no subscription. */
@@ -73,30 +103,9 @@ type FilterKey =
   | "courtType"
   | "source"
   | "analysis"
-  /** Team scope only — see `FILTER_GROUPS`. */
-  | "player"
   /** A scouting axis (who you played), not a lifecycle one — grouped apart in the panel. */
   | "hand"
   | "backhand";
-
-/**
- * Whether a stored filter value and a chip mean the same thing.
- *
- * Exact for every group but `player`, whose values are people's names and so
- * answer to the same rule the list itself filters by. The chip list keeps ONE
- * raw spelling per person, so a value stored from a different spelling — an
- * older bookmark, or a newer upload that changed which spelling wins the label
- * — would otherwise render its chip unchecked while the list stayed filtered,
- * and clicking it would append a second filter rather than clearing the first.
- *
- * Values stay raw rather than normalized so URLs written before this still
- * resolve; the normalization happens on comparison instead.
- */
-function sameValue(key: FilterKey, a: string, b: string): boolean {
-  return key === "player"
-    ? normalizedPersonName(a) === normalizedPersonName(b)
-    : a === b;
-}
 
 const FILTER_KEYS: FilterKey[] = [
   "result",
@@ -104,7 +113,6 @@ const FILTER_KEYS: FilterKey[] = [
   "courtType",
   "source",
   "analysis",
-  "player",
   "hand",
   "backhand",
 ];
@@ -194,40 +202,7 @@ const FILTER_GROUPS: {
   label: string;
   getValues: (matches: DisplayMatch[]) => string[];
   displayValue?: (val: string) => string;
-  /** Omitted outside a team workspace — a personal list is one player already. */
-  teamOnly?: boolean;
 }[] = [
-  {
-    // First, because inside a program "who" is the question asked before any
-    // other. The list shows the whole squad — every member reads the program's
-    // matches, staff and player alike — and until now the only way to read one
-    // person's season was to scroll.
-    // It reads `player1` because that is the program's side of the row —
-    // `recordResult` and the wizard store it there, and `toTeamSide` turns a
-    // row that does not — plus `player2` when that seat is a teammate too
-    // (`rosterNames`).
-    key: "player",
-    label: "Roster",
-    teamOnly: true,
-    // Deduplicated by the app's name rule, not by raw string: a season
-    // recorded under both "Dana Brooks" and "Dana  Brooks" otherwise offers two
-    // chips that render identically — HTML collapses the double space — and
-    // each shows half her matches with nothing on screen saying so. The label
-    // keeps the first spelling seen; the filter below compares by the same rule,
-    // so either spelling's rows come back under the one chip.
-    getValues: (matches) => {
-      const byName = new Map<string, string>();
-      for (const m of matches) {
-        for (const name of rosterNames(m)) {
-          const key = normalizedPersonName(name);
-          if (key && !byName.has(key)) byName.set(key, name);
-        }
-      }
-      return [...byName.values()].sort((a, b) =>
-        normalizedPersonName(a).localeCompare(normalizedPersonName(b)),
-      );
-    },
-  },
   {
     key: "matchType",
     label: "Match type",
@@ -267,15 +242,25 @@ const FILTER_GROUPS: {
   },
 ];
 
-const PAGE_SIZE = MATCHES_PAGE_SIZE;
-
 /* ─── Sort dropdown ─── */
 const SORT_OPTIONS: { field: SortField; label: string }[] = [
   { field: "date", label: "Date" },
+  { field: "uploaded", label: "Upload date" },
+  { field: "updated", label: "Recently updated" },
   { field: "event", label: "Event" },
   { field: "opponent", label: "Opponent" },
   { field: "result", label: "Result" },
 ];
+
+/** Newest first by nature: choosing one again has nothing useful to reverse. */
+function isOneWay(field: SortField): boolean {
+  return field === "updated" || field === "uploaded";
+}
+
+/** New is read by when a match arrived; every other view by the day it was played. */
+function defaultSort(view: LifecycleValue): SortField {
+  return view === "new" ? "uploaded" : "date";
+}
 
 function SortDropdown({
   sortField,
@@ -299,13 +284,18 @@ function SortDropdown({
         ? "A–Z"
         : "Z–A";
   // One quiet phrase, the canvas register: "Newest first" for the default date
-  // sort, "{Field} A–Z" for the text fields.
+  // sort, "{Field} A–Z" for the text fields. "Recently updated" is a phrase
+  // already.
   const sortPhrase =
-    sortField === "date"
-      ? sortDir === "asc"
-        ? "Oldest first"
-        : "Newest first"
-      : `${activeLabel} ${dirLabel}`;
+    sortField === "uploaded"
+      ? "Latest upload"
+      : sortField === "updated"
+        ? activeLabel
+        : sortField === "date"
+          ? sortDir === "asc"
+            ? "Oldest first"
+            : "Newest first"
+          : `${activeLabel} ${dirLabel}`;
 
   // The chosen row is marked by FloatMenu's blue check, as on Schedule. Its
   // second line carries the direction the old ↑/↓ glyph did, and that
@@ -331,7 +321,9 @@ function SortDropdown({
           <FloatMenuItem
             key={opt.field}
             label={opt.label}
-            description={chosen ? chosenNote : undefined}
+            description={
+              chosen && !isOneWay(opt.field) ? chosenNote : undefined
+            }
             chosen={chosen}
             onSelect={() => {
               onSort(opt.field);
@@ -354,9 +346,18 @@ const MATCHES_SCOUTING_LINE =
 
 /** The chip's own name, as a heading reads it. */
 const LIFECYCLE_NOUN: Record<Exclude<LifecycleValue, "all">, string> = {
-  new: "new matches",
+  new: "new uploads",
+  team: "team matches",
   "in-progress": "matches in progress",
   scouting: "scouting film",
+};
+
+/** What the footer's range counts: "1–10 of 19 new uploads". */
+const FOOTER_NOUN: Record<LifecycleValue, string> = {
+  all: "matches",
+  ...LIFECYCLE_NOUN,
+  // Film is counted in matches, though a heading calls it film.
+  scouting: "scouting matches",
 };
 
 /**
@@ -386,7 +387,10 @@ function emptyCutCopy({
 
   if (!hasFilters && !query) {
     return {
-      title: `No ${noun}`,
+      title:
+        lifecycle === "new"
+          ? `No uploads in the last ${NEW_UPLOAD_DAYS} days`
+          : `No ${noun}`,
       action: { label: "Show all matches", onClick: showAll },
     };
   }
@@ -411,27 +415,57 @@ function hasReadableReport(m: DisplayMatch) {
   return !m.analysis || isAnalysisReady(m.analysis.status);
 }
 
-/**
- * The program's players on a team row, for the Roster facet: seat one —
- * which `toTeamSide` makes the program's side — and seat two too when it is
- * also on the roster (a match between teammates), so filtering by either
- * teammate finds it whichever of them the viewer's turn put first. Scouting
- * film seats nobody of ours.
- */
-function rosterNames(m: DisplayMatch): string[] {
-  if (isScoutingMatch(m)) return [];
-  return m.player2.profileId
-    ? [m.player1.name, m.player2.name]
-    : [m.player1.name];
+/** The query as this list reads it: `?messages=` is the support dialog's. */
+function cutQuery(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete("messages");
+  return params.toString();
 }
 
-export function MatchesPageContent({
+/**
+ * The list, opened again whenever the address asks for a different cut.
+ *
+ * It reads its filters from the URL once and writes them back as they change,
+ * so a search result picked while already here, the side nav's Matches link
+ * and the Back button all changed the address and nothing else. An address
+ * this list did not write itself starts it afresh.
+ */
+export function MatchesPageContent(
+  props: MatchesPageContentProps,
+): React.JSX.Element {
+  const searchParams = useSearchParams();
+  const asked = cutQuery(searchParams.toString());
+  const written = useRef(asked);
+  const [visit, setVisit] = useState(0);
+
+  useEffect(() => {
+    // Next hands on the list's own writes too, and can do so late: only an
+    // address that is still the current one counts.
+    if (asked === written.current) return;
+    if (asked !== cutQuery(window.location.search)) return;
+    written.current = asked;
+    setVisit((n) => n + 1);
+  }, [asked]);
+
+  const onWrite = useCallback((query: string) => {
+    written.current = query;
+  }, []);
+
+  return <MatchesList key={visit} {...props} onWrite={onWrite} />;
+}
+
+function MatchesList({
   matches: serverMatches,
+  openedIds = null,
   drafts: allDrafts = NO_DRAFTS,
   userId,
   scope = "personal",
   opponentCut: initialOpponentCut = null,
-}: MatchesPageContentProps): React.JSX.Element {
+  onWrite,
+}: MatchesPageContentProps & {
+  /** Told each query this list puts in the address. */
+  onWrite: (query: string) => void;
+}): React.JSX.Element {
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const { active } = useWorkspace();
@@ -457,7 +491,12 @@ export function MatchesPageContent({
   // but nothing will move it until Phase 2 ships, so subscribing for it would
   // hold the socket described above open forever rather than briefly.
   const hasInFlight = serverMatches.some(
-    (m) => m.analysis && isLiveUpdating(m.analysis.status),
+    (m) =>
+      m.analysis &&
+      // The channel carries the viewer's own jobs alone: a teammate's moves on
+      // the next load, so it is no reason to open one.
+      !m.analysis.uploadedByOther &&
+      isLiveUpdating(m.analysis.status),
   );
   const livePatches = useLiveMatchAnalysis({
     by: "user",
@@ -495,7 +534,7 @@ export function MatchesPageContent({
     [allDrafts, serverMatches, staleKey],
   );
 
-  // Teach the route's loading boundary this workspace's first page, so the next
+  // Teach the route's loading boundary this workspace's list shape, so the next
   // client-side visit draws its skeleton at the size the rows will arrive at.
   useEffect(() => {
     rememberMatchesShape(
@@ -519,18 +558,29 @@ export function MatchesPageContent({
   // states in words in the applied-filter strip, with the same "Clear filter"
   // as any other. It has no input of its own.
   const [search, setSearch] = useState(() => searchParams.get("q") || "");
-  // The player profile's "N matches" link (`roster-player-cut.ts`): one
-  // roster player in either seat. Team list only; it has no panel control,
-  // so the applied strip is where it is stated and cleared.
-  const [rosterPlayer, setRosterPlayer] = useState<string | null>(() =>
-    scope === "team" ? searchParams.get(ROSTER_PLAYER_PARAM) || null : null,
-  );
+  // One roster player in either seat (`roster-player-cut.ts`): the All players
+  // pill, and the player profile's "N matches" link. Team list only.
+  const [rosterPlayer, setRosterPlayer] = useState<string | null>(() => {
+    if (scope !== "team") return null;
+    const named = searchParams.get("player");
+    return (
+      searchParams.get(ROSTER_PLAYER_PARAM) ||
+      (named ? rosterPlayerNamed(serverMatches, named) : null)
+    );
+  });
   // The opponent profile's "Matches" link: exactly the matches that page is
-  // about, as the server resolved its id (`opponentMatchesCut`). Like the
-  // player's cut above it has no panel control, so the strip states it.
-  const [opponentCut, setOpponentCut] = useState(initialOpponentCut);
+  // about, as the server resolved its id (`opponentMatchesCut`). It has no
+  // control of its own, so the strip states it.
+  const [opponentCut, setOpponentCut] = useState(() =>
+    // The address can leave this cut without asking the server again.
+    searchParams.has(OPPONENT_MATCHES_PARAM) ? initialOpponentCut : null,
+  );
+  const [lifecycle, setLifecycle] = useState<LifecycleValue>(() => {
+    const asked = searchParams.get("lifecycle");
+    return matchViews(canScout).find((view) => view === asked) ?? "all";
+  });
   const [sortField, setSortField] = useState<SortField>(
-    () => (searchParams.get("sort") as SortField) || "date",
+    () => (searchParams.get("sort") as SortField) || defaultSort(lifecycle),
   );
   const [sortDir, setSortDir] = useState<SortDir>(
     () => (searchParams.get("dir") as SortDir) || "desc",
@@ -539,14 +589,8 @@ export function MatchesPageContent({
     const result: ActiveFilter[] = [];
     for (const key of FILTER_KEYS) {
       for (const value of searchParams.getAll(key)) {
-        // Deduplicated on the way in, by the same rule the chips use. A URL
-        // written before the Player chips collapsed to one spelling per person
-        // can carry both — `?player=Dana+Brooks&player=Dana++Brooks` — and two
-        // entries for one chip make the badge out-count the checked chips and
-        // render two pills that look identical in the empty state.
-        if (
-          result.some((f) => f.key === key && sameValue(key, f.value, value))
-        ) {
+        // A hand-edited link can repeat a value: one entry per chip.
+        if (result.some((f) => f.key === key && f.value === value)) {
           continue;
         }
         result.push({ key, value });
@@ -554,17 +598,48 @@ export function MatchesPageContent({
     }
     return result;
   });
-  const [lifecycle, setLifecycle] = useState<LifecycleValue>(() => {
-    const v = searchParams.get("lifecycle");
-    if (v === "scouting") return canScout ? v : "all";
-    return v === "new" || v === "in-progress" ? v : "all";
-  });
+  // Scouting film seats nobody of ours, so the pill leaves with that view and
+  // its player waits for the next one.
+  const playerCut = lifecycle === "scouting" ? null : rosterPlayer;
+  // What "the last 7 days" is counted from: one moment for the whole visit, so
+  // a row never leaves New while someone is reading it.
+  const [openedAt] = useState(() => Date.now());
+
+  // The page belongs to the cut it was turned in: any change to what is listed
+  // or its order starts again at page 1, with no effect to run after the fact.
+  const cutKey = JSON.stringify([
+    search,
+    playerCut,
+    opponentCut?.profileId,
+    filters,
+    lifecycle,
+    sortField,
+    sortDir,
+  ]);
+  const [turned, setTurned] = useState(() => ({
+    cutKey,
+    page: Math.max(1, Math.floor(Number(searchParams.get("page"))) || 1),
+  }));
+  // Written back, not only read past: a cut left and returned to starts at page
+  // 1 as well.
+  if (turned.cutKey !== cutKey) setTurned({ cutKey, page: 1 });
+  const askedPage = turned.cutKey === cutKey ? turned.page : 1;
+
+  function selectView(view: LifecycleValue) {
+    setLifecycle(view);
+    // Each view opens in its own order; one the reader chose stays put, and so
+    // does "Oldest first" between two views that share a default.
+    const [from, to] = [defaultSort(lifecycle), defaultSort(view)];
+    if (from !== to && sortField === from) {
+      setSortField(to);
+      setSortDir("desc");
+    }
+  }
   const readyMatchIds = useMemo(
     () => matches.filter(hasReadableReport).map((m) => m.id),
     [matches],
   );
-  const unseenIds = useUnseenReportIds(readyMatchIds);
-  const [page, setPage] = useState(() => Number(searchParams.get("page")) || 1);
+  const unseenIds = useUnseenReportIds(readyMatchIds, openedIds);
 
   // Track newly created match for highlight animation
   const [newMatchId, setNewMatchId] = useState<string | null>(null);
@@ -584,8 +659,8 @@ export function MatchesPageContent({
       window.removeEventListener("match-created", handleMatchCreated);
   }, []);
 
-  // Filter matches
-  const filtered = useMemo(() => {
+  // Every cut but the player's: what the pill counts each player over.
+  const beforePlayer = useMemo(() => {
     let result = matches;
 
     // The palette's `?q=` — two needles, because one query names two kinds of
@@ -603,10 +678,6 @@ export function MatchesPageContent({
           normalizedPersonName(m.player2.name).includes(person) ||
           (m.round?.toLowerCase().includes(q) ?? false),
       );
-    }
-
-    if (rosterPlayer) {
-      result = result.filter((m) => playedByRosterPlayer(m, rosterPlayer));
     }
 
     if (opponentCut) {
@@ -636,12 +707,6 @@ export function MatchesPageContent({
             return m.player2Hand === filter.value;
           case "backhand":
             return m.player2Backhand === filter.value;
-          case "player":
-            return rosterNames(m).some(
-              (name) =>
-                normalizedPersonName(name) ===
-                normalizedPersonName(filter.value),
-            );
           default:
             return true;
         }
@@ -652,38 +717,47 @@ export function MatchesPageContent({
     // answer "what's the state of this match", the panel answers everything
     // else, and the two never gate on the same predicate.
     if (lifecycle === "new") {
-      result = result.filter((m) => unseenIds.has(m.id));
+      result = result.filter((m) => isNewUpload(m, openedAt));
     } else if (lifecycle === "in-progress") {
       result = result.filter(
         (m) => !!m.analysis && isInFlight(m.analysis.status),
       );
     } else if (lifecycle === "scouting") {
       result = result.filter((m) => isScoutingMatch(m));
+    } else if (lifecycle === "team") {
+      result = result.filter((m) => !isScoutingMatch(m));
     }
 
     return result;
-  }, [
-    matches,
-    search,
-    rosterPlayer,
-    opponentCut,
-    filters,
-    lifecycle,
-    unseenIds,
-  ]);
+  }, [matches, search, opponentCut, filters, lifecycle, openedAt]);
+
+  const filtered = useMemo(
+    () =>
+      playerCut
+        ? beforePlayer.filter((m) => playedByRosterPlayer(m, playerCut))
+        : beforePlayer,
+    [beforePlayer, playerCut],
+  );
+  // Everyone the program has a match for, whatever cut is on, so the menu
+  // never loses a name as the reader filters.
+  const players = useMemo(
+    () => (scope === "team" ? rosterPlayerChoices(matches) : []),
+    [matches, scope],
+  );
+  const playerCounts = useMemo(
+    () => rosterPlayerCounts(beforePlayer),
+    [beforePlayer],
+  );
+  const showsPlayerPicker =
+    lifecycle !== "scouting" && (players.length > 0 || rosterPlayer !== null);
 
   // A filtered view is its own screen (v3's Data Table law 8), so a draft stays
   // only if it answers the cut. It can answer the palette's `?q=` with what it
   // has so far, by the same two needles as a match. It cannot answer a facet or
-  // a lifecycle view: it has no result yet, no report to be new, and no analysis
+  // a lifecycle view: it has no result yet, no upload to be new, and no analysis
   // in flight.
   const listedDrafts = useMemo(() => {
-    if (
-      filters.length > 0 ||
-      rosterPlayer ||
-      opponentCut ||
-      lifecycle !== "all"
-    ) {
+    if (filters.length > 0 || playerCut || opponentCut || lifecycle !== "all") {
       return NO_DRAFTS;
     }
     if (!search.trim()) return drafts;
@@ -695,11 +769,15 @@ export function MatchesPageContent({
         normalizedPersonName(d.playerName ?? "").includes(person) ||
         normalizedPersonName(d.opponentName ?? "").includes(person),
     );
-  }, [drafts, search, rosterPlayer, opponentCut, filters, lifecycle]);
+  }, [drafts, search, playerCut, opponentCut, filters, lifecycle]);
 
   // Sort matches
   const sorted = useMemo(() => {
     const copy = [...filtered];
+    if (sortField === "updated") {
+      return copy.sort((a, b) => compareByLastChange(a, b, scope));
+    }
+    if (sortField === "uploaded") return copy.sort(compareByUpload);
     copy.sort((a, b) => {
       // A scouting match has no result to rank, so the Result sort leaves it
       // out of the order: after every decided row, in either direction.
@@ -742,22 +820,52 @@ export function MatchesPageContent({
       return sortDir === "asc" ? cmp : -cmp;
     });
     return copy;
-  }, [filtered, sortField, sortDir]);
+  }, [filtered, sortField, sortDir, scope]);
 
-  // Pagination
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paginatedMatches = sorted.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE,
+  // Drafts and matches page together, drafts first, so a page is always the
+  // same height. A page past the end (an old link, a list that shrank) is the
+  // last one.
+  const rowCount = listedDrafts.length + sorted.length;
+  const pageCount = Math.max(1, Math.ceil(rowCount / MATCHES_PAGE_SIZE));
+  const page = Math.min(askedPage, pageCount);
+  const from = (page - 1) * MATCHES_PAGE_SIZE;
+  const pageDrafts = listedDrafts.slice(from, from + MATCHES_PAGE_SIZE);
+  const pageMatches = sorted.slice(
+    Math.max(0, from - listedDrafts.length),
+    Math.max(0, from + MATCHES_PAGE_SIZE - listedDrafts.length),
   );
-  const rangeStart = sorted.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
-  const rangeEnd = Math.min(safePage * PAGE_SIZE, sorted.length);
+  const shortBy =
+    pageCount > 1
+      ? MATCHES_PAGE_SIZE - pageDrafts.length - pageMatches.length
+      : 0;
 
-  // Reset page when filters/query/lifecycle change
-  useEffect(() => {
-    setPage(1);
-  }, [search, rosterPlayer, opponentCut, filters, lifecycle]);
+  const showUploaded = sortField === "uploaded";
+  // Read off the whole list, never the cut, the page or the order on screen:
+  // one old date anywhere keeps the wide Date track, so every column holds its
+  // x as the reader moves between the pills.
+  const needsYear = useMemo(
+    () =>
+      datesNeedYear(
+        matches.map((m) => m.date),
+        drafts.map((d) => d.matchDate),
+      ) ||
+      matches.some((m) => {
+        const at = uploadedAt(m);
+        return at !== null && uploadedLabel(at, openedAt).includes(",");
+      }),
+    [matches, drafts, openedAt],
+  );
+
+  function turnTo(next: number) {
+    setTurned({ cutKey, page: next });
+    if (rootRef.current) scrollListToTop(rootRef.current);
+  }
+
+  // Back from a report: to the row it was opened from.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (rootRef.current) restoreListScroll(rootRef.current);
+  }, []);
 
   // Sync state to URL
   const isInitialMount = useRef(true);
@@ -770,11 +878,12 @@ export function MatchesPageContent({
     if (search) params.set("q", search);
     if (rosterPlayer) params.set(ROSTER_PLAYER_PARAM, rosterPlayer);
     if (opponentCut) params.set(OPPONENT_MATCHES_PARAM, opponentCut.profileId);
-    if (sortField !== "date") params.set("sort", sortField);
+    if (sortField !== defaultSort(lifecycle)) params.set("sort", sortField);
     if (sortDir !== "desc") params.set("dir", sortDir);
-    if (page > 1) params.set("page", String(page));
     if (lifecycle !== "all") params.set("lifecycle", lifecycle);
     for (const f of filters) params.append(f.key, f.value);
+    if (page > 1) params.set("page", String(page));
+    onWrite(params.toString());
     // `?messages=open` is the shell's support dialog, not this page's state:
     // rebuilding the query without it would close the dialog under the user.
     const messages = new URLSearchParams(window.location.search).get(
@@ -793,30 +902,28 @@ export function MatchesPageContent({
     opponentCut,
     sortField,
     sortDir,
-    page,
     filters,
     lifecycle,
+    page,
     pathname,
+    onWrite,
   ]);
 
   function toggleSort(field: SortField) {
     if (sortField === field) {
+      if (isOneWay(field)) return;
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     } else {
       setSortField(field);
-      setSortDir(field === "date" ? "desc" : "asc");
+      setSortDir(field === "date" || isOneWay(field) ? "desc" : "asc");
     }
   }
 
   const toggleFilter = useCallback((key: FilterKey, value: string) => {
     setFilters((prev) => {
-      const exists = prev.some(
-        (f) => f.key === key && sameValue(key, f.value, value),
-      );
+      const exists = prev.some((f) => f.key === key && f.value === value);
       if (exists)
-        return prev.filter(
-          (f) => !(f.key === key && sameValue(key, f.value, value)),
-        );
+        return prev.filter((f) => !(f.key === key && f.value === value));
       return [...prev, { key, value }];
     });
   }, []);
@@ -842,19 +949,18 @@ export function MatchesPageContent({
 
   const isFilterActive = useCallback(
     (key: FilterKey, value: string) =>
-      filters.some((f) => f.key === key && sameValue(key, f.value, value)),
+      filters.some((f) => f.key === key && f.value === value),
     [filters],
   );
 
   // Values are read off the matches, so a category with nothing to offer drops
   // out of the panel rather than opening onto an empty list. Order matches
-  // design 18a: Player (team scope) → Result → the data-driven checklists →
+  // design 18a: Result → the data-driven checklists →
   // Analysis → Opponent last, behind its own divider.
   const filterSections: FilterPanelSection<FilterKey>[] = useMemo(() => {
     const checklistSection = (
       group: (typeof FILTER_GROUPS)[number],
     ): FilterPanelSection<FilterKey> | null => {
-      if (group.teamOnly && scope !== "team") return null;
       const values = group.getValues(matches);
       if (values.length === 0) return null;
       return {
@@ -865,9 +971,6 @@ export function MatchesPageContent({
 
     const byKey = new Map(FILTER_GROUPS.map((g) => [g.key, g]));
     const sections: FilterPanelSection<FilterKey>[] = [];
-
-    const playerSection = checklistSection(byKey.get("player")!);
-    if (playerSection) sections.push(playerSection);
 
     sections.push({
       label: "Result",
@@ -911,25 +1014,22 @@ export function MatchesPageContent({
     }
 
     return sections;
-  }, [matches, scope]);
+  }, [matches]);
 
   // Whether the strip has anything to state. The palette's query is a cut the
-  // same as any facet, and the strip is the one place it is visible.
+  // same as any facet, and the strip is the one place it is visible. A picked
+  // player is stated by the pill, not here.
   const hasCut =
-    filters.length > 0 ||
-    search.trim().length > 0 ||
-    rosterPlayer !== null ||
-    opponentCut !== null;
+    filters.length > 0 || search.trim().length > 0 || opponentCut !== null;
   const clearCut = () => {
     clearFilters();
     setSearch("");
-    setRosterPlayer(null);
     setOpponentCut(null);
   };
-  const rosterPlayerName = rosterPlayer
-    ? (rosterPlayerCutName(matches, rosterPlayer) ?? "this player")
-    : null;
-
+  const clearAll = () => {
+    clearCut();
+    setRosterPlayer(null);
+  };
   // A draft is a match in flight and keeps the list (v3's Data Table law 8).
   if (matches.length === 0 && drafts.length === 0) {
     return <EmptyMatches scope={scope} />;
@@ -940,17 +1040,34 @@ export function MatchesPageContent({
   // match to count, the strip counts the drafts instead of "0 of 0".
   const listedDraftsNote =
     listedDrafts.length > 0 ? ` · ${draftCount(listedDrafts.length)}` : "";
+  // A player's cut reads "n of m", and the noun agrees with m.
+  const wholeCount = playerCut ? beforePlayer.length : sorted.length;
 
   return (
-    <div className="flex flex-col gap-[18px]">
-      {/* Toolbar — the view pills left; Filters and the sort right. Nothing
-          else lives in this row (19g). Wraps on medium screens. */}
+    <div ref={rootRef} className="flex flex-col gap-[18px]">
+      {/* Toolbar — the view pills left, with the team's player pill beside
+          them; Filters and the sort right. Wraps on medium screens. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <LifecycleChips
-          active={lifecycle}
-          onSelect={setLifecycle}
-          showScouting={canScout}
-        />
+        {/* Wraps, so a long name never pushes the page sideways on a phone. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <LifecycleChips
+            active={lifecycle}
+            onSelect={selectView}
+            showScouting={canScout}
+          />
+          {showsPlayerPicker && (
+            <>
+              <CutPickerHairline />
+              <PlayerPicker
+                choices={players}
+                value={rosterPlayer}
+                onChange={setRosterPlayer}
+                counts={playerCounts}
+                total={beforePlayer.length}
+              />
+            </>
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
           <MatchesFilterPanel
@@ -983,7 +1100,6 @@ export function MatchesPageContent({
         sentence={
           hasCut
             ? [
-                ...(rosterPlayerName ? [`Played by ${rosterPlayerName}`] : []),
                 ...(opponentCut ? [`With ${opponentCut.name}`] : []),
                 ...(search.trim() ? [`Matching “${search.trim()}”`] : []),
                 ...(filters.length > 0 ? [describeFilters(filters)] : []),
@@ -1000,79 +1116,73 @@ export function MatchesPageContent({
       />
 
       {/* Table / Grid */}
-      <MatchesGrid
-        matches={paginatedMatches}
-        drafts={listedDrafts}
-        foldedDrafts={foldedDrafts}
-        scope={scope}
-        newMatchId={newMatchId}
-        unseenIds={unseenIds}
-        // A cut that leaves nothing keeps the table — headers and card — and
-        // says so in its body (see `TableEmptyBody`).
-        empty={
-          // The Scouting pill on a program with no film at all is a feature
-          // not used yet, not an empty cut: say what film is for and offer
-          // the upload, as Opponents › Source › Scouting does.
-          lifecycle === "scouting" && !matches.some(isScoutingMatch) ? (
-            <ScoutingEmptyBody description={MATCHES_SCOUTING_LINE} />
-          ) : (
-            <TableEmptyBody
-              icon={GalleryHorizontalEnd}
-              {...emptyCutCopy({
-                lifecycle,
-                query: search.trim(),
-                hasFilters:
-                  filters.length > 0 ||
-                  rosterPlayer !== null ||
-                  opponentCut !== null,
-                clearCut,
-                showAll: () => {
-                  clearCut();
-                  setLifecycle("all");
-                },
-              })}
-            />
-          )
-        }
-      />
+      <div>
+        <MatchesGrid
+          matches={pageMatches}
+          drafts={pageDrafts}
+          needsYear={needsYear}
+          showUploaded={showUploaded}
+          foldedDrafts={foldedDrafts}
+          scope={scope}
+          newMatchId={newMatchId}
+          unseenIds={unseenIds}
+          showChange={sortField === "updated"}
+          // A cut that leaves nothing keeps the table — headers and card — and
+          // says so in its body (see `TableEmptyBody`).
+          empty={
+            // The Scouting pill on a program with no film at all is a feature
+            // not used yet, not an empty cut: say what film is for and offer
+            // the upload, as Opponents › Source › Scouting does.
+            lifecycle === "scouting" && !matches.some(isScoutingMatch) ? (
+              <ScoutingEmptyBody description={MATCHES_SCOUTING_LINE} />
+            ) : (
+              <TableEmptyBody
+                icon={GalleryHorizontalEnd}
+                {...emptyCutCopy({
+                  lifecycle,
+                  query: search.trim(),
+                  hasFilters:
+                    filters.length > 0 ||
+                    playerCut !== null ||
+                    opponentCut !== null,
+                  clearCut: clearAll,
+                  showAll: () => {
+                    clearAll();
+                    selectView("all");
+                  },
+                })}
+              />
+            )
+          }
+        />
 
-      {/* Footer — the range in micro type, and the way to the rest of the list
-          as one quiet blue link (Platform Audit Pb2). "Older" because the list
-          is newest-first; "Newer" appears once there is something newer to go
-          back to. No rule of its own: whitespace separates it from the card. */}
-      {sorted.length > 0 && (
-        <nav className="flex items-center gap-2" aria-label="Pages">
-          <span className="text-micro tabular">
-            {rangeStart}–{rangeEnd} of {sorted.length}
-            {listedDraftsNote}
-          </span>
-          <div className="flex-1" />
-          {safePage > 1 && (
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className={TEXT_ACTION_CLASS}
-            >
-              Newer matches
-            </button>
-          )}
-          {safePage > 1 && safePage < totalPages && (
-            <span
-              className="size-[3px] rounded-full"
-              style={{ background: "var(--ink-300)" }}
-              aria-hidden="true"
-            />
-          )}
-          {safePage < totalPages && (
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className={TEXT_ACTION_CLASS}
-            >
-              Older matches
-            </button>
-          )}
-        </nav>
+        {/* A short last page keeps the page numbers where the pointer left
+          them. 52px is the table's row. */}
+        {shortBy > 0 && (
+          <div
+            aria-hidden="true"
+            className="hidden lg:block"
+            style={{ height: shortBy * 52 }}
+          />
+        )}
+      </div>
+
+      {/* Footer — which rows these are, and the way to the others. */}
+      {(sorted.length > 0 || pageCount > 1) && (
+        <div data-matches-footer="">
+          <ListPager
+            page={page}
+            pageSize={MATCHES_PAGE_SIZE}
+            total={rowCount}
+            noun={
+              listedDrafts.length > 0
+                ? "matches and drafts"
+                : FOOTER_NOUN[lifecycle]
+            }
+            whole={`${playerCut ? `${sorted.length} of ` : ""}${wholeCount} ${wholeCount === 1 ? "match" : "matches"}${listedDraftsNote}`}
+            onPage={turnTo}
+          />
+        </div>
       )}
     </div>
   );

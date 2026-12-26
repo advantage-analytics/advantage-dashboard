@@ -1,11 +1,22 @@
 "use client";
 
-import { useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useState,
+  type ComponentProps,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
-import { ChartTooltip } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import type { DistanceUnit } from "@/lib/format/distance";
+import {
+  ChartReadout,
+  readoutAlign,
+} from "@/components/dashboard/matches/match-detail/chart-readout";
 import { APRON_FILL, CourtArt } from "./court-art";
-import { SERVE_COURT } from "./court-geometry";
-import type { Cut, VizDot } from "./viz-model";
+import { CARD_ART } from "./court-geometry";
+import { readCourtSpot, spotReadout, type CourtSpot } from "./court-spot";
+import type { Chart, Cut, VizBandZones, VizDot, VizResult } from "./viz-model";
 import type { VizState } from "./viz-url";
 import { viewIdentityKey } from "./viz-url";
 import { useVizState } from "./use-viz-state";
@@ -25,7 +36,7 @@ import { useTweenedNumber } from "./use-tweened-number";
  * carries a 16px title, the count with its unit, a 6px split bar of the
  * card's statistics rows and its key. The whole card is one link (Enter
  * opens it); hovering a segment of the bar shows the dark readout
- * (`ChartTooltip`) with that segment's win rate against the card's average.
+ * (`ChartReadout`) with that segment's win rate against the card's average.
  *
  * Every figure comes from `summary` (`wall-summary.ts`), built from the same
  * `computeViz` result the court draws — nothing is counted here.
@@ -45,17 +56,14 @@ const SEGMENT_FILLS = [
 ];
 
 /**
- * The art box: every card, Serve included, is the half-court frame's 334:216
- * box capped at 300px, so the wall's cards are one size. Serve fills that box
- * with a window zoomed in on the service boxes and the net
- * (`SERVE_COURT_THROUGH_NET`, the same aspect), the others with their half
- * court. Cards keep their natural height (the wall's grid is `items-start`).
+ * The art box: every card, Serve included, is one shape (`CARD_ART`) capped
+ * at 300px, with its court's net and baseline level with the card beside it.
+ * Cards keep their natural height (the wall's grid is `items-start`).
  */
 const ART_MAX_H = 300;
-const ART_ASPECT = SERVE_COURT.viewBox.w / SERVE_COURT.viewBox.h;
 
 const CARD_CLASS =
-  "flex flex-col rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:border-[var(--border-medium)] hover:shadow-[var(--shadow-card-emphasis)] motion-reduce:transition-none";
+  "relative flex flex-col rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-[var(--duration-hover)] ease-[var(--ease-primary)] hover:border-[var(--border-medium)] hover:shadow-[var(--shadow-card-emphasis)] motion-reduce:transition-none";
 
 function isPlainLeftClick(e: MouseEvent): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
@@ -64,7 +72,7 @@ function isPlainLeftClick(e: MouseEvent): boolean {
 export function WallCard({
   name,
   playerName,
-  possessive,
+  playerLabel,
   cut,
   dots,
   summary,
@@ -73,15 +81,28 @@ export function WallCard({
   as = "link",
   ariaDescribedBy,
   nameAdornment,
+  chart = "scatter",
+  zones,
+  bandZones,
+  unit,
 }: {
   name: string;
   /** A small glyph after the name — a saved view's "shared with team" mark. */
   nameAdornment?: ReactNode;
   playerName: string;
-  /** "your" / "their" — the errors readout's "43% of your unforced errors". */
-  possessive: string;
+  /** The player switch's word for them ("You", a surname) — the bar readout's
+   *  row. */
+  playerLabel: string;
   cut: Cut;
   dots: VizDot[];
+  /** How the court draws them: marks unless the card is over enough matches
+   *  (`seasonCardChart`). */
+  chart?: Chart;
+  /** The Zones court's own figures: Serve's, or a banded court's. */
+  zones?: VizResult["zoneStats"];
+  bandZones?: VizBandZones | null;
+  /** The viewer's distance unit, for a hexagon's label. */
+  unit?: DistanceUnit;
   summary: WallSummary;
   href: string;
   navigateState: VizState;
@@ -97,7 +118,7 @@ export function WallCard({
   const { setState } = useVizState();
   const ownKey = viewIdentityKey(navigateState);
   const domId = ownKey !== null ? courtTileDomId(ownKey) : undefined;
-  const serve = cut === "serve";
+  const [spot, setSpot] = useState<PlacedSpot | null>(null);
 
   // Switching players keeps the card mounted (the wall keys it by cut), so
   // the court crossfades: the last player's marks fade out over the new
@@ -114,7 +135,8 @@ export function WallCard({
   if (shownPlayer !== playerName) {
     setShownPlayer(playerName);
     setLeaving(
-      prefersReducedMotion()
+      // Only marks cross-fade: two washes over each other read as a third.
+      prefersReducedMotion() || chart !== "scatter"
         ? null
         : { dots: shownDots, n: (leaving?.n ?? 0) + 1 },
     );
@@ -136,32 +158,40 @@ export function WallCard({
   }${summary.handNote ? `, ${summary.handNote}` : ""}`;
   const courtProps = {
     cut,
-    chart: "scatter",
+    chart,
+    zones: zones ?? undefined,
+    bandZones,
+    unit,
+    labels: chart === "zones",
     fill: true,
-    serveFrame: serve ? "throughNet" : "half",
-  } as const;
+    card: true,
+  } satisfies Partial<ComponentProps<typeof CourtArt>>;
 
   const body = (
     <>
+      {spot !== null && (
+        <CourtSpotReadout spot={spot} cut={cut} playerLabel={playerLabel} />
+      )}
       <div
         className="flex w-full flex-1 flex-col justify-center overflow-hidden rounded-t-[var(--radius-card)]"
         style={{ backgroundColor: APRON_FILL }}
+        // Only the court answers: off a zone or a hexagon, nothing is said.
+        onPointerOver={(e) => setSpot(placedSpot(e))}
+        onPointerLeave={() => setSpot(null)}
       >
         <div
           data-viz-court-art="true"
           className="relative w-full"
           style={{
-            aspectRatio: ART_ASPECT,
+            aspectRatio: `${CARD_ART.w} / ${CARD_ART.h}`,
             maxHeight: ART_MAX_H,
           }}
         >
           <CourtArt
             {...courtProps}
             dots={dots}
-            // Absolutely placed so the box's 334:216 aspect alone sets the
-            // card's height: in flow, a return or errors court's own svg
-            // aspect (wider than the box's) grew the box under the 300px
-            // cap, and its card ended taller than the serve card beside it.
+            // Absolutely placed so the box's own aspect alone sets the
+            // card's height, whatever the svg inside it would ask for.
             className="absolute inset-0 block h-full w-full"
           />
           {leaving !== null && (
@@ -227,16 +257,13 @@ export function WallCard({
           // card with no landings): no bar at all — an empty grey track
           // beside "7 approaches" reads as "you hit none". The note above
           // says why.
-          <SplitBar
-            summary={summary}
-            possessive={possessive}
-            errorNoun={name.toLowerCase()}
-          />
+          <SplitBar summary={summary} cut={cut} playerLabel={playerLabel} />
         )}
-        <div className="mt-[6px] flex flex-wrap gap-x-[14px] gap-y-1">
-          <span className="text-[11px]" style={{ color: "var(--ink-600)" }}>
-            {summary.keyLead}
-          </span>
+        {/* Left aligned under the bar it keys, wrapping when narrow. The
+            bar's own readout says what the split is; a screen reader is told
+            here. */}
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          <span className="sr-only">{summary.keyLead}</span>
           {summary.segments.map((segment, i) => (
             <span
               key={segment.key}
@@ -248,7 +275,10 @@ export function WallCard({
                 className="size-2 rounded-[2px]"
                 style={{ backgroundColor: SEGMENT_FILLS[i] }}
               />
-              {segment.label} <TweenedCount value={segment.count} />
+              {segment.label === "Inside the baseline"
+                ? "Inside"
+                : segment.label}{" "}
+              <TweenedCount value={segment.count} />
             </span>
           ))}
         </div>
@@ -299,6 +329,56 @@ export function WallCard({
   );
 }
 
+/** The zone or hexagon under the pointer, and where it sits on the card. */
+interface PlacedSpot {
+  spot: CourtSpot;
+  left: number;
+  top: number;
+  height: number;
+  /** How far across the card its middle is, 0–100. */
+  across: number;
+}
+
+function placedSpot(e: PointerEvent<HTMLDivElement>): PlacedSpot | null {
+  const read = readCourtSpot(e.target);
+  const card = e.currentTarget.parentElement?.getBoundingClientRect();
+  if (read === null || card === undefined) return null;
+  const box = read.element.getBoundingClientRect();
+  const left = box.left + box.width / 2 - card.left;
+  return {
+    spot: read.spot,
+    left,
+    top: box.top - card.top,
+    height: box.height,
+    across: (100 * left) / card.width,
+  };
+}
+
+function CourtSpotReadout({
+  spot: { spot, left, top, height, across },
+  cut,
+  playerLabel,
+}: {
+  spot: PlacedSpot;
+  cut: Cut;
+  playerLabel: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute z-20 w-0"
+      style={{ left, top, height }}
+    >
+      <ChartReadout
+        open
+        offset={6}
+        align={readoutAlign(across)}
+        {...spotReadout(spot, cut, playerLabel)}
+      />
+    </span>
+  );
+}
+
 /**
  * The 6px split bar: one segment per row with anything in it, widths in
  * proportion to the counts, 2px apart. Hover a segment → the others fade to
@@ -307,12 +387,12 @@ export function WallCard({
  */
 function SplitBar({
   summary,
-  possessive,
-  errorNoun,
+  cut,
+  playerLabel,
 }: {
   summary: WallSummary;
-  possessive: string;
-  errorNoun: string;
+  cut: Cut;
+  playerLabel: string;
 }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const filled = summary.segments
@@ -366,8 +446,8 @@ function SplitBar({
           segment={active.segment}
           start={active.start}
           end={active.end}
-          possessive={possessive}
-          errorNoun={errorNoun}
+          cut={cut}
+          playerLabel={playerLabel}
         />
       )}
     </span>
@@ -379,22 +459,16 @@ function SegmentReadout({
   segment,
   start,
   end,
-  possessive,
-  errorNoun,
+  cut,
+  playerLabel,
 }: {
   summary: WallSummary;
   segment: WallSegment;
   start: number;
   end: number;
-  possessive: string;
-  errorNoun: string;
+  cut: Cut;
+  playerLabel: string;
 }) {
-  const { title, line1, line2 } = wallSegmentReadout(
-    summary,
-    segment,
-    possessive,
-    errorNoun,
-  );
   const centre = (start + end) / 2;
   // Centred on its segment, except near the card's edges, where it hangs
   // from the segment's outer end so it never runs off the card.
@@ -407,22 +481,12 @@ function SegmentReadout({
         : { left: `${centre}%` };
   return (
     <span className="absolute top-0 h-[6px] w-0" style={anchor}>
-      <ChartTooltip
+      <ChartReadout
         open
         align={align}
         offset={10}
-        className="gap-[2px] px-3 pt-[10px] pb-[11px]"
-      >
-        <span className="text-[12px] font-medium text-white">{title}</span>
-        <span className="text-[11px] leading-[1.45] text-[var(--on-dark)]">
-          {line1}
-        </span>
-        {line2 && (
-          <span className="text-[11px] leading-[1.45] text-[var(--on-dark)]">
-            {line2}
-          </span>
-        )}
-      </ChartTooltip>
+        {...wallSegmentReadout(cut, summary, segment, playerLabel)}
+      />
     </span>
   );
 }

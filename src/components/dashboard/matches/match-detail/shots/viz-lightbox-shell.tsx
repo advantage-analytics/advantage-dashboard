@@ -39,14 +39,15 @@ import {
   resetBandEditor,
   type BandEditorState,
 } from "./band-editor-state";
-import { APRON_FILL, HEAT_APRON_FILL } from "./court-art";
+import { APRON_FILL } from "./court-art";
+import { HexLegend, ZoneLegend } from "./chart-legend";
 import {
   viewerArtPoint,
   viewerFullCourtTransform,
   viewerInitialTransform,
 } from "./court-geometry";
 import { bandKindFor, isPlacementCut } from "./cut-kinds";
-import { HeatRampLegend, LegendMark } from "./legend-mark";
+import { LegendMark } from "./legend-mark";
 import { LifecycleChip } from "./lifecycle-chip";
 import type { PlayerChipLabels } from "./player-chip-labels";
 import { PlayerChips } from "./player-chips";
@@ -59,6 +60,7 @@ import {
   LightboxCourt,
   framingCut,
   markAnchor,
+  markEnds,
   marksDrawn,
   pairContactPoint,
   type CourtOutline,
@@ -622,7 +624,22 @@ export function VizLightboxShell({
   );
   const exitEdit = useCallback(() => setEditor(null), [setEditor]);
 
-  const pz = usePanZoom(frameCut, cut, stageRef, dropActiveMark, editing);
+  // Every place a mark is drawn, a pair's two both: what panning must reach.
+  const markPlaces = useMemo(
+    () =>
+      courtDots
+        .flatMap((dot) => Object.values(markEnds(cut, ends, dot)))
+        .filter((place) => place !== null),
+    [courtDots, cut, ends],
+  );
+  const pz = usePanZoom(
+    frameCut,
+    cut,
+    stageRef,
+    dropActiveMark,
+    editing,
+    markPlaces,
+  );
 
   /* ── Selecting a mark glides the court to it ──────────────────────────── */
 
@@ -740,11 +757,14 @@ export function VizLightboxShell({
   // or its row has no shots (a row the panel shows disabled). A drag is
   // taken and ignored, and so is the click that lets go of a selected mark
   // (the stage's own click deselects it).
+  // The switch's own word for whoever is shown, so a readout and the pressed
+  // chip above it say the same.
+  const playerLabel = player ? player.labels[player.value] : subjectName;
+
   function pickCourtRow(
     want: { group: string; row: string },
     at: { clientX: number; clientY: number },
   ): boolean {
-    if (editing || isDraft) return false;
     if (wasDrag(at) || drawnSelectedMarkId !== null) return true;
     const group = displayGroups(stats, cut).find(
       (g) =>
@@ -974,16 +994,28 @@ export function VizLightboxShell({
       e.target.closest("[data-viz-mark]") !== null
     )
       return;
-    // Only while the court has the keyboard — a menu row's arrows are its own.
+    // Anywhere in the lightbox's own box, not only while the court has focus:
+    // it opens with focus on its title, and a press on the empty court (or a
+    // drag) leaves focus on the box itself. Keys also bubble here from the
+    // menus, panels and dialogs open above it; those keep their own.
     if (
+      drawerOpen ||
       !(e.target instanceof Element) ||
-      e.target.closest("[data-court-stage]") === null
+      e.target.closest('[role="dialog"], [role="menu"], [role="listbox"]') !==
+        e.currentTarget
+    )
+      return;
+    // The right column scrolls, so arrows on its rows scroll it.
+    if (
+      e.key.startsWith("Arrow") &&
+      e.target.closest("[data-lightbox-side]") !== null
     )
       return;
     const keys: Record<string, () => void> = {
       "+": zoomIn,
       "=": zoomIn,
       "-": zoomOut,
+      _: zoomOut,
       "0": fit,
       ArrowLeft: () => nudge(KEY_PAN_PX, 0),
       ArrowRight: () => nudge(-KEY_PAN_PX, 0),
@@ -1410,7 +1442,7 @@ export function VizLightboxShell({
                     )}
                     style={{
                       touchAction: "none",
-                      background: heat ? HEAT_APRON_FILL : APRON_FILL,
+                      background: APRON_FILL,
                     }}
                     onPointerDown={(event) => {
                       pressRef.current = {
@@ -1448,6 +1480,7 @@ export function VizLightboxShell({
                       zoneStats={isDraft ? null : result.zoneStats}
                       filters={filters}
                       subjectName={subjectName}
+                      playerLabel={playerLabel}
                       bands={isDraft ? null : bandOverlay}
                       nearBands={isDraft ? null : nearBands}
                       transform={pz.t}
@@ -1469,7 +1502,7 @@ export function VizLightboxShell({
                       focusIds={statHover !== null ? hoverIds : null}
                       outline={outline}
                       onPinRow={setCourtPin}
-                      onPickRow={pickCourtRow}
+                      onPickRow={editing || isDraft ? undefined : pickCourtRow}
                       pickedRow={activeStatPick}
                       onReadoutEnter={holdReadout}
                       onReadoutLeave={releaseReadout}
@@ -1565,6 +1598,8 @@ export function VizLightboxShell({
                           relative={zoomRelative}
                           atHome={atHome}
                           atFullCourt={atFullCourt}
+                          atMinZoom={pz.atMinZoom}
+                          atMaxZoom={pz.atMaxZoom}
                           onZoomIn={pz.zoomIn}
                           onZoomOut={pz.zoomOut}
                           onFullCourt={pz.fullCourt}
@@ -1628,7 +1663,9 @@ export function VizLightboxShell({
                           >
                             {legend.map((item) =>
                               item.glyph === "ramp" ? (
-                                <HeatRampLegend key={item.key} />
+                                <HexLegend key={item.key} />
+                              ) : item.glyph === "shade" ? (
+                                <ZoneLegend key={item.key} />
                               ) : (
                                 <span key={item.key} className="px-1">
                                   <LegendMark item={item} />
@@ -1689,7 +1726,10 @@ export function VizLightboxShell({
                 </div>
 
                 {/* Right column */}
-                <div className="flex w-full shrink-0 flex-col md:ml-auto md:min-h-0 md:w-[340px]">
+                <div
+                  data-lightbox-side=""
+                  className="flex w-full shrink-0 flex-col md:ml-auto md:min-h-0 md:w-[340px]"
+                >
                   <div className="flex min-h-7 items-center gap-1.5 border-b border-[var(--border-hairline)] pb-3">
                     <div
                       className="flex gap-1.5"
@@ -1752,6 +1792,7 @@ export function VizLightboxShell({
                         <LightboxStats
                           stats={stats}
                           cut={cut}
+                          playerLabel={playerLabel}
                           emptyLine={emptyLine}
                           pick={activeStatPick}
                           onPick={(pick) => {
@@ -1864,13 +1905,16 @@ function StageCard({ children }: { children: ReactNode }) {
  * whole court (below 100% on a landing cut, whose 100% is the half the shots
  * land in) and is spent there. Reset view (`0`) puts the court back as it
  * opened — its zoom AND where it was dragged — and is spent while it is
- * already there.
+ * already there. Zoom out is spent at Full court's zoom, the furthest out the
+ * court goes.
  */
 function ZoomControls({
   courtEnds,
   relative,
   atHome,
   atFullCourt,
+  atMinZoom,
+  atMaxZoom,
   onZoomIn,
   onZoomOut,
   onFullCourt,
@@ -1883,6 +1927,8 @@ function ZoomControls({
   relative: number;
   atHome: boolean;
   atFullCourt: boolean;
+  atMinZoom: boolean;
+  atMaxZoom: boolean;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onFullCourt: () => void;
@@ -1890,8 +1936,11 @@ function ZoomControls({
   /** The lightbox's Esc step, for when a zoom button's tooltip holds Esc. */
   onEscape: () => void;
 }) {
+  // A spent button is `aria-disabled`, never `disabled`: a disabled button
+  // drops keyboard focus, and the zoom keys with it, at the very press that
+  // spends it. Pressing it again does nothing.
   const button =
-    "flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-700)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 touch:hit-area";
+    "flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-700)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent touch:hit-area";
   return (
     <>
       <div
@@ -1926,6 +1975,7 @@ function ZoomControls({
               type="button"
               aria-label="Zoom in"
               onClick={onZoomIn}
+              aria-disabled={atMaxZoom || undefined}
               className={button}
             >
               <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -1941,6 +1991,7 @@ function ZoomControls({
               type="button"
               aria-label="Zoom out"
               onClick={onZoomOut}
+              aria-disabled={atMinZoom || undefined}
               className={button}
             >
               <Minus className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -1960,7 +2011,7 @@ function ZoomControls({
               type="button"
               aria-label="Reset view"
               onClick={onReset}
-              disabled={atHome}
+              aria-disabled={atHome || undefined}
               className={button}
             >
               <RotateCcw className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -1975,7 +2026,7 @@ function ZoomControls({
               type="button"
               aria-label="Full court"
               onClick={onFullCourt}
-              disabled={atFullCourt}
+              aria-disabled={atFullCourt || undefined}
               className={button}
             >
               <Maximize className="size-3.5" strokeWidth={1.5} aria-hidden />

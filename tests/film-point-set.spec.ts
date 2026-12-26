@@ -1,14 +1,27 @@
 import { expect, test } from "@playwright/test";
+import * as framerMotion from "framer-motion";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import {
+  filmDrawerName,
   filmListActive,
   filmListName,
   filmListPoints,
   filmListSentence,
+  filmPlaylistStrip,
   filmStripAction,
+  hasPlaylist,
   hasPointSet,
+  INERT_FILM_LIST_FILTERS,
+  PLAYLIST_EMPTY,
+  playlistCount,
   pointSetPhrase,
+  type FilmListFilters,
+  type FilmPlaylistLayer,
 } from "@/components/dashboard/matches/match-detail/film/film-list-filters";
+import { draftCountLine } from "@/components/dashboard/matches/match-detail/match-filters/panel-draft";
+import { deletedOpenPlaylist } from "@/components/dashboard/matches/match-detail/report-view";
 import {
   sequenceStep,
   endOfCutSettle,
@@ -33,10 +46,12 @@ import {
   MAX_POINT_SET,
   parsePointSet,
   parsePointSetLabel,
+  playlistPointSet,
   pointSetQuery,
   serializePointSet,
 } from "@/lib/match-video/point-set";
 import { pt } from "./fixtures/film-point";
+import { createLoader, marker } from "./fixtures/vm-modules";
 
 /**
  * The Video tab's point set (`?pn=`), the walk Skip dead time makes over it,
@@ -352,5 +367,324 @@ test.describe("the share popover's preset", () => {
         points: "3",
       }),
     ).toBe("https://app.example/m/abc123?x=1&tab=film&pn=3#top");
+  });
+});
+
+test.describe("an open playlist", () => {
+  // Match order is point number; the playlist names its points by id, in
+  // the order they were added — never the order they play in.
+  const points = [
+    pt({ id: "a", pointNumber: 1, saved: true }),
+    pt({ id: "b", pointNumber: 2 }),
+    pt({ id: "c", pointNumber: 3, serverIsPlayer1: false }),
+    pt({ id: "d", pointNumber: 4, saved: true }),
+  ];
+  const ctx = { youIsPlayer1: true };
+  const names = { you: "G. Revelli", opponent: "M. Reid" };
+  const playlist = (
+    pointIds: string[],
+    name = "Dictating with the backhand",
+  ): FilmPlaylistLayer => ({ id: "pl-1", name, pointIds });
+  const base = {
+    shared: EMPTY_MATCH_FILTERS,
+    remainder: null,
+    savedOnly: false,
+  };
+
+  test("is a set of point ids; empty is a set that admits nothing, null is no layer", () => {
+    expect(playlistPointSet(null)).toBeNull();
+    expect(playlistPointSet(undefined)).toBeNull();
+    expect([...playlistPointSet(["c", "a", "c"])!]).toEqual(["c", "a"]);
+    expect(playlistPointSet([])!.size).toBe(0);
+  });
+
+  test("lists only its points, in match order, whatever order they were added", () => {
+    expect(
+      filmListPoints(
+        points,
+        {
+          remainder: null,
+          savedOnly: false,
+          playlistPointIds: ["d", "a", "c"],
+        },
+        ctx,
+      ).map((p) => p.id),
+    ).toEqual(["a", "c", "d"]);
+    // An id that is not this match's point is simply not listed.
+    expect(
+      filmListPoints(
+        points,
+        { remainder: null, savedOnly: false, playlistPointIds: ["zz", "b"] },
+        ctx,
+      ).map((p) => p.id),
+    ).toEqual(["b"]);
+    // An empty playlist lists nothing — not every point.
+    expect(
+      filmListPoints(
+        points,
+        { remainder: null, savedOnly: false, playlistPointIds: [] },
+        ctx,
+      ),
+    ).toEqual([]);
+    // No playlist open is no layer: the same array back.
+    expect(
+      filmListPoints(
+        points,
+        { remainder: null, savedOnly: false, playlistPointIds: null },
+        ctx,
+      ),
+    ).toBe(points);
+  });
+
+  test("the filters still apply inside it", () => {
+    const inside = ["a", "b", "c", "d"];
+    // Saved only, inside the playlist.
+    expect(
+      filmListPoints(
+        points,
+        { remainder: null, savedOnly: true, playlistPointIds: ["b", "d"] },
+        ctx,
+      ).map((p) => p.id),
+    ).toEqual(["d"]);
+    // A point set (`?pn=`) ANDs with it.
+    expect(
+      filmListPoints(
+        points,
+        {
+          remainder: null,
+          savedOnly: false,
+          pointSet: [1, 2],
+          playlistPointIds: inside,
+        },
+        ctx,
+      ).map((p) => p.id),
+    ).toEqual(["a", "b"]);
+    // The shared filters narrow `sharedPoints` before the playlist does: the
+    // list is whatever of their result the playlist holds.
+    const sharedPoints = points.filter((p) => p.id !== "c");
+    expect(
+      filmListPoints(
+        sharedPoints,
+        { remainder: null, savedOnly: false, playlistPointIds: ["c", "d"] },
+        ctx,
+      ).map((p) => p.id),
+    ).toEqual(["d"]);
+  });
+
+  test("is not a filter: nothing reads as filtered and clearing filters keeps it", () => {
+    const f = { ...base, playlist: playlist(["a"]) };
+    expect(hasPlaylist(f)).toBe(true);
+    expect(hasPlaylist({ ...base, playlist: null })).toBe(false);
+    expect(filmListActive(f)).toBe(false);
+    expect(INERT_FILM_LIST_FILTERS.playlist).toBeUndefined();
+  });
+
+  test("the strip reads 'Playlist · name · N of M points', no action", () => {
+    const f = { ...base, playlist: playlist(["a", "c"]) };
+    expect(filmPlaylistStrip(f, names)).toEqual({
+      name: "Dictating with the backhand",
+      filters: "",
+    });
+    // The strip's count is the list's under every layer, of the match.
+    expect(draftCountLine(9, 87)).toBe("9 of 87 points");
+    // A filter applied inside the playlist reads after its name.
+    expect(
+      filmPlaylistStrip(
+        {
+          ...f,
+          shared: { ...EMPTY_MATCH_FILTERS, serveType: ["second"] },
+          savedOnly: true,
+        },
+        names,
+      )?.filters,
+    ).toBe("Second serve · Saved");
+    // No playlist: the ordinary filter strip.
+    expect(filmPlaylistStrip(base, names)).toBeNull();
+  });
+
+  test("an empty playlist: '0 of M points' and its zero state's words", () => {
+    const f = { ...base, playlist: playlist([], "Net approaches") };
+    expect(filmPlaylistStrip(f, names)).toEqual({
+      name: "Net approaches",
+      filters: "",
+    });
+    expect(draftCountLine(0, 87)).toBe("0 of 87 points");
+    expect(PLAYLIST_EMPTY).toEqual({
+      title: "No points yet",
+      body: "Play a point and use Add to playlist. Or filter the points and add them all at once.",
+      action: "Go to All points",
+    });
+  });
+
+  test("the list header names the playlist and counts within it", () => {
+    const f = {
+      ...base,
+      shared: { ...EMPTY_MATCH_FILTERS, scoreType: ["breakpoint" as const] },
+      playlist: playlist(["a"]),
+    };
+    // Where "Filters" or the quick menu's name would be, filtered or not.
+    expect(filmListName(f, names)).toBe("Dictating with the backhand");
+    expect(filmListName({ ...f, playlist: null }, names)).toBe("Break points");
+    // The room's drawer, whose trigger otherwise reads "Filters".
+    expect(filmDrawerName(f)).toBe("Dictating with the backhand");
+    expect(filmDrawerName({ ...base, playlist: null })).toBe("Filters");
+    // "2 / 9" while the second listed point plays; "9" with none of them
+    // playing; "0" on an empty playlist.
+    expect(playlistCount(9, 2)).toEqual({ index: 2, listed: 9 });
+    expect(playlistCount(9, null)).toEqual({ index: null, listed: 9 });
+    expect(playlistCount(0, null)).toEqual({ index: null, listed: 0 });
+  });
+
+  test("a playlist deleted while open is told apart from one closed", () => {
+    const open = { id: "pl-1", name: "Net approaches" };
+    const other = { id: "pl-2", name: "Returns" };
+    // Deleted: it was open and is no longer loaded.
+    expect(deletedOpenPlaylist(open, null, [other])).toBe(open);
+    // Closed (All points, Back): still loaded.
+    expect(deletedOpenPlaylist(open, null, [open, other])).toBeNull();
+    // Another chosen, or nothing was open.
+    expect(deletedOpenPlaylist(open, other, [other])).toBeNull();
+    expect(deletedOpenPlaylist(null, null, [])).toBeNull();
+  });
+});
+
+test.describe("the fullscreen drawer on a playlist", () => {
+  const DRAWER =
+    "src/components/dashboard/matches/match-detail/film/film-room-drawer.tsx";
+  const side = (name: string, isPlayer1: boolean) => ({
+    name,
+    shortName: name,
+    initials: name.slice(0, 2).toUpperCase(),
+    isPlayer1,
+    player: { crestUrl: null },
+  });
+  const points = [
+    pt({ id: "p-1", pointNumber: 1 }),
+    pt({ id: "p-2", pointNumber: 2, gameNumber: 2 }),
+    pt({ id: "p-3", pointNumber: 3, gameNumber: 3 }),
+  ];
+  const passThrough = ({ children }: React.PropsWithChildren) => children;
+  const menu = ({ trigger }: { trigger: React.ReactNode }) => trigger;
+
+  /** The real drawer, list and header, rendered offline on `filmFilters`. */
+  function renderDrawer(filmFilters: FilmListFilters): string {
+    const loader = createLoader({
+      markUnknown: true,
+      stubs: {
+        "next/link": marker("Link"),
+        // Real: the list is drawn inside it, and a marker would swallow it.
+        "framer-motion": framerMotion,
+        "@/components/dashboard/matches/match-data-provider": {
+          useMatchData: () => ({}),
+        },
+        "@/components/dashboard/matches/match-detail/use-match-sides": {
+          useMatchSides: () => ({
+            you: side("G. Revelli", true),
+            opp: side("M. Reid", false),
+          }),
+        },
+        "@/components/dashboard/matches/match-detail/match-filters/provider": {
+          useMatchFilters: () => ({
+            context: { isDerived: false, errorSplitJudged: true },
+          }),
+        },
+        "@/components/dashboard/matches/match-detail/film/use-follow-scroll": {
+          useFollowScroll: () => {},
+        },
+        "@/components/dashboard/matches/match-detail/film/use-viewer-mark": {
+          useViewerMark: () => null,
+        },
+        "@/components/dashboard/matches/match-detail/film/film-dark-menu": {
+          FilmDarkMenu: menu,
+          FilmDarkMenuDivider: marker("Divider"),
+          FilmDarkMenuItem: marker("Item"),
+          FilmDarkMenuLabel: marker("Label"),
+          FilmDarkMenuNote: marker("Note"),
+        },
+        "@/components/ui/float-menu": {
+          FloatMenu: menu,
+          FloatMenuCaption: marker("Caption"),
+          FloatMenuDivider: marker("Divider"),
+          FloatMenuItem: marker("Item"),
+          FloatMenuNote: marker("Note"),
+        },
+        "@/components/dashboard/shared/chrome-tooltip": {
+          ChromeTooltip: passThrough,
+        },
+        "@/components/dashboard/workspace-mark": {
+          WorkspaceMark: marker("WorkspaceMark"),
+        },
+      },
+    });
+    const { FilmRoomDrawer } = loader.load(DRAWER) as {
+      FilmRoomDrawer: React.ComponentType<Record<string, unknown>>;
+    };
+    const noop = () => {};
+    return renderToStaticMarkup(
+      React.createElement(FilmRoomDrawer, {
+        state: "open",
+        onExited: noop,
+        onCollapse: noop,
+        allPoints: points,
+        visiblePoints: filmListPoints(
+          points,
+          {
+            remainder: null,
+            savedOnly: false,
+            playlistPointIds: filmFilters.playlist?.pointIds ?? null,
+          },
+          { youIsPlayer1: true },
+        ),
+        filmFilters,
+        activePointId: null,
+        activeStart: 0,
+        activeEnd: 0,
+        onSelect: noop,
+        shotStops: [],
+        activeShotId: null,
+        onSelectShot: noop,
+        pointFocus: { mode: "follow" },
+        displayedPointId: null,
+        onHoldPoint: noop,
+        onFollow: noop,
+        nowPlaying: null,
+      }),
+    );
+  }
+
+  const listed = (html: string) =>
+    [...html.matchAll(/data-point-id="([^"]+)"/g)].map((m) => m[1]);
+
+  test("names the playlist in its header and lists only its points", () => {
+    const html = renderDrawer({
+      ...INERT_FILM_LIST_FILTERS,
+      playlist: {
+        id: "pl-1",
+        name: "Dictating with the backhand",
+        pointIds: ["p-3", "p-1"],
+      },
+    });
+    expect(html).toContain("Dictating with the backhand");
+    expect(html).not.toMatch(/>Filters</);
+    expect(listed(html)).toEqual(["p-1", "p-3"]);
+  });
+
+  test("on All points it reads 'Filters' and lists every point", () => {
+    const html = renderDrawer(INERT_FILM_LIST_FILTERS);
+    expect(html).toMatch(/>Filters</);
+    expect(listed(html)).toEqual(["p-1", "p-2", "p-3"]);
+  });
+
+  test("an empty playlist shows its zero state with the way back", () => {
+    const html = renderDrawer({
+      ...INERT_FILM_LIST_FILTERS,
+      playlist: { id: "pl-2", name: "Net approaches", pointIds: [] },
+      leavePlaylist: () => {},
+    });
+    expect(html).toContain("Net approaches");
+    expect(html).toContain(PLAYLIST_EMPTY.title);
+    expect(html).toContain(PLAYLIST_EMPTY.body);
+    expect(html).toContain(PLAYLIST_EMPTY.action);
+    expect(listed(html)).toEqual([]);
   });
 });

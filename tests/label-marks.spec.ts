@@ -1031,6 +1031,7 @@ test.describe("the three tiers", () => {
       "last_call_overruled",
       "last_shot_unresolved",
       "last_shot_untracked",
+      "let_or_fault",
       "net_by_trajectory",
       "pick_winner",
       "result_type_unknown",

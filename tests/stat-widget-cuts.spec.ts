@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { readoutAlign } from "@/components/dashboard/matches/match-detail/chart-readout";
 import { RALLY_BAND_CUTS } from "@/components/dashboard/matches/match-detail/rally-length-card";
 import {
   outcomeCut,
@@ -211,6 +212,10 @@ const POINTS: MatchPoint[] = [
     resultType: "Double Fault",
     serverIsPlayer1: false,
     wonByPlayer1: true,
+    // The Video tab finds a double fault by its last shot, a serve.
+    shots: [
+      { shotNumber: 1, isPlayer1: false, shotType: "Second Serve" },
+    ] as MatchPoint["shots"],
   }),
 ];
 
@@ -271,6 +276,10 @@ function render(
   return renderToStaticMarkup(React.createElement(exports[exportName], props));
 }
 
+/** Readouts offering their points: "Watch it…" or "Watch all N in Video". */
+const watchLines = (html: string) =>
+  html.match(/Watch (it|all \d+) in Video/g)?.length ?? 0;
+
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 
 test.describe("rally-length bands", () => {
@@ -282,7 +291,7 @@ test.describe("rally-length bands", () => {
     expect(html).not.toContain("cursor-pointer");
     expect(html).not.toContain('role="button"');
     expect(html).not.toContain("Watch in Video");
-    expect(html).not.toContain("Click to watch in Video");
+    expect(watchLines(html)).toBe(0);
   });
 
   test("with video: each band is a button and says so", () => {
@@ -290,9 +299,9 @@ test.describe("rally-length bands", () => {
     expect(count(html, 'role="button"')).toBe(3);
     expect(count(html, "cursor-pointer")).toBe(3);
     expect(html).not.toContain("cursor-default");
-    // The readout names the click ("Click to watch…"); the aria-label names
+    // The readout names the click ("Watch all N…"); the aria-label names
     // the action. Once each per band.
-    expect(count(html, "Click to watch in Video")).toBe(3);
+    expect(watchLines(html)).toBe(3);
     expect(count(html, "Watch in Video")).toBe(3);
   });
 });
@@ -308,7 +317,7 @@ test.describe("point-endings segments", () => {
     expect(html).not.toContain("cursor-pointer");
     expect(html).not.toContain('role="button"');
     expect(html).not.toContain("Watch in Video");
-    expect(html).not.toContain("Click to watch in Video");
+    expect(watchLines(html)).toBe(0);
   });
 
   test("with video: each segment is a button and says so", () => {
@@ -316,7 +325,7 @@ test.describe("point-endings segments", () => {
     expect(count(html, 'role="button"')).toBe(SEGMENTS);
     expect(count(html, "cursor-pointer")).toBe(SEGMENTS);
     expect(html).not.toContain("cursor-default");
-    expect(count(html, "Click to watch in Video")).toBe(SEGMENTS);
+    expect(watchLines(html)).toBe(SEGMENTS);
     expect(count(html, "Watch in Video")).toBe(SEGMENTS);
   });
 });
@@ -332,7 +341,15 @@ test.describe("performance tracker", () => {
       expect(html).toContain("ahead</span>");
       expect(html).not.toContain("cursor-pointer");
       expect(html).not.toContain("Watch in Video");
-      expect(html).not.toContain("Click to watch in Video");
+      expect(watchLines(html)).toBe(0);
     }
   });
+});
+
+test("a readout hangs from the edge its mark sits near, by place not order", () => {
+  // A second segment can still sit at the bar's far left (3% then 6%): centred
+  // there, a 192px box runs off a phone.
+  expect(readoutAlign(6)).toBe("start");
+  expect(readoutAlign(50)).toBe("center");
+  expect(readoutAlign(94)).toBe("end");
 });

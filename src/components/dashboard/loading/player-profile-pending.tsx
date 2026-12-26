@@ -39,6 +39,15 @@ import { PendingBar, PendingRegion } from "./pending";
  *
  *   `roster/[playerId]/loading.tsx` → `PlayerProfileSkeleton`, the whole page
  *                                     while the profile and roster reads land
+ *   `statistics/loading.tsx`        → `PlayerProfileSkeleton rail="personal"`,
+ *                                     the personal Statistics page: the same
+ *                                     frame, its rail's block the personal
+ *                                     one (avatar and name, no facts list)
+ *   `team/statistics/loading.tsx`   → `PlayerProfileSkeleton rail="team"`,
+ *                                     the team Statistics page: the crest
+ *                                     square, name and squad line, Record and
+ *                                     Roster, and three links (Matches,
+ *                                     Players, Opponents)
  *   `roster/[playerId]/page.tsx`    → `ProfileStatisticsPanePending` and
  *                                     `ProfileVisualizationsPanePending` as
  *                                     the two bodies' Suspense fallbacks, and
@@ -66,13 +75,21 @@ const VIEW_ICONS: Record<ProfileView, LucideIcon> = {
 /* ── Rail ──────────────────────────────────────────────────────────────── */
 
 /**
+ * Whose rail: a roster or opponent profile's (`player`), the personal
+ * Statistics page's (`personal`) or the team Statistics page's (`team`).
+ */
+export type ProfileRailKind = "player" | "personal" | "team";
+
+/**
  * `PlayerIdentity`'s geometry (header D): the 44px avatar top-aligned beside
  * the name (22px line, 1px down) and school line (18px, 3px under it), then
  * the list under a 16px gap: Record (the form strip's 28px slot), Lineup and
  * Plays (18px each, 6px apart), values on the name's edge. All three rows are
  * always drawn and their names are known, so the names are real text.
  */
-function PlayerBlockPending() {
+function PlayerBlockPending({ rail }: { rail: ProfileRailKind }) {
+  if (rail === "personal") return <PersonalBlockPending />;
+  if (rail === "team") return <TeamBlockPending />;
   return (
     <div className="px-3">
       <div
@@ -103,6 +120,71 @@ function PlayerBlockPending() {
           <span>Plays</span>
           <div className="flex h-[18px] items-center">
             <PendingBar className="h-2.5 w-28" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * `PersonalPlayerBlock`'s geometry (`profile-rail.tsx`): the 44px avatar
+ * beside the name's 22px line, in the same 18/13/20 slot, and nothing under
+ * them — the personal rail has no facts list. No school line either: the
+ * skeleton cannot know whether there is one, and most viewers have none.
+ */
+function PersonalBlockPending() {
+  return (
+    <div className="px-3">
+      <div
+        className="border-b border-[var(--border-hairline)]"
+        style={{ padding: "18px 13px 20px" }}
+      >
+        <div className="flex items-start gap-3">
+          <PendingBar className="size-11 shrink-0 rounded-full" />
+          <div className="flex min-w-0 flex-1 flex-col gap-[3px] pt-px">
+            <div className="flex h-[22px] items-center">
+              <PendingBar className="h-3 w-32" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * `TeamProfileRail`'s block (`profile-rail.tsx`): the 44px crest square
+ * (10px radius — a workspace, never a circle) beside the name's 22px line
+ * and the squad line's 18px, then the list's two rows, Record (the 28px row)
+ * and Roster, their names real text and their values bars.
+ */
+function TeamBlockPending() {
+  return (
+    <div className="px-3">
+      <div
+        className="flex flex-col gap-4 border-b border-[var(--border-hairline)]"
+        style={{ padding: "18px 13px 20px" }}
+      >
+        <div className="flex items-start gap-3">
+          <PendingBar className="size-11 shrink-0 rounded-[var(--radius-element)]" />
+          <div className="flex min-w-0 flex-1 flex-col gap-[3px] pt-px">
+            <div className="flex h-[22px] items-center">
+              <PendingBar className="h-3 w-32" />
+            </div>
+            <div className="flex h-[18px] items-center">
+              <PendingBar className="h-2.5 w-20" />
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-y-1.5 text-[12px] leading-[18px] text-[var(--ink-600)]">
+          <span>Record</span>
+          <div className="flex h-7 items-center">
+            <PendingBar className="h-2.5 w-24" />
+          </div>
+          <span>Roster</span>
+          <div className="flex h-[18px] items-center">
+            <PendingBar className="h-2.5 w-16" />
           </div>
         </div>
       </div>
@@ -142,7 +224,7 @@ function SwitcherPending({ active }: { active: ProfileView }) {
 }
 
 /** The two quiet links on one 13px line ("12 matches ›  9 opponents ›"). */
-function RailLinksPending() {
+function RailLinksPending({ rail }: { rail: ProfileRailKind }) {
   // `profile-rail.tsx`'s hairline and its two 40px rows. The labels are chrome
   // the page already knows, so they render as themselves; only the counts are
   // arriving. Plain `div`s: nothing here is a link until the page lands.
@@ -153,7 +235,10 @@ function RailLinksPending() {
         label="player links"
         innerClassName="flex flex-col gap-0.5 px-3 pt-2.5"
       >
-        {["Matches", "Opponents"].map((label) => (
+        {(rail === "team"
+          ? ["Matches", "Players", "Opponents"]
+          : ["Matches", "Opponents"]
+        ).map((label) => (
           <div
             key={label}
             className="flex h-10 items-center gap-2 px-3 text-[13px] text-[var(--nav-fg)]"
@@ -337,16 +422,27 @@ export function ProfileVisualizationsPanePending() {
  * shape the loaded page draws under the title row. Pure props — what the
  * offline spec renders; `PlayerProfileSkeleton` reads the URL.
  */
-export function PlayerProfilePending({ view }: { view: ProfileView }) {
+export function PlayerProfilePending({
+  view,
+  rail = "player",
+}: {
+  view: ProfileView;
+  /** Whose rail (`ProfileRailKind`). */
+  rail?: ProfileRailKind;
+}) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
       <MatchReportFrame>
-        <MatchReportRail label="Player summary">
-          <PendingRegion label="player summary">
-            <PlayerBlockPending />
+        <MatchReportRail
+          label={rail === "team" ? "Team summary" : "Player summary"}
+        >
+          <PendingRegion
+            label={rail === "team" ? "team summary" : "player summary"}
+          >
+            <PlayerBlockPending rail={rail} />
           </PendingRegion>
           <SwitcherPending active={view} />
-          <RailLinksPending />
+          <RailLinksPending rail={rail} />
           <MatchReportSpacer />
           <MatchReportRailFooter>
             <PendingBar className="h-9 rounded-[var(--radius-button)]" />
@@ -372,6 +468,10 @@ export function PlayerProfilePending({ view }: { view: ProfileView }) {
  * the way the loaded switcher and title read it (`useProfileView`), so a
  * statistics table under a "Visualizations" title is never promised.
  */
-export function PlayerProfileSkeleton() {
-  return <PlayerProfilePending view={useProfileView()} />;
+export function PlayerProfileSkeleton({
+  rail = "player",
+}: {
+  rail?: ProfileRailKind;
+}) {
+  return <PlayerProfilePending view={useProfileView()} rail={rail} />;
 }

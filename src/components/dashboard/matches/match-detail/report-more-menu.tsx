@@ -1,19 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import {
-  FileDown,
+  BadgeCheck,
   MoreHorizontal,
   Pencil,
-  RefreshCw,
   Trash2,
+  UserRoundCheck,
 } from "lucide-react";
 import {
   FloatMenu,
   FloatMenuDivider,
   FloatMenuItem,
-  FloatMenuNote,
 } from "@/components/ui/float-menu";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import {
@@ -21,9 +21,12 @@ import {
   DESTRUCTIVE_ROW,
   MENU_ROW_ICON,
 } from "@/components/dashboard/matches/match-actions/menu-row-classes";
+import { toCheckWords } from "@/components/dashboard/matches/match-detail/to-check-words";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
+import { planOnlyAccount } from "@/lib/billing/checkout-view";
+import { planFor } from "@/lib/user/plan";
 import { cn } from "@/lib/utils";
 
 // Both dialogs mount only once their row is chosen, so their code (the edit
@@ -43,19 +46,28 @@ const DeleteMatchDialog = dynamic(
   { ssr: false },
 );
 
-/** The handler a disabled row is given and never calls (`FloatMenuItem` skips it). */
-const NOT_AVAILABLE = () => undefined;
+// Stripe's form comes with it, so it is fetched only when the row is chosen.
+const PlanCheckoutDialog = dynamic(
+  () =>
+    import("@/components/dashboard/billing/plan-checkout-dialog").then(
+      (m) => m.PlanCheckoutDialog,
+    ),
+  { ssr: false },
+);
 
 /**
- * The ⋯ menu at the end of the title row (design 04 F6): Export report,
- * Re-run analysis, Review score, then Delete match below a hairline.
+ * The ⋯ menu at the end of the title row (user, 2026-12-25): Check match with
+ * how much is left in plain grey, or Edit points once nothing is; Edit match;
+ * Get this match verified; then Delete match below a hairline. Only what
+ * works is listed. The check row is the one way in from Statistics and
+ * Visualizations, and Video's points list ends in the same words.
  *
- * Export and Re-run have nothing behind them yet — there is no PDF, and
- * `resubmitJob` refuses any job that has not failed — so they render with the
- * frame's copy as disabled rows, and the note at the foot says so
- * (spec › Decisions 2). Every row carries a 13px ink-400 glyph even though F6
- * draws none: a `FloatMenuItem` without an `icon` is a `menuitemradio` with a
- * check slot, which an action menu is not.
+ * On a match Verified by Advantage nothing can be checked, so that row goes
+ * and Edit match says the score is locked. An admin keeps the compare with
+ * the analyst's labels, which opens from the same room.
+ *
+ * Edit and Delete are for who may manage the match (`mayManageMatch`); the
+ * server refuses everyone else.
  *
  * Delete follows the DS rather than F6's standing red label: it rests grey
  * and turns `--danger` on hover or focus, the same classes `MatchActionsMenu`
@@ -68,25 +80,70 @@ const NOT_AVAILABLE = () => undefined;
  * of its dialogs is open (the control has already said what it is). No focus
  * classes: `focus.css` rings buttons.
  */
-export function MatchReportMoreMenu() {
+export function MatchReportMoreMenu({
+  countLeft,
+}: {
+  /**
+   * Counts what is left to check from the points as they are now, and keeps
+   * the number on a match nobody has counted.
+   */
+  countLeft?: (matchId: string) => Promise<number | null>;
+}) {
   // A read-only report (the public link, the sample match) offers nothing to
-  // edit, re-run or delete, so the menu is absent rather than empty. The guard
+  // edit, check or delete, so the menu is absent rather than empty. The guard
   // sits out here so the menu's own hooks below are never called conditionally.
-  const { meta } = useMatchReport();
+  const { meta, actions, state } = useMatchReport();
   if (meta.readOnly) return null;
-  return <MoreMenu matchId={meta.matchId} />;
+  // Nothing this viewer may do: no menu.
+  if (!meta.canManage && !meta.canClean && !meta.verifyOffer) return null;
+  return <MoreMenu countLeft={countLeft} />;
 }
 
-function MoreMenu({ matchId }: { matchId: string }) {
+function MoreMenu({
+  countLeft,
+}: {
+  countLeft?: (matchId: string) => Promise<number | null>;
+}) {
+  const { meta, actions, state } = useMatchReport();
+  const { matchId, canManage, canClean, canCompare, verifyOffer } = meta;
+  const { openCleaning, setCheckLeft } = actions;
+  const { checkLeft } = state;
+  const router = useRouter();
+  const [verifyOpen, setVerifyOpen] = useState(false);
   const sides = useMatchSides();
-  const verified = Boolean(useMatchData().match.verification);
+  const { match } = useMatchData();
+  const verified = Boolean(match.verification);
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  // The number is counted when the menu opens, unless Video already has: the
+  // one saved with the match can be older than the checks. One nobody has
+  // counted at all is counted straight away, for the Matches list too.
+  const stored = match.toCheck ?? null;
+  const left = checkLeft ?? stored;
+  const wantsCount =
+    canClean && !verified && checkLeft === null && (open || stored === null);
+  useEffect(() => {
+    if (!wantsCount || !countLeft) return;
+    let live = true;
+    countLeft(matchId)
+      .then((counted) => {
+        if (live && counted !== null) setCheckLeft(counted);
+      })
+      // Offline or refused: the row stands without its number.
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [wantsCount, countLeft, matchId, setCheckLeft]);
+
   return (
     <>
-      <ChromeTooltip label="More" hidden={open || editOpen || deleteOpen}>
+      <ChromeTooltip
+        label="More"
+        hidden={open || editOpen || deleteOpen || verifyOpen}
+      >
         {/* The tooltip and the popover each want to own the trigger's props
             (both are `asChild`), and `FloatMenu` is a component rather than
             an element — so the tooltip anchors to this span, as in
@@ -114,73 +171,93 @@ function MoreMenu({ matchId }: { matchId: string }) {
               </button>
             }
           >
-            <FloatMenuItem
-              label="Export report"
-              description="PDF with the charts"
-              disabled
-              icon={
-                <FileDown
-                  className={MENU_ROW_ICON}
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              }
-              onSelect={NOT_AVAILABLE}
-            />
-            <FloatMenuItem
-              label="Re-run analysis"
-              description="Uses your latest video"
-              disabled
-              icon={
-                <RefreshCw
-                  className={MENU_ROW_ICON}
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              }
-              onSelect={NOT_AVAILABLE}
-            />
-            <FloatMenuItem
-              label="Review score"
-              // Verified by Advantage (D1): the row still opens Edit match,
-              // where the score shows locked beside "Tell us".
-              description={
-                verified ? "Locked · Verified by Advantage" : undefined
-              }
-              icon={
-                <Pencil
-                  className={MENU_ROW_ICON}
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              }
-              onSelect={() => {
-                setOpen(false);
-                setEditOpen(true);
-              }}
-            />
+            {/* On a match Verified by Advantage the points are locked: the row
+                is only an analyst's compare. */}
+            {(verified ? canCompare : canClean) && (
+              <FloatMenuItem
+                label={
+                  verified
+                    ? "Compare with the analyst"
+                    : left === 0
+                      ? "Edit points"
+                      : "Check match"
+                }
+                meta={
+                  !verified && checkLeft ? toCheckWords(checkLeft) : undefined
+                }
+                icon={
+                  <UserRoundCheck
+                    className={MENU_ROW_ICON}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                }
+                onSelect={() => {
+                  setOpen(false);
+                  openCleaning();
+                }}
+              />
+            )}
 
-            <FloatMenuDivider />
+            {canManage && (
+              <FloatMenuItem
+                label="Edit match"
+                // Verified by Advantage (D1): the row still opens Edit match,
+                // where the score shows locked beside "Tell us".
+                description={verified ? "Score is locked" : undefined}
+                icon={
+                  <Pencil
+                    className={MENU_ROW_ICON}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                }
+                onSelect={() => {
+                  setOpen(false);
+                  setEditOpen(true);
+                }}
+              />
+            )}
 
-            <FloatMenuItem
-              label="Delete match"
-              icon={
-                <Trash2
-                  className={cn(MENU_ROW_ICON, DESTRUCTIVE_ICON)}
-                  strokeWidth={1.5}
-                  aria-hidden="true"
+            {verifyOffer && (
+              <FloatMenuItem
+                label="Get this match verified"
+                description="A person checks every point"
+                icon={
+                  <BadgeCheck
+                    className={MENU_ROW_ICON}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                }
+                onSelect={() => {
+                  setOpen(false);
+                  setVerifyOpen(true);
+                }}
+              />
+            )}
+
+            {canManage && (
+              <>
+                <FloatMenuDivider />
+
+                <FloatMenuItem
+                  label="Delete match"
+                  icon={
+                    <Trash2
+                      className={cn(MENU_ROW_ICON, DESTRUCTIVE_ICON)}
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                  }
+                  className={DESTRUCTIVE_ROW}
+                  onSelect={() => {
+                    setOpen(false);
+                    setDeleteOpen(true);
+                  }}
                 />
-              }
-              className={DESTRUCTIVE_ROW}
-              onSelect={() => {
-                setOpen(false);
-                setDeleteOpen(true);
-              }}
-            />
-
-            <FloatMenuNote>
-              Export and re-run analysis aren&apos;t available yet.
-            </FloatMenuNote>
+              </>
+            )}
           </FloatMenu>
         </span>
       </ChromeTooltip>
@@ -189,7 +266,29 @@ function MoreMenu({ matchId }: { matchId: string }) {
         <EditMatchDialog
           matchId={matchId}
           open={editOpen}
-          onOpenChange={setEditOpen}
+          onOpenChange={(next) => {
+            setEditOpen(next);
+            // A new score or scoring changes which games add up, so the menu
+            // counts again when it is next opened.
+            if (!next) setCheckLeft(null);
+          }}
+        />
+      )}
+      {verifyOpen && verifyOffer && (
+        <PlanCheckoutDialog
+          open={verifyOpen}
+          onOpenChange={setVerifyOpen}
+          mode={{
+            kind: "verify-match",
+            neededSeconds: verifyOffer.seconds,
+            matchId,
+          }}
+          account={planOnlyAccount(planFor(verifyOffer.plan).id)}
+          onDone={() => {
+            // The report redraws as Verification pending, with checking locked.
+            setVerifyOpen(false);
+            router.refresh();
+          }}
         />
       )}
       {deleteOpen && (

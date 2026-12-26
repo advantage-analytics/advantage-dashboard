@@ -3,8 +3,10 @@ import { expect, test } from "@playwright/test";
 
 import {
   PLAN_SETTINGS_PATH,
+  SINGLE_MATCH_HREF,
   decodePlanIntent,
   encodePlanIntent,
+  isSingleMatchIntent,
   parsePlanIntent,
   planIntentFromPath,
   planIntentHref,
@@ -176,6 +178,8 @@ test.describe("what opens on arrival", () => {
 
   test("Player who picked Player Pro gets the upgrade; nobody is sold the plan they have", () => {
     expect(dialogForIntent(proYearly, "player")).toEqual({ kind: "upgrade" });
+    // A yearly Player is not offered the monthly-only Player Verified here.
+    expect(dialogForIntent(proYearly, "player", "yearly")).toBeNull();
     expect(dialogForIntent(playerMonthly, "player")).toBeNull();
     expect(dialogForIntent(playerMonthly, "player-pro")).toBeNull();
     expect(dialogForIntent(proYearly, "player-pro")).toBeNull();
@@ -218,9 +222,12 @@ test.describe("wiring", () => {
     expect(page).toContain(
       "requested === null && plansOnSale() ? parsePlanIntent(plan, period) : null",
     );
+    expect(page).toContain("? planIntentHref(intent)");
+    // The single-match link is gated the same way, and a join link wins it too.
     expect(page).toContain(
-      "safeNext(intent ? planIntentHref(intent) : requested)",
+      "requested === null && plansOnSale() && isSingleMatchIntent(plan)",
     );
+    expect(page).toContain("? SINGLE_MATCH_HREF");
   });
 
   test("the sign-in after the email remembers it, and both onboarding exits take it back", () => {
@@ -251,19 +258,33 @@ test.describe("wiring", () => {
     expect(server).toContain(
       'store.set(PLAN_INTENT_COOKIE, "", { path: "/", maxAge: 0 });',
     );
+    expect(server).toContain("if (!plansOnSale()) return null;");
+    expect(server).toContain("return intent ? planIntentHref(intent) : null;");
+    // The single-match link is remembered by its own word.
     expect(server).toContain(
-      "intent && plansOnSale() ? planIntentHref(intent) : null",
+      "if (raw === SINGLE_MATCH_PLAN) return SINGLE_MATCH_HREF;",
     );
   });
 
   test("the Plan page validates the query itself and drops it from the URL", () => {
     const page = read("src/app/dashboard/settings/plan/page.tsx");
     expect(page).toContain("parsePlanIntent(query.plan, query.period)");
-    expect(page).toContain("dialogForIntent(intent, plan)");
+    expect(page).toContain("dialogForIntent(intent, plan, billing.period)");
     // On sale, or the viewer already holds a paid plan.
     expect(page).toContain("plansOnSale() || isPaidPlan(context.viewer.plan)");
     expect(
       read("src/components/dashboard/settings/plan-settings.tsx"),
     ).toContain('window.history.replaceState(null, "", PLAN_SETTINGS_PATH);');
   });
+});
+
+test("the landing site's single-match link lands on the wizard with Verify on", () => {
+  expect(isSingleMatchIntent("single-match")).toBe(true);
+  expect(isSingleMatchIntent(["single-match", "player"])).toBe(true);
+  for (const plan of ["player", "free", "single", "", undefined, null, 7]) {
+    expect(isSingleMatchIntent(plan), String(plan)).toBe(false);
+  }
+  // It is no plan to check out: the plan parser still drops it.
+  expect(parsePlanIntent("single-match", "monthly")).toBeNull();
+  expect(SINGLE_MATCH_HREF).toBe("/dashboard/matches/new?verify=1");
 });

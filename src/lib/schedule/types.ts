@@ -9,6 +9,7 @@
  */
 
 import type { AnalysisStatus, RecoveryClass } from "@/lib/data/match-analysis";
+import type { CleanedBy } from "@/lib/data/match-verification";
 
 export type EventKind = "dual" | "tournament";
 export type EventSite = "home" | "away" | "neutral";
@@ -143,10 +144,14 @@ export interface EntryMatch {
    * need not state it; set by the reader's own schedule read.
    */
   verificationPending?: boolean;
+  /** Its people checked it, with nothing left (`matches.cleaned_at`). */
+  checkedBy?: CleanedBy;
   /** `matches.source_provider` — a `providers` id, or null for a hand score. */
   sourceProvider?: string | null;
   /** `processing_jobs.id` from the analysis map — what a retry acts on. */
   jobId?: string | null;
+  /** The job is a teammate's, from the analysis map: seen, never acted on. */
+  uploadedByOther?: boolean;
   /** When the job row last moved, from the analysis map — `isSubmitStalled()`'s staleness input. */
   updatedAt?: string | null;
   /** The vendor's job reference, from the analysis map — an accepted job is never stalled. */

@@ -218,18 +218,48 @@ for (const [i, hole] of HOLES.entries()) {
 
 /* ── Zones and placement ─────────────────────────────────────────────────── */
 
-test("a zone readout names the subject, the zone and its record", () => {
-  expect(
-    buildZoneReadout(
-      "deuce-wide",
-      { count: 12, pct: 40, winPct: 67 } as never,
-      NAMES,
-    ),
-  ).toEqual({
-    title: "Reid — Deuce wide",
-    lines: ["67% of 12 points won"],
-    monoLine: -1,
+test("a zone readout says what its Statistics row's does: an ace is a point won, the average is its own court's", () => {
+  const zone = (count: number, won: number, ace = 0) => ({
+    count,
+    won,
+    ace,
+    winPct: count === 0 ? 0 : Math.round(((won + ace) / count) * 100),
   });
+  const zones = {
+    "deuce-wide": zone(12, 6, 2),
+    "deuce-body": zone(4, 1),
+    "deuce-t": zone(4, 1),
+    "ad-t": zone(9, 9),
+    "ad-body": zone(0, 0),
+    "ad-wide": zone(0, 0),
+  } as never;
+  const readout = {
+    title: "Deuce wide",
+    aside: "Points won",
+    rows: [
+      { side: "you", name: "Reid", detail: "8 of 12", value: "67%" },
+      {
+        name: "Deuce court average",
+        detail: "10 of 20",
+        value: "50%",
+        muted: true,
+      },
+    ],
+    hint: "Click to keep these 12 points",
+  };
+  expect(buildZoneReadout("deuce-wide", zones, false, "Reid")).toEqual(readout);
+  expect(buildZoneReadout("deuce-wide", zones, true, "Reid").hint).toBe(
+    "Click to show all again",
+  );
+  expect(
+    statRowTooltip(
+      { key: "deuce-wide", label: "Deuce wide", count: 12, won: 8, winPct: 67 },
+      "serve",
+      { label: "Deuce court", won: 10, count: 20 },
+      false,
+      "Reid",
+    ),
+  ).toEqual(readout);
 });
 
 test("the readout hangs above its mark and flips below at the top", () => {
@@ -559,69 +589,71 @@ test.describe("statRowTooltip (a Statistics row's readout)", () => {
     won: 12,
     winPct: 60,
   };
-  test("a won-rate row: won of count in the cut's noun, the group's average, keep these N", () => {
+  const depth = { label: "Depth", won: 20, count: 40 };
+  test("a won-rate row: won of count under what it counts, the group's average, keep these N", () => {
     expect(
-      statRowTooltip(row, "serve", { average: 55, total: 64 }, false),
+      statRowTooltip(
+        row,
+        "serve",
+        { label: "Deuce court", won: 35, count: 64 },
+        false,
+        "You",
+      ),
     ).toEqual({
       title: "Deuce T",
-      value: "60%",
-      lines: ["12 of 20 serves won", "Average 55% across the court"],
+      aside: "Points won",
+      rows: [
+        { side: "you", name: "You", detail: "12 of 20", value: "60%" },
+        {
+          name: "Deuce court average",
+          detail: "35 of 64",
+          value: "55%",
+          muted: true,
+        },
+      ],
       hint: "Click to keep these 20 points",
     });
     expect(
       statRowTooltip(
         { ...row, count: 1, won: 1, winPct: 100 },
         "returnPlacement",
-        { average: null, total: 9 },
+        depth,
         false,
-      ),
+        "You",
+      ).hint,
+    ).toBe("Click to keep this point");
+  });
+  test("only Serves names its average after the group: elsewhere the label is the split", () => {
+    expect(
+      statRowTooltip(row, "returnPlacement", depth, false, "You").rows[1],
     ).toEqual({
-      title: "Deuce T",
-      value: "100%",
-      lines: ["1 of 1 return won"],
-      hint: "Click to keep this point",
+      name: "Average",
+      detail: "20 of 40",
+      value: "50%",
+      muted: true,
     });
   });
-  test("the kept row says how to let go; rally rows keep shots", () => {
-    expect(
-      statRowTooltip(row, "rallyPlacement", { average: 50, total: 40 }, true)
-        .hint,
-    ).toBe("Click to show all again");
-    expect(
-      statRowTooltip(row, "rallyPosition", { average: 50, total: 40 }, false)
-        .lines[0],
-    ).toBe("12 of 20 shots won");
-    expect(
-      statRowTooltip(row, "rallyPosition", { average: 50, total: 40 }, false)
-        .hint,
-    ).toBe("Click to keep these 20 shots");
-  });
-  test("an approaches row counts approaches", () => {
-    expect(
-      statRowTooltip(row, "approaches", { average: null, total: 40 }, false)
-        .lines[0],
-    ).toBe("12 of 20 approaches won");
-    expect(
-      statRowTooltip(
-        { ...row, count: 1, won: 1, winPct: 100 },
-        "approaches",
-        { average: null, total: 9 },
-        false,
-      ).lines[0],
-    ).toBe("1 of 1 approach won");
+  test("the kept row says how to let go; rally rows count and keep shots", () => {
+    expect(statRowTooltip(row, "rallyPlacement", depth, true, "You").hint).toBe(
+      "Click to show all again",
+    );
+    const rally = statRowTooltip(row, "rallyPosition", depth, false, "You");
+    expect(rally.aside).toBe("Shots won");
+    expect(rally.hint).toBe("Click to keep these 20 shots");
   });
   test("an errors share row counts its errors of the group's, no average", () => {
     expect(
       statRowTooltip(
         { key: "net", label: "Net", count: 4, won: 0, winPct: 33, share: true },
         "errors",
-        { average: null, total: 12 },
+        { label: "Miss", won: 0, count: 12 },
         false,
+        "Rivera",
       ),
     ).toEqual({
       title: "Net",
-      value: "33%",
-      lines: ["4 of 12 errors"],
+      aside: "Share of errors",
+      rows: [{ side: "you", name: "Rivera", detail: "4 of 12", value: "33%" }],
       hint: "Click to keep these 4 points",
     });
   });

@@ -25,16 +25,16 @@ import {
 
 /**
  * T3 of docs/plans/affiliate-program.md, board 2b: a code typed at checkout,
- * and the one decision about the first-month 30%.
+ * and the one decision about the code's 10% for 12 months.
  *
  *  - "Apply" (`/api/billing/checkout/code`) checks a code and saves nothing;
  *    after `CODE_REFUSALS_PER_HOUR` refused codes it answers 429. Only an
  *    account with no code that never paid may add one.
  *  - Checkout checks a typed code again and carries it to the webhook, which
  *    saves it when the first invoice is paid.
- *  - `firstMonthDiscount()` is (beta OR coach/creator code) AND monthly AND
- *    first-time. Yearly never; beta plus a code is exactly one coupon. The
- *    answer's flag and the session's `discounts` agree in every case.
+ *  - `firstMonthDiscount()` is (any code: coach, creator or player invite) AND
+ *    first-time, monthly or yearly. There is no beta offer. The answer's flag
+ *    and the session's `discounts` agree in every case.
  */
 
 const realError = console.error;
@@ -97,7 +97,8 @@ const BUYER = {
   email: "pat@example.com",
   createdAt: "2027-02-01T00:00:00Z",
 };
-const BETA_BUYER = { ...BUYER, createdAt: "2026-06-01T12:00:00Z" };
+/** An account made before 2027 gets nothing for it any more. */
+const OLD_BUYER = { ...BUYER, createdAt: "2026-06-01T12:00:00Z" };
 const FEBRUARY = new Date("2027-02-15T12:00:00Z");
 
 /** A limiter over an in-memory count of refusals. */
@@ -171,10 +172,11 @@ test.describe("Apply", () => {
     expect(result.ok || result.error.status).toBe(401);
   });
 
-  test("a coach or creator code, any case, is accepted, named and saves nothing", async () => {
+  test("a coach, creator or player invite code, any case, is accepted, named and saves nothing", async () => {
     for (const [code, owner, type] of [
       ["coachrivera", "Coach Rivera", "coach"],
       ["maya_t", "Maya Tennis", "creator"],
+      ["jordan-k4r2", "Jordan L.", "player"],
     ] as const) {
       const { result, db } = await apply(code);
       expect(result).toEqual({
@@ -188,18 +190,6 @@ test.describe("Apply", () => {
       expect(db.user("u1")?.referred_by_affiliate_id).toBeNull();
       expect(db.writes).toHaveLength(0);
     }
-  });
-
-  test("a player's invite code is accepted but never changes the price", async () => {
-    const { result } = await apply("JORDAN-K4R2");
-    expect(result).toEqual({
-      ok: true,
-      value: {
-        affiliateType: "player",
-        ownerName: "Jordan L.",
-        firstMonthGranted: false,
-      },
-    });
   });
 
   test("unknown, ended and own codes each have their own message", async () => {
@@ -320,7 +310,8 @@ async function planCheckout(
   over: {
     user?: ReturnType<typeof fakeUser>;
     credits?: Record<string, unknown>[];
-    beta?: boolean;
+    /** An account made before 2027: priced exactly like any other. */
+    old?: boolean;
     limiter?: ReturnType<typeof memoryLimiter>;
   } = {},
 ) {
@@ -331,9 +322,9 @@ async function planCheckout(
     startCheckout({
       stripe: api.stripe,
       admin: db.admin,
-      user: over.beta ? BETA_BUYER : BUYER,
+      user: over.old ? OLD_BUYER : BUYER,
       body: { kind: "plan", plan: "player", period: "monthly", ...body },
-      now: over.beta ? new Date("2027-01-15T12:00:00Z") : FEBRUARY,
+      now: over.old ? new Date("2027-01-15T12:00:00Z") : FEBRUARY,
       limiter,
     }),
   );
@@ -438,7 +429,14 @@ test.describe("checkout with a typed code", () => {
   });
 
   test("hours never carry a code", async () => {
-    const db = seed();
+    const db = seed({
+      user: fakeUser({
+        id: "u1",
+        plan: "player",
+        plan_status: "active",
+        referred_by_affiliate_id: null,
+      }),
+    });
     const api = fakeStripe({});
     const result = await withEnv({ NEXT_PUBLIC_PLANS_ON_SALE: "1" }, () =>
       startCheckout({
@@ -450,39 +448,42 @@ test.describe("checkout with a typed code", () => {
       }),
     );
     expect(result.ok && result.value.referral).toBeNull();
+    expect(result.ok && result.value.firstMonthDiscount).toBe(false);
+    expect(
+      (api.argsOf("checkout.sessions.create")?.[0] as { discounts?: unknown })
+        .discounts,
+    ).toBeUndefined();
   });
 });
 
 test.describe("the single first-month decision", () => {
-  // beta, referral, period, firstTime → discount
+  // referral, period, firstTime → discount. A code is the only reason; every
+  // type of code gives it, monthly or yearly, and a returning customer never.
   const TABLE: Array<
     [
-      boolean,
       "coach" | "creator" | "player" | null,
       "monthly" | "yearly",
       boolean,
       boolean,
     ]
   > = [
-    [false, null, "monthly", true, false],
-    [true, null, "monthly", true, true],
-    [false, "coach", "monthly", true, true],
-    [false, "creator", "monthly", true, true],
-    [false, "player", "monthly", true, false],
-    [true, "coach", "monthly", true, true],
-    [true, "coach", "yearly", true, false],
-    [false, "creator", "yearly", true, false],
-    [true, null, "yearly", true, false],
-    [true, "coach", "monthly", false, false],
-    [false, "creator", "monthly", false, false],
+    [null, "monthly", true, false],
+    [null, "yearly", true, false],
+    ["coach", "monthly", true, true],
+    ["creator", "monthly", true, true],
+    ["player", "monthly", true, true],
+    ["coach", "yearly", true, true],
+    ["creator", "yearly", true, true],
+    ["player", "yearly", true, true],
+    ["coach", "monthly", false, false],
+    ["creator", "yearly", false, false],
+    ["player", "monthly", false, false],
   ];
 
-  for (const [beta, referral, period, firstTime, want] of TABLE) {
-    const name = `${beta ? "beta" : "no beta"}, ${referral ?? "no code"}, ${period}, ${firstTime ? "first-time" : "paid before"} → ${want ? "30%" : "full price"}`;
+  for (const [referral, period, firstTime, want] of TABLE) {
+    const name = `${referral ?? "no code"}, ${period}, ${firstTime ? "first-time" : "paid before"} → ${want ? "10% for 12 months" : "full price"}`;
     test(name, async () => {
-      expect(
-        firstMonthDiscount({ period, firstTime, betaOpen: beta, referral }),
-      ).toBe(want);
+      expect(firstMonthDiscount({ firstTime, referral })).toBe(want);
 
       const affiliate = AFFILIATES.find(
         (a) => a.type === referral && a.active && a.user_id !== "u1",
@@ -508,9 +509,9 @@ test.describe("the single first-month decision", () => {
         startCheckout({
           stripe: api.stripe,
           admin: db.admin,
-          user: beta ? BETA_BUYER : BUYER,
+          user: BUYER,
           body: { kind: "plan", plan: "player", period },
-          now: beta ? new Date("2027-01-15T12:00:00Z") : FEBRUARY,
+          now: FEBRUARY,
         }),
       );
       expect(result.ok).toBe(true);
@@ -523,6 +524,21 @@ test.describe("the single first-month decision", () => {
       expect(coupons).toEqual(want ? [TEST_COUPON] : []);
     });
   }
+
+  test("the beta is over: an account made before 2027, with no code, pays the list price", async () => {
+    const { result, session } = await planCheckout({}, { old: true });
+    expect(result.ok && result.value.firstMonthDiscount).toBe(false);
+    expect(session?.discounts).toBeUndefined();
+  });
+
+  test("an old account with a code gets the one coupon, not two", async () => {
+    const { result, session } = await planCheckout(
+      { code: "COACHRIVERA" },
+      { old: true },
+    );
+    expect(result.ok && result.value.firstMonthDiscount).toBe(true);
+    expect(session?.discounts).toEqual([{ coupon: TEST_COUPON }]);
+  });
 
   test("a deactivated coach's code no longer gives the discount", async () => {
     const db = fakeAdmin({

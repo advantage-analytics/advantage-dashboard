@@ -9,7 +9,7 @@ import { verificationFor } from "@/lib/data/match-verification";
 import { DateField, type DateFieldHandle } from "@/components/ui/date-field";
 import { MenuSelect } from "@/components/ui/menu-select";
 import { advButton } from "@/lib/ui/adv-button";
-import { MATCH_TYPE_OPTIONS } from "@/lib/matches/match-type";
+import { isScoutingMatch, MATCH_TYPE_OPTIONS } from "@/lib/matches/match-type";
 import {
   SettingsField,
   SettingsUnderlineInput,
@@ -43,12 +43,13 @@ import {
   type MatchFormat,
   type MatchScore,
 } from "@/lib/matches/patch-match";
+import { changeMatchScoring } from "@/lib/matches/change-scoring";
 import {
   dayLabel,
   droppedDetailsLine,
   eventContextLine,
+  formatDiffersLine,
   formatLine,
-  formatPhrase,
   surname,
 } from "@/lib/matches/edit-match-copy";
 import {
@@ -73,6 +74,7 @@ import {
 } from "./edit-match-score";
 import {
   EditMatchPlayers,
+  SIDE_NAMES,
   type OpponentTeamValue,
   type PlayerFields,
 } from "./edit-match-players";
@@ -101,6 +103,17 @@ import { SCHEDULE_ENABLED } from "@/lib/schedule/availability";
 import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
 type FieldKey = "player1_name" | "player2_name" | "date" | "round";
+
+/** A directory program as the route embeds it. */
+interface ProgramRow {
+  id: string;
+  school_name: string;
+  school_abbrev: string | null;
+  crest_path: string | null;
+  conference: string | null;
+  division: string | null;
+  team: string | null;
+}
 
 interface RawMatch {
   id: string;
@@ -135,15 +148,11 @@ interface RawMatch {
   opponent_program_id: string | null;
   opponent_school: string | null;
   /** The program row behind `opponent_program_id`, where the viewer can read it. */
-  opponent_program: {
-    id: string;
-    school_name: string;
-    school_abbrev: string | null;
-    crest_path: string | null;
-    conference: string | null;
-    division: string | null;
-    team: string | null;
-  } | null;
+  opponent_program: ProgramRow | null;
+  /** Player 1's, the same way, on scouting film. */
+  player1_program_id?: string | null;
+  player1_school?: string | null;
+  player1_program?: ProgramRow | null;
 }
 
 /** The opponent's team as the field holds it, without its change handler. */
@@ -156,11 +165,13 @@ const NO_OPPONENT_TEAM: OpponentTeamState = {
 };
 
 /**
- * The match's stored team, as the field reads it. The crest bucket is public,
+ * A seat's stored team, as the field reads it. The crest bucket is public,
  * so its URL is a function of the key — the same rule `crestUrl()` follows.
  */
-function storedOpponentTeam(m: RawMatch): OpponentTeamState {
-  const row = m.opponent_program;
+function storedTeam(
+  row: ProgramRow | null | undefined,
+  school: string | null | undefined,
+): OpponentTeamState {
   if (row) {
     return {
       program: {
@@ -180,7 +191,23 @@ function storedOpponentTeam(m: RawMatch): OpponentTeamState {
       source: null,
     };
   }
-  return { ...NO_OPPONENT_TEAM, school: m.opponent_school?.trim() || null };
+  return { ...NO_OPPONENT_TEAM, school: school?.trim() || null };
+}
+
+/** A seat's two team columns, or null when the field says what the row does. */
+function changedTeam(
+  team: OpponentTeamState,
+  storedProgramId: string | null | undefined,
+  storedSchool: string | null | undefined,
+) {
+  const next = opponentTeamColumns({
+    opponentTeamProgram: team.program,
+    opponentTeamSchool: team.school ?? undefined,
+  });
+  return next.opponent_program_id !== (storedProgramId ?? null) ||
+    next.opponent_school !== (storedSchool?.trim() || null)
+    ? next
+    : null;
 }
 
 interface EventContext {
@@ -201,6 +228,8 @@ interface Loaded {
   analysis: { status: AnalysisStatus } | null;
   /** A retry of the analysis could run, so its scoring can change. */
   awaitingRetry: boolean;
+  /** Analysed, and the viewer may have its points counted the other way. */
+  canChangeScoring?: boolean;
   event: EventContext | null;
   canAttach: boolean;
   /** On a line, and the viewer may take it off (`detach_match_from_event_line`). */
@@ -212,7 +241,8 @@ interface Loaded {
   canEditRound: boolean;
   /**
    * The analysis a new score can be rebuilt against, and the bookmarks that
-   * rebuild would remove — null when there is nothing to rebuild.
+   * rebuild would remove — null when there is nothing to rebuild. Playlist
+   * points are not counted: the rebuild moves them onto the new points.
    */
   rebuild: { jobId: string; bookmarks: number } | null;
 }
@@ -366,6 +396,10 @@ export function EditMatchDialog({
   const [opponentTeam, setOpponentTeam] =
     useState<OpponentTeamState>(NO_OPPONENT_TEAM);
   const [opponentTeamTouched, setOpponentTeamTouched] = useState(false);
+  /** Player 1's, on scouting film, kept the same way. */
+  const [playerTeam, setPlayerTeam] =
+    useState<OpponentTeamState>(NO_OPPONENT_TEAM);
+  const [playerTeamTouched, setPlayerTeamTouched] = useState(false);
 
   /** A line chosen but not saved (Add to an event, states 5–7). */
   const [pendingLine, setPendingLine] = useState<AttachLine | null>(null);
@@ -458,8 +492,10 @@ export function EditMatchDialog({
         );
         setPlayer({ name: m.player1_name, ...p.next });
         setOpponent({ name: m.player2_name, ...o.next });
-        setOpponentTeam(storedOpponentTeam(m));
+        setOpponentTeam(storedTeam(m.opponent_program, m.opponent_school));
         setOpponentTeamTouched(false);
+        setPlayerTeam(storedTeam(m.player1_program, m.player1_school));
+        setPlayerTeamTouched(false);
         setPlayerPrefill(
           p.used ? { ...suggestions!.playerStyle!, ...p.next } : null,
         );
@@ -503,14 +539,27 @@ export function EditMatchDialog({
       ? "import"
       : null;
   const formatEditable = !!match && !linked && !analyzed && !pendingLine;
+  /** Counted already: a change goes through `changeMatchScoring`, not PATCH. */
+  const recounts = loaded?.canChangeScoring === true;
   const scoringEditable =
-    !!match && !linked && !pendingLine && loaded?.awaitingRetry === true;
+    !!match &&
+    !linked &&
+    !pendingLine &&
+    (loaded?.awaitingRetry === true || recounts);
+  const scoringChange =
+    scoringEditable &&
+    format.adScoring !== null &&
+    format.adScoring !== (match?.format?.ad_scoring ?? null)
+      ? format.adScoring
+      : null;
+  const recount = recounts ? scoringChange : null;
   /**
    * The score in the cells differs from the stored one on a match whose
    * analysis can be rebuilt: the note shows, and Save splits in two. The
    * analysis is checked against the entered score (and settles the final
    * point from it), so a changed score is a reason to rebuild — on
-   * request, since a rebuild re-creates every point and bookmarks go with them.
+   * request, since a rebuild re-creates every point and bookmarks go with
+   * them.
    */
   const draftScore = match
     ? scoreForSave(score, (match.score?.player1?.length ?? 0) > 0)
@@ -524,6 +573,13 @@ export function EditMatchDialog({
     !!draftScore.score &&
     !sameScore(draftScore.score as MatchScore, match?.score ?? null);
   const bookmarksLost = rebuildOffer ? (loaded?.rebuild?.bookmarks ?? 0) : 0;
+  const rebuildLosses = [
+    bookmarksLost === 1
+      ? "the 1 bookmarked point"
+      : bookmarksLost > 1
+        ? `the ${bookmarksLost} bookmarked points`
+        : null,
+  ].filter((loss): loss is string => loss !== null);
   const roundKind = roundKindFor(matchType || null);
   const storedRound = normalizeRound(match?.round ?? null);
   /** A match already on a tournament line whose round this viewer may change. */
@@ -565,6 +621,9 @@ export function EditMatchDialog({
   /** The active workspace is this match's program — its name labels the roster. */
   const inMatchProgram =
     !!match?.program_id && workspace.active.id === match.program_id;
+  /** Their teams are asked only of a team's match, in that team's workspace. */
+  const asksTeams = inMatchProgram && workspace.active.kind === "team";
+  const scouting = !!match && isScoutingMatch(match);
   const playerChanged =
     !!match && roster !== null && playerId !== match.player1_id;
   /** The roster pick Save will write, judged by the line picker before it lands. */
@@ -768,20 +827,25 @@ export function EditMatchDialog({
         match_type: "Tournament",
       });
     }
-    // Their team goes only when it was changed here, and then as BOTH
-    // columns — one value, the other null — so the either/or CHECK never
-    // meets a leftover on the row.
-    if (opponentTeamTouched) {
-      const team = opponentTeamColumns({
-        opponentTeamProgram: opponentTeam.program,
-        opponentTeamSchool: opponentTeam.school ?? undefined,
+    // A team goes only when it was changed here, and then as BOTH columns —
+    // one value, the other null — so the either/or CHECK never meets a
+    // leftover on the row.
+    const opponentColumns =
+      opponentTeamTouched &&
+      changedTeam(
+        opponentTeam,
+        match.opponent_program_id,
+        match.opponent_school,
+      );
+    if (opponentColumns) Object.assign(body, opponentColumns);
+    const playerColumns =
+      playerTeamTouched &&
+      changedTeam(playerTeam, match.player1_program_id, match.player1_school);
+    if (playerColumns) {
+      Object.assign(body, {
+        player1_program_id: playerColumns.opponent_program_id,
+        player1_school: playerColumns.opponent_school,
       });
-      if (
-        team.opponent_program_id !== (match.opponent_program_id ?? null) ||
-        team.opponent_school !== (match.opponent_school?.trim() || null)
-      ) {
-        Object.assign(body, team);
-      }
     }
     if (formatEditable) {
       body.format = {
@@ -789,12 +853,8 @@ export function EditMatchDialog({
         ad_scoring: format.adScoring,
         play_on_lets: format.playOnLets,
       };
-    } else if (
-      scoringEditable &&
-      format.adScoring !== null &&
-      format.adScoring !== (match?.format?.ad_scoring ?? null)
-    ) {
-      body.format = { ad_scoring: format.adScoring };
+    } else if (!recounts && scoringChange !== null) {
+      body.format = { ad_scoring: scoringChange };
     }
 
     try {
@@ -864,6 +924,26 @@ export function EditMatchDialog({
         await rebuildStatistics();
         return;
       }
+      if (recount !== null) {
+        const counted = await changeMatchScoring({
+          matchId,
+          adScoring: recount,
+        });
+        if (!counted.ok) {
+          setError(
+            `Your other changes were saved, but the scoring wasn't: ${counted.error}`,
+          );
+          setSaving(false);
+          router.refresh();
+          return;
+        }
+        push({
+          tone: "success",
+          title: counted.statsRebuilt
+            ? `Counted again with ${recount ? "ad" : "no-ad"} scoring`
+            : "Scoring saved, but the stats could not be rebuilt",
+        });
+      }
       setSaving(false);
       onOpenChange(false);
       router.refresh();
@@ -879,6 +959,10 @@ export function EditMatchDialog({
    * Re-derive the match from the analysis already delivered, against the
    * score just saved. Runs with `saving` held, so the dialog can't be closed
    * half-way; a failure keeps the dialog open on Close / Try again.
+   *
+   * A changed scoring is counted after it, on the points it made: counted
+   * first, the points it moves read as edited by a person, and a rebuild
+   * never replaces those.
    */
   async function rebuildStatistics() {
     const jobId = loaded?.rebuild?.jobId;
@@ -898,17 +982,44 @@ export function EditMatchDialog({
       if (!res.ok) {
         const payload: { status?: string } = await res.json().catch(() => ({}));
         if (payload.status === "completed") {
+          const kept =
+            "The score is saved, but the statistics couldn't be rebuilt against it";
+          if (recount === null) {
+            failed("kept", `${kept}, so they were kept as they were.`);
+            return;
+          }
+          const counted = await changeMatchScoring({
+            matchId,
+            adScoring: recount,
+          });
           failed(
             "kept",
-            "The score is saved, but the statistics couldn't be rebuilt against it, so they were kept as they were.",
+            counted.ok
+              ? `${kept}. They were counted again with ${recount ? "ad" : "no-ad"} scoring.`
+              : `${kept}, and the scoring wasn't changed: ${counted.error}`,
           );
         } else {
           failed(
             "failed",
-            "The score is saved, but the statistics couldn't be rebuilt. Try again.",
+            recount === null
+              ? "The score is saved, but the statistics couldn't be rebuilt. Try again."
+              : "The score is saved, but the statistics couldn't be rebuilt and the scoring wasn't changed. Try again.",
           );
         }
         return;
+      }
+      if (recount !== null) {
+        const counted = await changeMatchScoring({
+          matchId,
+          adScoring: recount,
+        });
+        if (!counted.ok) {
+          failed(
+            "kept",
+            `The score is saved and the statistics were rebuilt, but the scoring wasn't changed: ${counted.error}`,
+          );
+          return;
+        }
       }
       setSaving(false);
       setRebuildFailed(null);
@@ -1022,7 +1133,8 @@ export function EditMatchDialog({
           adScoring: match.format?.ad_scoring ?? null,
           playOnLets: match.format?.play_on_lets ?? null,
         },
-        // The analysis failed, so nothing was analyzed as anything yet.
+        // The analysis failed, so nothing was analyzed as anything yet; or
+        // the scoring is a field above, and says it.
         analyzed: scoringEditable ? null : analyzed,
         linked,
         durationMs: match.duration,
@@ -1183,8 +1295,12 @@ export function EditMatchDialog({
             <EditMatchScore
               value={score}
               onChange={setScore}
-              playerName={player.name}
-              opponentName={opponent.name}
+              playerName={
+                player.name || (scouting ? SIDE_NAMES.scouting[0] : "")
+              }
+              opponentName={
+                opponent.name || (scouting ? SIDE_NAMES.scouting[1] : "")
+              }
               bestOf={format.bestOf}
               gamesTo={gamesTo}
               disabled={saving || verification !== null}
@@ -1195,10 +1311,8 @@ export function EditMatchDialog({
               >
                 The score changed. Rebuilding checks this match&rsquo;s analysis
                 against it, so its statistics can change.
-                {bookmarksLost > 0 &&
-                  (bookmarksLost === 1
-                    ? " It also removes the 1 bookmarked point on this match."
-                    : ` It also removes the ${bookmarksLost} bookmarked points on this match.`)}
+                {rebuildLosses.length > 0 &&
+                  ` It also removes ${rebuildLosses.join(" and ")} on this match.`}
               </DialogInfoRow>
             )}
           </div>
@@ -1235,15 +1349,38 @@ export function EditMatchDialog({
             playerNote={styleNote(player, playerPrefill)}
             opponentNote={styleNote(opponent, opponentPrefill)}
             opponentTeam={
-              match.program_id &&
-              workspace.active.kind === "team" &&
-              match.program_id === workspace.active.id
+              asksTeams
                 ? {
                     ...opponentTeam,
                     onChange: (next) => {
                       setOpponentTeam(next);
                       setOpponentTeamTouched(true);
                     },
+                  }
+                : null
+            }
+            scouting={scouting}
+            playerTeam={
+              asksTeams && scouting
+                ? {
+                    ...playerTeam,
+                    onChange: (next) => {
+                      setPlayerTeam(next);
+                      setPlayerTeamTouched(true);
+                    },
+                  }
+                : null
+            }
+            ownTeam={
+              asksTeams && !scouting
+                ? {
+                    id: workspace.active.id,
+                    schoolName: workspace.active.name,
+                    shortCode: workspace.active.mark,
+                    crestUrl: workspace.active.iconUrl ?? null,
+                    conference: null,
+                    division: null,
+                    team: workspace.active.team,
                   }
                 : null
             }
@@ -1296,31 +1433,6 @@ export function EditMatchDialog({
                   <p className="flex-1">{droppedDetails}</p>
                 </div>
               )}
-              {pendingLine?.formatDiffers && !pendingLine.lineupMismatch && (
-                <div className={`${noteStripCls} ${noticeEnterCls}`}>
-                  <Info
-                    className={`${noteIconCls} text-[var(--ink-700)]`}
-                    strokeWidth={1.5}
-                    aria-hidden
-                  />
-                  <p className="flex-1">
-                    The {pendingLine.eventKind} is set to{" "}
-                    {formatPhrase({
-                      bestOf: pendingLine.eventBestOf,
-                      adScoring: pendingLine.eventAdScoring,
-                      playOnLets: null,
-                    })}
-                    ; this match {analyzed ? "was analyzed" : "is recorded"} as{" "}
-                    {formatPhrase({
-                      bestOf: match.format?.best_of ?? 3,
-                      adScoring: match.format?.ad_scoring ?? null,
-                      playOnLets: null,
-                    })}
-                    . The match keeps its format, and the line shows the score
-                    as entered.
-                  </p>
-                </div>
-              )}
               {pendingLine?.eventKind === "tournament" && (
                 <div className="grid grid-cols-2 gap-x-4">
                   <EventRoundField
@@ -1353,6 +1465,25 @@ export function EditMatchDialog({
               )}
               <div className="flex flex-col gap-1 text-[12px] leading-[1.5] text-[var(--ink-600)]">
                 {formatSentence && <span>{formatSentence}</span>}
+                {/* On the format's own lines, never a second grey bar under
+                    the one above: it explains the line before it. */}
+                {pendingLine?.formatDiffers && !pendingLine.lineupMismatch && (
+                  <span>
+                    {formatDiffersLine(
+                      pendingLine.eventKind,
+                      {
+                        bestOf: pendingLine.eventBestOf,
+                        adScoring: pendingLine.eventAdScoring,
+                        playOnLets: null,
+                      },
+                      {
+                        bestOf: match.format?.best_of ?? 3,
+                        adScoring: match.format?.ad_scoring ?? null,
+                        playOnLets: null,
+                      },
+                    )}
+                  </span>
+                )}
                 {pendingLine ? (
                   <span>
                     Saving makes this the result for{" "}
@@ -1556,6 +1687,15 @@ export function EditMatchDialog({
                       }
                     />
                   </div>
+                  {/* Beside the field, not under it: the dialog scrolls, and a
+                      line below its last row would open out of sight. */}
+                  {recount !== null && (
+                    <span className="col-span-2 self-end text-[12px] leading-[1.5] text-[var(--ink-600)]">
+                      Saving counts every point again with{" "}
+                      {recount ? "ad" : "no-ad"} scoring. The score you entered
+                      stays the same.
+                    </span>
+                  )}
                   {formatEditable && (
                     <div className="flex min-w-0 flex-col gap-2">
                       <span className="text-[11px] text-[var(--ink-600)]">

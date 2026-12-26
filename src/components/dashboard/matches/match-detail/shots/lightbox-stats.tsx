@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { CHART_READOUT_CLASS, ChartReadoutBody } from "../chart-readout";
 import { ChartTooltip } from "../chart-tooltip";
 import { statRowTooltip, wonFigureLabel } from "./viz-readout";
 import type { StatPick } from "./stat-cut";
@@ -39,13 +40,6 @@ function groupTotals(group: StatGroup): { count: number; won: number } {
     count: group.rows.reduce((n, r) => n + r.count, 0),
     won: group.rows.reduce((n, r) => n + r.won, 0),
   };
-}
-
-/** Won of every row together — the group's average, for the row tooltip. */
-function groupAverage(group: StatGroup): number | null {
-  if (group.rows.some((r) => r.share)) return null;
-  const { count, won } = groupTotals(group);
-  return count === 0 ? null : Math.round((won / count) * 100);
 }
 
 interface Figure {
@@ -141,6 +135,7 @@ interface TipAnchor {
 export function LightboxStats({
   stats,
   cut,
+  playerLabel,
   emptyLine,
   pick,
   onPick,
@@ -150,6 +145,8 @@ export function LightboxStats({
 }: {
   stats: VizStats;
   cut: Cut;
+  /** The player switch's word for whose rows these are ("You", a surname). */
+  playerLabel: string;
   /** What the column says when nothing is counted: the stage's own line
    *  ("No approaches recorded for … yet", or "… match these filters" only
    *  while a filter is in force), so the two never disagree. */
@@ -196,11 +193,9 @@ export function LightboxStats({
       ? statRowTooltip(
           tipRow,
           cut,
-          {
-            average: groupAverage(tipGroup),
-            total: tipGroup.rows.reduce((n, r) => n + r.count, 0),
-          },
+          { label: tipGroup.label, ...groupTotals(tipGroup) },
           pick?.group === tipGroup.key && pick.row === tipRow.key,
+          playerLabel,
         )
       : null;
   return (
@@ -222,33 +217,15 @@ export function LightboxStats({
               open={tipOpen === `${tip.group}/${tip.row}`}
               side="left"
               offset={12}
-              className="z-[5] px-3 pt-2.5 pb-[11px]"
+              className={cn("z-[5]", CHART_READOUT_CLASS)}
             >
-              <span
-                data-stat-tooltip=""
-                className="flex flex-col gap-0.5 whitespace-nowrap"
-              >
-                <span className="mb-0.5 flex items-center">
-                  <span className="text-[12px] leading-[1.35] font-medium text-white">
-                    {tipContent.title}
-                  </span>
-                  {tipContent.value !== null && (
-                    <span className="ml-auto pl-3.5 text-[11px] leading-[1.35] text-[var(--on-dark)] tabular-nums">
-                      {tipContent.value}
-                    </span>
-                  )}
-                </span>
-                {tipContent.lines.map((line) => (
-                  <span
-                    key={line}
-                    className="text-[11px] leading-[1.45] text-[var(--on-dark)] tabular-nums"
-                  >
-                    {line}
-                  </span>
-                ))}
-                <span className="mt-1 border-t border-[rgba(255,255,255,0.12)] pt-1.5 text-[11px] leading-[1.45] text-[var(--on-dark)]">
-                  {tipContent.hint}
-                </span>
+              <span data-stat-tooltip="" className="flex flex-col">
+                <ChartReadoutBody
+                  title={tipContent.title}
+                  aside={tipContent.aside}
+                  rows={tipContent.rows}
+                  footer={{ kind: "action", text: tipContent.hint }}
+                />
               </span>
             </ChartTooltip>
           </span>,

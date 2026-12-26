@@ -22,15 +22,18 @@
  */
 
 /**
- * The four schools that stay on pilot from January 1 (decision 3; SplitStep
- * confirmed UCLA, Babson and TCU on 2026-11-26). TCU has no team on Advantage
- * yet — add its program id here once it exists.
+ * The teams that stay on pilot past January 1 (decision 3, plus Brandeis,
+ * approved 2026-12-04). It must match the live `programs.pilot_ends_on` dates
+ * after January 1: a pilot team missing here gets the general notice, which
+ * tells it that it needs a plan. TCU has nobody on Advantage yet — add its
+ * program id once it does.
  */
 export const PILOT_2027_PROGRAM_IDS: readonly string[] = [
   "ab67f388-b0ef-4140-8119-d337568d76f6", // University of Georgia, women's
   "a8e46b09-6a82-4700-bdc9-078ad45dc609", // UCLA, men's
   "0338b5cb-a20a-44ad-b2a3-7ab1446b6e45", // UCLA, women's
   "f94f55e4-023e-4118-b718-8d2263296748", // Babson College, men's
+  "ba495f88-b33b-4fc6-8a85-617c1f88ff60", // Brandeis University, men's
 ];
 
 export interface NoticeAccount {
@@ -52,6 +55,8 @@ export interface NoticeProgram {
   ownerUserId: string | null;
   /** `YYYY-MM-DD`, or null when no end date has been set yet. */
   pilotEndsOn: string | null;
+  /** Hours a month from January 1, or null for 75. */
+  pilotMonthlyHours: number | null;
 }
 
 export interface GeneralRecipient {
@@ -63,6 +68,7 @@ export interface PilotRecipient extends GeneralRecipient {
   programId: string;
   programName: string;
   pilotEndsOn: string | null;
+  pilotMonthlyHours: number | null;
 }
 
 export interface NoticeRecipients {
@@ -131,6 +137,7 @@ export function selectNoticeRecipients(input: {
       programId: program.id,
       programName: program.name,
       pilotEndsOn: program.pilotEndsOn,
+      pilotMonthlyHours: program.pilotMonthlyHours,
     });
   };
   for (const id of pilotIds) {

@@ -2,12 +2,12 @@
  * The match's set scores as the labelled points make them, held against the
  * score that was entered: the "Score doesn't add up" chip's arithmetic. Pure,
  * over `score.ts`: a set's games are its `LabelGameBand`s counted for their
- * `outcome`, so the rows that draw the scoreboard draw the tally.
+ * `winner`, so the rows that draw the scoreboard draw the tally.
  *
- * Only a game the points settle counts — one left unfinished (30–40 and then
- * the next game's rows) adds to neither side, and one with rows past its end
- * counts for who it was settled for. Each set lists those two kinds, so the
- * chip can say why its pair falls short.
+ * A game counts for whoever won its last point, whether or not its points add
+ * up. Each set still lists the games that don't — left unfinished (30–40 and
+ * then the next game's rows), or with rows past their end — so the chip can
+ * say where a wrong pair may come from.
  *
  * The entered score is a set total (`matches.score`, else
  * `label_sessions.final_score`), so a disagreement is placed at a set: `scoreMismatch`
@@ -16,7 +16,12 @@
  * which is where the chip scrolls to.
  */
 
-import { gameKey, type LabelGameBand, type ScorablePoint } from "./score";
+import {
+  gameKey,
+  setShownField,
+  type LabelGameBand,
+  type ScorablePoint,
+} from "./score";
 import type { LabelSide, LabelStartScore, MatchScore } from "./session";
 
 /** One game of a set the points left unfinished. */
@@ -41,6 +46,8 @@ export interface OverflowGame {
 /** One set's games as the labelled points make them, p1 first. */
 export interface LabelSetScore {
   setNumber: number;
+  /** `shownSetNumber` (score.ts), when it is not `setNumber`. */
+  setShown?: number;
   games: [number, number];
   /** The set's first live point in rail order — where its gap would start. */
   firstPointId: string;
@@ -53,9 +60,9 @@ export interface LabelSetScore {
 }
 
 /**
- * Tally each set's games for who the points settled them for. A game left
- * unfinished — no counted point yet, or short of settled — adds to neither
- * side and is listed; a set appears once it has a live point with a set and
+ * Tally each set's games for who won their last point. A game with no counted
+ * point adds to neither side; one left unfinished or run over is counted and
+ * listed. A set appears once it has a live point with a set and
  * game number. Sets come back in set-number order. The first game's set — the
  * first set on the video — opens at `start.games` when the video starts
  * mid-match (null: at 0–0, as every later set).
@@ -72,6 +79,7 @@ export function labelSetScores(
     if (!sets.has(point.setNumber)) {
       sets.set(point.setNumber, {
         setNumber: point.setNumber,
+        ...setShownField(point.setNumber, games[0]?.setNumber, start),
         games: [0, 0],
         firstPointId: point.id,
         lastPointId: point.id,
@@ -88,7 +96,8 @@ export function labelSetScores(
   for (const band of games) {
     const set = sets.get(band.setNumber);
     if (!set) continue;
-    const { outcome } = band;
+    const { outcome, winner } = band;
+    if (winner) set.games[sideIndex(winner)] += 1;
     if (outcome.kind === "unfinished") {
       set.unfinished.push({
         setNumber: band.setNumber,
@@ -98,7 +107,6 @@ export function labelSetScores(
       });
       continue;
     }
-    set.games[sideIndex(outcome.winner)] += 1;
     if (outcome.kind === "overflow") {
       set.overflow.push({
         setNumber: band.setNumber,
@@ -227,6 +235,8 @@ export type LabelScoreReason =
 
 export interface LabelScoreMismatch {
   setNumber: number;
+  /** `shownSetNumber` (score.ts), when it is not `setNumber`. */
+  setShown?: number;
   /** The labelled pair, p1 first: "4–0". */
   labelled: string;
   /** The entered pair, p1 first: "5–2". */
@@ -248,21 +258,33 @@ export interface LabelScoreMismatch {
  * and the other does not reads as 0–0 on the side without it: the rows that
  * stop a set short of the entered score are a mismatch — the one "Video ends
  * early" answers — and so are rows that run into a set the score never had.
+ * The sets a mid-match start says were won before the video (`start`) are not
+ * on it, so where the rows are numbered past them they are not held to them.
  */
 export function scoreMismatch(
   labelled: readonly LabelSetScore[],
   entered: readonly (readonly number[])[] | null,
+  start: LabelStartScore | null = null,
 ): LabelScoreMismatch | null {
   if (entered === null) return null;
   const bySet = new Map(labelled.map((set) => [set.setNumber, set]));
+  // How far the video's sets read past their stored numbers, if at all.
+  const ahead = labelled[0]
+    ? (labelled[0].setShown ?? labelled[0].setNumber) - labelled[0].setNumber
+    : 0;
   const last = Math.max(entered.length, ...labelled.map((s) => s.setNumber));
-  for (let setNumber = 1; setNumber <= last; setNumber += 1) {
+  const first =
+    start && labelled[0]
+      ? Math.min(start.sets[0] + start.sets[1] + 1, labelled[0].setNumber)
+      : 1;
+  for (let setNumber = first; setNumber <= last; setNumber += 1) {
     const set = bySet.get(setNumber);
     const have = set?.games ?? [0, 0];
     const want = entered[setNumber - 1] ?? [0, 0];
     if (have[0] === (want[0] ?? 0) && have[1] === (want[1] ?? 0)) continue;
     return {
       setNumber,
+      ...(ahead > 0 ? { setShown: setNumber + ahead } : {}),
       labelled: formatPair(have),
       entered: formatPair([want[0] ?? 0, want[1] ?? 0]),
       firstPointId: set?.firstPointId ?? null,
@@ -301,6 +323,7 @@ export function sessionScoreMismatch(input: {
   return scoreMismatch(
     labelSetScores(input.points, input.games, input.startScore ?? null),
     enteredScore(input.finalScore, input.matchScore),
+    input.startScore ?? null,
   );
 }
 
@@ -320,14 +343,8 @@ export function scoreReasonText(reason: LabelScoreReason): string {
  * the set has no unfinished or run-over game.
  */
 export function scoreMismatchSentence(mismatch: LabelScoreMismatch): string {
-  const head = `Set ${mismatch.setNumber}: labelled ${mismatch.labelled}, entered ${mismatch.entered}`;
+  const head = `Set ${mismatch.setShown ?? mismatch.setNumber}: labelled ${mismatch.labelled}, entered ${mismatch.entered}`;
   return [head, ...mismatch.reasons.map(scoreReasonText)].join(" · ");
-}
-
-/** The first game the sentence names, as `gameKey` spells it; null with none. */
-export function mismatchGameKey(mismatch: LabelScoreMismatch): string | null {
-  const [first] = mismatch.reasons;
-  return first ? gameKey(first) : null;
 }
 
 /** "6–3, 4–6": the labelled sets, as the publish script prints them. */

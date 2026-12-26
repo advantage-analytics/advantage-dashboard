@@ -14,14 +14,20 @@ import { cn } from "@/lib/utils";
 
 import { Scaled } from "./scaled";
 import {
+  FILM_CARD,
+  COURT_LENGTH_M,
   MARK_FADE_TRANSITION,
   MARK_IN_ANIMATION,
   OPP,
   OUT,
+  ROOM_COURT,
   YOU,
+  courtPercent,
   readoutPlacement,
+  type CourtFrame,
   type CourtMark,
 } from "./film-court";
+import { useCourtMorph } from "./film-court-morph";
 import { UNMEASURED, shotLabel, shotRowCells } from "./film-shots";
 import type { CornerDrag } from "./use-corner-drag";
 
@@ -91,7 +97,16 @@ export interface FilmCourtProps {
   opponentName: string;
   /** False while the chrome is collapsed: the header glyphs go, the card stays. */
   controls: boolean;
-  onSwapMode: () => void;
+  /**
+   * Point mode and match mode, swapped. Absent where there is one mode only
+   * (cleaning reads a shot at a time), and the header draws no switch.
+   */
+  onSwapMode?: () => void;
+  /**
+   * The point-mode legend's two words. Cleaning says "Hit" and "Lands", the
+   * words under its pointer; absent, "Contact" and "Bounce".
+   */
+  legend?: { contact: string; bounce: string };
   onHide: () => void;
   onSelectMark: (mark: FilmCourtMark) => void;
   /**
@@ -127,21 +142,36 @@ export interface FilmCourtProps {
    * The phone room draws it at 0.55 under its 64% board (`PHONE_ROOM`).
    */
   scale?: number;
+  /**
+   * The drawing of the court. Absent, the room's own; Check match passes its
+   * taller one (`CLEAN_COURT`), and its marks must be on the same frame.
+   */
+  frame?: CourtFrame;
 }
 
 /** The live bounce's ring. */
 const RING = "0 0 0 1px rgba(255,255,255,0.85)";
 
-const LINE = "rgba(255,255,255,0.24)";
-const OUTER_LINE = "rgba(255,255,255,0.34)";
-const NET_LINE = "rgba(255,255,255,0.6)";
+/**
+ * The court's lines are solid, and their layer is see-through as one: each
+ * see-through by itself, they showed brighter wherever two crossed. On the
+ * card's ground these come to white at 24%, 34% and 60%.
+ */
+const LINES_OPACITY = 0.6;
+const LINE = "rgb(110,110,110)";
+const OUTER_LINE = "rgb(150,150,150)";
+const NET_LINE = "#FFFFFF";
 const SURFACE = "rgba(214,228,249,0.07)";
 
 const MUTED = "rgba(255,255,255,0.6)";
 const READOUT_LINE = "rgba(255,255,255,0.64)";
 
-const COURT_W = 152;
-const COURT_H = 227;
+/** Solid ink, faded whole, for the same reason as the lines. */
+const HEADER_ICON = { width: 11, height: 11, color: "#FFFFFF", opacity: 0.64 };
+
+/** A guide behind the baseline, and its distance. */
+const GUIDE_LINE = "rgba(255,255,255,0.2)";
+const GUIDE_TEXT = "rgba(255,255,255,0.6)";
 
 /**
  * The card's drawn box. `courtSlot` (`board-position.ts`) places the card in
@@ -151,9 +181,13 @@ const COURT_H = 227;
  * of measuring. 168 is the frame's width; the height is 8 padding + the 20px
  * header + 7 + the 227px court + 7 + the legend row + 8 padding.
  */
-export const FILM_COURT_SIZE = { width: 168, height: 296 } as const;
-/** The readout clears the 152px box by 18px on whichever side it hangs. */
-const READOUT_GAP = COURT_W + 18;
+export const filmCourtSize = (frame: CourtFrame) => ({
+  width: frame.width + FILM_CARD.around.width,
+  height: frame.height + FILM_CARD.around.height,
+});
+export const FILM_COURT_SIZE = filmCourtSize(ROOM_COURT);
+/** The readout clears the court box by 18px on whichever side it hangs. */
+const READOUT_GAP = 18;
 
 const colourOf = (mark: FilmCourtMark) =>
   mark.role === "out" ? OUT : mark.role === "you" ? YOU : OPP;
@@ -182,6 +216,20 @@ function readoutLines(
   };
 }
 
+/**
+ * A place on the room's court, percent of its box, moved to the same place on
+ * another frame's. The lines below are written as the room's court has them.
+ */
+function placer({ box }: CourtFrame) {
+  const from = ROOM_COURT.box;
+  const map = (v: number, a: number, b: number, c: number, d: number) =>
+    `${c + ((v - a) / (b - a)) * (d - c)}%`;
+  return {
+    x: (v: number) => map(v, from.left, from.right, box.left, box.right),
+    y: (v: number) => map(v, from.top, from.bottom, box.top, box.bottom),
+  };
+}
+
 /** A court line: everything but the marks and the readout. */
 function Line({ style }: { style: React.CSSProperties }) {
   return <div aria-hidden="true" className="absolute" style={style} />;
@@ -198,7 +246,7 @@ function LegendKey({
 }) {
   return (
     <span
-      className="inline-flex min-w-0 items-center gap-1 truncate"
+      className="inline-flex min-w-0 items-center gap-1"
       style={{ fontSize: 9.5, color: MUTED }}
     >
       <span
@@ -212,7 +260,7 @@ function LegendKey({
           border,
         }}
       />
-      {label}
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -256,6 +304,7 @@ export function FilmCourt({
   opponentName,
   controls,
   onSwapMode,
+  legend,
   onHide,
   onSelectMark,
   overlay,
@@ -264,7 +313,13 @@ export function FilmCourt({
   handleProps,
   grabbing,
   scale,
+  frame = ROOM_COURT,
 }: FilmCourtProps) {
+  const at = placer(frame);
+  const cardSize = filmCourtSize(frame);
+  const readoutGap = frame.width + READOUT_GAP;
+  const { plateRef, courtRef, endRef, footRef, noteRef, leaving } =
+    useCourtMorph(frame, scale);
   // One readout at a time — and the open one remembers the seek it belongs
   // to. A seek moves the film to another moment, so whatever the readout was
   // explaining is no longer on screen: the moment `seekKey` changes the stored
@@ -335,7 +390,7 @@ export function FilmCourt({
           handleProps?.onPointerDown(e);
         }}
         className={cn(
-          "box-border flex flex-col items-center",
+          "relative isolate box-border flex flex-col items-center",
           handleProps &&
             cn(
               "touch-none select-none",
@@ -343,19 +398,28 @@ export function FilmCourt({
             ),
         )}
         style={{
-          width: FILM_COURT_SIZE.width,
-          height: FILM_COURT_SIZE.height,
-          gap: 7,
-          padding: 8,
-          borderRadius: "var(--radius-element)",
-          background: "rgba(13,13,13,0.8)",
-          boxShadow: "var(--shadow-dropdown)",
+          width: cardSize.width,
+          height: cardSize.height,
+          gap: FILM_CARD.gap,
+          padding: FILM_CARD.pad,
           fontFamily: "var(--font-sans)",
         }}
       >
+        {/* The card's ground, apart from what stands on it: it is what grows
+            and shrinks as the drawing changes (`film-court-morph.ts`). */}
+        <span
+          ref={plateRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 -z-10 size-full"
+          style={{
+            borderRadius: "var(--radius-element)",
+            background: "rgba(13,13,13,0.8)",
+            boxShadow: "var(--shadow-dropdown)",
+          }}
+        />
         <div
           className="flex w-full items-center"
-          style={{ height: 20, gap: 4, paddingLeft: 2 }}
+          style={{ height: FILM_CARD.header, gap: 4, paddingLeft: 2 }}
         >
           <span
             className="min-w-0 truncate"
@@ -364,99 +428,134 @@ export function FilmCourt({
             {heading}
           </span>
           <div className="flex-1" />
-          <HeaderButton
-            label={isMatch ? "Show this point only" : "Show the whole match"}
-            hidden={hidden}
-            onClick={onSwapMode}
-          >
-            <Layers
-              aria-hidden="true"
-              strokeWidth={1.6}
-              style={{ width: 11, height: 11, color: "var(--on-dark)" }}
-            />
-          </HeaderButton>
-          <HeaderButton label="Hide the court" hidden={hidden} onClick={onHide}>
-            <X
-              aria-hidden="true"
-              strokeWidth={1.6}
-              style={{ width: 11, height: 11, color: "var(--on-dark)" }}
-            />
-          </HeaderButton>
+          <div ref={endRef} className="flex items-center gap-1">
+            {onSwapMode ? (
+              <HeaderButton
+                label={
+                  isMatch ? "Show this point only" : "Show the whole match"
+                }
+                hidden={hidden}
+                onClick={onSwapMode}
+              >
+                <Layers
+                  aria-hidden="true"
+                  strokeWidth={1.6}
+                  style={HEADER_ICON}
+                />
+              </HeaderButton>
+            ) : null}
+            <HeaderButton
+              label="Hide the court"
+              hidden={hidden}
+              onClick={onHide}
+            >
+              <X aria-hidden="true" strokeWidth={1.6} style={HEADER_ICON} />
+            </HeaderButton>
+          </div>
         </div>
 
         {/* `shrink-0`: the card's height is pinned (see FILM_COURT_SIZE), so the
           court box must never be the thing that gives if the rows around it
           measure a pixel taller than the constant allows for. */}
         <div
+          ref={courtRef}
           className="relative shrink-0"
-          style={{ width: COURT_W, height: COURT_H }}
+          style={{ width: frame.width, height: frame.height }}
         >
-          {/* The doubles court, then the singles tramlines, the two service
-            boxes and their centre line, and the net across the middle. */}
+          {/* The court's ground, then in one layer the singles tramlines, the
+              two service boxes and their centre line, the doubles court round
+              them, and the net across the middle. */}
           <Line
             style={{
-              left: "6%",
-              right: "6%",
-              top: "3%",
-              bottom: "3%",
-              border: `1px solid ${OUTER_LINE}`,
+              left: at.x(6),
+              right: at.x(6),
+              top: at.y(3),
+              bottom: at.y(3),
               background: SURFACE,
             }}
           />
-          <Line
-            style={{
-              left: "17%",
-              top: "3%",
-              bottom: "3%",
-              width: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: "83%",
-              top: "3%",
-              bottom: "3%",
-              width: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: "17%",
-              right: "17%",
-              top: "24.7%",
-              height: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: "17%",
-              right: "17%",
-              top: "75.3%",
-              height: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: "50%",
-              top: "24.7%",
-              height: "50.6%",
-              width: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: "2%",
-              right: "2%",
-              top: "50%",
-              height: 1,
-              background: NET_LINE,
-            }}
-          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{ opacity: LINES_OPACITY }}
+          >
+            {[17, 83].map((x) => (
+              <Line
+                key={x}
+                style={{
+                  left: at.x(x),
+                  top: at.y(3),
+                  bottom: at.y(3),
+                  width: 1,
+                  background: LINE,
+                }}
+              />
+            ))}
+            {[24.7, 75.3].map((y) => (
+              <Line
+                key={y}
+                style={{
+                  left: at.x(17),
+                  right: at.x(17),
+                  top: at.y(y),
+                  height: 1,
+                  background: LINE,
+                }}
+              />
+            ))}
+            <Line
+              style={{
+                left: at.x(50),
+                top: at.y(24.7),
+                bottom: at.y(24.7),
+                width: 1,
+                background: LINE,
+              }}
+            />
+            <Line
+              style={{
+                left: at.x(6),
+                right: at.x(6),
+                top: at.y(3),
+                bottom: at.y(3),
+                border: `1px solid ${OUTER_LINE}`,
+              }}
+            />
+            <Line
+              style={{
+                left: at.x(2),
+                right: at.x(2),
+                top: at.y(50),
+                height: 1,
+                background: NET_LINE,
+              }}
+            />
+          </div>
+
+          {/* How far back is how far: a line at each whole distance behind
+              the baselines, named at its left end. */}
+          {[...frame.guides, ...leaving].flatMap((m) =>
+            [-m, COURT_LENGTH_M + m].map((y) => (
+              <div
+                key={y}
+                aria-hidden="true"
+                data-court-guide={m}
+                data-leaving={leaving.includes(m) ? "" : undefined}
+                className="pointer-events-none absolute inset-x-0 flex h-0 items-center gap-1"
+                style={{
+                  top: `${courtPercent(0, y, true, frame.box).y}%`,
+                  fontSize: 9,
+                  color: GUIDE_TEXT,
+                }}
+              >
+                {m} m
+                <span
+                  className="h-0 flex-1 border-t border-dashed"
+                  style={{ borderColor: GUIDE_LINE }}
+                />
+              </div>
+            )),
+          )}
 
           {drawn.map((mark) => {
             const colour = colourOf(mark);
@@ -542,8 +641,8 @@ export function FilmCourt({
                 gap: 3,
                 padding: "10px 12px",
                 top: `${openAt.top}%`,
-                left: openAt.side === "right" ? READOUT_GAP : undefined,
-                right: openAt.side === "left" ? READOUT_GAP : undefined,
+                left: openAt.side === "right" ? readoutGap : undefined,
+                right: openAt.side === "left" ? readoutGap : undefined,
                 ...DARK_READOUT_STYLE,
               }}
             >
@@ -570,10 +669,14 @@ export function FilmCourt({
         </div>
 
         <div
+          ref={footRef}
           className="flex w-full items-center"
-          style={{ gap: 8, padding: "1px 2px 0" }}
+          // 6px apart and nothing between: the words and a two-figure count
+          // fit the compact card's 148px whole.
+          style={{ gap: 6, padding: "1px 2px 0" }}
         >
-          {isMatch ? (
+          {/* With no marks on the court there is nothing for a key to say. */}
+          {mode === "none" ? null : isMatch ? (
             <>
               <LegendKey label={youName} background={YOU} />
               <LegendKey label={opponentName} background={OPP} />
@@ -581,20 +684,30 @@ export function FilmCourt({
           ) : (
             <>
               <LegendKey
-                label="Contact"
+                label={legend?.contact ?? "Contact"}
                 background="transparent"
                 border="1px solid rgba(255,255,255,0.65)"
               />
-              <LegendKey label="Bounce" background="rgba(255,255,255,0.75)" />
+              <LegendKey
+                label={legend?.bounce ?? "Bounce"}
+                background="rgba(255,255,255,0.75)"
+              />
             </>
           )}
-          <div className="flex-1" />
-          <span
-            className="mono tabular shrink-0"
-            style={{ fontSize: 9.5, color: "var(--on-dark-muted)" }}
-          >
-            {footNote}
-          </span>
+          {footNote ? (
+            <span
+              ref={noteRef}
+              // The room's own note holds its width, as it always has; a
+              // caller's legend (cleaning) is kept whole and the note gives.
+              className={cn(
+                "mono tabular ml-auto",
+                legend ? "min-w-0 truncate" : "shrink-0",
+              )}
+              style={{ fontSize: 9.5, color: "var(--on-dark-muted)" }}
+            >
+              {footNote}
+            </span>
+          ) : null}
         </div>
       </section>
     </Scaled>

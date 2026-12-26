@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -56,6 +57,7 @@ const SUGGESTION: Extract<LabelSuggestion, { kind: "missing_point" }> = {
   beforePointId: P1,
   side: "ad",
   pointNumbers: [1, 2],
+  asked: true,
 };
 
 /** The mark that opened the suggestion, on the flagged point. */
@@ -558,7 +560,6 @@ type ConsoleProps = {
   session: LabelSession;
   video: null;
   marks?: LabelMarks | null;
-  initialLayoutMode?: "black";
   initialExpandedPointId?: string | null;
   operations?: Record<string, unknown>;
   onSaveShot?: () => Promise<unknown>;
@@ -616,7 +617,6 @@ function black(
     session,
     video: null,
     marks,
-    initialLayoutMode: "black",
     initialExpandedPointId: null,
     operations,
     ...SAVES,
@@ -650,7 +650,33 @@ function slot(html: string): string {
 }
 
 test.describe("a suggested point on the black rail", () => {
-  test("a slot between the pair's rows: the two lines, three answers — and a render writes nothing", () => {
+  test("its No wears N, but not beside the open point's missing shot", () => {
+    const session = unchecked();
+    const shots = session.points.find((p) => p.id === P2)!.shots;
+    const wearsN = (suggestions: LabelSuggestion[]) => {
+      const html = renderConsole({
+        session,
+        video: null,
+        marks: { ...marksOf(), suggestions },
+        initialExpandedPointId: P2,
+        operations: countingOperations().operations,
+        ...SAVES,
+      });
+      return /<kbd[^>]*>N</.test(slot(html));
+    };
+    expect(wearsN([SUGGESTION])).toBe(true);
+    const missing: LabelSuggestion = {
+      kind: "missing_shot",
+      key: "missing_shot:1",
+      pointId: P2,
+      afterShotId: shots[0].id,
+      hitter: "p1",
+      videoTime: null,
+    };
+    expect(wearsN([SUGGESTION, missing])).toBe(false);
+  });
+
+  test("a slot between the pair's rows: one question, Yes and No — and a render writes nothing", () => {
     const { called, operations } = countingOperations();
     const html = black(unchecked(), marksOf(), operations);
     expect(called).toEqual([]);
@@ -659,15 +685,20 @@ test.describe("a suggested point on the black rail", () => {
       `data-point-suggestion="${P2}"`,
     );
     const row = slot(html);
-    expect(inner(row, "data-point-suggestion-title")).toBe(
-      "A point is probably missing here",
-    );
+    expect(inner(row, "data-point-suggestion-title")).toBe("Combine 1 and 2?");
     expect(inner(row, "data-point-suggestion-detail")).toBe(
-      "Points 1 and 2 were both served from the ad side",
+      "Both served from the ad side",
     );
-    expect(inner(row, "data-point-suggestion-add")).toBe("Add point");
-    expect(inner(row, "data-point-suggestion-let")).toBe("1 was a let");
-    expect(inner(row, "data-point-suggestion-dismiss")).toBe("Dismiss");
+    expect(inner(row, "data-point-suggestion-combine")).toBe("Yes");
+    expect(inner(row, "data-point-suggestion-dismiss")).toBe("No");
+    // The rarer answers are the point menu's: a missing point, a let.
+    expect(row).not.toContain("data-point-suggestion-add");
+    const menu = readFileSync(
+      "src/components/admin/labels/label-point-menu.tsx",
+      "utf8",
+    );
+    expect(menu).toContain('label="Add a point"');
+    expect(menu).toContain('item("Mark as a let"');
 
     // Between the two rows, and nowhere else.
     const at = html.indexOf("data-point-suggestion=");
@@ -681,7 +712,7 @@ test.describe("a suggested point on the black rail", () => {
     expect(numberOf(html, P2)).toBe("2");
   });
 
-  test("the three answers are the console's requests, each made on a click alone", () => {
+  test("the answers are the console's requests, each made on a click alone; ⇧X shows while Y is on another question", () => {
     const BlackSuggestedPoint = renderFunction<Record<string, unknown>>(
       createLoader().load(ROW).BlackSuggestedPoint,
     );
@@ -699,6 +730,7 @@ test.describe("a suggested point on the black rail", () => {
       onPatchPoint: record("onPatchPoint"),
       operations: {
         onInsertPoint: record("onInsertPoint"),
+        onCombinePoints: record("onCombinePoints"),
         onDismissSuggestion: record("onDismissSuggestion"),
       },
       points: session.points,
@@ -720,19 +752,29 @@ test.describe("a suggested point on the black rail", () => {
       });
       expect(stopped).toBe(1);
     };
-    click("data-point-suggestion-add");
-    // Before the flagged point: the new point takes its index.
-    expect(calls).toEqual([["onInsertPoint", P2]]);
-    click("data-point-suggestion-let");
-    // The EXISTING point autosave, one patch — on the FIRST of the pair: the
-    // serve played again is the point that counted.
-    expect(calls[1]).toEqual(["onPatchPoint", P1, { ending: "let_replayed" }]);
+    click("data-point-suggestion-combine");
+    expect(calls).toEqual([["onCombinePoints", P1, "below"]]);
     click("data-point-suggestion-dismiss");
-    expect(calls[2]).toEqual(["onDismissSuggestion", P2, "missing_point"]);
-    expect(calls).toHaveLength(3);
+    expect(calls[1]).toEqual(["onDismissSuggestion", P2, "missing_point"]);
+    expect(calls).toHaveLength(2);
+
+    const keysOn = (keys: Record<string, boolean>) =>
+      renderToStaticMarkup(
+        React.createElement(
+          createLoader().load(ROW).BlackSuggestedPoint as React.FC<
+            Record<string, unknown>
+          >,
+          { suggestion: SUGGESTION, point: flagged, edit, ...keys },
+        ),
+      ).match(/<kbd/g)?.length ?? 0;
+    expect(keysOn({})).toBe(0);
+    // Y and N; Y stays the key where the row holds both.
+    expect(keysOn({ acceptKey: true, combineKey: true })).toBe(2);
+    // ⇧ and X, on Yes alone.
+    expect(keysOn({ combineKey: true })).toBe(2);
   });
 
-  test("after a replayed serve: the slot names the let and leads with Combine, which joins the earlier point with the flagged one", () => {
+  test("after a replayed serve: the reason names the let, and Yes joins the earlier point with the flagged one", () => {
     const BlackSuggestedPoint = renderFunction<Record<string, unknown>>(
       createLoader().load(ROW).BlackSuggestedPoint,
     );
@@ -766,15 +808,11 @@ test.describe("a suggested point on the black rail", () => {
         { suggestion: replay, point: flagged, edit },
       ),
     );
-    expect(inner(html, "data-point-suggestion-title")).toBe(
-      "Point 1 was probably a let, served again",
+    expect(inner(html, "data-point-suggestion-title")).toBe("Combine 1 and 2?");
+    expect(inner(html, "data-point-suggestion-detail")).toBe(
+      "Point 1 looks like a let, served again 16 s later",
     );
-    expect(inner(html, "data-point-suggestion-combine")).toBe(
-      "Combine 1 and 2",
-    );
-    expect(inner(html, "data-point-suggestion-add")).toBe("Add point");
-    // "{b} was a let" names the wrong point here, so it is not offered.
-    expect(html).not.toContain("data-point-suggestion-let");
+    expect(inner(html, "data-point-suggestion-combine")).toBe("Yes");
 
     const tree = BlackSuggestedPoint({
       suggestion: replay,
@@ -797,6 +835,13 @@ test.describe("a suggested point on the black rail", () => {
       "data-point-suggestion=",
     );
     expect(black(session, null)).not.toContain("data-point-suggestion=");
+    // A pair served too far apart, or the second of a run: its flag asks.
+    expect(
+      black(session, {
+        ...marksOf(),
+        suggestions: [{ ...SUGGESTION, asked: undefined }],
+      }),
+    ).not.toContain("data-point-suggestion=");
     // The point before the slot is a tombstone: nothing to open a slot after.
     expect(
       black(session, {
@@ -815,12 +860,10 @@ test.describe("a suggested point on the black rail", () => {
       session: { ...session, status: "complete" },
       video: null,
       marks: marksOf(),
-      initialLayoutMode: "black",
       initialExpandedPointId: null,
     });
     expect(readOnly).toContain(`data-point-suggestion="${P2}"`);
-    expect(readOnly).not.toContain("data-point-suggestion-add");
-    expect(readOnly).not.toContain("data-point-suggestion-let");
+    expect(readOnly).not.toContain("data-point-suggestion-combine");
     expect(readOnly).not.toContain("data-point-suggestion-dismiss");
 
     // The default layout (docked side) draws the same rail: the slot with
@@ -869,7 +912,7 @@ test("an added empty point reads on the rail, with its menu, and can be deleted"
   // "New point" row — a "?" for the winner not yet labelled, no score yet,
   // the ⋯ menu — and, open, no strokes and the well's Add shot.
   const row = pointRow(html, NEW_ID);
-  expect(html).toContain('data-label-layout-mode="black"');
+  expect(html).toContain('data-label-black=""');
   expect(tag(row, "data-point-id")).toContain("data-point-new");
   expect(numberOf(html, NEW_ID)).toBe("3");
   expect(row).toContain('aria-label="Point 3 actions"');

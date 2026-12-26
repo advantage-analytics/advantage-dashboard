@@ -642,6 +642,16 @@ export async function getMatchStatisticsFromSupabase(
    * (`match-share-server.ts`); nothing else should.
    */
   client?: SupabaseClient,
+  /**
+   * The match's own row, when the caller has already read it
+   * (`match-detail-server.ts`), so the score and the names are not asked for
+   * a second time.
+   */
+  match?: {
+    score: unknown;
+    player1_name: string | null;
+    player2_name: string | null;
+  },
 ): Promise<MatchStatisticsResult | null> {
   const supabase = client ?? (await createClient());
 
@@ -650,11 +660,13 @@ export async function getMatchStatisticsFromSupabase(
       .from("match_stats_with_percentages")
       .select(MATCH_STATS_VIEW_COLUMNS)
       .eq("match_id", matchId),
-    supabase
-      .from("matches")
-      .select("score, player1_name, player2_name")
-      .eq("id", matchId)
-      .single(),
+    match
+      ? { data: match }
+      : supabase
+          .from("matches")
+          .select("score, player1_name, player2_name")
+          .eq("id", matchId)
+          .single(),
   ]);
 
   if (statsResult.error || !statsResult.data?.length) return null;
@@ -762,13 +774,16 @@ export function netPointsWonPct(
   return total > 0 ? Math.round(((won ?? 0) / total) * 100) : null;
 }
 
+/**
+ * A rate's made/attempts. No attempts recorded is no fraction; a recorded zero
+ * keeps its `0/0`, so a dash can say "No break points for Ellis" instead of
+ * "No data". Readers must still check `attempts > 0` before dividing.
+ */
 function frac(
   made: number | null,
   attempts: number | null,
 ): StatFraction | null {
-  const m = made ?? 0;
-  const a = attempts ?? 0;
-  return a > 0 ? { made: m, attempts: a } : null;
+  return attempts == null ? null : { made: made ?? 0, attempts };
 }
 
 function buildFractions(

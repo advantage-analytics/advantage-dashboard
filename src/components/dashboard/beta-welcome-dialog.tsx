@@ -10,13 +10,17 @@ import { ConfirmAside } from "@/components/ui/confirm-dialog";
 import { LiveDots } from "@/components/ui/live-dots";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
-import { formatPilotEnd } from "@/lib/services/splitstep/config";
+import {
+  PILOT_ENDS_AT,
+  formatPilotEnd,
+  freeHoursReturnOn,
+} from "@/lib/services/splitstep/config";
 import { UNLIMITED_CAP_SECONDS } from "@/lib/data/usage-format";
 import {
   monthlyCapSecondsFor,
   quotaTierFor,
 } from "@/lib/services/splitstep/quota";
-import { plansApplyTo } from "@/lib/billing/plan-copy";
+import { longDay, plansApplyTo } from "@/lib/billing/plan-copy";
 import { plansBeginMonth } from "@/lib/billing/plans";
 import { workspaceTier } from "@/lib/user/plan";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
@@ -52,6 +56,11 @@ export interface BetaWelcomeTerms {
    * pill that reopens this dialog. Beta when omitted.
    */
   tier?: "beta" | "pilot";
+  /**
+   * Whether the hours come back next month. A team's do; a player's do until
+   * December, whose hours are the last (`freeHoursReturnOn()`).
+   */
+  resets?: boolean;
 }
 
 /**
@@ -84,6 +93,7 @@ export function BetaWelcomeDialog({
   // still the team's, not the viewer's own.
   const recipient =
     terms.programName ?? (tier === "pilot" ? "your team" : "your account");
+  const resets = terms.resets ?? true;
   const rows = [
     { label: "SwingVision imports", value: "Unlimited" },
     { label: "Match reports and stats", value: "Included" },
@@ -130,8 +140,8 @@ export function BetaWelcomeDialog({
               we build.
             </DialogPrimitive.Title>
             <DialogPrimitive.Description className="relative mt-3 max-w-[40ch] text-[13px] leading-[1.6] text-white/90">
-              Welcome to the Advantage {tier}. Here is what {recipient} gets
-              every month.
+              Welcome to the Advantage {tier}. Here is what {recipient} gets{" "}
+              {resets ? "every month" : "this month"}.
             </DialogPrimitive.Description>
 
             <div className="relative mt-7 flex items-end gap-3 border-t border-white/25 pt-5">
@@ -144,7 +154,7 @@ export function BetaWelcomeDialog({
               <span className="pb-1 text-[13px] leading-[1.35] text-white/85">
                 hours of match video
                 <br />
-                analysis, every month
+                analysis, {resets ? "every month" : "this month"}
               </span>
               <span className="flex-1" />
               <span className="pb-1 text-right text-[11px] leading-[1.45] text-white/90">
@@ -154,7 +164,9 @@ export function BetaWelcomeDialog({
                     ? "Shared by the team"
                     : "About one full match"}
                 <br />
-                Resets on the 1st
+                {resets
+                  ? "Resets on the 1st"
+                  : `Ends ${longDay(PILOT_ENDS_AT)}`}
               </span>
             </div>
           </div>
@@ -226,6 +238,7 @@ export function useBetaWelcomeTerms(): BetaWelcomeTerms {
         ? active.name
         : null,
     tier: workspaceTier(active),
+    resets: active.kind === "team" || freeHoursReturnOn() !== null,
   };
 }
 

@@ -3,7 +3,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { Kbd } from "@/components/ui/kbd";
+import { KeyLegend } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { railAmber } from "./label-rail-tone";
 
@@ -18,21 +18,73 @@ import { railAmber } from "./label-rail-tone";
 export const ACCEPT_KEY = "Y";
 
 /**
+ * The key that answers a question "No" in the film room, beside Y. The
+ * console's N calls the selected shot into the net, so its rows never wear it.
+ */
+export const REFUSE_KEY = "N";
+
+/**
+ * Joins two points into one, as X splits one in two: the pair a combine hint
+ * at the open point asks about, or else the open point and the next.
+ */
+export const COMBINE_KEYS = "⇧X";
+
+const KEY_CAP_TONE = {
+  dark: "bg-white/[0.08] text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)] group-hover/keys:text-white",
+  /** On the blue primary button, where the dark cap's ink would sink. */
+  primary:
+    "bg-white/20 text-white shadow-[inset_0_0_0_1px_rgba(255,255,255,0.2)]",
+} as const;
+
+/** Typed marks that hang below the line: lifted to sit mid-key. */
+const HANGS = new Set(["]", "[", "/", ";"]);
+
+/**
+ * A shortcut as keycaps, one per key: "⇧A" is Shift, then A. The one chip of
+ * the label console and Check match, so a key looks the same in both. A
+ * hairline all round draws the key; the fill alone blurred into the rail.
+ * Shift on its own is spelled out: with no letter after it, its arrow reads as
+ * the up key.
+ */
+export function KeyCaps({
+  keys,
+  tone = "dark",
+  className,
+}: {
+  keys: string;
+  tone?: keyof typeof KEY_CAP_TONE;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("inline-flex shrink-0 gap-[2px]", className)}
+    >
+      {(keys === "⇧" ? ["Shift"] : [...keys]).map((key, i) => (
+        <kbd
+          key={i}
+          className={cn(
+            "inline-flex h-4 min-w-4 items-center justify-center rounded-[var(--radius-cell)] px-[3px] font-sans text-[10px] leading-none font-medium",
+            KEY_CAP_TONE[tone],
+          )}
+        >
+          {HANGS.has(key) ? (
+            <span className="-translate-y-[0.5px]">{key}</span>
+          ) : (
+            <KeyLegend className="size-2.5">{key}</KeyLegend>
+          )}
+        </kbd>
+      ))}
+    </span>
+  );
+}
+
+/**
  * The key on the answer Y takes: drawn on the one suggestion row the accept
  * key would answer, so what the key does is on screen before it is pressed.
  */
-export function AcceptKeyChip() {
-  return (
-    <Kbd
-      size="sm"
-      variant="flat"
-      mono
-      data-accept-key=""
-      className="ml-1.5 bg-white/[0.08] text-white/60 shadow-none"
-    >
-      {ACCEPT_KEY}
-    </Kbd>
-  );
+export function AcceptKeyChip({ letter = ACCEPT_KEY }: { letter?: string }) {
+  return <KeyCaps keys={letter} className="ml-1.5" />;
 }
 
 /**
@@ -63,13 +115,25 @@ const TEXT_ACTION_INK: Record<BlackTextActionInk, string> = {
 };
 
 /**
+ * The faint yellow ground of a question, in the shot table and between the
+ * points: Check match's own (`CleanQuestion`), with no frame round it.
+ */
+export const QUESTION_GROUND = "bg-[rgb(252,211,77)]/[0.08]";
+
+/** An answer on a question's row: 22px to look at, the row's height to press. */
+const ANSWER_CLASS =
+  "relative inline-flex h-[22px] items-center rounded-[var(--radius-button)] px-1.5 leading-none before:absolute before:inset-x-0 before:-inset-y-1.5 hover:bg-white/[0.1]";
+
+/**
  * A text action in the rail. Its `onClick` is the caller's own, so a click that
  * must not reach the row under it stops propagation there, where a spec can see
  * it. With `icon`, an 11px glyph leads the words, 5px before them; with
  * `shrinks`, the button gives way in a crowded row and its words truncate.
  * With `pressed`, it is one half of a segmented pair (`aria-pressed`): the
  * pressed one takes the court panel's pressed wash (`bg-white/[0.16]`, full
- * ink), the other keeps its resting ink.
+ * ink), the other keeps its resting ink. With `answer`, it is one of a
+ * question's answers, drawn as Check match draws them: white words, the
+ * lesser ones (`quiet`, `muted`) fainter.
  */
 export function BlackTextAction({
   ink,
@@ -77,6 +141,7 @@ export function BlackTextAction({
   shrinks = false,
   small = false,
   large = false,
+  answer = false,
   pressed,
   children,
   ...props
@@ -90,6 +155,8 @@ export function BlackTextAction({
   small?: boolean;
   /** 13px type, for the court panel's review answers. */
   large?: boolean;
+  /** One of a question's answers, on its yellow row. */
+  answer?: boolean;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "className">) {
   return (
     <button
@@ -99,10 +166,18 @@ export function BlackTextAction({
       className={cn(
         shrinks ? "min-w-0" : "shrink-0",
         Icon && "inline-flex items-center gap-[5px]",
-        "cursor-pointer rounded-[var(--radius-button)] px-1 font-medium whitespace-nowrap hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+        answer ? ANSWER_CLASS : "rounded-[var(--radius-button)] px-1",
+        "cursor-pointer font-medium whitespace-nowrap hover:text-white focus-visible:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
         small ? "text-[10px]" : large ? "text-[13px]" : "text-[11px]",
-        pressed ? "bg-white/[0.16] text-white" : TEXT_ACTION_INK[ink],
+        pressed
+          ? "bg-white/[0.16] text-white"
+          : answer
+            ? ink === "amber" || ink === "plain"
+              ? "text-white/85"
+              : "text-white/60"
+            : TEXT_ACTION_INK[ink],
         RAIL_PRESS,
+        "aria-disabled:cursor-default aria-disabled:text-white/25 aria-disabled:hover:text-white/25 aria-disabled:active:scale-100",
       )}
     >
       {Icon ? (
@@ -151,13 +226,18 @@ export function BlackUndoButton({
 }
 
 /**
- * The dashed amber slot a question sits in, between two rows: a glyph on the
- * number track, a title over its reason and the answers at the right. The two
+ * The row a question between two points sits on: the shot questions' yellow
+ * ground from edge to edge, a glyph on the number track, then the question,
+ * its reason beside it on the one line, and the answers at the right. The
  * game slots draw it through `gameSlot`; the suggested point keeps its own
- * markup and shares this class.
+ * markup and shares these classes.
  */
-export const BLACK_SLOT =
-  "mx-2 my-0.5 grid min-h-[44px] grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-x-[10px] rounded-lg border border-dashed border-[var(--rail-amber-line)] bg-[var(--rail-amber-wash-faint)] py-1.5 pr-[10px] pl-1.5";
+export const BLACK_SLOT = `grid h-[36px] grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-x-[10px] pr-2 pl-[14px] text-[11px] ${QUESTION_GROUND}`;
+
+/** The slot's words: the reason gives way first, and hovering either says it whole. */
+export const SLOT_WORDS = "flex min-w-0 items-baseline gap-2 pr-2";
+export const SLOT_TITLE = "max-w-full shrink-0 truncate font-medium";
+export const SLOT_REASON = "min-w-0 truncate text-[10px] text-white/50";
 
 /** "Players switch on 1 point" — a tooltip detail of a move or a pull. */
 export function playersSwitchDetail(count: number): string {
@@ -169,7 +249,7 @@ export function playersSwitchDetail(count: number): string {
 /**
  * A game slot's markup (the one that runs over, the one that ends short, the
  * locked one that does not add up): the
- * amber slot with a glyph, a title over its reason and the one answer at the
+ * yellow row with a glyph, a title beside its reason and the one answer at the
  * right, whose tooltip carries `details` when there are any. `row` names it
  * (`data-row`, and its `data-{row}-title` / `-detail` / `-actions` hooks);
  * `anchor` is the `data-{row}` value and `rootData` any further root hooks.
@@ -217,27 +297,25 @@ export function gameSlot({
       className={BLACK_SLOT}
     >
       <Icon
-        className="size-3"
-        style={{ color: AMBER_SLOT_ICON_INK }}
+        className="size-[11px]"
+        style={{ color: AMBER_SUGGESTION_INK }}
         strokeWidth={2}
         aria-hidden="true"
       />
-      <span className="flex min-w-0 flex-col gap-px">
-        <span
-          {...{ [`data-${row}-title`]: "" }}
-          className="truncate text-[12px] font-medium text-white"
-        >
-          {title}
-        </span>
-        <ChromeTooltip label={reason} side="top" wrap>
+      <ChromeTooltip label={reason} side="top" wrap>
+        <span className={SLOT_WORDS}>
           <span
-            {...{ [`data-${row}-detail`]: "" }}
-            className="truncate text-[11px] text-white/50"
+            {...{ [`data-${row}-title`]: "" }}
+            className={SLOT_TITLE}
+            style={{ color: AMBER_SUGGESTION_INK }}
           >
+            {title}
+          </span>
+          <span {...{ [`data-${row}-detail`]: "" }} className={SLOT_REASON}>
             {reason}
           </span>
-        </ChromeTooltip>
-      </span>
+        </span>
+      </ChromeTooltip>
       {action ? (
         <span
           {...{ [`data-${row}-actions`]: "" }}

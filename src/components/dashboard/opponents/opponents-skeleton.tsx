@@ -46,7 +46,8 @@ export function OpponentsSkeleton({
   const team = scope === "team";
   // The opponent count is only known once the matches have been read and
   // grouped — the read this skeleton waits on — so it comes from memory.
-  const { dayZero, rows, scouted, unnamed } = useRecalledOpponentsShape(scope);
+  const { dayZero, rows, scouted, unnamed, programPicker } =
+    useRecalledOpponentsShape(scope);
   // Nothing to load into rows last time: draw the page this resolves to.
   if (dayZero) {
     return <OpponentsDayZero scope={scope} unnamedMatches={unnamed} />;
@@ -69,7 +70,7 @@ export function OpponentsSkeleton({
           label="opponents"
           innerClassName={cn("flex flex-col", OPPONENTS_PAGE_GAP)}
         >
-          <OpponentsToolbarStatic />
+          <OpponentsToolbarStatic programPicker={programPicker} />
 
           {/* The table's own card: same inset, same tracks, same row box. */}
           <div
@@ -106,8 +107,8 @@ export function OpponentsSkeleton({
             </div>
           </div>
 
-          {/* Footer — the count line at the micro line's 15px, and the link. */}
-          <div className="flex h-[15px] items-center gap-2">
+          {/* Footer — `ListPager`'s 28px line, and the link. */}
+          <div className="flex h-7 items-center gap-2">
             <PendingBar className="h-2.5 w-64" />
             <div className="flex-1" />
             <PendingBar className="h-2.5 w-[84px]" />

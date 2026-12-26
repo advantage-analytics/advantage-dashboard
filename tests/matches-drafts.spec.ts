@@ -379,7 +379,7 @@ function listedRows(page: Page) {
 
 /** The table's own card; the cards below `lg` are a separate layout. */
 function tableCard(page: Page) {
-  return page.locator(".surface-card.overflow-x-auto");
+  return page.locator("[data-matches-table]");
 }
 
 function strip(page: Page) {
@@ -387,7 +387,7 @@ function strip(page: Page) {
 }
 
 function footer(page: Page) {
-  return page.getByRole("navigation", { name: "Pages" });
+  return page.locator("[data-matches-footer]");
 }
 
 test.describe("the counts add up to the rows on screen", () => {
@@ -397,7 +397,35 @@ test.describe("the counts add up to the rows on screen", () => {
     await open(page);
     await expect(listedRows(page)).toHaveCount(3);
     await expect(strip(page)).toHaveCount(0);
-    await expect(footer(page)).toContainText("1–2 of 2 · 1 draft");
+    await expect(footer(page)).toContainText("2 matches · 1 draft");
+  });
+
+  test("Recently updated lists every match and names itself", async ({
+    page,
+  }) => {
+    await openCut(page, "?sort=updated");
+    await expect(row(page, "m-scored")).toHaveCount(1);
+    await expect(row(page, "m-plain")).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: "Recently updated" }),
+    ).toHaveCount(1);
+    await expect(footer(page)).toContainText("2 matches");
+  });
+
+  test("opening a row remembers the page's scroll, not the table's own", async ({
+    page,
+  }) => {
+    await open(page);
+    // A narrow table scrolls sideways, which makes its card a scroll box too.
+    await page.addStyleTag({
+      content:
+        "#root { height: 80px; overflow-y: auto } [data-matches-table] { overflow-x: auto }",
+    });
+    await page.locator("#root").evaluate((pane) => pane.scrollTo(0, 60));
+    await row(page, "m-plain").evaluate((el: HTMLElement) => el.click());
+    expect(
+      await page.evaluate(() => window.history.state?.matchesListScroll),
+    ).toBe(60);
   });
 
   test("a search no draft answers leaves only the matches it found", async ({
@@ -408,7 +436,7 @@ test.describe("the counts add up to the rows on screen", () => {
     await expect(row(page, "m-plain")).toHaveCount(1);
     await expect(row(page, "d-new")).toHaveCount(0);
     await expect(strip(page)).toHaveText("1 of 2");
-    await expect(footer(page)).toHaveText("1–1 of 1");
+    await expect(footer(page)).toHaveText("1 match");
   });
 
   test("a search a draft answers keeps it and counts it", async ({ page }) => {
@@ -416,7 +444,7 @@ test.describe("the counts add up to the rows on screen", () => {
     await openCut(page, "?q=Fall");
     await expect(listedRows(page)).toHaveCount(3);
     await expect(strip(page)).toHaveText("2 of 2 · 1 draft");
-    await expect(footer(page)).toContainText("1–2 of 2 · 1 draft");
+    await expect(footer(page)).toContainText("2 matches · 1 draft");
   });
 
   test("a search only a draft answers says so, with no empty sentence", async ({
@@ -441,7 +469,7 @@ test.describe("the counts add up to the rows on screen", () => {
 
   for (const [label, query] of [
     ["a facet", "?result=Won"],
-    ["the New view", "?lifecycle=new"],
+    ["the New view", "?lifecycle=new&uploaded=1"],
     ["the In progress view", "?lifecycle=in-progress&queued=1"],
   ]) {
     test(`${label} leaves the drafts out`, async ({ page }) => {
@@ -451,6 +479,75 @@ test.describe("the counts add up to the rows on screen", () => {
       await expect(footer(page)).not.toContainText("draft");
     });
   }
+
+  test("New lists recent uploads, latest first, by when they arrived", async ({
+    page,
+  }) => {
+    await openCut(page, "?lifecycle=new&uploaded=1&many=4");
+    await expect(listedRows(page)).toHaveCount(2);
+    await expect(listedRows(page).first()).toHaveId("match-row-m-plain");
+    await expect(tableCard(page).getByRole("columnheader").first()).toHaveText(
+      "Uploaded",
+    );
+    await expect(row(page, "m-plain")).toContainText("2h");
+    await expect(
+      page.getByRole("button", { name: "Latest upload" }),
+    ).toHaveCount(1);
+
+    // Leaving New goes back to the day played.
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(tableCard(page).getByRole("columnheader").first()).toHaveText(
+      "Date",
+    );
+    await expect(
+      page.getByRole("button", { name: "Newest first" }),
+    ).toHaveCount(1);
+  });
+
+  test("Team and Scouting split the program's list", async ({ page }) => {
+    await openCut(page, "?scope=team&many=6");
+    await page.getByRole("button", { name: "Team", exact: true }).click();
+    await expect(footer(page)).toHaveText("6 matches");
+    await page.getByRole("button", { name: "Scouting", exact: true }).click();
+    await expect(footer(page)).toHaveText("2 matches");
+  });
+
+  test("a reversed order survives a change of view", async ({ page }) => {
+    await openCut(page, "?scope=team&many=6&dir=asc");
+    const oldest = page.getByRole("button", { name: "Oldest first" });
+    await expect(oldest).toHaveCount(1);
+    await page.getByRole("button", { name: "Team", exact: true }).click();
+    await expect(oldest).toHaveCount(1);
+  });
+
+  test("ten rows a page, drafts counted, and a new cut starts at page 1", async ({
+    page,
+  }) => {
+    // 2 + 20 matches and one draft: 23 rows.
+    await openCut(page, "?many=20&page=3");
+    await expect(listedRows(page)).toHaveCount(3);
+    await expect(footer(page)).toContainText("21–23 of 23 matches and drafts");
+    await expect(
+      page.getByRole("button", { name: "Next page" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    await page.getByRole("button", { name: "Page 2", exact: true }).click();
+    await expect(listedRows(page)).toHaveCount(10);
+    await expect(row(page, "d-new")).toHaveCount(0);
+    await page.getByRole("button", { name: "Previous page" }).click();
+    await expect(listedRows(page)).toHaveCount(10);
+    await expect(row(page, "d-new")).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Page 3", exact: true }).click();
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(footer(page)).toContainText("1–10 of 23");
+  });
+
+  test("a page past the end shows the last one", async ({ page }) => {
+    await openCut(page, "?many=20&page=99");
+    await expect(footer(page)).toContainText("21–23 of 23");
+  });
 
   test("clearing the cut brings the draft back", async ({ page }) => {
     await openCut(page, "?q=Riley");
@@ -489,7 +586,7 @@ test.describe("a workspace with drafts and no matches keeps the list", () => {
     });
   }
 
-  test("nothing claims the list is empty, and no footer pages nothing", async ({
+  test("nothing claims the list is empty, and no footer counts nothing", async ({
     page,
   }) => {
     await openCut(page, "?draftsOnly=1");
@@ -523,7 +620,9 @@ test.describe("a workspace with drafts and no matches keeps the list", () => {
   }) => {
     await openCut(page, "?draftsOnly=1&lifecycle=new");
     await expect(listedRows(page)).toHaveCount(0);
-    await expect(tableCard(page).getByText("No new matches")).toHaveCount(1);
+    await expect(
+      tableCard(page).getByText("No uploads in the last 7 days"),
+    ).toHaveCount(1);
     await tableCard(page)
       .getByRole("button", { name: "Show all matches" })
       .click();
@@ -609,4 +708,35 @@ test.describe("the subtitle describes the list", () => {
     await openCut(page, "?job=1");
     await expect(subtitle(page)).toContainText("1 analyzed");
   });
+});
+
+test("an address changed while the list is open starts it again from that address", async ({
+  page,
+}) => {
+  await open(page, "?scope=team&result=Won");
+  await expect(row(page, "m-plain")).toHaveCount(0);
+  const go = (query: string) =>
+    page.evaluate((next) => {
+      window.history.pushState(null, "", next);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, query);
+
+  // A search result: its own cut replaces the one that was on.
+  await go("?q=Riley%20Chen");
+  await expect(row(page, "m-plain")).toHaveCount(1);
+  await expect(row(page, "m-scored")).toHaveCount(0);
+
+  // The support dialog opens over the list and leaves its cut alone, even
+  // one the reader has just changed.
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await expect.poll(() => page.url()).toContain("lifecycle=new");
+  await go("?q=Riley%20Chen&lifecycle=new&messages=open");
+  await expect(row(page, "m-plain")).toHaveCount(0);
+
+  // The menu's plain link, and then Back.
+  await go("?");
+  await expect(row(page, "m-plain")).toHaveCount(1);
+  await expect(row(page, "m-scored")).toHaveCount(1);
+  await page.goBack();
+  await expect(row(page, "m-plain")).toHaveCount(0);
 });

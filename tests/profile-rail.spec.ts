@@ -86,9 +86,81 @@ function loadRail(query = "") {
   }).load(
     "src/components/dashboard/team/player-profile/profile-rail.tsx",
   ) as Record<
-    "ProfileRail" | "OpponentProfileRail",
+    | "ProfileRail"
+    | "OpponentProfileRail"
+    | "PersonalProfileRail"
+    | "TeamProfileRail",
     React.FC<Record<string, unknown>>
   >;
+}
+
+function renderPersonal(
+  props: {
+    school?: string | null;
+    matchesCount?: number;
+    opponentsCount?: number;
+  } = {},
+  query = "",
+) {
+  const { PersonalProfileRail } = loadRail(query);
+  return renderToStaticMarkup(
+    React.createElement(PersonalProfileRail, {
+      name: "Giacomo Revelli",
+      photoUrl: null,
+      school: props.school ?? null,
+      matchesCount: props.matchesCount ?? 6,
+      opponentsCount: props.opponentsCount ?? 5,
+    }),
+  );
+}
+
+const TEAM_WORKSPACE: {
+  kind: string;
+  name: string;
+  team: string | null;
+  mark: string;
+  iconUrl: string | null;
+  role: string;
+  uploadPolicy: string;
+  memberUploadEnabled: boolean;
+} = {
+  kind: "team",
+  name: "ZZ Test Program",
+  team: "mens",
+  mark: "Z",
+  iconUrl: null,
+  role: "coach",
+  uploadPolicy: "staff",
+  memberUploadEnabled: false,
+};
+
+function renderTeam(
+  props: {
+    workspace?: Partial<typeof TEAM_WORKSPACE>;
+    summary?: Partial<{
+      wins: number;
+      losses: number;
+      matchesPlayed: number;
+      rosterPlayers: number;
+      opponentsCount: number;
+    }>;
+  } = {},
+  query = "",
+) {
+  const { TeamProfileRail } = loadRail(query);
+  return renderToStaticMarkup(
+    React.createElement(TeamProfileRail, {
+      workspace: { ...TEAM_WORKSPACE, ...props.workspace },
+      summary: {
+        wins: 8,
+        losses: 5,
+        matchesPlayed: 14,
+        rosterPlayers: 5,
+        opponentsCount: 6,
+        ...props.summary,
+      },
+    }),
+  );
 }
 
 function renderOpponent(profile: Record<string, unknown> = {}) {
@@ -447,4 +519,205 @@ test("the link back to Roster is still rendered", () => {
   ).toMatch(
     /<nav aria-label="Breadcrumb"[^>]*><a href="\/dashboard\/team\/roster"[^>]*>Roster<\/a>/,
   );
+});
+
+test.describe("the personal Statistics rail", () => {
+  test("the viewer's avatar and name, and nothing a roster or program adds", () => {
+    const html = renderPersonal();
+    expect(html).toContain('aria-label="Player summary"');
+    // The avatar's initials, in the header's 44px slot, then the name.
+    expect(html).toMatch(/size-11[^"]*">GR<\/span>/);
+    expect(html).toMatch(
+      /<p class="[^"]*overflow-wrap:anywhere[^"]*">Giacomo Revelli<\/p>/,
+    );
+    // No crest badge, no facts list (Record / Lineup / Plays), no glyph,
+    // no `You` pill and no "Personal" subtitle.
+    expect(html).not.toContain("data-crest-badge");
+    expect(html).not.toContain("<dl");
+    expect(html).not.toContain("Lineup");
+    expect(html).not.toContain("Coach-managed");
+    expect(html).not.toContain(">You<");
+    expect(html).not.toContain("Personal");
+  });
+
+  test("a school line only when a school is passed", () => {
+    expect(renderPersonal()).not.toContain('text-[var(--ink-600)]">');
+    const withSchool = renderPersonal({ school: "Stanford University" });
+    expect(withSchool).toMatch(
+      /Giacomo Revelli<\/p><span class="[^"]*text-\[var\(--ink-600\)\]">Stanford University<\/span>/,
+    );
+    // Still no crest: a personal workspace has no program.
+    expect(withSchool).not.toContain("data-crest-badge");
+  });
+
+  test("Statistics and Visualizations, and only those", () => {
+    const html = renderPersonal();
+    expect(html.match(/role="tab"/g)).toHaveLength(2);
+    expect(html).toMatch(
+      /aria-selected="true" class="row active"[^>]*>.*?Statistics/,
+    );
+    expect(html).toMatch(
+      /aria-selected="false" class="row"[^>]*>.*?Visualizations/,
+    );
+    expect(html).not.toContain("Trends");
+    expect(renderPersonal({}, "tab=visualizations")).toMatch(
+      /aria-selected="true" class="row active"[^>]*>.*?Visualizations/,
+    );
+  });
+
+  test("Matches and Opponents open the workspace's own lists, with their counts", () => {
+    const html = renderPersonal();
+    expect(html).toMatch(
+      /<a href="\/dashboard\/matches"[^>]*>.*?>Matches<.*?>6<.*?<\/a>/,
+    );
+    expect(html).toMatch(
+      /<a href="\/dashboard\/opponents"[^>]*>.*?>Opponents<.*?>5<.*?<\/a>/,
+    );
+    // No roster or opponent filter: a personal list is the viewer's already.
+    expect(html).not.toContain("rosterPlayer=");
+    expect(html).not.toContain("facedBy=");
+  });
+
+  test("a zero count is plain text, not a link", () => {
+    const html = renderPersonal({ matchesCount: 0, opponentsCount: 0 });
+    expect(html).not.toContain('href="/dashboard/matches"');
+    expect(html).not.toContain('href="/dashboard/opponents"');
+    expect(html).toMatch(
+      /<span[^>]*><span[^>]*>Matches<\/span><span[^>]*>0<\/span><\/span>/,
+    );
+    expect(html).toMatch(
+      /<span[^>]*><span[^>]*>Opponents<\/span><span[^>]*>0<\/span><\/span>/,
+    );
+  });
+
+  test("New match opens the wizard for the viewer's own workspace", () => {
+    expect(renderPersonal()).toMatch(
+      /<footer><a href="\/dashboard\/matches\/new" class="[^"]*w-full[^"]*">New match<\/a><\/footer>/,
+    );
+  });
+});
+
+test.describe("the team Statistics rail", () => {
+  test("the program's crest, name and squad line from teamLabel()", () => {
+    const html = renderTeam();
+    expect(html).toContain('aria-label="Team summary"');
+    // The crest square (WorkspaceMark) in the avatar's 44px slot: the
+    // program's letter on ink with no crest uploaded, never a person's
+    // circle or initials.
+    expect(html).toMatch(
+      /<span aria-hidden="true" class="[^"]*size-11[^"]*">Z<\/span>/,
+    );
+    expect(html).not.toContain("rounded-full");
+    expect(html).toMatch(
+      /<p class="[^"]*overflow-wrap:anywhere[^"]*">ZZ Test Program<\/p><span class="[^"]*">Men&#x27;s team<\/span>/,
+    );
+    expect(renderTeam({ workspace: { team: "womens" } })).toContain(
+      "Women&#x27;s team",
+    );
+    expect(renderTeam({ workspace: { team: "coed" } })).toContain("Co-ed team");
+    // No squad set: no squad line, never "null team".
+    const noSquad = renderTeam({ workspace: { team: null } });
+    expect(noSquad).not.toContain(" team</span>");
+    // An uploaded crest is drawn as the image.
+    expect(
+      renderTeam({ workspace: { iconUrl: "https://crests.test/zz.png" } }),
+    ).toMatch(/<img[^>]*src="https:\/\/crests.test\/zz.png"[^>]*size-11/);
+  });
+
+  test("a Record row (individual matches W–L) and a Roster N players row", () => {
+    const html = renderTeam();
+    expect(html).toMatch(
+      /<dt[^>]*>Record<\/dt><dd[^>]*><span[^>]*>8–5<\/span><span[^>]*>· Individual matches<\/span><\/dd>/,
+    );
+    expect(html).toMatch(/<dt[^>]*>Roster<\/dt><dd[^>]*>5 players<\/dd>/);
+    expect(renderTeam({ summary: { rosterPlayers: 1 } })).toMatch(
+      />1 player<\/dd>/,
+    );
+    // No decided match: the table's dash, not "0–0".
+    const none = renderTeam({ summary: { wins: 0, losses: 0 } });
+    expect(none).not.toContain("0–0");
+    expect(none).toContain("No record yet");
+    // Nothing a person's profile adds.
+    for (const word of ["Lineup", "Plays", "data-crest-badge", ">You<"])
+      expect(html).not.toContain(word);
+  });
+
+  test("Statistics and Visualizations, and only those", () => {
+    const html = renderTeam();
+    expect(html.match(/role="tab"/g)).toHaveLength(2);
+    expect(html).toMatch(
+      /aria-selected="true" class="row active"[^>]*>.*?Statistics/,
+    );
+    expect(html).toMatch(
+      /aria-selected="false" class="row"[^>]*>.*?Visualizations/,
+    );
+    expect(html).not.toContain("Trends");
+    expect(renderTeam({}, "tab=visualizations")).toMatch(
+      /aria-selected="true" class="row active"[^>]*>.*?Visualizations/,
+    );
+  });
+
+  test("Matches, Players and Opponents open the workspace's own lists, in that order", () => {
+    const html = renderTeam();
+    const matches = html.search(
+      /<a href="\/dashboard\/matches"[^>]*>.*?>Matches<.*?>14<.*?<\/a>/,
+    );
+    const players = html.search(
+      /<a href="\/dashboard\/team\/roster"[^>]*>.*?>Players<.*?>5<.*?<\/a>/,
+    );
+    const opponents = html.search(
+      /<a href="\/dashboard\/opponents"[^>]*>.*?>Opponents<.*?>6<.*?<\/a>/,
+    );
+    expect(matches).toBeGreaterThan(-1);
+    expect(players).toBeGreaterThan(matches);
+    expect(opponents).toBeGreaterThan(players);
+    expect(html).not.toContain("rosterPlayer=");
+    expect(html).not.toContain("facedBy=");
+    // A zero count is plain text, not a link to an empty list.
+    const empty = renderTeam({
+      summary: { matchesPlayed: 0, rosterPlayers: 0, opponentsCount: 0 },
+    });
+    expect(empty).not.toContain('href="/dashboard/matches"');
+    expect(empty).not.toContain('href="/dashboard/team/roster"');
+    expect(empty).not.toContain('href="/dashboard/opponents"');
+  });
+
+  test("New match only when canUploadForProgram(active)", () => {
+    const NEW_MATCH =
+      /<footer><a href="\/dashboard\/matches\/new" class="[^"]*w-full[^"]*">New match<\/a><\/footer>/;
+    // Staff under a staff policy may upload.
+    expect(renderTeam()).toMatch(NEW_MATCH);
+    // A player under it may not: no footer at all, never a disabled button.
+    const player = renderTeam({ workspace: { role: "player" } });
+    expect(player).not.toContain("New match");
+    expect(player).not.toContain("<footer>");
+    // A player whose program lets everyone upload, with their own grant.
+    expect(
+      renderTeam({
+        workspace: {
+          role: "player",
+          uploadPolicy: "everyone",
+          memberUploadEnabled: true,
+        },
+      }),
+    ).toMatch(NEW_MATCH);
+    // An owner-only program: a coach gets none.
+    expect(
+      renderTeam({ workspace: { role: "coach", uploadPolicy: "owner" } }),
+    ).not.toContain("New match");
+  });
+});
+
+test("the team page's subject survives the cards' surname, and the switch never says You", () => {
+  const loader = createLoader({});
+  const { surname } = loader.load("src/lib/data/match-utils.ts") as {
+    surname: (name: string) => string;
+  };
+  const { TEAM_CHIP_LABELS } = loader.load(
+    "src/components/dashboard/matches/match-detail/shots/player-chip-labels.ts",
+  ) as { TEAM_CHIP_LABELS: { you: string; opponent: string } };
+  // `SeasonHeadToHeadCard` and its siblings print `surname(playerName)`; a
+  // one-word "Team" is its own surname, so the column reads "Team".
+  expect(surname("Team")).toBe("Team");
+  expect(TEAM_CHIP_LABELS).toEqual({ you: "Team", opponent: "Opponents" });
 });

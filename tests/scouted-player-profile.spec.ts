@@ -663,6 +663,8 @@ test("the page and its metadata both read the opponent for the active program", 
   expect(PAGE).toMatch(
     /getOpponentProfile\(active\.id, viewer\.id, playerId\)/,
   );
+  // Personal or team is the active workspace's own kind, never the address's.
+  expect(PAGE).toContain('const team = active.kind === "team"');
   expect(PROFILE_LOADER).toMatch(/getScoutedPlayer\(programId, scoutedId\)/);
 });
 

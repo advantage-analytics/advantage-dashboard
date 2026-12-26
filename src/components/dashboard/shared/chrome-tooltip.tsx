@@ -146,7 +146,9 @@ export function ChromeTooltip({
   /** An open menu, or an expanded panel — the control already says its name. */
   hidden?: boolean;
   /**
-   * The sentence wraps inside 280px instead of running on one line. With a
+   * The sentence wraps inside 260px instead of running on one line,
+   * each line filled: balanced lines (the primitive's own `text-balance`)
+   * leave the box as wide as its cap with a blank strip down the right. With a
    * `detail`, the sentence is the detail: the label stays a one-line name
    * (12px/500) and each detail line wraps under it. Without one, the label
    * itself is the sentence — the whole of a text the row had to cut.
@@ -207,7 +209,7 @@ export function ChromeTooltip({
         <span
           className={
             labelWraps
-              ? "block max-w-[280px] font-normal whitespace-normal"
+              ? "block max-w-[260px] font-normal text-wrap whitespace-normal"
               : "flex items-center gap-2.5 whitespace-nowrap"
           }
         >
@@ -219,7 +221,7 @@ export function ChromeTooltip({
             key={i}
             className={
               wrap
-                ? "block max-w-[280px] text-[11px] font-normal whitespace-normal text-[var(--on-dark)]"
+                ? "block max-w-[260px] text-[11px] leading-[15px] font-normal text-wrap whitespace-normal text-[var(--on-dark)]"
                 : "text-[11px] font-normal whitespace-nowrap text-[var(--on-dark)]"
             }
           >

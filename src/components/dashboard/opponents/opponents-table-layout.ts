@@ -1,5 +1,5 @@
 import { TABLE_CARD_PADDING } from "@/components/dashboard/shared/table-header";
-import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 
 /**
  * The Opponents tables' tracks and page frame — the personal table first, the
@@ -7,7 +7,7 @@ import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
  * loading skeleton and the day-zero ghost table: a ghost table never restates
  * its own geometry (`reference/tables.md` → Table page states).
  *
- * Personal: Opponent · Plays · Record · Last match
+ * Personal: Opponent · Plays · Record · Last match · (chevron)
  *
  * No JSX here, so the skeleton and the day zero can import the grid without
  * pulling the table's client code with it.
@@ -15,29 +15,14 @@ import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
 // Deviation from Data Table law 1 (2026-10-02, "the last column takes the slack"): the frame (`project/Main.dc.html`) puts the one fluid track FIRST, on Opponent, by the author's instruction.
 /**
- * Four tracks, the team table's own widths for the three merged cells
+ * Four labelled tracks, the team table's own widths for the three merged cells
  * (`opponent-cells.tsx`): Plays 130px ("Right · Two-handed"), Record 92px
  * (the figure beside its five ticks), Last match 190px (date · result ·
- * score, "Nov 12 ✓ 6-4, 3-6, 7-5" whole; a longer tiebreak score truncates).
- *
- * The floor: 160 + 130 + 92 + 190 = 572px of minimums, plus three 16px gaps
- * = 620px. At 1440 with the 232px sidebar the column is 1208px, less its
- * 2 × 56px padding and the card's 2 × 24px inset = 1048px inside the card; the
- * 340px drawer leaves 708px. 620 ≤ 708, so the open drawer only takes
- * Opponent's slack. At 1280 the card has 888px at rest but only 548px beside
- * the drawer, so there Plays slides shut (`OPPONENTS_GRID_TEMPLATE_COMPACT`).
+ * score, "Nov 12 ✓ 6-4, 3-6, 7-5" whole; a longer tiebreak score truncates),
+ * then the record chevron's own 13px: every row opens the opponent's profile.
  */
-export const OPPONENTS_GRID_TEMPLATE = "minmax(160px,1fr) 130px 92px 190px";
-
-/**
- * Beside the open drawer Plays slides shut — the drawer states the hand and
- * backhand under the name — and the other three keep their order. The same
- * four tracks, so the browser can interpolate the shift. 160 + 92 + 190 =
- * 442px plus three 16px gaps = 490px, which fits the 548px a 1280 window
- * leaves the card beside the drawer.
- */
-export const OPPONENTS_GRID_TEMPLATE_COMPACT =
-  "minmax(160px,1fr) 0px 92px 190px";
+export const OPPONENTS_GRID_TEMPLATE =
+  "minmax(160px,1fr) 130px 92px 190px 13px";
 
 export const OPPONENTS_GRID_COLS = {
   gridTemplateColumns: OPPONENTS_GRID_TEMPLATE,
@@ -74,25 +59,6 @@ export const TEAM_OPPONENTS_GRID_COLS = {
   gridTemplateColumns: TEAM_OPPONENTS_GRID_TEMPLATE,
 } as const;
 
-/**
- * The personal table's tracks as the class and custom properties that switch
- * between resting and compact. Two custom properties and a class rather than
- * one inline `gridTemplateColumns`: the drawer only renders at `lg`, so the
- * collapse must be a breakpoint rule, and an inline style cannot carry one.
- * Spread `style` on the element that takes `className`.
- */
-export function personalOpponentsGrid(compact: boolean) {
-  return {
-    className: compact
-      ? "[grid-template-columns:var(--opp-cols)] lg:[grid-template-columns:var(--opp-cols-compact)]"
-      : "[grid-template-columns:var(--opp-cols)]",
-    style: {
-      "--opp-cols": OPPONENTS_GRID_TEMPLATE,
-      "--opp-cols-compact": OPPONENTS_GRID_TEMPLATE_COMPACT,
-    } as CSSProperties,
-  };
-}
-
 /** One header label per team track, in track order; the chevron's has none. */
 export const TEAM_OPPONENTS_COLUMNS = [
   "Opponent",
@@ -112,7 +78,7 @@ export type OpponentsScope = "personal" | "team";
 /** The row's grid and its 16px column gap; header, rows and ghost rows alike. */
 export const OPPONENTS_ROW_FRAME = "grid items-center gap-x-4";
 
-/** One header label per track, in track order. */
+/** One header label per track, in track order; the chevron's has none. */
 export const OPPONENTS_COLUMNS = [
   "Opponent",
   "Plays",
@@ -124,59 +90,26 @@ export const OPPONENTS_COLUMNS = [
 export const OPPONENTS_CARD_PADDING = TABLE_CARD_PADDING;
 
 /**
- * The tracks' own floor — 572px of minimums plus three 16px gaps (the
- * arithmetic is on `OPPONENTS_GRID_TEMPLATE`) — so a narrow window scrolls the
- * card rather than crushing a track.
+ * The tracks' own floor — 585px of minimums plus four 16px gaps — so a narrow
+ * window scrolls the card rather than crushing a track.
  */
-export const OPPONENTS_MIN_WIDTH = "min-w-[620px]";
-
-/** The floor beside the open drawer: 442px of minimums plus the same gaps. */
-export const OPPONENTS_MIN_WIDTH_COMPACT = "min-w-[620px] lg:min-w-[490px]";
+export const OPPONENTS_MIN_WIDTH = "min-w-[649px]";
 
 /** A 52px row, washed on an 8px-inset rounded box: 24px card inset − 16px. */
 export const OPPONENTS_ROW_BOX =
   "-mx-4 h-[52px] rounded-[var(--radius-element)] px-4";
 
 /**
- * The row's hover, focus and selected wash. A form bar has a hover of its own
+ * The row's hover and focus wash. A form bar has a hover of its own
  * (`data-own-hover`) and takes the row's wash away while it holds the pointer,
- * so one hover shows at a time; a selected row keeps its wash regardless.
- * `group/row` is what the Last match chevron fades in with.
+ * so one hover shows at a time. `group/row` is what darkens the chevron.
  */
-export function opponentRowWash(selected: boolean): string {
-  return selected
-    ? "group/row bg-[var(--surface-muted)] focus-visible:outline-none"
-    : "group/row hover:bg-[var(--surface-muted)] focus-visible:bg-[var(--surface-muted)] focus-visible:outline-none [&:has([data-own-hover]:hover)]:bg-transparent";
-}
+export const OPPONENTS_ROW_WASH =
+  "group/row cursor-pointer hover:bg-[var(--surface-muted)] focus-visible:bg-[var(--surface-muted)] focus-visible:outline-none [&:has([data-own-hover]:hover)]:bg-transparent";
 
 /**
- * What makes a personal row the drawer's control: a click opens it, and
- * so does Enter or Space with the row itself focused, never from a link inside.
- * `viaKeyboard` lets the drawer take focus for someone who cannot click into it.
- */
-export function opponentRowControl(
-  key: string,
-  selected: boolean,
-  onToggle: (key: string, viaKeyboard: boolean) => void,
-) {
-  return {
-    role: "row",
-    tabIndex: 0,
-    "aria-current": selected ? ("true" as const) : undefined,
-    onClick: () => onToggle(key, false),
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.target !== event.currentTarget) return;
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        onToggle(key, true);
-      }
-    },
-  };
-}
-
-/**
- * A team row, which opens the opponent's profile: the roster row's contract.
- * A click goes there, ⌘/Ctrl-click opens a new tab, Enter or Space with the
+ * A row of either table, which opens the opponent's profile: the
+ * roster row's contract. A click goes there, ⌘/Ctrl-click opens a new tab, Enter or Space with the
  * row itself focused goes there too; a link inside travels on its own.
  */
 export function opponentRowLink(
@@ -201,8 +134,7 @@ export function opponentRowLink(
 
 /**
  * The page's white ground, and the padded column inside it. Two elements, not
- * one, so the opponent drawer can sit beside the column flush to the right
- * edge — the Matches and Roster arrangement.
+ * one, as on Matches and Roster.
  */
 export const OPPONENTS_PAGE_FRAME =
   "flex w-full flex-1 bg-[var(--surface-card)]";

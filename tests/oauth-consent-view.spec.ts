@@ -64,7 +64,7 @@ function render(props: Partial<Props>): string {
 
 test("a hosted app is named from its callback, not from the name it registered", () => {
   const text = render({ connector: "chatgpt", clientName: "Totally Claude" });
-  expect(text).toContain("Allow ChatGPT to Use Your Account?");
+  expect(text).toContain("Allow ChatGPT to use your account?");
   expect(text).not.toContain("Totally Claude");
   expect(text).toContain("Signed in as jordan.avery@university.edu.");
   expect(text).toContain("You'll return to chatgpt.com.");
@@ -77,7 +77,7 @@ test("an app on this computer is a claim, with the one warning and its local add
     clientName: "Claude Code",
     returnsTo: "localhost:54321",
   });
-  expect(text).toContain("Allow an App on This Computer?");
+  expect(text).toContain("Allow an app on this computer?");
   expect(text).toContain("An app calling itself Claude Code wants to use");
   expect(text).toContain(
     "Only allow this if you just started it on this computer.",

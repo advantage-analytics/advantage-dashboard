@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import type { FilmListFilters } from "./film-list-filters";
 import type { ShotStop } from "./film-shots";
 import type { PointFocus } from "./film-timeline";
-import { PointList } from "./point-list";
+import { PointList, type PointListTools } from "./point-list";
 
 /**
  * The fullscreen room's points drawer (H2 frame R3).
@@ -55,6 +55,8 @@ export interface FilmRoomDrawerProps {
   /** Follow-or-hold, the room's pass-through from `FilmRoom` to the list. */
   pointFocus: PointFocus;
   displayedPointId: string | null;
+  /** Its shots are folded away: the cleaner has checked it. */
+  folded?: boolean;
   onHoldPoint: (pointId: string | null) => void;
   onFollow: () => void;
   /** The playing point and its place in the cut: the pill's inputs. */
@@ -65,6 +67,15 @@ export interface FilmRoomDrawerProps {
    * least 44px). Absent, the 320px sheet at full size.
    */
   compact?: { width: number; scale: number };
+  /**
+   * Clean match (prototype): the list's tools (`PointList`), and the bar
+   * under it. `width` is the sheet's: cleaning widens it, and its left edge
+   * moves on the transport's own curve and length, so the film's controls
+   * and the list part and close together.
+   */
+  width?: number;
+  tools?: PointListTools;
+  footer?: React.ReactNode;
 }
 
 export function FilmRoomDrawer({
@@ -84,10 +95,14 @@ export function FilmRoomDrawer({
   onSelectShot,
   pointFocus,
   displayedPointId,
+  folded,
   onHoldPoint,
   onFollow,
   nowPlaying,
   compact,
+  width = 320,
+  tools,
+  footer,
 }: FilmRoomDrawerProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
@@ -135,10 +150,10 @@ export function FilmRoomDrawer({
       style={
         compact
           ? { width: compact.width / compact.scale, zoom: compact.scale }
-          : undefined
+          : { width }
       }
       className={cn(
-        "focus-on-dark absolute inset-y-0 right-0 flex w-[320px] max-w-full flex-col bg-[rgba(13,13,13,0.88)] shadow-[inset_1px_0_0_rgba(255,255,255,0.1),-24px_0_48px_-12px_rgba(0,0,0,0.45)]",
+        "focus-on-dark absolute inset-y-0 right-0 flex max-w-full flex-col bg-[rgba(13,13,13,0.88)] shadow-[inset_1px_0_0_rgba(255,255,255,0.1),-24px_0_48px_-12px_rgba(0,0,0,0.45)]",
         // The room is edge to edge (`viewportFit: "cover"`): the list clears
         // the status bar and the home indicator. Every inset is 0 on a desktop.
         "pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]",
@@ -147,34 +162,42 @@ export function FilmRoomDrawer({
         // In on the room's expo curve; out quicker, accelerating off-screen.
         // Reduced motion keeps the state change as a short fade, no travel.
         "transition-[translate] motion-reduce:transition-opacity motion-reduce:duration-[var(--duration-hover)]",
+        "motion-safe:[transition-property:translate,width]",
         shown
           ? "translate-x-0 duration-[420ms] ease-[var(--ease-out-expo)] motion-reduce:opacity-100"
           : "translate-x-full duration-[260ms] ease-[cubic-bezier(0.32,0,0.67,0)] motion-reduce:translate-x-0 motion-reduce:opacity-0",
       )}
     >
-      <PointList
-        allPoints={allPoints}
-        visiblePoints={visiblePoints}
-        filmFilters={filmFilters}
-        advancedOpen={advancedOpen}
-        onAdvancedOpenChange={setAdvancedOpen}
-        activePointId={activePointId}
-        activeStart={activeStart}
-        activeEnd={activeEnd}
-        onSelect={onSelect}
-        onToggleSaved={onToggleSaved}
-        tone="dark"
-        spaceIsPlayPause
-        onCollapse={onCollapse}
-        shotStops={shotStops}
-        activeShotId={activeShotId}
-        onSelectShot={onSelectShot}
-        pointFocus={pointFocus}
-        displayedPointId={displayedPointId}
-        onHoldPoint={onHoldPoint}
-        onFollow={onFollow}
-        nowPlaying={nowPlaying}
-      />
+      {/* Clipped sideways: the list and Advanced trade places with a short
+          slide, which must not run out over the film. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-x-clip">
+        <PointList
+          allPoints={allPoints}
+          visiblePoints={visiblePoints}
+          filmFilters={filmFilters}
+          advancedOpen={advancedOpen}
+          onAdvancedOpenChange={setAdvancedOpen}
+          activePointId={activePointId}
+          activeStart={activeStart}
+          activeEnd={activeEnd}
+          onSelect={onSelect}
+          onToggleSaved={onToggleSaved}
+          tone="dark"
+          spaceIsPlayPause
+          onCollapse={onCollapse}
+          shotStops={shotStops}
+          activeShotId={activeShotId}
+          onSelectShot={onSelectShot}
+          pointFocus={pointFocus}
+          displayedPointId={displayedPointId}
+          folded={folded}
+          onHoldPoint={onHoldPoint}
+          onFollow={onFollow}
+          nowPlaying={nowPlaying}
+          tools={tools}
+        />
+      </div>
+      {footer}
     </aside>
   );
 }

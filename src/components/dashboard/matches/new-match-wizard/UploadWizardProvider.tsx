@@ -23,7 +23,12 @@ import {
   type VideoUploadEvent,
 } from "./useUploadMatchWizard";
 import { useDraftSaving } from "./useDraftSaving";
+import {
+  useDuplicateMatch,
+  type DuplicateMatchCheck,
+} from "./useDuplicateMatch";
 import { useScoreCheck } from "./useScoreCheck";
+import { useAutoAdvance } from "./useAutoAdvance";
 import { useWizardGates, type WizardGates } from "./useWizardGates";
 import { useWizardKeys } from "./useWizardKeys";
 import { jumpToMissingField } from "./MissingFieldsPill";
@@ -33,6 +38,7 @@ import {
   stepHeading,
   subjectFirstNameOf,
 } from "./wizard-view";
+import { verifySendLabel } from "./verify-offer";
 
 /**
  * The wizard page's one context: state, actions and meta.
@@ -55,7 +61,11 @@ export interface UploadWizardContextValue {
     description: string;
     continueLabel: string;
     subjectFirstName: string | null;
+    /** A checked video is about to move the file step on by itself. */
+    movingOn: boolean;
     scoreCheckVisible: boolean;
+    /** The details step's "already uploaded this match" check. */
+    duplicate: DuplicateMatchCheck;
     /** "No, it was a one-set match" is in force — the notice's Undo line. */
     oneSetSettled: boolean;
     /** The viewer has never created a match — the trim step's caption. */
@@ -189,7 +199,41 @@ export function UploadWizardProvider({
     handleCreateMatch: wizard.handleCreateMatch,
     handleFormatChange: wizard.handleFormatChange,
   });
-  const gates = useWizardGates(wizard, scoreCheck.unanswered);
+  // Asked on the details step. Not where the match being filled may already
+  // exist — a line's own match, a scouting refill — since it would find
+  // itself, and not in the admin console, whose uploads are for somebody
+  // else's workspace that this session's own reads do not describe.
+  const duplicateSubject = wizard.whoPlayed.subject;
+  const duplicate = useDuplicateMatch({
+    enabled:
+      step === "match" &&
+      !preset &&
+      !wizard.attachedLine &&
+      scoutingRefill === null &&
+      !admin,
+    programId:
+      workspaces.active.kind === "team"
+        ? (wizard.whoPlayed.programId ?? workspaces.active.id)
+        : null,
+    playerName:
+      wizard.formData.playerName ||
+      (duplicateSubject?.kind === "roster"
+        ? duplicateSubject.name
+        : duplicateSubject?.kind === "scouting"
+          ? ""
+          : (wizard.whoPlayed.uploaderName ?? "")),
+    opponentName: wizard.formData.opponentName,
+    date: wizard.formData.date,
+    durationMs: wizard.formData.duration ?? 0,
+  });
+  const stepGates = useWizardGates(
+    wizard,
+    scoreCheck.unanswered,
+    duplicate.unanswered,
+  );
+  const movingOn = useAutoAdvance(wizard, stepGates);
+  // Still the same check to the reader, so Continue stays asleep through it.
+  const gates = movingOn ? { ...stepGates, continueDisabled: true } : stepGates;
 
   const saveHandler =
     step === "provider"
@@ -232,6 +276,14 @@ export function UploadWizardProvider({
   const blockedReason = gates.blockedReason;
   const provider = wizard.selectedProvider;
   const continueBlocked = useCallback(() => {
+    // Save match asleep behind the duplicate warning, which sits at the top of
+    // a long step: a press on it brings the question back into view, so the
+    // button is never dead without a reason on screen.
+    if (blockedReason === "duplicate_match") {
+      document
+        .querySelector("[data-duplicate-notice]")
+        ?.scrollIntoView({ block: "center" });
+    }
     if (admin || !blockedReason) return;
     trackContinueBlocked(step, blockedReason, provider);
   }, [admin, blockedReason, step, provider]);
@@ -254,12 +306,18 @@ export function UploadWizardProvider({
         line: preset,
         subjectFirstName,
       }),
-      continueLabel: continueLabelFor(step, wizard.isCreating),
+      // The verify switch on and not yet paid: Send pays first.
+      continueLabel:
+        (step === "match" && !wizard.isCreating
+          ? verifySendLabel(wizard.verifyOffer)
+          : null) ?? continueLabelFor(step, wizard.isCreating),
       subjectFirstName,
+      movingOn,
       scoreCheckVisible: scoreCheck.visible,
       oneSetSettled: scoreCheck.oneSetSettled,
       firstUpload,
       flaggedMissing,
+      duplicate,
     },
     actions: {
       continue: continueHandler,

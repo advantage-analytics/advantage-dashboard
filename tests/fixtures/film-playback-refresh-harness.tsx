@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
+import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { WorkspaceProvider } from "@/components/dashboard/workspace-provider";
 import { FilmTab } from "@/components/dashboard/matches/match-detail/film/film-tab";
 import {
@@ -155,6 +156,10 @@ const WORKSPACE: WorkspaceContextValue = {
     recordingSource: null,
     workspaceHintDoneAt: null,
     activityHintDoneAt: null,
+    joinedAt: null,
+    whatsNewSeenAt: null,
+    playlistHintDoneAt: null,
+    checkMatchTourDoneAt: null,
     sampleTourDoneAt: null,
     firstReportTourDoneAt: null,
     firstReportSeenAt: null,
@@ -253,6 +258,8 @@ function FilmTabSlot({
   const report = useOptionalMatchReport();
   useEffect(() => {
     if (!report) return;
+    harness.chooseAllPoints = report.actions.chooseAllPoints;
+    harness.choosePlaylist = () => report.actions.choosePlaylist(PLAYLIST.id);
     harness.watchCutFromStatistics = () => {
       flushSync(() => setMounted(false));
       // The whole match: what the list must show once it lands.
@@ -291,6 +298,10 @@ function FilmTabSlot({
  * meta is the minimum a provider takes; nothing here asserts on the rest.
  */
 const READ_ONLY = new URLSearchParams(location.search).get("readOnly") === "1";
+/** `?clean=1`: the viewer may check this match (Check match is offered). */
+const CLEAN = new URLSearchParams(location.search).get("clean") === "1";
+/** `?verified=1`, on top of `?clean=1`: the match is Verified by Advantage. */
+const VERIFIED = new URLSearchParams(location.search).get("verified") === "1";
 /** `?rail=1`, on top of `?readOnly=1&tab=film`: the rail scoreboard beside it. */
 const RAIL = new URLSearchParams(location.search).get("rail") === "1";
 /**
@@ -301,6 +312,23 @@ const RAIL = new URLSearchParams(location.search).get("rail") === "1";
  */
 const SAMPLE_PLAYBACK_ENDPOINT = "/api/sample-match/video";
 
+/**
+ * `?idea=<words>`: a real report with All points' cover (`match_main_ideas`,
+ * empty when the words are) and one playlist beside it, on points b and c.
+ */
+const IDEA = new URLSearchParams(location.search).get("idea");
+const PLAYLIST = {
+  id: "11111111-2222-4333-8444-555555555555",
+  matchId: "idea",
+  name: "Big points",
+  note: "Play the backhand.",
+  visibleToPlayers: true,
+  createdBy: "viewer-1",
+  createdAt: "2026-12-01T12:00:00.000Z",
+  updatedAt: "2026-12-01T12:00:00.000Z",
+  pointIds: ["b", "c"],
+};
+
 function ReportSlot({
   matchId,
   children,
@@ -308,6 +336,69 @@ function ReportSlot({
   matchId: string;
   children: ReactNode;
 }) {
+  // Next re-renders `useSearchParams` readers after a native `replaceState`,
+  // in a transition; the mock only reads the address bar.
+  const [, moved] = useState(0);
+  useEffect(() => {
+    if (IDEA === null) return;
+    const replace = history.replaceState.bind(history);
+    history.replaceState = (...args) => {
+      replace(...args);
+      startTransition(() => moved((n) => n + 1));
+    };
+    return () => {
+      history.replaceState = replace;
+    };
+  }, []);
+  // `?clean=1`: a match its viewer may check. The provider says so
+  // (`canClean`), which is what sends the tab to its Check match chunk.
+  if (IDEA !== null) {
+    return (
+      <MatchPlaylistsProvider
+        matchId={matchId}
+        playlists={[PLAYLIST]}
+        mainIdea={IDEA ? { body: IDEA, writtenBy: "viewer-1" } : null}
+      >
+        <MatchReportProvider
+          matchId={matchId}
+          summary={null}
+          isDerived={false}
+          statsPublished={false}
+          hasPlayableVideo
+          savedViews={[]}
+          workspaceRole="owner"
+          workspaceKind="personal"
+          workspaceName=""
+          bandSettings={DEFAULT_BANDS}
+          canEditBands={false}
+          unit="ft"
+        >
+          {children}
+        </MatchReportProvider>
+      </MatchPlaylistsProvider>
+    );
+  }
+  if (CLEAN) {
+    return (
+      <MatchReportProvider
+        matchId={matchId}
+        summary={null}
+        isDerived
+        statsPublished={false}
+        hasPlayableVideo
+        savedViews={[]}
+        workspaceRole="owner"
+        workspaceKind="personal"
+        workspaceName=""
+        bandSettings={DEFAULT_BANDS}
+        canEditBands={false}
+        unit="ft"
+        canClean
+      >
+        {children}
+      </MatchReportProvider>
+    );
+  }
   if (!READ_ONLY) return children;
   return (
     <MatchReportProvider
@@ -387,6 +478,7 @@ function match(id: string): Match {
     won: true,
     isUserPlayer1: true,
     verificationPending: false,
+    verification: VERIFIED ? { verifiedAt: "2026-04-20T12:00:00.000Z" } : null,
   };
 }
 

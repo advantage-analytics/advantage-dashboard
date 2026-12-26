@@ -48,6 +48,7 @@ import {
 } from "./manageable-saved-view-tile";
 import { SavedViewsStatusLine } from "./saved-views-status-line";
 import { WallCard } from "./wall-card";
+import { useMatchPlayerChipLabels } from "./use-match-player-chip-labels";
 import { wallSummaryFor } from "./wall-summary";
 import type {
   SavedViewAction,
@@ -64,6 +65,7 @@ import {
   EMPTY_VIZ_FILTERS,
   type PlayerFilter,
 } from "./viz-model";
+import { Kbd } from "@/components/ui/kbd";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** An open view's ask (`SavedViewAction`), numbered so each runs once. */
@@ -138,6 +140,7 @@ export function SavedViewsBand({
   const points = useVizPoints(useMatchData());
   const { bands, unit } = useVizBands();
   const { you, opp } = useMatchSides();
+  const chipLabels = useMatchPlayerChipLabels();
   // The lightbox's own context (bands, lob keys), so a saved card and the
   // view it opens count the same points.
   const matchCtx = useVizFilterContext();
@@ -249,7 +252,7 @@ export function SavedViewsBand({
     };
     return {
       subjectName: mine ? you.name : opp.name,
-      possessive: mine ? "your" : "their",
+      playerLabel: mine ? chipLabels.you : chipLabels.opponent,
       cut,
       dots: result.dots,
       // The Default wall's own footer (`default-tiles.ts`), over this view's
@@ -313,6 +316,7 @@ export function SavedViewsBand({
     you.isPlayer1,
     you.name,
     opp.name,
+    chipLabels,
     hrefFor,
     viewsKey,
     player,
@@ -867,7 +871,7 @@ export function SavedViewsBand({
         name={view.name}
         nameAdornment={view.shared ? <SharedGlyph /> : undefined}
         playerName={data.subjectName}
-        possessive={data.possessive}
+        playerLabel={data.playerLabel}
         cut={data.cut}
         dots={data.dots}
         summary={data.summary}
@@ -884,8 +888,16 @@ export function SavedViewsBand({
           at rest and the toolbar above stays the Default wall's. */}
       {manageMode && (
         <div className="flex items-center justify-end gap-3">
-          <span id={manageHintId} className="text-micro whitespace-nowrap">
-            Drag a view to reorder, or focus it and press ⌥← / ⌥→
+          <span
+            id={manageHintId}
+            className="text-micro flex items-center gap-1 whitespace-nowrap"
+          >
+            Drag a view to reorder, or focus it and press
+            <Kbd size="sm">⌥</Kbd>
+            <Kbd size="sm">←</Kbd>
+            or
+            <Kbd size="sm">⌥</Kbd>
+            <Kbd size="sm">→</Kbd>
           </span>
           <button
             type="button"

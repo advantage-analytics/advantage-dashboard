@@ -5,7 +5,7 @@ import { termsReturnPath } from "@/lib/legal/terms-return";
 import { LEGAL_DOCUMENTS, legalUpdateCopy } from "@/lib/legal/versions";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata = { title: "Our terms" };
+export const metadata = { title: "Review our terms" };
 
 /**
  * The day these versions took effect (Terms 2.0, Privacy 1.4, Guardian 1.1).

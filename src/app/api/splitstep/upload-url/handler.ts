@@ -84,6 +84,12 @@ export interface UploadUrlDeps {
   loadMatch(
     matchId: string,
   ): Promise<{ match: UploadUrlMatch | null; error: string | null }>;
+  /**
+   * Can the caller read this match under RLS? A team player cannot read a
+   * match staff hold from players, even one they uploaded, so they get no
+   * upload URL for it. Skipped on the admin path: an admin is not a member.
+   */
+  callerReadsMatch(matchId: string): Promise<boolean>;
   /** Every workspace the caller holds — `getWorkspaceContext().available`. */
   availableWorkspaces(): Promise<Workspace[]>;
   /**
@@ -107,6 +113,8 @@ export interface UploadUrlDeps {
   remainingQuotaSeconds(
     workspace: Workspace,
     userId: string,
+    /** The upload's verify answer, when it sent one (`peekQuota`). */
+    verify?: boolean | null,
   ): Promise<QuotaPeek | null>;
   /** The one seam that signs. Tests stub it; nothing else here can sign. */
   mintUploadSas(params: { blobName: string }): {
@@ -131,6 +139,11 @@ export interface UploadUrlDeps {
 interface UploadUrlBody {
   matchId?: string;
   fileName?: string;
+  /**
+   * The wizard's verify switch, as `/api/splitstep/jobs` will be told: which
+   * kind of hours this upload spends. Absent: as the plan says.
+   */
+  verify?: boolean;
 }
 
 /**
@@ -210,6 +223,9 @@ export async function handleUploadUrl(
       (adminVideo.matchId !== match.id ||
         adminVideo.programId !== match.program_id))
   ) {
+    return NextResponse.json({ error: "No such match" }, { status: 404 });
+  }
+  if (!adminVideo && !(await deps.callerReadsMatch(match.id))) {
     return NextResponse.json({ error: "No such match" }, { status: 404 });
   }
 
@@ -354,7 +370,11 @@ export async function handleUploadUrl(
     // Independent reads, so one round trip rather than two.
     const [billable, peek] = await Promise.all([
       deps.loadBillableSeconds(matchId),
-      deps.remainingQuotaSeconds(billingWorkspace, userId),
+      deps.remainingQuotaSeconds(
+        billingWorkspace,
+        userId,
+        typeof body.verify === "boolean" ? body.verify : null,
+      ),
     ]);
     if (billable === null || peek === null) {
       pipelineLog.error(`${LOG} allowance not checked — figure unavailable`, {

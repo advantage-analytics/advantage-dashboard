@@ -22,6 +22,11 @@ import {
   readTodoSource,
 } from "@/lib/data/label-queue-server";
 import { labelTodoEmail, sendEmail } from "@/lib/services/email";
+import {
+  LABEL_TODO_SEND_GAP_MS,
+  RATE_LIMIT_ATTEMPTS,
+  RATE_LIMIT_RETRY_MS,
+} from "@/lib/services/email/config";
 import { claimSend } from "@/lib/services/notifications/should-notify";
 import { isTestAccountEmail } from "@/lib/services/notifications/test-account";
 import { jobVideoSeconds, type JobVideoSpan } from "./video-seconds";
@@ -128,7 +133,9 @@ export interface AutoAddDependencies {
 
 /**
  * Put one job that just completed into To do, when the switch is on, its
- * workspace is not excluded and an admin's Add would offer it. Answers
+ * workspace is not excluded and an admin's Add would offer it. A job sent to
+ * be verified (`processing_jobs.verify`) is added with the switch off too: a
+ * person checking it is what the player chose, and often paid for. Answers
  * whether it was added. Never throws.
  *
  * It sends nothing: the caller emails the labellers (`notifyLabellersOfTodo`)
@@ -142,14 +149,14 @@ export async function autoAddToLabelTodo(
 ): Promise<boolean> {
   try {
     const settings = await (deps.readSettings ?? readAutoTodoSettings)(db);
-    if (!settings.enabled) return false;
 
     const { data: job, error: jobError } = await db
       .from("processing_jobs")
-      .select("match_id, matches(program_id, created_by)")
+      .select("match_id, verify, matches(program_id, created_by)")
       .eq("id", jobId)
       .maybeSingle<{
         match_id: string;
+        verify: boolean | null;
         matches:
           | { program_id: string | null; created_by: string | null }
           | { program_id: string | null; created_by: string | null }[]
@@ -162,6 +169,7 @@ export async function autoAddToLabelTodo(
       });
       return false;
     }
+    if (!settings.enabled && job.verify !== true) return false;
     const match = one(job.matches);
     const key = match ? workspaceKeyOf(match) : null;
     if (key && settings.excluded.has(key)) {
@@ -272,15 +280,31 @@ interface TodoProgram {
   team: string | null;
 }
 
+export interface NotifyLabellersDependencies {
+  claim?: typeof claimSend;
+  send?: typeof sendEmail;
+  wait?: (ms: number) => Promise<void>;
+}
+
 /**
  * Email every labeller about each job now in To do, once per labeller per
  * job. Never throws; a failed send is logged and the rest still go.
+ *
+ * Sends are spaced to stay under Resend's rate limit, and one refused for
+ * going too fast (other mail shares the limit) is tried again under the claim
+ * it already holds.
  */
 export async function notifyLabellersOfTodo(
   db: AdminClient,
   jobIds: string[],
+  deps: NotifyLabellersDependencies = {},
 ): Promise<void> {
   if (jobIds.length === 0) return;
+  const claim = deps.claim ?? claimSend;
+  const send = deps.send ?? sendEmail;
+  const wait =
+    deps.wait ??
+    ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   try {
     const [todo, jobs, labellers] = await Promise.all([
       db
@@ -317,6 +341,7 @@ export async function notifyLabellersOfTodo(
       (user) => user.email && !isTestAccountEmail(user.email),
     );
 
+    let first = true;
     for (const job of jobs.data ?? []) {
       const added = addedAt.get(job.id);
       if (!added) continue;
@@ -328,9 +353,12 @@ export async function notifyLabellersOfTodo(
         : "Personal";
       for (const user of recipients) {
         const dedupeKey = `label_todo:${job.id}:${user.id}`;
-        if (!(await claimSend(dedupeKey))) continue;
-        const sent = await sendEmail(
-          labelTodoEmail({
+        // Before the claim, so a run killed while waiting spends no key.
+        if (!first) await wait(LABEL_TODO_SEND_GAP_MS);
+        if (!(await claim(dedupeKey))) continue;
+        first = false;
+        const message = {
+          ...labelTodoEmail({
             to: user.email as string,
             labellerFirstName: user.first_name?.trim() || null,
             matchTitle,
@@ -338,7 +366,17 @@ export async function notifyLabellersOfTodo(
             videoLength: formatHoursMinutes(jobVideoSeconds(job)),
             dueText: labelTodoDueText(labelDueAt(added)),
           }),
-        );
+          idempotencyKey: dedupeKey,
+        };
+        let sent = await send(message);
+        for (
+          let attempt = 1;
+          !sent.ok && sent.rateLimited && attempt < RATE_LIMIT_ATTEMPTS;
+          attempt++
+        ) {
+          await wait(RATE_LIMIT_RETRY_MS);
+          sent = await send(message);
+        }
         if (!sent.ok) {
           console.warn(`${LOG} labeller email not delivered`, {
             jobId: job.id,

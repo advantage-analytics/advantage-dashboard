@@ -131,6 +131,16 @@ export const STEPPER_COPY = {
     action: "Upload the video again",
     pending: "Opening…",
   },
+  /**
+   * What a reader sees of a job somebody else uploaded
+   * (`MatchAnalysis.uploadedByOther`). Its way out is the uploader's, and its
+   * page does not move by itself: Realtime carries a login's own jobs alone.
+   */
+  otherUploader: {
+    processing:
+      "The analysis is running. Reload this page later to see the results.",
+    stopped: "Whoever uploaded this video can see what to do next.",
+  },
   /** The queued step's quiet escape: the action, then what it gives back. */
   cancel: {
     action: "Cancel analysis",

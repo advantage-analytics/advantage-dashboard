@@ -18,6 +18,7 @@ import {
   FloatMenuItem,
   FloatMenuNote,
 } from "@/components/ui/float-menu";
+import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 import {
@@ -28,8 +29,10 @@ import {
   FilmDarkMenuNote,
 } from "./film-dark-menu";
 import {
+  filmDrawerName,
   filmListActive,
   filmListName,
+  hasPlaylist,
   lastNameOf,
   QUICK_SHOW_LABEL,
   quickShow,
@@ -75,6 +78,9 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
   const { shared, setShared, setSavedOnly } = filmFilters;
   const show = quickShow(filmFilters);
   const active = filmListActive(filmFilters);
+  // An open playlist is named by the trigger (board 3), filtered or not, so
+  // its glyph is lit as a cut's is.
+  const lit = active || hasPlaylist(filmFilters);
   const youName = lastNameOf(sides.you.name);
   const oppName = lastNameOf(sides.opp.name);
 
@@ -144,30 +150,35 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
           <button
             ref={triggerRef}
             type="button"
+            data-tour="point-filters"
             aria-expanded={open}
             className={cn(
-              "inline-flex h-7 cursor-pointer items-center gap-2 rounded-[var(--radius-element)] px-2 text-[12px] font-medium text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+              "inline-flex h-7 min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-element)] px-2 text-[12px] font-medium text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
               open && "bg-[var(--surface-subtle)]",
             )}
           >
             <SlidersHorizontal
-              className="h-[13px] w-[13px]"
+              className="h-[13px] w-[13px] shrink-0"
               style={{
-                color: active ? "var(--blue)" : "var(--ink-600)",
+                color: lit ? "var(--blue)" : "var(--ink-600)",
               }}
               strokeWidth={1.5}
               aria-hidden="true"
             />
-            {filmListName(filmFilters, { you: youName, opponent: oppName })}
+            {/* A playlist's name can run to 60 characters: it ends in an
+                ellipsis rather than pushing the count out of the header. */}
+            <span className="min-w-0 truncate">
+              {filmListName(filmFilters, { you: youName, opponent: oppName })}
+            </span>
             {open ? (
               <ChevronUp
-                className="h-3 w-3 text-[var(--ink-400)]"
+                className="h-3 w-3 shrink-0 text-[var(--ink-400)]"
                 strokeWidth={1.5}
                 aria-hidden="true"
               />
             ) : (
               <ChevronDown
-                className="h-3 w-3 text-[var(--ink-400)]"
+                className="h-3 w-3 shrink-0 text-[var(--ink-400)]"
                 strokeWidth={1.5}
                 aria-hidden="true"
               />
@@ -208,7 +219,9 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
             />
           </>
         ) : null}
-        <FloatMenuNote>← → step through these points only.</FloatMenuNote>
+        <FloatMenuNote>
+          <StepKeys /> step through these points only.
+        </FloatMenuNote>
       </FloatMenu>
     );
   }
@@ -223,13 +236,15 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
           type="button"
           aria-expanded={open}
           className={cn(
-            "mb-[7px] inline-flex h-[26px] cursor-pointer items-center gap-1.5 rounded-[var(--radius-element)] px-2 text-[12px] transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
+            "mb-[7px] inline-flex h-[26px] min-w-0 cursor-pointer items-center gap-1.5 rounded-[var(--radius-element)] px-2 text-[12px] transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
             open ? "bg-white/10 text-white" : "text-[var(--on-dark)]",
           )}
         >
-          Filters
+          <span className="min-w-0 truncate">
+            {filmDrawerName(filmFilters)}
+          </span>
           <ChevronDown
-            className="h-[11px] w-[11px] text-[var(--on-dark-muted)]"
+            className="h-[11px] w-[11px] shrink-0 text-[var(--on-dark-muted)]"
             strokeWidth={1.6}
             aria-hidden="true"
           />
@@ -270,7 +285,22 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
           />
         </>
       ) : null}
-      <FilmDarkMenuNote>← → step through these points only.</FilmDarkMenuNote>
+      <FilmDarkMenuNote>
+        <StepKeys dark /> step through these points only.
+      </FilmDarkMenuNote>
     </FilmDarkMenu>
   );
 });
+
+/** The two arrow keys as our keycaps, sized to sit in the menu's note. */
+function StepKeys({ dark = false }: { dark?: boolean }) {
+  return (
+    <span className="mr-0.5 inline-flex gap-1 align-[-2px]">
+      {["←", "→"].map((key) => (
+        <Kbd key={key} size="sm" variant={dark ? "dark" : "raised"}>
+          {key}
+        </Kbd>
+      ))}
+    </span>
+  );
+}

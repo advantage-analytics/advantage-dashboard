@@ -22,13 +22,9 @@ import {
   readBestOf,
 } from "@/lib/data/labels-server";
 import { enteredScore, matchTiebreakSet } from "./set-scores";
-import { NO_SET_CUT, planSetCut } from "./set-cut";
+import { NO_SET_CUT, planSetCut, planSetRenumber } from "./set-cut";
 import type { AdminClient } from "@/lib/supabase/admin";
-import {
-  readJobAdScoring,
-  readFormatAdScoring,
-  resolveLabelAdScoring,
-} from "./ad-scoring";
+import { readJobAdScoring, resolveLabelAdScoring } from "./ad-scoring";
 import {
   FROZEN,
   defaultLabelWriteDependencies,
@@ -246,7 +242,7 @@ async function runGamePlan(
   const adScoring = resolveLabelAdScoring(
     session.ad_scoring,
     job.data?.ad_scoring,
-    readFormatAdScoring(match.data?.format),
+    match.data?.format,
   );
   const matchScore = parseMatchScore(match.data?.score ?? null);
   const tiebreakSet = matchTiebreakSet(
@@ -386,7 +382,11 @@ export async function writeLabelSetCut(params: {
     params.supabase,
     sessionId,
     (points, adScoring, tiebreakSet, start, entered) => {
-      const plan = planSetCut(points, adScoring, entered, tiebreakSet, start);
+      const renumber = planSetRenumber(points, entered, start);
+      const plan =
+        "ok" in renumber
+          ? renumber
+          : planSetCut(points, adScoring, entered, tiebreakSet, start);
       if ("error" in plan) return plan;
       return plan.cut.setNumber === setNumber ? plan : { error: NO_SET_CUT };
     },

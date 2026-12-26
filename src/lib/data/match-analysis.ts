@@ -138,6 +138,12 @@ export interface MatchAnalysis {
    * the uploading.
    */
   startedAt?: string;
+  /**
+   * When the match's FIRST job row was created, ISO: when its video was
+   * uploaded. `startedAt` is the newest attempt's, so a match sent for
+   * analysis again would read as a new upload.
+   */
+  uploadedAt?: string;
   /** Drives the popover's logo and heading. */
   providerId: ProviderId | null;
   fileName?: string;
@@ -152,6 +158,12 @@ export interface MatchAnalysis {
    * analysis again" only when the viewer is this id.
    */
   createdBy?: string;
+  /**
+   * The job is somebody else's, read through `match_analysis_states()`: its
+   * status is the viewer's to see and its actions are not. Set with
+   * `createdBy` absent.
+   */
+  uploadedByOther?: true;
   /** When the row last moved, ISO. The staleness input for `isSubmitStalled`. */
   updatedAt?: string;
   jobReference?: string;
@@ -204,6 +216,11 @@ export interface MatchAnalysis {
    */
   vendorStartedAt?: string;
   /**
+   * When the report was finished, ISO (`completed_at`). Absent while the job
+   * runs, and on somebody else's job, whose shared read does not carry it.
+   */
+  completedAt?: string;
+  /**
    * Seconds of the month's analysis time this job reserved
    * (`billable_seconds`) — the "1h 29m goes back" figure on cancel. Raw
    * seconds, unlike `window`, which is the same number pre-formatted.
@@ -212,7 +229,7 @@ export interface MatchAnalysis {
 }
 
 /**
- * The job-row timing columns → `queuedAt`, `vendorStartedAt`,
+ * The job-row timing columns → `queuedAt`, `vendorStartedAt`, `completedAt`,
  * `reservedSeconds`. The ONE projection the server loader and the realtime
  * patch share, so the two cannot read the clocks differently. Every key is
  * always present so a live patch spread over the server render clears a
@@ -222,12 +239,17 @@ export function jobTimingFields(row: {
   queued_ack_at?: string | null;
   submitted_at?: string | null;
   vendor_started_at?: string | null;
+  completed_at?: string | null;
   billable_seconds?: number | null;
-}): Pick<MatchAnalysis, "queuedAt" | "vendorStartedAt" | "reservedSeconds"> {
+}): Pick<
+  MatchAnalysis,
+  "queuedAt" | "vendorStartedAt" | "completedAt" | "reservedSeconds"
+> {
   const reserved = row.billable_seconds;
   return {
     queuedAt: row.queued_ack_at ?? row.submitted_at ?? undefined,
     vendorStartedAt: row.vendor_started_at ?? undefined,
+    completedAt: row.completed_at ?? undefined,
     reservedSeconds: reserved != null && reserved > 0 ? reserved : undefined,
   };
 }

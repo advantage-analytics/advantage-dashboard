@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import {
   SettingsCard,
   SettingsCardTitle,
@@ -16,13 +15,6 @@ import {
   ConfirmProse,
   Em,
 } from "@/components/ui/confirm-dialog";
-import { DateField } from "@/components/ui/date-field";
-import { DialogProblem } from "@/components/ui/dialog-problem";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import {
   formatHoursShort,
   formatResetDate,
@@ -33,15 +25,19 @@ import {
 } from "@/lib/data/usage-format";
 import { shortDate } from "@/lib/data/match-utils";
 import {
-  adminEndPilot,
-  adminSetPilotEligible,
-  adminSetPilotEnd,
-} from "@/lib/services/programs/admin-team-actions";
-import { PILOT_LATEST_END, PLANS_BEGIN } from "@/lib/billing/plans";
+  EditSchoolPilot,
+  EndSchoolPilot,
+  StartSchoolPilot,
+  useWrite,
+} from "@/components/admin/pilots/school-pilot-writes";
+import { adminRevokePilotPool } from "@/lib/services/programs/admin-team-actions";
+import { shortDayYear } from "@/lib/billing/plan-copy";
+import { PLANS_BEGIN } from "@/lib/billing/plans";
+import { utcToday } from "@/lib/data/match-day";
+import { daysBetween } from "@/lib/data/school-pilots-view";
 import { pilotIsRunning } from "@/lib/services/splitstep/allowance";
 import { getMonthlyCapSeconds } from "@/lib/services/splitstep/config";
 import { advButton } from "@/lib/ui/adv-button";
-import { actionRejected } from "@/lib/ui/action-rejected";
 import type { AdminTeamPilot } from "@/lib/data/admin-team-server";
 import type { ProgramUsage } from "@/lib/data/usage-server";
 import type { ProgramOrgType } from "@/lib/workspace/types";
@@ -60,10 +56,8 @@ import type { ProgramOrgType } from "@/lib/workspace/types";
  * **The pilot is a per-program fact now, not a constant.** Every date here
  * comes from `data.pilot` — T1's four `programs.pilot_*` columns — and never
  * from the old site-wide `PILOT_ENDS_AT`: printing that beside a program whose
- * row says something else would state a date the database does not hold. The
- * one date not read from the row is the Grant dialog's sentence about the date
- * `admin_set_pilot_eligible` itself stamps when the program has none (or its
- * pilot ended or lapsed): `PILOT_LATEST_END`, the latest a pilot may run.
+ * row says something else would state a date the database does not hold.
+ * Starting, editing and ending it are Admin › Pilots › Schools' own dialogs.
  *
  * Severity rides the fill exactly as it does on the staff-facing card — blue,
  * amber from 80%, red at the cap — with a word beside the figure, never colour
@@ -72,6 +66,7 @@ import type { ProgramOrgType } from "@/lib/workspace/types";
 export function PilotUsageCard({
   programId,
   programName,
+  squad,
   usage,
   pilot,
   orgType,
@@ -80,14 +75,15 @@ export function PilotUsageCard({
   plansBegun = false,
 }: {
   programId: string;
-  /** Named in the End pilot confirm, so the question has an object. */
+  /** Named in the dialogs, so each question has an object. */
   programName: string;
+  /** "Men's", or empty when the program never said. */
+  squad: string;
   usage: ProgramUsage;
   pilot: AdminTeamPilot;
   /**
-   * `programs.org_type`. Every kind shows Grant / Revoke; a college's
-   * dialog says that before `PLANS_BEGIN` it already draws the program pool
-   * from its org type, so the grant only matters from then.
+   * `programs.org_type`. Before `PLANS_BEGIN` a college draws the program pool
+   * from it alone, which Revoke's dialog says.
    */
   orgType: ProgramOrgType | null;
   /** `programs.pilot_eligible` — whether an admin already granted the pool. */
@@ -101,14 +97,14 @@ export function PilotUsageCard({
   /**
    * `plansHaveBegun()`, decided on the server. From then a team draws the
    * pool only while its own pilot is running, so the header says whether it
-   * is, and granting the pool says what date that hangs on.
+   * is.
    */
   plansBegun?: boolean;
 }) {
-  const router = useRouter();
-  // Computed once per render — `endsValue` and `ChangeEndDate`'s date floor
-  // both want "today", and calling `utcToday()` a second time risks reading
-  // across a midnight UTC rollover between the two.
+  const [dialog, setDialog] = useState<"edit" | "start" | "end" | null>(null);
+  const closeDialog = () => setDialog(null);
+  // Computed once per render: `endsValue` and the dialogs both want "today",
+  // and a second read could land on the other side of midnight UTC.
   const today = utcToday();
 
   const fraction = usageFraction(usage.usedSeconds, usage.capSeconds);
@@ -117,11 +113,11 @@ export function PilotUsageCard({
   const left = secondsLeft(usage.usedSeconds, usage.capSeconds);
 
   const ended = pilot.endedAt !== null;
-  // A program that never had a pilot — no end date, never approved, never
-  // ended by hand (an unclaimed program, a custom org). There is nothing to
-  // end, so `End pilot` would be a no-op that still looks consequential, and
-  // the date control starts one rather than changing one.
+  // A program that never had a pilot: no end date, never approved, never
+  // ended by hand (an unclaimed program, a custom org).
   const noPilot = !pilot.endsOn && !pilot.approvedAt && !ended;
+  // An admin put the team on a pilot; it always has a last day then.
+  const onPilot = pilotEligible && pilot.endsOn !== null;
   // Whether the pilot is drawing hours today, by the program's own dates —
   // the same test the allowance resolver applies from January 1, 2027.
   const running = pilotIsRunning(
@@ -140,8 +136,8 @@ export function PilotUsageCard({
           <span className="text-[11px] text-[var(--ink-500)]">
             {pilot.endsOn
               ? plansBegun && !running
-                ? `Not running · ${formatDay(pilot.endsOn)}`
-                : `Through ${formatDay(pilot.endsOn)}`
+                ? `Not running · ${shortDayYear(pilot.endsOn)}`
+                : `Through ${shortDayYear(pilot.endsOn)}`
               : noPilot
                 ? "No pilot"
                 : "No end date set"}
@@ -214,52 +210,81 @@ export function PilotUsageCard({
         <Kv label="Approved" value={approvedValue(pilot)} />
       </dl>
 
+      {/* One row to change the pilot, and Revoke on its own below: at the
+          rail's width three labels would wrap. A team that is not on a pilot
+          has only one thing to do, which is start one. */}
       <div className="mt-5 flex items-center gap-2">
-        <ChangeEndDate
-          programId={programId}
-          endsOn={pilot.endsOn}
-          ended={ended}
-          noPilot={noPilot}
-          today={today}
-          onSaved={() => router.refresh()}
-        />
-        {/* An ended pilot — or one that never existed — has nothing left to
-            end; the RPC is idempotent, so the button would be a no-op that
-            still looks consequential. */}
-        {!ended && !noPilot && (
-          <EndPilot
-            programId={programId}
-            programName={programName}
-            poolHours={formatHoursShort(usage.capSeconds)}
-            onEnded={() => router.refresh()}
-          />
+        {onPilot ? (
+          <>
+            <button
+              type="button"
+              className={`${advButton("outline", "sm")} grow`}
+              onClick={() => setDialog("edit")}
+            >
+              Edit pilot
+            </button>
+            {running && (
+              <button
+                type="button"
+                className={`${advButton("danger", "sm")} grow`}
+                onClick={() => setDialog("end")}
+              >
+                End pilot
+              </button>
+            )}
+          </>
+        ) : (
+          <button
+            type="button"
+            className={`${advButton("primary", "sm")} grow`}
+            onClick={() => setDialog("start")}
+          >
+            Start a pilot
+          </button>
         )}
       </div>
+      {onPilot && (
+        <div className="mt-2 flex">
+          <RevokePool
+            programId={programId}
+            programName={programName}
+            college={orgType === "college"}
+            plansBegun={plansBegun}
+          />
+        </div>
+      )}
 
-      {/* The pool, for every kind of team. A college too: in the beta it
-          draws the pool from `org_type` alone (`quotaTierFor`), but from
-          `PLANS_BEGIN` only a season plan or a running pilot gives it hours,
-          so it has to be grantable. Its own row rather than a third button in
-          the one above — at the rail's width three labels would wrap, and
-          this one changes what the team can spend, which the date controls
-          do not. */}
-      <div className="mt-2 flex">
-        <PoolAccess
-          programId={programId}
-          programName={programName}
-          eligible={pilotEligible}
-          college={orgType === "college"}
-          // The date a grant keeps — `admin_set_pilot_eligible` re-stamps one
-          // that has passed or whose pilot was ended by hand.
-          endsOn={
-            !ended && pilot.endsOn !== null && pilot.endsOn >= today
-              ? pilot.endsOn
-              : null
-          }
-          plansBegun={plansBegun}
-          onChanged={() => router.refresh()}
+      {dialog === "edit" && pilot.endsOn ? (
+        <EditSchoolPilot
+          row={{
+            programId,
+            schoolName: programName,
+            squad,
+            usedSeconds: usage.usedSeconds,
+            pilotHours: pilot.monthlyHours,
+            endsOn: pilot.endsOn,
+            freeUntil: pilot.freeUntil,
+            note: pilot.note,
+          }}
+          today={today}
+          onClose={closeDialog}
         />
-      </div>
+      ) : null}
+      {dialog === "start" ? (
+        <StartSchoolPilot
+          school={{ programId, schoolName: programName, squad, onPilot: false }}
+          today={today}
+          onClose={closeDialog}
+        />
+      ) : null}
+      {dialog === "end" ? (
+        <EndSchoolPilot
+          programId={programId}
+          schoolName={programName}
+          today={today}
+          onClose={closeDialog}
+        />
+      ) : null}
     </SettingsCard>
   );
 }
@@ -280,34 +305,6 @@ export function Kv({ label, value }: { label: string; value: string }) {
 // Values
 // ---------------------------------------------------------------------------
 
-/** `2027-03-15` → `Mar 15, 2027`, in UTC — the column is a zone-free date. */
-function formatDay(isoDate: string): string {
-  return new Date(`${isoDate}T00:00:00Z`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
-/** Today in UTC, `YYYY-MM-DD` — the bound `adminSetPilotEnd` validates against. */
-function utcToday(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-/**
- * Whole days of pilot left, counting the end date itself.
- *
- * `pilot_ends_on` is the LAST FREE DAY, inclusive, so an end date of today is
- * one day left, not none. Lexicographic on the ISO strings for the same reason
- * `adminSetPilotEnd` is — see its header.
- */
-function daysLeft(endsOn: string, today: string = utcToday()): number {
-  const end = Date.parse(`${endsOn}T00:00:00Z`);
-  const now = Date.parse(`${today}T00:00:00Z`);
-  return Math.round((end - now) / 86_400_000) + 1;
-}
-
 /**
  * The `Ends` row.
  *
@@ -320,9 +317,10 @@ function endsValue(pilot: AdminTeamPilot, today: string): string {
   if (!pilot.endsOn) {
     return pilot.endedAt ? `Ended ${shortDate(pilot.endedAt)}` : "—";
   }
-  const date = formatDay(pilot.endsOn);
+  const date = shortDayYear(pilot.endsOn);
   if (pilot.endedAt) return `${date} · Ended ${shortDate(pilot.endedAt)}`;
-  const days = daysLeft(pilot.endsOn, today);
+  // `endsOn` is the last free day, inclusive: ending today is one day left.
+  const days = daysBetween(today, pilot.endsOn) + 1;
   if (days <= 0) return `${date} · Ran out`;
   return `${date} · ${days} ${days === 1 ? "day" : "days"} left`;
 }
@@ -340,204 +338,47 @@ function approvedValue(pilot: AdminTeamPilot): string {
   return `${shortDate(pilot.approvedAt)} by ${who}`;
 }
 
-// ---------------------------------------------------------------------------
-// Change end date
-// ---------------------------------------------------------------------------
-
 /**
- * The end date, edited in place.
+ * Take a team off the pilot's program pool: `adminRevokePilotPool`. Putting one
+ * on is Start a pilot, which asks for the hours and the last day.
  *
- * A popover rather than a dialog: one field and one button, entirely about the
- * card it hangs off, and a modal would dim the month the admin is deciding
- * against.
- *
- * **The picker's floor is the same UTC today `adminSetPilotEnd` validates
- * against**, so "that date has already passed" is a backstop for a typed date
- * rather than the first thing an admin meets. Today itself is pickable — the
- * column is the last *inclusive* free day, so today means "free through the
- * end of today", which is a choice and not an expiry.
- *
- * **Reopening is explicit.** `admin_set_pilot_end` clears `pilot_ended_at`, so
- * saving a date on a pilot an admin stopped by hand deliberately starts it
- * again. That is not something to discover afterwards, so the popover says it
- * before the button is pressed rather than the button changing its name.
+ * Danger tone: it takes spend away from a team mid-month, and the dialog says
+ * the dates stay so nobody reads it as ending the pilot.
  */
-function ChangeEndDate({
-  programId,
-  endsOn,
-  ended,
-  noPilot,
-  today,
-  onSaved,
-}: {
-  programId: string;
-  endsOn: string | null;
-  ended: boolean;
-  /** No pilot yet: the trigger reads `Set end date`, since saving starts one. */
-  noPilot: boolean;
-  /** The card's own `utcToday()`, computed once per render and passed down. */
-  today: string;
-  onSaved: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(endsOn ?? "");
-  const [incomplete, setIncomplete] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startSave] = useTransition();
-
-  const save = () => {
-    if (pending) return;
-    setError(null);
-    startSave(async () => {
-      const result = await adminSetPilotEnd({ programId, endsOn: value }).catch(
-        actionRejected,
-      );
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setOpen(false);
-      onSaved();
-    });
-  };
-
-  // Nothing to save when the field is mid-edit (a blank segment leaves `value`
-  // holding the date being replaced — see `DateField`'s own note) or when the
-  // date is the one already stored, which the RPC would ignore anyway.
-  const unchanged = value === (endsOn ?? "");
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (pending) return;
-        // The draft is the stored date again each time the popover opens, so
-        // an abandoned edit is not waiting there on the next open. Done here
-        // rather than in an effect: opening is the event, and an effect
-        // keyed on `open` is a cascading render for a state change React
-        // already knows about.
-        if (next) {
-          setValue(endsOn ?? "");
-          setError(null);
-        }
-        setOpen(next);
-      }}
-    >
-      <PopoverTrigger className={`${advButton("outline", "sm")} grow`}>
-        {noPilot ? "Set end date" : "Change end date"}
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        collisionPadding={12}
-        aria-label="Change the pilot end date"
-        className="flex w-[268px] flex-col gap-3"
-        // `DateField`'s calendar portals to the body, so a click inside it is
-        // an outside click as far as Radix is concerned and would shut this
-        // popover the moment a day was pressed. React-aria draws that calendar
-        // inside a `role="dialog"`, which nothing else in this popover's
-        // outside is, so that is the test.
-        onInteractOutside={(event) => {
-          const target = event.target;
-          if (
-            target instanceof Element &&
-            target.closest('[role="dialog"]') !== null
-          ) {
-            event.preventDefault();
-          }
-        }}
-      >
-        <p className="text-[13px] font-medium text-[var(--ink-900)]">
-          Last free day
-        </p>
-
-        <DateField
-          label="Pilot end date"
-          value={value}
-          onChange={setValue}
-          onIncompleteChange={setIncomplete}
-          min={today}
-        />
-
-        {ended && (
-          <p className="text-[11px] leading-[1.5] text-[var(--ink-500)]">
-            This pilot was ended by hand. Saving a date starts it again.
-          </p>
-        )}
-
-        <DialogProblem message={error} />
-
-        <button
-          type="button"
-          className={advButton("primary", "sm")}
-          onClick={save}
-          disabled={pending || incomplete || unchanged || value === ""}
-        >
-          {pending ? "Saving…" : "Save date"}
-        </button>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// End pilot
-// ---------------------------------------------------------------------------
-
-/**
- * Stop the free window now.
- *
- * **The copy says what the write does and not one clause more.**
- * `admin_end_pilot` sets `pilot_ended_at` and clamps `pilot_ends_on` — two
- * columns and an audit row. It does not touch `programs.status`, and nothing
- * server-side reads the pilot columns yet: `reserveQuota()` and
- * `explainVideoRefusal()` still gate video on the monthly cap alone, and T1's
- * header names that as an open follow-up. So this dialog must not say uploads
- * stop, because they do not. An honest confirm that reads as undersized is the
- * feature's real state; a confident one would be a promise the product cannot
- * keep, and the admin who acted on it would find out from a coach.
- *
- * The card's own trigger is `danger` — the proposing weight — and the dialog's
- * confirm is `tone="danger"`, which is `danger-solid`: propose in the card,
- * commit in the dialog.
- */
-function EndPilot({
+function RevokePool({
   programId,
   programName,
-  poolHours,
-  onEnded,
+  college,
+  plansBegun,
 }: {
   programId: string;
   programName: string;
-  /** The program's monthly pool, so the copy names the figure it keeps. */
-  poolHours: string;
-  onEnded: () => void;
+  /** `org_type = 'college'`: draws the pool from its org type until plans begin. */
+  college: boolean;
+  plansBegun: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startEnd] = useTransition();
+  const { pending, problem, run, clearProblem } = useWrite(() =>
+    setOpen(false),
+  );
 
-  const end = () => {
-    if (pending) return;
-    setError(null);
-    startEnd(async () => {
-      const result = await adminEndPilot(programId).catch(actionRejected);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setOpen(false);
-      onEnded();
-    });
-  };
+  const programHours = formatHoursShort(getMonthlyCapSeconds("program"));
+  const individualHours = formatHoursShort(getMonthlyCapSeconds("individual"));
+  // Before plans begin a college already draws the program figure for being
+  // one, so a revoke changes nothing it can spend yet. Once they have begun,
+  // every kind of team draws hours only from a season plan or a running pilot
+  // (`allowanceFor`), so the dialog stops naming the individual figure.
+  const collegeInBeta = college && !plansBegun;
+  const plansBeginDay = shortDayYear(PLANS_BEGIN);
 
   return (
     <>
       <button
         type="button"
-        className={`${advButton("danger", "sm")} grow`}
+        className={`${advButton("outline", "sm")} grow`}
         onClick={() => setOpen(true)}
       >
-        End pilot
+        Revoke team pool
       </button>
 
       <ConfirmDialog
@@ -545,225 +386,47 @@ function EndPilot({
         onOpenChange={(next) => {
           if (pending) return;
           setOpen(next);
-          if (!next) setError(null);
+          if (!next) clearProblem();
         }}
         tone="danger"
-        title={`End the pilot for ${programName}?`}
-        description="Today becomes the pilot's last free day, and the change is recorded in the program's history."
-        confirmLabel="End pilot"
-        pendingLabel="Ending…"
+        title={`Take ${programName} off the team pool?`}
+        description={
+          collegeInBeta
+            ? `Nothing changes for the team before ${plansBeginDay}, and the change is recorded in the program's history.`
+            : plansBegun
+              ? "The team has no video hours unless it is on a plan, and the change is recorded in the program's history."
+              : "The team goes back to the individual figure, and the change is recorded in the program's history."
+        }
+        confirmLabel="Revoke pool"
+        pendingLabel="Revoking…"
         pending={pending}
-        error={error}
-        onConfirm={end}
+        error={problem}
+        onConfirm={() => run(() => adminRevokePilotPool(programId))}
       >
         <ConfirmProse>
-          <p>
-            <Em>{programName}</Em> keeps its matches, its members and its{" "}
-            {poolHours} h monthly pool. Nothing the team can do today changes.
-          </p>
-          <p>
-            Ending a pilot is a <Em>record, not a gate</Em> — video is still
-            limited only by that monthly pool, here as everywhere else.
-          </p>
+          {collegeInBeta ? (
+            <p>
+              <Em>{programName}</Em> keeps its {programHours} h a month as a
+              college until {plansBeginDay}; from then it no longer draws the
+              team pool.
+            </p>
+          ) : plansBegun ? (
+            <p>
+              <Em>{programName}</Em> has no video hours from its next upload
+              unless it is on a plan. Analysis already running is not affected.
+            </p>
+          ) : (
+            <p>
+              <Em>{programName}</Em> will draw the individual {individualHours}{" "}
+              h a month, shared by every member, from its next upload. Analysis
+              already running is not affected.
+            </p>
+          )}
         </ConfirmProse>
         <ConfirmAside>
-          Setting a new end date afterwards starts the pilot again.
+          Start a pilot puts the team back on, with its hours and last day.
         </ConfirmAside>
       </ConfirmDialog>
-    </>
-  );
-}
-
-/**
- * Grant a team the pilot's program pool, or take it back —
- * `adminSetPilotEligible`. One button whose label is the other state, and a
- * confirm that says what changes in prose: the figure the team draws from
- * next, and (on a grant) the approver and end date the record gains. The
- * figures come from `config.ts` and the dates from `plans.ts`, never
- * literals, so they move with the tier and the pilot's last day.
- *
- * Grant is the primary tone: it is consequential (paid vendor hours) but
- * creates, not destroys. Revoke is the danger tone — it takes spend away from
- * a team mid-month, and the dialog says the dates stay so nobody reads it as
- * ending the pilot.
- */
-function PoolAccess({
-  programId,
-  programName,
-  eligible,
-  college,
-  endsOn,
-  plansBegun,
-  onChanged,
-}: {
-  programId: string;
-  programName: string;
-  eligible: boolean;
-  /** `org_type = 'college'`: draws the pool from its org type until plans begin. */
-  college: boolean;
-  /**
-   * The program's own pilot end date when it has not passed and the pilot was
-   * not ended by hand — the date a grant keeps — else null.
-   */
-  endsOn: string | null;
-  plansBegun: boolean;
-  onChanged: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startChange] = useTransition();
-
-  const programHours = formatHoursShort(getMonthlyCapSeconds("program"));
-  const individualHours = formatHoursShort(getMonthlyCapSeconds("individual"));
-  // Before plans begin a college already draws the program figure for being
-  // one, so neither a grant nor a revoke changes what it can spend yet. Once
-  // they have begun, every kind of team draws hours only from a season plan
-  // or a running pilot (`allowanceFor`): without either it has none, so the
-  // dialogs stop naming the individual figure.
-  const collegeInBeta = college && !plansBegun;
-  const plansBeginDay = formatDay(PLANS_BEGIN);
-
-  const change = () => {
-    if (pending) return;
-    setError(null);
-    startChange(async () => {
-      const result = await adminSetPilotEligible({
-        programId,
-        eligible: !eligible,
-      }).catch(actionRejected);
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setOpen(false);
-      onChanged();
-    });
-  };
-
-  const onOpenChange = (next: boolean) => {
-    if (pending) return;
-    setOpen(next);
-    if (!next) setError(null);
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        className={`${advButton(eligible ? "outline" : "primary", "sm")} grow`}
-        onClick={() => setOpen(true)}
-      >
-        {eligible ? "Revoke team pool" : "Grant team pool"}
-      </button>
-
-      {eligible ? (
-        <ConfirmDialog
-          open={open}
-          onOpenChange={onOpenChange}
-          tone="danger"
-          title={`Take ${programName} off the team pool?`}
-          description={
-            collegeInBeta
-              ? `Nothing changes for the team before ${plansBeginDay}, and the change is recorded in the program's history.`
-              : plansBegun
-                ? "The team has no video hours unless it is on a plan, and the change is recorded in the program's history."
-                : "The team goes back to the individual figure, and the change is recorded in the program's history."
-          }
-          confirmLabel="Revoke pool"
-          pendingLabel="Revoking…"
-          pending={pending}
-          error={error}
-          onConfirm={change}
-        >
-          <ConfirmProse>
-            {collegeInBeta ? (
-              <p>
-                <Em>{programName}</Em> keeps its {programHours} h a month as a
-                college until {plansBeginDay}; from then it no longer draws the
-                team pool.
-              </p>
-            ) : plansBegun ? (
-              <p>
-                <Em>{programName}</Em> has no video hours from its next upload
-                unless it is on a plan. Analysis already running is not
-                affected.
-              </p>
-            ) : (
-              <p>
-                <Em>{programName}</Em> will draw the individual{" "}
-                {individualHours} h a month, shared by every member, from its
-                next upload. Analysis already running is not affected.
-              </p>
-            )}
-            {plansBegun ? (
-              <p>
-                The pilot&rsquo;s approver and end date stay as they are, but
-                the pilot stops drawing hours.
-              </p>
-            ) : (
-              <p>
-                The pilot&rsquo;s approver and end date stay as they are — this
-                changes what the team can spend, not whether it is on the pilot.
-              </p>
-            )}
-          </ConfirmProse>
-          <ConfirmAside>
-            {plansBegun
-              ? `Granting the pool again restarts the pilot, ending ${formatDay(PILOT_LATEST_END)} if its end date has passed.`
-              : "Granting the pool again restores the figure."}
-          </ConfirmAside>
-        </ConfirmDialog>
-      ) : (
-        <ConfirmDialog
-          open={open}
-          onOpenChange={onOpenChange}
-          title={`Put ${programName} on the team pool?`}
-          description={
-            collegeInBeta
-              ? `The team draws the program figure while its pilot runs from ${plansBeginDay}, and the change is recorded in the program's history.`
-              : plansBegun
-                ? "The team draws the program figure while its pilot runs, and the change is recorded in the program's history."
-                : "The team draws the program figure from now on, and the change is recorded in the program's history."
-          }
-          confirmLabel="Grant pool"
-          pendingLabel="Granting…"
-          pending={pending}
-          error={error}
-          onConfirm={change}
-        >
-          <ConfirmProse>
-            {collegeInBeta ? (
-              <p>
-                <Em>{programName}</Em> already draws {programHours} h a month as
-                a college, so nothing changes before {plansBeginDay}. From then
-                it draws the team pool while the pilot runs.
-              </p>
-            ) : plansBegun ? (
-              <p>
-                <Em>{programName}</Em> will draw {programHours} h of analysis a
-                month as a team while its pilot runs. Without one, the team has
-                no video hours unless it is on a plan.
-              </p>
-            ) : (
-              <p>
-                <Em>{programName}</Em> will draw {programHours} h of analysis a
-                month as a team, instead of the individual {individualHours} h
-                figure it shares today.
-              </p>
-            )}
-            <p>
-              You are recorded as the approver if nobody is yet.{" "}
-              {endsOn
-                ? `The pilot keeps its end date, ${formatDay(endsOn)}.`
-                : `The pilot end date is set to ${formatDay(PILOT_LATEST_END)}, the latest a pilot may run, since none is set or it has passed.`}
-            </p>
-          </ConfirmProse>
-          <ConfirmAside>
-            Change the end date afterwards from this card; revoking the pool
-            does not end the pilot.
-          </ConfirmAside>
-        </ConfirmDialog>
-      )}
     </>
   );
 }

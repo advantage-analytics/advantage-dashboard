@@ -168,6 +168,8 @@ export interface AppliedPointRow {
   /** Not a column: the label point's `point_index`. */
   pointIndex: number;
   shots: AppliedShotRow[];
+  /** Not a column: the label shot each of `shots` came from, in step. */
+  shotIds: string[];
 }
 
 export interface AppliedRows {
@@ -439,6 +441,7 @@ function buildShotRows(
   slips: Readonly<Record<string, true>> = {},
 ): {
   shots: AppliedShotRow[];
+  ids: string[];
   played: LabelShot[];
   from: number;
   lets: number;
@@ -542,12 +545,11 @@ function buildShotRows(
       zone: null,
     });
   }
-  const shots = live.flatMap((shot) => {
-    const row = byId.get(shot.id);
-    return row ? [row] : [];
-  });
+  const written = live.filter((shot) => byId.has(shot.id));
+  const shots = written.map((shot) => byId.get(shot.id)!);
   return {
     shots,
+    ids: written.map((shot) => shot.id),
     played,
     from,
     lets: lets.length,
@@ -559,7 +561,7 @@ function buildShotRows(
 
 /**
  * Sets won before each set, p1/p2, from the set tallies: a set counts for
- * whoever won more of its settled games, on top of the sets already won
+ * whoever won more of its games, on top of the sets already won
  * before the video started (`start.sets`).
  */
 function setsWonBefore(
@@ -764,6 +766,7 @@ export function buildAppliedRows(input: ApplyInput): AppliedRows {
       errorKind,
       pointIndex: point.pointIndex,
       shots,
+      shotIds: built.ids,
     });
   }
 
@@ -852,6 +855,7 @@ function buildLetPointRow(
       errorKind: null,
       pointIndex: point.pointIndex,
       shots: built.shots,
+      shotIds: built.ids,
     },
     lets: built.lets,
     dropped: built.dropped,
@@ -948,14 +952,11 @@ function emptySide(): SideStats {
  * An approximation of `calculate_match_stats`, not a copy of it — the write
  * prints the real before/after.
  *
- * Errors split as the rows will publish, off `result_type`. `labellerMarks`
- * splits them by the labeller's own marks instead, for the console's overview:
- * a partly marked session publishes no forced string, and the labeller still
- * sees the forced errors marked so far.
+ * Errors split as the rows will publish, off `result_type`: a partly marked
+ * session publishes no forced string.
  */
 export function expectedStats(
   points: readonly AppliedPointRow[],
-  options: { labellerMarks?: boolean } = {},
 ): ExpectedStats {
   const stats = { p1: emptySide(), p2: emptySide() };
   const servedGames = new Set<string>();
@@ -996,9 +997,7 @@ export function expectedStats(
         else if (point.result_type?.endsWith("Error")) {
           // As calculate_match_stats splits them: "…Forced Error" (not
           // "…Unforced") is forced, every other error string unforced.
-          const forced = options.labellerMarks
-            ? point.errorKind === "forced"
-            : !point.result_type.endsWith("Unforced Error");
+          const forced = !point.result_type.endsWith("Unforced Error");
           if (forced) stats[striker].forcedErrors += 1;
           else stats[striker].unforcedErrors += 1;
         }

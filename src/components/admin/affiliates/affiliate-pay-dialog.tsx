@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 
 import { saveAffiliatePay } from "@/app/admin/affiliates/actions";
 import { Field } from "@/components/admin/create-team-dialog";
@@ -73,7 +72,6 @@ export function AffiliatePayDialog({
   waiting: PendingRateChange | null;
   onClose: () => void;
 }) {
-  const router = useRouter();
   const [input, setInput] = useState<PayInput>(() =>
     initialInput(waiting ? payAfter(pay, waiting) : pay),
   );
@@ -139,7 +137,6 @@ export function AffiliatePayDialog({
           );
           if (result.ok) {
             onClose();
-            router.refresh();
             return;
           }
           if ("errors" in result) setErrors(result.errors);
@@ -160,7 +157,7 @@ export function AffiliatePayDialog({
       ) : (
         <>
           {field("bountyPlayerDollars", "Per Player", "$")}
-          {field("bountyPlayerProDollars", "Per Player Pro", "$")}
+          {field("bountyPlayerProDollars", "Per Player Verified", "$")}
         </>
       )}
       {plan?.pending ? (

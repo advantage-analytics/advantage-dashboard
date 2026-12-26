@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { squadLabel } from "@/lib/data/squad";
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
@@ -483,12 +483,12 @@ export function RequestDrawer({
               ))}
             </ul>
             {detail.source === "request" && detail.match?.labelSessionId && (
-              <Link
+              <IntentLink
                 href={`/admin/labels/${detail.match.labelSessionId}`}
                 className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--blue)] transition-colors duration-[var(--duration-hover)] hover:text-[var(--blue-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
               >
                 Open it in the label console
-              </Link>
+              </IntentLink>
             )}
             {detail.staffPageUrl && (
               <a
@@ -636,7 +636,7 @@ function CheckGlyph({ tone }: { tone: CheckTone }) {
  * `programs.review_reasons` and the voucher note are free text and appear
  * only when set.
  */
-function checksFor(
+export function checksFor(
   detail: AdminRequestRow["detail"],
   status: string,
 ): { tone: CheckTone; text: string }[] {
@@ -693,17 +693,18 @@ function checksFor(
         ? "Matches a staff contact we have on record"
         : "No staff contact on record matches them",
     },
-    {
-      tone: tone(detail.skipsManualReview),
-      text: detail.skipsManualReview
-        ? "Cleared the automatic checks"
-        : detail.reviewReason,
-    },
   ];
+  // An objection is itself the review reason, so its own line below says it.
+  const objected = status === "objected";
+  if (detail.skipsManualReview) {
+    checks.push({ tone: "ok", text: "Cleared the automatic checks" });
+  } else if (!objected) {
+    checks.push({ tone: "no", text: detail.reviewReason });
+  }
   if (detail.verifiedAt) {
     checks.push({ tone: "ok", text: "They confirmed the address by email" });
   }
-  if (status === "objected") {
+  if (objected) {
     checks.push({ tone: "warn", text: "Someone objected to this claim" });
   }
   if (detail.matchReason) {

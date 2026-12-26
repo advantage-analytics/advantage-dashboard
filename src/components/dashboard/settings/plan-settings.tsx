@@ -28,6 +28,8 @@ import {
   buildPlanPage,
   endingNote,
   hoursResetDay,
+  isPastDue,
+  resetNote,
   type PlanPageAction,
   type PlanPageInput,
   type PlanRenewal,
@@ -35,12 +37,16 @@ import {
 import { PLAN_SETTINGS_PATH } from "@/lib/billing/plan-intent";
 import { firstMonthEligible } from "@/lib/billing/plan-fields";
 import type { CheckoutCodeAccount } from "@/lib/billing/checkout-code-view";
+import { keepPlanAsIs } from "@/lib/billing/change-client";
 import { requestPlanEnding } from "@/lib/billing/cancel-client";
 import { requestBillingPortal } from "@/lib/billing/portal-client";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 import { InviteCard } from "@/components/dashboard/settings/invite-card";
+import { FirstMatchTile } from "@/components/dashboard/settings/first-match-tile";
+import { VideoHoursCard } from "@/components/dashboard/settings/video-hours-card";
+import { buildVideoHours } from "@/lib/billing/video-hours-view";
 import type { InviteCardView } from "@/lib/data/invite-view";
 
 const USAGE_HREF = "/dashboard/settings/usage";
@@ -145,6 +151,19 @@ export function PlanSettings({
   }, [cleanUrl]);
 
   const view = buildPlanPage(input);
+  const freeMatchTile = input.plan === "free" && input.freeMatchOpen === true;
+  // Layout D, for a subscriber with its lots read; else the one-figure card.
+  const split = input.lots
+    ? buildVideoHours({
+        plan: input.plan,
+        allowanceKind: input.allowanceKind,
+        capSeconds: input.capSeconds,
+        planLeftSeconds: input.planLeftSeconds,
+        resetNote: resetNote(input),
+        pastDue: isPastDue(input),
+        lots: input.lots,
+      })
+    : null;
   const account: CheckoutAccount = {
     plan: input.plan,
     period: input.billing.period,
@@ -153,7 +172,7 @@ export function PlanSettings({
     resetsOn: input.allowanceKind === "plan" ? hoursResetDay(input) : null,
     firstMonthEligible: firstMonthEligible(input.billing),
     code: checkoutCode,
-    pastDue: input.plan !== "free" && input.billing.status === "past_due",
+    pastDue: isPastDue(input),
   };
 
   // One call for Manage billing and for Update card after a failed payment.
@@ -182,6 +201,19 @@ export function PlanSettings({
     setDone(null);
     setAnswered(answer.renewal);
     setJustCanceled(!keep);
+    setCancel({ state: "idle" });
+    startRefresh(() => router.refresh());
+  };
+
+  // A change waiting for renewal, taken back: the plan renews as it is.
+  const keepChange = async () => {
+    setCancel({ state: "keeping" });
+    const answer = await keepPlanAsIs();
+    if (!answer.ok) {
+      setCancel({ state: "keep-failed", message: answer.message });
+      return;
+    }
+    setDone(null);
     setCancel({ state: "idle" });
     startRefresh(() => router.refresh());
   };
@@ -227,8 +259,22 @@ export function PlanSettings({
         </button>
       );
     }
+    if (action.kind === "keep-change") {
+      return (
+        <button
+          type="button"
+          disabled={refreshing || cancel.state === "keeping"}
+          onClick={() => void keepChange()}
+          className={TEXT_ACTION_CLASS}
+        >
+          {cancel.state === "keeping" ? "Keeping…" : action.label}
+        </button>
+      );
+    }
     if (action.kind === "quiet") {
-      // MOCK ONLY (`PlanPageInput.mock`): a quiet text action on the plan row.
+      // A quiet text action on the plan row: "Change plan" opens the dialog
+      // on a change that waits for renewal. With no `mode` (the design
+      // page's scheduled mock) it does nothing.
       const mode = action.mode;
       return (
         <button
@@ -281,31 +327,39 @@ export function PlanSettings({
         </div>
       )}
 
-      <SettingsCard className="gap-2 bg-[var(--surface-card)]">
-        <SettingsCardTitle
-          trailing={
-            <Link href={USAGE_HREF} className={TEXT_ACTION_CLASS}>
-              See usage
-              <OutArrow />
-            </Link>
-          }
-        >
-          Video hours
-        </SettingsCardTitle>
-        <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-title-lg text-[var(--ink-900)]">
-            {view.hours.figure}
-          </span>
-          {view.hours.unit && (
-            <span className="text-[12px] text-[var(--ink-600)]">
-              {view.hours.unit}
+      {freeMatchTile && <FirstMatchTile />}
+      {/* Under the free match's tile only when the account holds hours of
+          its own (a paid verified match, an invite's, an admin's): the tile
+          must never hide them. */}
+      {freeMatchTile && !input.lots?.length ? null : split ? (
+        <VideoHoursCard hours={split} usageHref={USAGE_HREF} />
+      ) : (
+        <SettingsCard className="gap-2 bg-[var(--surface-card)]">
+          <SettingsCardTitle
+            trailing={
+              <Link href={USAGE_HREF} className={TEXT_ACTION_CLASS}>
+                See usage
+                <OutArrow />
+              </Link>
+            }
+          >
+            Video hours
+          </SettingsCardTitle>
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="text-title-lg text-[var(--ink-900)]">
+              {view.hours.figure}
             </span>
-          )}
-        </div>
-        <span className="text-[12px] text-[var(--ink-600)]">
-          {view.hours.line}
-        </span>
-      </SettingsCard>
+            {view.hours.unit && (
+              <span className="text-[12px] text-[var(--ink-600)]">
+                {view.hours.unit}
+              </span>
+            )}
+          </div>
+          <span className="text-[12px] text-[var(--ink-600)]">
+            {view.hours.line}
+          </span>
+        </SettingsCard>
+      )}
 
       <SettingsCard className="bg-[var(--surface-card)]">
         <SettingsCardTitle className="mb-3">Plan</SettingsCardTitle>
@@ -378,6 +432,12 @@ export function PlanSettings({
           setDialog(null);
           setPendingAt(null);
           setDone(result);
+          startRefresh(() => router.refresh());
+        }}
+        // Nothing was bought: the plan row says what waits once re-read.
+        onScheduled={() => {
+          setDialog(null);
+          setDone(null);
           startRefresh(() => router.refresh());
         }}
       />

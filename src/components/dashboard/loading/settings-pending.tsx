@@ -562,7 +562,7 @@ export function SettingsPlanPending() {
             control={
               planFor(viewer.plan).id === "player-pro" ? null : (
                 <Button>
-                  {paid ? "Upgrade to Player Pro" : "Choose a plan"}
+                  {paid ? "Upgrade to Player Verified" : "Choose a plan"}
                 </Button>
               )
             }
@@ -703,6 +703,16 @@ export function SettingsPreferencesPending() {
             <CardRow
               label="Analysis allowance alerts"
               description="Once at 80% of the month's video analysis time, and once when it's spent."
+              control={<Toggle />}
+            />
+          </>
+        )}
+        {active.kind === "team" && active.role === "player" && (
+          <>
+            <GroupLabel>Your team</GroupLabel>
+            <CardRow
+              label="Email me when a coach shares a playlist"
+              description="One email per match, even if they share several at once."
               control={<Toggle />}
             />
           </>
@@ -1322,7 +1332,7 @@ export function SettingsAffiliatePending() {
           <Button>Copy</Button>
         </div>
         <Text className="text-[11px] leading-[1.5]">
-          Players who sign up with it get 30% off their first month. Or give
+          Players who sign up with it get 10% off their plan for a year. Or give
           them your code at checkout: COACHRIVERA. Say you&apos;re paid when you
           share it.
         </Text>
@@ -1339,7 +1349,7 @@ export function SettingsAffiliatePending() {
           Earnings
         </SettingsCardTitle>
         {[
-          ["Pending", "Each payment waits 60 days in case of a refund"],
+          ["Pending", "Each payment waits 30 days in case of a refund"],
           ["Next payout", "Approved, sent to your bank around Apr 1"],
           ["Paid to date", "Last paid Mar 1"],
         ].map(([label, detail]) => (
@@ -1380,7 +1390,7 @@ export function SettingsAffiliatePending() {
             className="flex items-center gap-4 border-t border-[var(--border-hairline)] py-2.5"
           >
             <Text className="flex-1 text-[12px]">Maya K.</Text>
-            <Text className="flex-1 text-[12px]">Player Pro</Text>
+            <Text className="flex-1 text-[12px]">Player Verified</Text>
             <Text className="flex-1 text-[12px]">Jan 3</Text>
             <Text className="text-[12px]">$52.50</Text>
           </div>

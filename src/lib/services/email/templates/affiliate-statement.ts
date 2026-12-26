@@ -43,7 +43,7 @@ const MONTHS = [
 export interface AffiliateStatementPayment {
   /** "Leo T." */
   name: string;
-  /** "Player Pro" */
+  /** "Player Verified" */
   plan: string;
   paidCents: number;
   earnedCents: number;
@@ -113,7 +113,7 @@ export function affiliateStatementEmail(
       : `${input.paying} of your players are paying`;
   const rate =
     input.type === "creator"
-      ? `You earn ${fee(input.bountyPlayerCents)} for each new Player and ${fee(input.bountyPlayerProCents)} for each Player Pro once they pay a second month.`
+      ? `You earn ${fee(input.bountyPlayerCents)} for each new Player and ${fee(input.bountyPlayerProCents)} for each Player Verified once they pay a second month.`
       : input.rateBps === null
         ? null
         : `You earn ${percent(input.rateBps)} of everything they pay.`;
@@ -169,7 +169,7 @@ export function affiliateStatementEmail(
       owed && !input.payoutsReady
         ? { label: "Set up payouts", url: settings }
         : { label: "See your players", url: settings },
-    note: "Each payment waits 60 days before it pays out, in case of a refund.",
+    note: "Each payment waits 30 days before it pays out, in case of a refund.",
     footer:
       "Thanks for sending players our way. If anything looks off, reply to this email. When you share your link, say you're paid for it.",
   };

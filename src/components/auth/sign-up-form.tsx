@@ -74,6 +74,9 @@ export function SignUpForm({
       track("sign_up_refused", {
         field: refusal.field,
         reason: refusal.reason,
+        ...(refusal.password_missing && {
+          password_missing: refusal.password_missing,
+        }),
       });
       setError({ field: refusal.field, message: refusal.message });
       return;
@@ -131,13 +134,13 @@ export function SignUpForm({
       {joinProgram ? (
         <FormHeader
           eyebrow={`Joining ${joinProgram}`}
-          title="Create Account."
+          title="Create your account."
           description="The confirmation email brings you back to the invitation. Nothing is shared until you press Join there."
         />
       ) : (
         <FormHeader
           eyebrow="Sign up"
-          title="Create Account."
+          title="Create your account."
           description="Unlock data-driven insights and performance tracking for your game."
         />
       )}

@@ -6,7 +6,7 @@ import {
 } from "@/lib/services/email";
 import { LabelsAutoPreview } from "./labels-auto-preview";
 
-export const metadata = { title: "Automatic To do preview" };
+export const metadata = { title: "Automatic To do" };
 
 /**
  * Automatic To do, proposed: the admin's switch and exclusion list on

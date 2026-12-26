@@ -14,16 +14,23 @@ import { ManageTileMenu } from "./manage-tile-menu";
 import { RenameViewDialog } from "./rename-view-dialog";
 import { SharedGlyph } from "./saved-views-band";
 import { WallCard } from "./wall-card";
-import type { Cut, VizDot } from "./viz-model";
+import type { DistanceUnit } from "@/lib/format/distance";
+import type { Chart, Cut, VizBandZones, VizDot, VizResult } from "./viz-model";
 import type { VizState } from "./viz-url";
 import type { WallSummary } from "./wall-summary";
 
 /** What a saved view's wall card is drawn from (`saved-views-band.tsx`). */
 export interface SavedViewCardData {
   subjectName: string;
-  possessive: string;
+  /** The player switch's word for the subject. */
+  playerLabel: string;
   cut: Cut;
   dots: VizDot[];
+  /** How the court draws them, with the Zones court's figures (`WallCard`). */
+  chart?: Chart;
+  zones?: VizResult["zoneStats"];
+  bandZones?: VizBandZones | null;
+  unit?: DistanceUnit;
   summary: WallSummary;
   href: string;
   state: VizState;
@@ -136,9 +143,13 @@ export function ManageableSavedViewTile({
           name={view.name}
           nameAdornment={adornment}
           playerName={data.subjectName}
-          possessive={data.possessive}
+          playerLabel={data.playerLabel}
           cut={data.cut}
           dots={data.dots}
+          chart={data.chart}
+          zones={data.zones}
+          bandZones={data.bandZones}
+          unit={data.unit}
           summary={data.summary}
           href={data.href}
           navigateState={data.state}
@@ -157,9 +168,13 @@ export function ManageableSavedViewTile({
         name={view.name}
         nameAdornment={adornment}
         playerName={data.subjectName}
-        possessive={data.possessive}
+        playerLabel={data.playerLabel}
         cut={data.cut}
         dots={data.dots}
+        chart={data.chart}
+        zones={data.zones}
+        bandZones={data.bandZones}
+        unit={data.unit}
         summary={data.summary}
         href={data.href}
         navigateState={data.state}

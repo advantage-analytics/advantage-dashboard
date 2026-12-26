@@ -73,6 +73,7 @@ import {
   trackTransferStarted,
   trackUploadCompleted,
   trackUploadFailed,
+  trackUploadProgress,
   trackUploadStarted,
   trackUploadStepViewed,
 } from "./upload-analytics";
@@ -206,6 +207,8 @@ export function UploadMatchFlow({
 
   const handleVideoUpload = useCallback((event: VideoUploadEvent) => {
     if (event.kind === "started") trackTransferStarted(event.matchId);
+    else if (event.kind === "progress")
+      trackUploadProgress(event.matchId, event.progress);
     else if (event.kind === "done") trackUploadCompleted(event.matchId);
     else if (event.kind === "failed")
       trackUploadFailed("transfer", event.error, event.matchId);
@@ -562,11 +565,17 @@ function UploadWizardPage() {
           // step there is no video priced yet: a Free player chooses a plan,
           // a subscriber adds hours.
           mode={
-            paywall?.neededSeconds !== undefined
-              ? { kind: "paywall", neededSeconds: paywall.neededSeconds }
-              : quotaPlanId === "free"
-                ? { kind: "choose" }
-                : { kind: "hours" }
+            paywall?.verifyMatch && paywall.neededSeconds !== undefined
+              ? {
+                  kind: "verify-match",
+                  neededSeconds: paywall.neededSeconds,
+                  ...(paywall.onPlanHours ? { onPlanHours: true } : {}),
+                }
+              : paywall?.neededSeconds !== undefined
+                ? { kind: "paywall", neededSeconds: paywall.neededSeconds }
+                : quotaPlanId === "free"
+                  ? { kind: "choose" }
+                  : { kind: "hours" }
           }
           account={{
             plan: quotaPlanId,
@@ -585,7 +594,7 @@ function UploadWizardPage() {
               ? () => undefined
               : undefined
           }
-          sendsAfterPay={step === "trim"}
+          sendsAfterPay={step === "trim" || paywall?.verifyMatch === true}
           onDone={handlePurchase}
           paymentPending={paymentPending}
           onPaymentPending={handlePaymentPending}

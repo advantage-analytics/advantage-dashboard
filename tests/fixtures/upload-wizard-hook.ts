@@ -13,6 +13,7 @@ import * as scoutingSeats from "@/components/dashboard/matches/new-match-wizard/
 import * as scoutingRefill from "@/components/dashboard/matches/new-match-wizard/scouting-refill";
 import * as styleSaveOffer from "@/components/dashboard/matches/new-match-wizard/style-save-offer";
 import * as courtOptions from "@/components/dashboard/matches/new-match-wizard/court-options";
+import * as verifyOffer from "@/components/dashboard/matches/new-match-wizard/verify-offer";
 import { buildMatchData } from "@/components/dashboard/matches/new-match-wizard/utils";
 import { createLoader } from "./vm-modules";
 import * as scoreFormat from "@/lib/ui/score-format";
@@ -24,6 +25,7 @@ import { secondsLeft } from "@/lib/data/usage-format";
 import * as billingPlans from "@/lib/billing/plans";
 import * as planCopy from "@/lib/billing/plan-copy";
 import * as userPlan from "@/lib/user/plan";
+import * as personName from "@/lib/data/person-name";
 import type {
   UseUploadMatchWizardProps,
   UseUploadMatchWizardReturn,
@@ -73,6 +75,8 @@ export function deferred<T>() {
 export function uploadWizardHarness(
   options: {
     team?: boolean;
+    /** The viewer is a parent whose personal matches are this junior's. */
+    juniorName?: string;
     adminFetch?: (
       url: string,
       init: { body: unknown },
@@ -111,9 +115,10 @@ export function uploadWizardHarness(
      * What the `saveMatchDraft` server action answers. `"refused"` is the
      * null it returns for no workspace context, no signed-in user, or a
      * database/RLS error — the branch `saveDraft()` reports as `false`.
-     * Defaults to a successful write.
+     * `"dropped"` and `"stale"` reject instead: a lost connection, and a
+     * deploy that retired the action. Defaults to a successful write.
      */
-    draftSave?: "saved" | "refused";
+    draftSave?: "saved" | "refused" | "dropped" | "stale";
     /** Collects what the save hands `createProcessingJob`, then the upload. */
     processingJobs?: Record<string, unknown>[];
     /** The form a previous visit autosaved, as localStorage hands it back. */
@@ -188,7 +193,11 @@ export function uploadWizardHarness(
   };
   const workspace = {
     active,
-    viewer: { id: "user", name: "Riley Player" },
+    viewer: {
+      id: "user",
+      name: "Riley Player",
+      juniorName: options.juniorName ?? null,
+    },
   };
   const roster =
     options.roster ?? DEFAULT_ROSTER_IDS.map((id) => rosterRow(id));
@@ -487,6 +496,9 @@ export function uploadWizardHarness(
         seconds: options.creditSeconds ?? 0,
         nextExpiresAt: null,
       }),
+      // No paid verified match: the verify switch starts off.
+      hasPaidMatch: async () => false,
+      NO_CREDITS: quota.NO_CREDITS,
     },
     // `formatResetDate` is stubbed for a fixed date; `secondsLeft` is pure,
     // so the real clamp — the meter's remaining figure is what several of
@@ -498,6 +510,7 @@ export function uploadWizardHarness(
     // Pure too: the words a team's footer meter closes with from January 1.
     "@/lib/billing/plan-copy": planCopy,
     "@/lib/user/plan": userPlan,
+    "@/lib/data/person-name": personName,
     // Pure string constant shared with the admin upload file route's own 500
     // body; the hook string-matches it verbatim.
     "@/lib/admin/uploads/types": {
@@ -512,6 +525,8 @@ export function uploadWizardHarness(
     "@/lib/wizard/actions": {
       saveMatchDraft: async (draft: { id: string }) => {
         draftSaves.push(draft);
+        if (options.draftSave === "dropped" || options.draftSave === "stale")
+          throw new TypeError(options.draftSave);
         return options.draftSave === "refused"
           ? null
           : { id: draft.id, updatedAt: "2026-09-12T00:00:00.000Z" };
@@ -522,6 +537,15 @@ export function uploadWizardHarness(
       deleteMatchDraftsForMatch: async (matchId: string) => {
         draftDeletesForMatch.push(matchId);
       },
+    },
+    // Save draft's handler for a call that rejects outright. The real one
+    // needs Next's error class and PostHog; this keeps its one rule, that a
+    // retired action answers its own sentence over the caller's.
+    "@/lib/ui/action-rejected": {
+      actionRejectedWith: (sentence: string) => (error: Error) => ({
+        ok: false,
+        error: error.message === "stale" ? "Stale page." : sentence,
+      }),
     },
     // Pure: the rule a draft's match is reused by (T20).
     "@/lib/wizard/draft-target": draftTarget,
@@ -544,6 +568,8 @@ export function uploadWizardHarness(
     "./wizard-view": wizardView,
     "./score-state": scoreState,
     "./court-options": courtOptions,
+    // Pure: what the last step's verify switch offers.
+    "./verify-offer": verifyOffer,
     // The real thing: pure, and it is the seam under test. It pulls in the
     // real `roster-shared` and `upload-eligibility` modules with it.
     "./subject-eligibility": subjectEligibility,

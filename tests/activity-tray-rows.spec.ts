@@ -75,7 +75,10 @@ const loader = createLoader({
       HintRunner: marker("HintRunner"),
     },
     "@/components/dashboard/workspace-provider": {
-      useWorkspace: () => ({ viewer: { id: "viewer-1" } }),
+      useWorkspace: () => ({
+        viewer: { id: "viewer-1" },
+        active: { kind: "team", role: "player" },
+      }),
     },
     "@/hooks/use-live-match-analysis": {
       useLiveMatchAnalysis: () => new Map(),
@@ -91,10 +94,10 @@ const loader = createLoader({
       inviteSubtitle: () => "as a player",
     },
     "@/lib/workspace/actions": { setActiveWorkspace: async () => {} },
-    // The real `messagesHref` would drag in the dialog and its server actions;
+    // The real `showMessages` would drag in the dialog and its server actions;
     // the row only calls it on click, which a static render never does.
     "@/components/dashboard/support/support-dialog-mount": {
-      messagesHref: () => "/dashboard?messages=open",
+      showMessages: () => {},
     },
   },
 });
@@ -461,7 +464,7 @@ test("a referral hour is a news row: grey glyph, no trailing word, no dot", () =
   const row = links(html).find((l) => l.href === "/dashboard/settings/usage");
   expect(row).toBeDefined();
   expect(row!.text).toBe(
-    "Maya K. subscribed with your link 1 hour added · Lasts until Dec 9, 2027",
+    "Maya K. subscribed with your link 2 verified hours added · Lasts until Dec 9, 2027",
   );
   expect(html).toContain("text-[var(--ink-400)]");
   // News: the trigger stays quiet and the empty line gives way to the row.

@@ -43,7 +43,6 @@ import {
 } from "@/lib/services/labels/session";
 import {
   readJobAdScoring,
-  readFormatAdScoring,
   resolveLabelAdScoring,
   type JobScoringRow,
 } from "@/lib/services/labels/ad-scoring";
@@ -124,7 +123,7 @@ interface DbMatch {
   score?: unknown;
   /**
    * `matches.format` (jsonb): its `ad_scoring` is the scoring's last
-   * fallback (`readFormatAdScoring`, ad-scoring.ts), and `play_on_lets` is read by
+   * fallback (`resolveLabelAdScoring`, ad-scoring.ts), and `play_on_lets` is read by
    * `readPlayOnLets`.
    */
   format?: unknown;
@@ -177,6 +176,8 @@ interface DbLabelPoint {
  */
 export async function listLabelJobs(
   deps: Dependencies = defaults,
+  /** Only these matches' jobs: each match read costs a count of its own. */
+  only?: { matchIds: readonly string[] },
 ): Promise<ListLabelJobsResult> {
   const viewer = await deps.requireAdmin();
   if (!viewer) {
@@ -189,12 +190,14 @@ export async function listLabelJobs(
 
   const db = deps.createAdminClient();
 
-  const { data: jobs, error: jobsError } = await db
+  let jobsQuery = db
     .from("processing_jobs")
     .select("id, match_id, completed_at")
     .eq("provider", PROVIDER_ID)
     .eq("status", "completed")
-    .not("results_object_key", "is", null)
+    .not("results_object_key", "is", null);
+  if (only) jobsQuery = jobsQuery.in("match_id", [...only.matchIds]);
+  const { data: jobs, error: jobsError } = await jobsQuery
     .order("completed_at", { ascending: false, nullsFirst: false })
     .returns<DbJob[]>();
   if (jobsError) {
@@ -490,8 +493,11 @@ export interface SessionDependencies extends Dependencies {
   buildMarks: (
     db: AdminClient,
     jobId: string,
-    /** The session's players were switched: read the transcript that way. */
-    playersSwitched?: boolean,
+    /**
+     * The session's players were switched: read the transcript that way.
+     * May still be on its way, so the transcript is fetched beside it.
+     */
+    playersSwitched?: boolean | PromiseLike<boolean>,
   ) => Promise<MarksJoin>;
   /** The session's switch and corrections (upload-edits-session.ts). */
   readUploadState?: typeof readSessionUploadState;
@@ -563,14 +569,16 @@ export async function getLabelSession(
       row.id,
     );
     const jobId = row.job_id;
+    // Handed over unresolved: the transcript does not wait for it. A failed
+    // read still fails the marks, through `buildMarks`' own await.
+    const playersSwitched = uploadState.then((state) => state.playersSwitched);
+    playersSwitched.catch(() => {});
     return Promise.all([
       row.marks_enabled && jobId
-        ? uploadState
-            .then((state) => deps.buildMarks(db, jobId, state.playersSwitched))
-            .then(
-              (join) => ({ join }),
-              (cause: unknown) => ({ cause }),
-            )
+        ? deps.buildMarks(db, jobId, playersSwitched).then(
+            (join) => ({ join }),
+            (cause: unknown) => ({ cause }),
+          )
         : null,
       // A session whose job is gone has no video to sign; it still opens.
       (row.job_id
@@ -613,6 +621,40 @@ export async function getLabelSession(
     session: read.session,
     video,
     marks: marksFetch ? joinMarks(marksFetch, read.session) : null,
+  };
+}
+
+/**
+ * Whose match a session labels, for a tab title. Two small reads, not
+ * `getLabelSession`: a link's prefetch on hover runs the page's metadata.
+ * Admin-only; null for a session that is not there.
+ */
+export async function readLabelSessionNames(
+  sessionId: string,
+  deps: Dependencies = defaults,
+): Promise<{
+  kind: string | null;
+  player1Name: string;
+  player2Name: string;
+} | null> {
+  if (!(await deps.requireAdmin()) || !isUuid(sessionId)) return null;
+  const db = deps.createAdminClient();
+  const { data: session } = await db
+    .from("label_sessions")
+    .select("match_id, kind")
+    .eq("id", sessionId)
+    .maybeSingle<{ match_id: string; kind: string | null }>();
+  // A player's self review is not the console's to open.
+  if (!session || session.kind === "self") return null;
+  const { data: match } = await db
+    .from("matches")
+    .select("player1_name, player2_name")
+    .eq("id", session.match_id)
+    .maybeSingle<Omit<DbMatch, "id">>();
+  return {
+    kind: session.kind,
+    player1Name: match?.player1_name ?? "Player 1",
+    player2Name: match?.player2_name ?? "Player 2",
   };
 }
 
@@ -860,11 +902,14 @@ function joinMarks(
 export async function buildJobMarks(
   db: AdminClient,
   jobId: string,
-  playersSwitched = false,
+  playersSwitched: boolean | PromiseLike<boolean> = false,
 ): Promise<MarksJoin> {
-  const cached = await cachedTranscriptForJob(db, jobId);
+  const [cached, switched] = await Promise.all([
+    cachedTranscriptForJob(db, jobId),
+    playersSwitched,
+  ]);
   const { rallies } = cached;
-  const transcript = playersSwitched
+  const transcript = switched
     ? switchTranscript(cached.transcript, rallies)
     : cached.transcript;
   return (points, options) =>
@@ -1054,7 +1099,7 @@ export function buildLabelSession(
     adScoring: resolveLabelAdScoring(
       session.ad_scoring,
       job?.ad_scoring,
-      readFormatAdScoring(match?.format),
+      match?.format,
     ),
     marksEnabled: session.marks_enabled,
     playOnLets: readPlayOnLets(match?.format),

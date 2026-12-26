@@ -1,36 +1,16 @@
-import { capitalize } from "@/lib/utils";
 import { isServeStroke, type LabelStroke } from "@/lib/services/labels/session";
-import type { ShotPlacement } from "@/lib/services/labels/shot-derived";
-import {
-  COURT_LENGTH,
-  NET_Y,
-  SINGLES_HALF_WIDTH,
-  halfOf,
-} from "./court-geometry";
+import { COURT_LENGTH, NET_Y, halfOf } from "./court-geometry";
 
 /**
- * The words a shot row's position and placement cells answer hover with. Pure,
- * in the labels' court frame (court-geometry.ts): `x` metres about the centre
- * line, `y` metres from the near baseline. Left and right are the camera's,
- * the same way the court panel draws them. The cell already prints the raw
- * numbers, so the tooltip says them in court terms instead of repeating them.
+ * The words of a shot row's direction cell and its tooltip. Pure, in the
+ * labels' court frame (court-geometry.ts): `y` in metres from the near
+ * baseline. The row shows no coordinates, so the tooltip says where the ball
+ * was hit and landed in court terms.
  */
 
 /** The court's service line, metres from the net. */
 const SERVICE_LINE_FROM_NET = 6.4;
-/** Serve placement's bucket edges, metres from the centre line (court.ts). */
-const T_EDGE = 1.37;
-const BODY_EDGE = 2.74;
-/** A rally landing this close to the centre line is Middle (court.ts). */
-const MIDDLE_EDGE = 1.0;
-
 const m = (n: number) => `${Math.abs(n).toFixed(2)} m`;
-
-/** "1.42 m right of centre", or "on the centre line". */
-export function acrossWords(x: number): string {
-  if (Math.abs(x) < 0.005) return "on the centre line";
-  return `${m(x)} ${x > 0 ? "right" : "left"} of centre`;
-}
 
 /** "0.65 m behind the near baseline", "in the far service box, 3.10 m from the net". */
 export function depthWords(y: number): string {
@@ -44,112 +24,77 @@ export function depthWords(y: number): string {
   return `${m(fromBaseline)} inside the ${half} baseline`;
 }
 
-export interface PositionWords {
+export interface SpotWords {
   label: string;
   detail: string[];
 }
 
-/**
- * A position cell's tooltip. The label is the spot in court terms ("Hit 0.65 m
- * behind the near baseline"); the detail is how far off centre, then what a
- * click does.
- */
-export function positionWords(
-  end: "hit" | "landed",
-  x: number | null,
-  y: number | null,
-  editable: boolean,
-): PositionWords {
-  const verb = end === "hit" ? "Hit" : "Landed";
-  if (x === null || y === null) {
+/** The end of a stroke still to be placed on the court. */
+export type UnplacedEnd = "hit" | "landing";
+
+/** What the row says in the direction's place: the next click on the court. */
+export const PLACE_LABEL: Record<UnplacedEnd, string> = {
+  hit: "Place hit",
+  landing: "Place landing",
+};
+
+interface Spots {
+  contactX: number | null;
+  contactY: number | null;
+  landingX: number | null;
+  landingY: number | null;
+}
+
+const spot = (x: number | null, y: number | null) =>
+  x === null || y === null ? null : depthWords(y);
+
+/** The tooltip on "Place hit" / "Place landing": what is missing, then how. */
+export function unplacedWords(next: UnplacedEnd, shot: Spots): SpotWords {
+  const landed = spot(shot.landingX, shot.landingY);
+  if (next === "landing") {
     return {
-      label: end === "hit" ? "No contact point yet" : "No landing yet",
-      detail: editable
-        ? [
-            end === "hit"
-              ? "Click, then click the court where it was hit"
-              : "Click, then click the court where it bounced",
-          ]
-        : [],
+      label: "Landing isn’t placed yet",
+      detail: ["Click where the ball landed on the court"],
     };
   }
-  const across = acrossWords(x);
   return {
-    label: `${verb} ${depthWords(y)}`,
-    detail: [
-      Math.abs(x) > SINGLES_HALF_WIDTH
-        ? `${capitalize(across)}, outside the singles line`
-        : capitalize(across),
-      ...(editable ? ["Click to move it on the court"] : []),
-    ],
+    label: landed
+      ? "Hit isn’t placed yet"
+      : "Hit and landing aren’t placed yet",
+    detail: ["Click where the ball was hit on the court"],
   };
 }
 
-/** The placement cell's tooltip: the bucket, then the rule that chose it. */
-export function placementWords(
-  placement: ShotPlacement,
-  shot: {
-    stroke: LabelStroke | null;
-    contactX: number | null;
-    landingX: number | null;
-  },
-): PositionWords {
-  const { contactX, landingX } = shot;
-  if (landingX === null) return { label: placement, detail: [] };
-  if (isServeStroke(shot.stroke)) {
-    const from = m(landingX);
-    const rule =
-      placement === "T"
-        ? `T is within ${T_EDGE} m`
-        : placement === "Body"
-          ? `Body is ${T_EDGE}–${BODY_EDGE} m`
-          : `Wide is past ${BODY_EDGE} m`;
-    return {
-      label: `${placement} serve`,
-      detail: [`Bounced ${from} from the centre line. ${rule}`],
-    };
-  }
-  if (placement === "Middle") {
-    return {
-      label: "Middle",
-      detail: [
-        `Bounced ${m(landingX)} from the centre line. Anything within ${MIDDLE_EDGE} m is middle`,
-      ],
-    };
-  }
-  const hitSide = contactX === null ? null : contactX > 0 ? "right" : "left";
-  const landSide = landingX > 0 ? "right" : "left";
-  return {
-    label: placement,
-    detail: [
-      hitSide === null
-        ? `Landed ${landSide} of centre`
-        : `Hit ${hitSide} of centre, landed ${landSide}`,
-      placement === "Crosscourt"
-        ? "The ball crossed the centre line"
-        : "The ball stayed on the hitter's side",
-    ],
-  };
-}
-
-/**
- * The placement cell's tooltip: `placementWords`, renamed Inside Out / Inside
- * In — and why — when `direction` (label-format.ts `placementLabel`) differs.
- */
+/** The direction's tooltip: the direction, then where the ball was hit and landed. */
 export function directionWords(
-  placement: ShotPlacement,
-  direction: string | null,
-  shot: {
-    stroke: LabelStroke | null;
-    contactX: number | null;
-    landingX: number | null;
-  },
-): PositionWords {
-  const words = placementWords(placement, shot);
-  if (direction === null || direction === placement) return words;
-  const wing =
-    shot.stroke === "forehand" || shot.stroke === "forehand_volley"
-      ? "A forehand from the hitter's backhand side"
-      : "A backhand from the hitter's forehand side";
-  return { label: direction, detail: [wing, ...words.detail] };
+  direction: string,
+  shot: Spots & { stroke: LabelStroke | null },
+  {
+    filledFrom = null,
+    apart = null,
+  }: {
+    /** The stroke whose contact stands in for this landing: it had no bounce. */
+    filledFrom?: number | null;
+    /** A stored landing away from where the next air stroke met the ball. */
+    apart?: { shot: number; metres: number } | null;
+  } = {},
+): SpotWords {
+  const hit = spot(shot.contactX, shot.contactY);
+  const landed = spot(shot.landingX, shot.landingY);
+  return {
+    label: isServeStroke(shot.stroke) ? `${direction} serve` : direction,
+    detail: [
+      ...(hit ? [`Hit ${hit}`] : []),
+      ...(filledFrom !== null
+        ? [`No bounce: shot ${filledFrom} met the ball ${landed}`]
+        : landed
+          ? [`Landed ${landed}`]
+          : []),
+      ...(apart
+        ? [
+            `${apart.metres.toFixed(1)} m from where shot ${apart.shot} met the ball`,
+          ]
+        : []),
+    ],
+  };
 }

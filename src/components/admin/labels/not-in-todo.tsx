@@ -1,9 +1,8 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { addToLabelTodoAction } from "@/app/admin/labels/actions";
-import { Hours, LaneEmpty } from "@/components/label/label-board";
+import { Hours, LaneEmpty } from "@/components/label/board-parts";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
 import { shortDate } from "@/lib/data/match-utils";
@@ -34,7 +33,6 @@ const GRID =
   "grid grid-cols-[20px_64px_minmax(200px,320px)_minmax(0,220px)_64px_minmax(0,1fr)] items-center gap-x-4";
 
 export function NotInTodoList({ rows }: { rows: readonly TodoCandidate[] }) {
-  const router = useRouter();
   const [workspace, setWorkspace] = useState<string>(ALL);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [expanded, setExpanded] = useState(false);
@@ -99,7 +97,6 @@ export function NotInTodoList({ rows }: { rows: readonly TodoCandidate[] }) {
         for (const id of jobIds) next.delete(id);
         return next;
       });
-      router.refresh();
     });
   }
 

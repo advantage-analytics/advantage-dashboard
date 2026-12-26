@@ -1,21 +1,39 @@
-export type LifecycleValue = "all" | "new" | "in-progress" | "scouting";
+export type LifecycleValue =
+  "all" | "new" | "team" | "scouting" | "in-progress";
+
+const LABEL: Record<LifecycleValue, string> = {
+  all: "All",
+  new: "New",
+  team: "Team",
+  scouting: "Scouting",
+  "in-progress": "In progress",
+};
 
 /**
- * All · New · In progress — the view switcher over one list.
+ * The views a reader gets. Program staff read scouting film beside the
+ * program's own matches, so theirs separate the two; an upload still running
+ * is in New, and Filters › Analysis finds any other. Everyone else has no film
+ * to tell apart (row security never returns it) and keeps In progress.
+ */
+export function matchViews(canScout: boolean): LifecycleValue[] {
+  return canScout
+    ? ["all", "new", "team", "scouting"]
+    : ["all", "new", "in-progress"];
+}
+
+/**
+ * All · New · Team · Scouting — the view switcher over one list.
  *
  * Status pills, not filter chips: a fixed set of mutually exclusive views
  * of the same rows (Updated Design System 19f, applied on Matches in Platform
- * Audit Pb2). They carry no counts and no dots — the unread signal already
- * lives in the tray dot and the row's own New pill, so a third copy is noise;
- * the count lives in the page's subline instead.
+ * Audit Pb2). They carry no counts and no dots; the count lives in the page's
+ * subline and footer.
+ *
+ * New is what was uploaded in the last `NEW_UPLOAD_DAYS`, latest first — not
+ * what is unread, which is the row's own blue dot (2026-12-23).
  *
  * 26px pill, hairline border; the active one takes border-medium +
  * surface-subtle + ink-900 at weight 500.
- *
- * Scouting (`showScouting`) is the one pill that is a kind of match rather
- * than a state: film of two players who are both somebody else's. It is drawn
- * for program staff alone, the only readers of scouting film; a player's pill
- * would only ever be empty. Film stays in All as well.
  */
 export function LifecycleChips({
   active,
@@ -27,25 +45,16 @@ export function LifecycleChips({
   /** Program staff, the only readers of scouting film (`isProgramStaff`). */
   showScouting?: boolean;
 }) {
-  const chips: { value: LifecycleValue; label: string }[] = [
-    { value: "all", label: "All" },
-    { value: "new", label: "New" },
-    { value: "in-progress", label: "In progress" },
-    ...(showScouting
-      ? [{ value: "scouting" as const, label: "Scouting" }]
-      : []),
-  ];
-
   return (
     <div className="flex items-center gap-2" role="group" aria-label="View">
-      {chips.map((chip) => {
-        const isActive = active === chip.value;
+      {matchViews(showScouting).map((value) => {
+        const isActive = active === value;
         return (
           <button
-            key={chip.value}
+            key={value}
             type="button"
             aria-pressed={isActive}
-            onClick={() => onSelect(chip.value)}
+            onClick={() => onSelect(value)}
             className={`flex h-[26px] items-center rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-[var(--duration-hover)] ${
               isActive ? "" : "hover:bg-[var(--surface-subtle)]"
             }`}
@@ -60,7 +69,7 @@ export function LifecycleChips({
               fontWeight: isActive ? 500 : 400,
             }}
           >
-            {chip.label}
+            {LABEL[value]}
           </button>
         );
       })}

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -122,6 +123,20 @@ export async function lookAtSurface(
 }
 
 /**
+ * The admin's rows, read once per request: the header's three counts and the
+ * page under them each ask, and nothing moves a watermark in between that
+ * they should see (`lookAtSurface` returns what it read, and a page's own
+ * count uses that).
+ */
+const readNavSeenRows = cache((adminId: string) =>
+  createAdminClient()
+    .from("admin_seen")
+    .select("surface, item_key, seen_at")
+    .eq("admin_id", adminId)
+    .then((read) => read),
+);
+
+/**
  * What the nav counts against: per surface, the admin's latest look and the
  * items opened. Read-only — the header never moves a watermark.
  */
@@ -146,10 +161,7 @@ export async function loadNavSeen(
     ]),
   ) as Record<AdminSurface, { since: string; opened: Set<string> }>;
 
-  const { data, error } = await createAdminClient()
-    .from("admin_seen")
-    .select("surface, item_key, seen_at")
-    .eq("admin_id", adminId);
+  const { data, error } = await readNavSeenRows(adminId);
   if (error) {
     console.error("[admin seen] nav read failed", { error: error.message });
     return result;

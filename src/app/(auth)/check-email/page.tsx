@@ -92,7 +92,7 @@ export default function Page() {
     >
       <FormHeader
         eyebrow="Account recovery"
-        title="Check Your Email."
+        title="Check your email."
         description={
           <>
             We sent a single-use recovery link.{" "}

@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { ReceiptText } from "lucide-react";
 
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { AdminBackLink } from "@/components/admin/admin-back-link";
 import { AdminPage } from "@/components/admin/admin-page";
 import { AffiliatePayDialog } from "@/components/admin/affiliates/affiliate-pay-dialog";
@@ -199,7 +199,7 @@ export function AffiliateDetail({
 
       <section className="mt-10">
         <h2 className="text-title">Commissions</h2>
-        <p className="text-body-sm mt-1.5">Newest first · each waits 60 days</p>
+        <p className="text-body-sm mt-1.5">Newest first · each waits 30 days</p>
         <div className={cn(CARD, "mt-4 overflow-x-auto")}>
           <div className="min-w-[860px] px-6 pt-0.5 pb-1.5">
             <HeaderRow />
@@ -286,12 +286,12 @@ export function AffiliateDetail({
           </div>
         </div>
         {more > 0 && !showAll && (
-          <Link
+          <IntentLink
             href={`/admin/affiliates/${encodeURIComponent(affiliate.id)}?all=1`}
             className={cn(TEXT_LINK_CLASS, "mt-3 inline-block text-[12px]")}
           >
             Show all {affiliate.commissionCount}
-          </Link>
+          </IntentLink>
         )}
       </section>
     </AdminPage>

@@ -237,6 +237,14 @@ export interface Workspace {
   /** `programs.pilot_ended_at` — set when an admin ended the pilot early. */
   pilotEndedAt?: string | null;
   /**
+   * `program_pilot_hours.monthly_hours` — this team's own pilot hours a
+   * month, 1 to 75, from January 1, 2027. Null or absent is the standard 75.
+   * Every builder of a team workspace reads it with the pilot columns above
+   * (`withPilotHours()` in `lib/billing/plan-fields.ts`);
+   * `tests/school-pilot-hours.spec.ts` fails for one that does not.
+   */
+  pilotMonthlyHours?: number | null;
+  /**
    * `users.plan` of the PERSONAL workspace's owner — the plan whose hours
    * this workspace draws from January 1, 2027. Carried here, not only on
    * `Viewer`, because the admin console builds a personal workspace for
@@ -404,6 +412,12 @@ export interface Viewer {
    * than "Good morning" alone. A null here drops the name, never substitutes.
    */
   firstName: string | null;
+  /**
+   * On a parent's account, the junior its personal matches are about
+   * (`juniorNameOf`): the upload wizard names them, never the parent, as the
+   * player. Null, or absent, when the matches are the account holder's own.
+   */
+  juniorName?: string | null;
   initials: string;
   /**
    * Public URL of the profile photo in `user-avatars`, or null for none — in
@@ -467,6 +481,14 @@ export interface Viewer {
    * `workspaceHintDoneAt`: the tray already reads `useWorkspace()`.
    */
   activityHintDoneAt: string | null;
+  /** `users.created_at`. What's new never says New to an account made since. */
+  joinedAt: string | null;
+  /** When the What's new panel was last opened (`markTourDone("whats-new")`). */
+  whatsNewSeenAt: string | null;
+  /** When the Video tab's playlist hint was closed or answered. */
+  playlistHintDoneAt: string | null;
+  /** When Check match's tour ended. */
+  checkMatchTourDoneAt: string | null;
   /**
    * `users.sample_tour_done_at` — when the sample report's tour was finished
    * or skipped. Null means never, so `/dashboard/matches/sample` opens it on

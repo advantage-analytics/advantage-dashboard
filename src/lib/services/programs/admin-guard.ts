@@ -27,25 +27,84 @@ import { createClient } from "@/lib/supabase/server";
  * `requireAdmin()` below, which is this with the reason dropped.
  */
 export type AdminCheck =
-  { ok: true; id: string } | { ok: false; status: 401 | 403 };
+  | { ok: true; id: string }
+  | {
+      ok: false;
+      status: 401 | 403;
+      /**
+       * On a 403, the signed-in user the auth server just confirmed, so a
+       * guard that goes on to ask something else about them (the label
+       * guards) does not verify the session a second time. Never set on 401.
+       */
+      id?: string;
+    };
 
 export const checkAdmin = cache(async (): Promise<AdminCheck> => {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, status: 401 };
-
-  const { data } = await supabase
-    .from("users")
-    .select("is_admin")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  return data?.is_admin
-    ? { ok: true, id: user.id }
-    : { ok: false, status: 403 };
+  const session = await readAdminSession();
+  if (!session) return { ok: false, status: 401 };
+  return session.isAdmin
+    ? { ok: true, id: session.id }
+    : { ok: false, status: 403, id: session.id };
 });
+
+/** The signed-in user as the admin gate and the admin header read them. */
+export interface AdminSession {
+  id: string;
+  email: string;
+  isAdmin: boolean;
+  firstName: string | null;
+  lastName: string | null;
+  avatarPath: string | null;
+}
+
+/**
+ * The one read behind both gates below and the header's viewer, so a page
+ * that reaches several of them pays for it once. Null means no session.
+ *
+ * The auth check and the `users` row are read side by side, not one after the
+ * other: everything on an admin page waits for this. `getClaims()` supplies
+ * the id to start the row read with, and nothing more. `getUser()`, which
+ * asks the auth server, still decides who is signed in: the row counts only
+ * when it is that user's, and is read again when it is not.
+ */
+export const readAdminSession = cache(
+  async (): Promise<AdminSession | null> => {
+    const supabase = await createClient();
+    const readRow = async (id: string) =>
+      (
+        await supabase
+          .from("users")
+          .select("is_admin, first_name, last_name, avatar_path")
+          .eq("id", id)
+          .maybeSingle()
+      ).data;
+
+    const claimedId = await supabase.auth.getClaims().then(
+      ({ data }) => data?.claims.sub ?? null,
+      () => null,
+    );
+    const [
+      {
+        data: { user },
+      },
+      claimedRow,
+    ] = await Promise.all([
+      supabase.auth.getUser(),
+      claimedId ? readRow(claimedId) : null,
+    ]);
+    if (!user) return null;
+
+    const row = user.id === claimedId ? claimedRow : await readRow(user.id);
+    return {
+      id: user.id,
+      email: user.email ?? "",
+      isAdmin: row?.is_admin === true,
+      firstName: row?.first_name ?? null,
+      lastName: row?.last_name ?? null,
+      avatarPath: row?.avatar_path ?? null,
+    };
+  },
+);
 
 /** `checkAdmin()` as yes/no: the actor, or `null` for either refusal. */
 export async function requireAdmin(): Promise<{ id: string } | null> {
@@ -72,25 +131,16 @@ export async function requireAdmin(): Promise<{ id: string } | null> {
  */
 export const requireAdminOrNotFound = cache(
   async (): Promise<{ id: string }> => {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const session = await readAdminSession();
 
     // Back to the page that was asked for once signed in: the internal review
     // emails link straight to `/admin/requests?id=…`, and a bare `/login`
     // dropped the admin on the personal dashboard instead.
-    if (!user) redirect(await loginRedirectPath("/admin"));
+    if (!session) redirect(await loginRedirectPath("/admin"));
 
-    const { data } = await supabase
-      .from("users")
-      .select("is_admin")
-      .eq("id", user.id)
-      .maybeSingle();
+    if (!session.isAdmin) notFound();
 
-    if (!data?.is_admin) notFound();
-
-    return { id: user.id };
+    return { id: session.id };
   },
 );
 
@@ -172,18 +222,17 @@ async function adminOrAssignedLabeller(
   if (check.status === 401) return null;
   if (!sessionId) return null;
 
-  const supabase = await deps.createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  // `checkAdmin` has already had the auth server confirm who this is; ask
+  // again only when it did not say (a caller's own stand-in for it).
+  const userId = check.id ?? (await verifiedUserId(deps));
+  if (!userId) return null;
 
   const admin = deps.createAdminClient();
   const [labeller, session] = await Promise.all([
     admin
       .from("users")
       .select("is_labeller")
-      .eq("id", user.id)
+      .eq("id", userId)
       .maybeSingle<{ is_labeller: boolean }>(),
     admin
       .from("label_sessions")
@@ -194,10 +243,20 @@ async function adminOrAssignedLabeller(
   if (labeller.error || session.error) return null;
   if (labeller.data?.is_labeller !== true) return null;
   if (!session.data) return null;
-  if (session.data.assigned_to !== user.id) return null;
+  if (session.data.assigned_to !== userId) return null;
   if (!statuses.includes(session.data.status)) return null;
 
-  return { id: user.id, kind: "labeller" };
+  return { id: userId, kind: "labeller" };
+}
+
+async function verifiedUserId(
+  deps: Pick<LabelActorDependencies, "createClient">,
+): Promise<string | null> {
+  const supabase = await deps.createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return user?.id ?? null;
 }
 
 /**
@@ -224,6 +283,11 @@ export async function requireLabelReader(
 
 /** What `requireLabelViewerOrNotFound` needs; specs pass fakes. */
 export interface LabelViewerDependencies {
+  /**
+   * Who the auth server says is signed in, when something in this request
+   * has already asked it. Left out, the gate asks through `createClient`.
+   */
+  verifiedUser?: () => Promise<{ id: string } | null>;
   createClient: LabelActorDependencies["createClient"];
   createAdminClient: () => AdminClient;
   loginRedirectPath: (fallback: string) => Promise<string>;
@@ -231,6 +295,9 @@ export interface LabelViewerDependencies {
   notFound: () => never;
 }
 export const defaultLabelViewerDependencies: LabelViewerDependencies = {
+  // The same verification `checkAdmin` reads, so a page whose own gate goes
+  // on to `requireLabelReader` asks the auth server once, not twice.
+  verifiedUser: () => readAdminSession(),
   createClient,
   createAdminClient,
   loginRedirectPath,
@@ -262,23 +329,22 @@ export const requireLabelViewerOrNotFound = cache(
   async (
     deps: LabelViewerDependencies = defaultLabelViewerDependencies,
   ): Promise<LabelActor> => {
-    const supabase = await deps.createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return deps.redirect(await deps.loginRedirectPath("/label"));
+    const userId = deps.verifiedUser
+      ? (await deps.verifiedUser())?.id
+      : await verifiedUserId(deps);
+    if (!userId) return deps.redirect(await deps.loginRedirectPath("/label"));
 
     const { data, error } = await deps
       .createAdminClient()
       .from("users")
       .select("is_admin, is_labeller")
-      .eq("id", user.id)
+      .eq("id", userId)
       .maybeSingle<{ is_admin: boolean | null; is_labeller: boolean | null }>();
 
     // A failed read is treated as no flags: the gate fails closed.
     if (error || !data) return deps.notFound();
-    if (data.is_admin === true) return { id: user.id, kind: "admin" };
-    if (data.is_labeller === true) return { id: user.id, kind: "labeller" };
+    if (data.is_admin === true) return { id: userId, kind: "admin" };
+    if (data.is_labeller === true) return { id: userId, kind: "labeller" };
     return deps.notFound();
   },
 );

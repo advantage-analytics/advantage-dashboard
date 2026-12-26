@@ -21,6 +21,8 @@ export interface TeamSingleMatch {
    * through a preset, which means a match our player played.
    */
   scouting: boolean;
+  /** Who filed it: its score and video are theirs alone to add. */
+  createdBy: string | null;
   playerName: string;
   /** The account behind `playerName`, when the match is linked to one. */
   playerUserId: string | null;
@@ -52,6 +54,7 @@ export interface TeamSingleMatch {
 interface DbRow {
   id: string;
   scouting: boolean | null;
+  created_by: string | null;
   player1_id: string | null;
   player1_name: string;
   player2_name: string;
@@ -75,7 +78,7 @@ export const getTeamSingleMatch = cache(async function getTeamSingleMatch(
   const { data } = await supabase
     .from("matches")
     .select(
-      "id, scouting, player1_id, player1_name, player2_name, tournament_name, round, date, score, match_type, court_type, insights",
+      "id, scouting, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, match_type, court_type, insights",
     )
     .eq("id", matchId)
     .eq("program_id", programId)
@@ -94,6 +97,7 @@ export const getTeamSingleMatch = cache(async function getTeamSingleMatch(
   return {
     id: row.id,
     scouting: isScoutingMatch(row),
+    createdBy: row.created_by,
     playerName: row.player1_name,
     // Carried so a re-upload of this match keeps whoever it already belongs to,
     // rather than re-deriving the player from whoever happens to be uploading.

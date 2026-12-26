@@ -166,7 +166,7 @@ export function EventTableSkeleton() {
  * click painted it first, and the route's real skeleton arrived a round trip
  * later — a title bar, then the skeleton, then the page. Each route's own
  * `loading.tsx` is now the first boundary under the shell; a route with none
- * (Help, Opponents, Statistics, the redirects) renders in one step.
+ * (Help, Opponents, team Statistics, the redirects) renders in one step.
  */
 export function DashboardPagePending() {
   return (

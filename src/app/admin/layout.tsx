@@ -1,14 +1,24 @@
+import type { Metadata } from "next";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { AdminScrollRoot } from "@/components/admin/admin-scroll-root";
+import { HeaderSlotProvider } from "@/components/dashboard/header-slot";
 import { LeaveGuardProvider } from "@/components/dashboard/leave-guard-context";
 import { ToastProvider } from "@/components/dashboard/toast/toast-provider";
 import { UploadFailureListener } from "@/components/dashboard/toast/upload-failure-listener";
 import { MobileGate } from "@/components/dashboard/mobile-gate";
 import { loadAdminNav } from "@/lib/data/admin-nav-server";
 import { getInitials } from "@/lib/data/match-utils";
-import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
+import {
+  readAdminSession,
+  requireAdminOrNotFound,
+} from "@/lib/services/programs/admin-guard";
 import { createClient } from "@/lib/supabase/server";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
+
+// Matches, Teams, Ask and Labels exist outside admin too, so the tab says which.
+export const metadata: Metadata = {
+  title: { default: "Admin", template: "%s · Admin · Advantage" },
+};
 
 /**
  * The admin area, gated once for everything beneath it.
@@ -33,32 +43,19 @@ export default async function AdminLayout({
 }) {
   const admin = await requireAdminOrNotFound();
 
-  const supabase = await createClient();
-  const [
-    {
-      data: { user },
-    },
-    nav,
-  ] = await Promise.all([supabase.auth.getUser(), loadAdminNav(admin.id)]);
+  // Not awaited: the counts stream into the tabs when they land, so neither
+  // the header nor the page's skeleton waits for them. Never rejects.
+  const nav = loadAdminNav(admin.id);
 
-  // `requireAdminOrNotFound()` already redirected a session-less visitor, so
-  // this is a narrowing for the type checker rather than a second gate.
-  const email = user?.email ?? "";
-
-  // Own row only — `users` RLS is a blanket `auth.uid() = id`, which is all
-  // this needs: the header draws the viewer, nobody else.
-  const { data: profile } = await supabase
-    .from("users")
-    .select("first_name, last_name, avatar_path")
-    .eq("id", user?.id ?? "")
-    .maybeSingle();
-
-  const fullName = [profile?.first_name, profile?.last_name]
+  // The gate's own read (`cache()`d), so naming the viewer costs no query.
+  const session = await readAdminSession();
+  const email = session?.email ?? "";
+  const fullName = [session?.firstName, session?.lastName]
     .filter(Boolean)
     .join(" ")
     .trim();
   const localPart = email.split("@")[0] ?? email;
-  const avatarPath = profile?.avatar_path ?? null;
+  const avatarPath = session?.avatarPath ?? null;
 
   const viewer = {
     name: fullName || localPart,
@@ -67,8 +64,9 @@ export default async function AdminLayout({
       (fullName && getInitials(fullName)) ||
       localPart.slice(0, 2).toUpperCase(),
     avatarUrl: avatarPath
-      ? supabase.storage.from(USER_AVATARS_BUCKET).getPublicUrl(avatarPath).data
-          .publicUrl
+      ? (await createClient()).storage
+          .from(USER_AVATARS_BUCKET)
+          .getPublicUrl(avatarPath).data.publicUrl
       : null,
   };
 
@@ -88,13 +86,15 @@ export default async function AdminLayout({
           shown: /admin/labels hosts the label console, whose keys go quiet
           while any alertdialog is in the document. */}
           <MobileGate subject="the admin console" mountOnlyWhenShown />
-          <AdminHeader nav={nav} viewer={viewer} />
-          {/* No padding or max-width here: each page renders its own `AdminPage`
+          <HeaderSlotProvider>
+            <AdminHeader nav={nav} viewer={viewer} />
+            {/* No padding or max-width here: each page renders its own `AdminPage`
           column, so the Requests page can seat its peek drawer beside that
           column, flush to the viewport's right edge — see admin-page.tsx.
           `shrink-0` here and on the header: inside the fixed-height scroll
           root a long page would otherwise squeeze the 44px header to fit. */}
-          <div className="flex flex-1 shrink-0 items-stretch">{children}</div>
+            <div className="flex flex-1 shrink-0 items-stretch">{children}</div>
+          </HeaderSlotProvider>
         </AdminScrollRoot>
       </LeaveGuardProvider>
     </ToastProvider>

@@ -17,7 +17,7 @@ import { plansNoticeShowing } from "@/lib/services/plans-2027/notice-window";
  * template and the recipient selection are pure, and nothing here sends.
  *
  * The general notice's copy is the wording Cj approved on 2026-11-26, as
- * rewritten with his approval on 2026-12-04. A
+ * rewritten with his approval on 2026-12-04 and again on 2026-12-16 for the January 2027 lineup. A
  * failure here means the email changed; get his yes before updating the pin.
  */
 
@@ -37,7 +37,7 @@ test.describe("general notice", () => {
     expect(m.tags).toEqual({ type: "plans_2027_notice" });
     // The preheader is set (the inbox would otherwise preview the eyebrow).
     expect(m.html).toContain(
-      "Everything you&#39;ve uploaded stays, and your first month of a plan is 30% off as our thanks.",
+      "Everything you&#39;ve uploaded stays, and your next match is on us.",
     );
   });
 
@@ -48,24 +48,28 @@ test.describe("general notice", () => {
     expect(html).toMatch(
       /<b [^>]*>Everything you&#39;ve already uploaded stays<\/b>/,
     );
-    expect(html).toMatch(/<b [^>]*>30% off<\/b>/);
+    expect(html).toMatch(
+      /<b [^>]*>one match free, up to 2 hours of video<\/b>/,
+    );
   });
 
   test("the text part carries the whole approved copy", () => {
     const text = msg().text;
     expect(text.split("\n")[0]).toBe("Free beta hours end December 31");
     expect(text).toContain(
-      "From January 1, analyzing a new match needs a plan or extra hours.",
+      "From January 1, analyzing a new match needs a plan. Your next one is on us: one match free, up to 2 hours of video.",
     );
     expect(text).toContain(
       "Everything you've already uploaded stays: your matches, reports and film. SwingVision imports stay free.",
     );
     expect(text).toContain(
-      "Thank you for being part of the beta. You helped shape Advantage, so your first month of a monthly plan is 30% off when you choose one by March 31.",
+      "Thank you for being part of the beta. Want a person to check every point? Player Verified checks every match, or you can have a single match verified without a plan.",
     );
-    expect(text).toContain("Player: $150 a month · 5h of match video");
-    expect(text).toContain("Player Pro: $300 a month · 10h of match video");
-    expect(text).toContain("Extra hours: $35 each · last 12 months");
+    expect(text).toContain("Player: $49 a month · 10h of match video");
+    expect(text).toContain("Player Verified: $299 a month · 10 verified hours");
+    expect(text).toContain(
+      "One verified match: $35 an hour of video · no plan",
+    );
     expect(text).toContain(`Choose a plan:\n${SITE}/dashboard/settings/plan`);
     expect(text).toContain(
       "You're getting this because you're part of the Advantage beta. Nothing is charged until you choose a plan.",
@@ -77,25 +81,41 @@ test.describe("general notice", () => {
   });
 });
 
-test.describe("pilot notice (draft)", () => {
-  test("stays unapproved until Cj says yes", () => {
-    expect(PILOT_NOTICE_APPROVED).toBe(false);
+test.describe("pilot notice (approved 2026-12-23)", () => {
+  const TEAM = "Babson College Men's Tennis";
+  const pilot = (pilotMonthlyHours: number | null = 30) =>
+    plans2027PilotNoticeEmail({
+      to: "coach@school.edu",
+      programName: TEAM,
+      programId: "p1",
+      pilotEndsOn: "2027-05-31",
+      pilotMonthlyHours,
+    });
+
+  test("is approved to send", () => {
+    expect(PILOT_NOTICE_APPROVED).toBe(true);
   });
 
-  test("names the team and its end date in UTC", () => {
-    const m = plans2027PilotNoticeEmail({
-      to: "coach@school.edu",
-      programName: "Babson College Men's Tennis",
-      programId: "p1",
-      pilotEndsOn: "2027-03-31",
-    });
-    expect(m.subject).toBe(
-      "Babson College Men's Tennis's pilot continues until Mar 31, 2027",
-    );
+  test("says word for word what Cj approved", () => {
+    const m = pilot();
+    expect(m.subject).toBe("Your team's pilot continues until May 31");
     expect(m.tags).toEqual({ type: "plans_2027_pilot_notice" });
-    expect(m.text).toContain("Pilot ends: Mar 31, 2027");
+    for (const line of [
+      "Your team's pilot continues until May 31, 2027",
+      `Free beta hours end December 31, but not for ${TEAM}. Your team can keep analyzing matches at no charge. There's nothing you need to do.`,
+      "Your personal workspace is separate. From January 1, your first match there is free, up to 2 hours of video. After that, analyzing a match needs a plan, extra hours or a verified match. Everything you've already uploaded stays.",
+      `Team: ${TEAM}`,
+      "Hours: 30 a month from January 1, shared by the team",
+      "Pilot ends: May 31, 2027",
+      "After the pilot: Choose a season plan",
+      `You're getting this because you help run ${TEAM} on Advantage. Your program won't be charged unless it chooses a plan.`,
+    ])
+      expect(m.text).toContain(line);
+    expect(m.text).not.toContain("75");
+    expect(pilot(null).text).toContain("Hours: 75 a month from January 1");
+    expect(m.html).toContain("View your team");
+    expect(m.html).toContain("there&#39;s nothing you need to do.");
     expect(m.text).toContain(`${SITE}/dashboard/settings/teams/p1`);
-    expect(m.text).toContain("Free beta hours end December 31");
   });
 });
 
@@ -123,14 +143,22 @@ test.describe("recipients", () => {
         name: "Pilot U",
         ownerUserId: "coach",
         pilotEndsOn: "2027-03-31",
+        pilotMonthlyHours: 30,
       },
-      { id: "club", name: "Club", ownerUserId: "owner", pilotEndsOn: null },
+      {
+        id: "club",
+        name: "Club",
+        ownerUserId: "owner",
+        pilotEndsOn: null,
+        pilotMonthlyHours: null,
+      },
     ],
   };
 
   test("pilot coaches get the pilot wording only, once per team", () => {
     const r = selectNoticeRecipients(base);
     expect(r.pilot.map((p) => p.userId)).toEqual(["coach"]);
+    expect(r.pilot[0].pilotMonthlyHours).toBe(30);
     expect(r.general.map((g) => g.userId).sort()).toEqual([
       "owner",
       "player",
@@ -184,6 +212,7 @@ test.describe("recipients", () => {
         programId: "p",
         programName: "P",
         pilotEndsOn: null,
+        pilotMonthlyHours: null,
       }),
     ).toBe("plans_2027_pilot_notice:p:u");
   });

@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { AskPlaysPreview } from "./plays-preview";
 
+export const metadata = { title: "Ask plays" };
+
 /**
  * Two Ask answers on fixed numbers, drawn by the shipped `AskAnswer`:
  *

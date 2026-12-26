@@ -14,6 +14,8 @@ export interface ImportIdentityNoticeProps {
    */
   comparison: IdentityMatchStatus;
   workspaceKind: "personal" | "team";
+  /** False on a parent's account: the player is their junior, so never "you". */
+  uploaderIsPlayer?: boolean;
   confirmed: boolean;
   rejected: boolean;
   onConfirm: () => void;
@@ -61,6 +63,7 @@ export interface ImportIdentityNoticeProps {
 export function ImportIdentityNotice({
   comparison,
   workspaceKind,
+  uploaderIsPlayer = true,
   confirmed,
   rejected,
   onConfirm,
@@ -78,7 +81,7 @@ export function ImportIdentityNotice({
   // the hook refuses a confirmation with no subject chosen.
   const athleteMissing = !athleteName;
   const importedMissing = !importedName;
-  const personal = workspaceKind === "personal";
+  const personal = workspaceKind === "personal" && uploaderIsPlayer;
 
   // Scouting first: its athlete name is always blank, and "No player is
   // selected yet" with a Change player link would be a dead end — there is
@@ -261,6 +264,9 @@ export function SettledNotice({
       <button
         type="button"
         onClick={onChange}
+        // Enter here changes the answer; it is not the step's Continue
+        // (`useWizardKeys` › `isWizardExit`).
+        data-wizard-exit=""
         className="cursor-pointer text-[11px] text-[var(--ink-600)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--ink-900)]"
       >
         {actionLabel}
@@ -285,12 +291,14 @@ export function WarningGlyph() {
  * live region, because it appears after the person's attention has moved on —
  * an export finishing its parse, or their own answer landing.
  */
-function Warning({
+export function Warning({
+  ref,
   lead,
   body,
   settle = false,
   children,
 }: {
+  ref?: React.Ref<HTMLDivElement>;
   lead: string;
   body: string;
   settle?: boolean;
@@ -298,6 +306,7 @@ function Warning({
 }) {
   return (
     <div
+      ref={ref}
       role="status"
       aria-live="polite"
       className={`${warningStripCls} flex-wrap gap-x-3 gap-y-1.5 ${

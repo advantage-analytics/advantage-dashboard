@@ -3,12 +3,17 @@
 import { useMemo, useState } from "react";
 import { CirclePlay } from "lucide-react";
 
-import { ChartTooltip } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import {
+  ChartReadout,
+  NO_VIDEO_LINE,
+  type ReadoutFooter,
+  type ReadoutRow,
+} from "@/components/dashboard/matches/match-detail/chart-readout";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
+import { useCutCounts } from "@/components/dashboard/matches/match-detail/use-cut-counts";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import {
-  applyFilmCut,
   sideCut,
   type CutSide,
   type FilmCut,
@@ -16,6 +21,7 @@ import {
 import {
   buildStatRows,
   groupsFor,
+  missingNote,
   tallySide,
   withLobAvailability,
   withoutShotKindRows,
@@ -132,12 +138,6 @@ export function fractionWords(value: H2HValue): string | null {
   return attempts === undefined ? detail : `${made} of ${attempts}`;
 }
 
-/** The click-through a readout offers: the scope's point count, in Video. */
-export function watchLine(count: number): string {
-  // "Watch all 1" reads as a miscount; one point is just "it".
-  return count === 1 ? "Watch it in Video" : `Watch all ${count} in Video`;
-}
-
 /**
  * What the Video tab's banner names a label click by. The label opens every
  * point the row is about, won or not, so "Net points won · 16 of 87" would read
@@ -155,39 +155,28 @@ export function watchLabel(count: number, noun: string): string {
     : `Watch all ${count} ${noun} in Video`;
 }
 
-interface ReadoutLine {
-  name: string;
-  value: string;
-  /** The opponent recedes, as it does in the Rally length readout. */
-  muted?: boolean;
-}
-
-/**
- * What a click on the target would do. `watch` opens `count` points in Video;
- * `no-video` holds the same slot on a match with no playable video, so a
- * statistic reads the same with or without one — only the action is gone.
- */
-type ReadoutFooter = { kind: "watch"; count: number } | { kind: "no-video" };
-
-const NO_VIDEO_LINE = "No video attached";
-
 /** Everything one readout says. */
 interface ReadoutContent {
   title: string;
-  lines: ReadoutLine[];
+  /** The hovered player, or both in the card's column order for the label. */
+  lines: ReadoutRow[];
   note?: string;
   footer?: ReadoutFooter;
 }
 
 /**
- * Whether a readout has anything to say. A title alone repeats the label the
- * cursor is already on — "Aces" over "Aces" — so it does not count.
+ * Whether a readout has anything to say. The title and the two figures alone
+ * repeat the row the cursor is already on, so they do not count: it takes a
+ * fraction, a note or a footer.
  */
 export function hasReadout(
   content: ReadoutContent | null,
 ): content is ReadoutContent {
   if (!content) return false;
-  return content.lines.length > 0 || Boolean(content.note || content.footer);
+  return (
+    content.lines.some((line) => line.detail) ||
+    Boolean(content.note || content.footer)
+  );
 }
 
 const IN_SCOPE = "in this match";
@@ -214,6 +203,26 @@ function figureWords(row: H2HRow, side: "you" | "opp"): string {
     : `${value.display}, ${inWords}`;
 }
 
+/** Both players' surnames, viewer first. */
+interface SideNames {
+  you: string;
+  opp: string;
+}
+
+/** One player's figure, with the fraction behind it (`fractionWords`). */
+function figureLine(
+  row: H2HRow,
+  side: "you" | "opp",
+  name: string,
+): ReadoutRow {
+  return {
+    side,
+    name,
+    detail: fractionWords(row[side]) ?? undefined,
+    value: row[side].display || "—",
+  };
+}
+
 interface ReadoutScope {
   /** The match has a playable video, so its cuts can be opened. */
   hasVideo: boolean;
@@ -228,72 +237,77 @@ interface ReadoutScope {
 }
 
 /**
- * One figure's readout, or `null` for an em dash (which keeps its own "No
- * data" tooltip). The same shape with or without video: the evidence (its
- * fraction, or "No aces in this match" for a zero) is always there, and the
- * footer is the watch line when the cut has points, "No video attached" when
- * it would have had a watch line but the match has no video (never on a
- * read-only share link), and nothing on a statistic with no cut.
+ * One figure's readout. That player ALONE, so the readout names exactly the points
+ * its click plays: the other's figure is already beside it on the row, and the
+ * label is the target that compares the two. The same shape with or without
+ * video. A zero names its player ("No aces for Ellis") and offers nothing; an
+ * em dash says why it is one (`missingNote`) and offers nothing either. The
+ * footer is the watch line when the cut has points, "No video attached" when it
+ * would have had a watch line but the match has no video (never on a read-only
+ * share link), and nothing on a statistic with no cut.
  */
 export function figureReadout(
   row: H2HRow,
   side: "you" | "opp",
   name: string,
   { hasVideo, count, noVideoLine }: ReadoutScope,
-): ReadoutContent | null {
+): ReadoutContent {
   const value = row[side];
-  if (!value.display) return null;
-  const title = `${row.label} · ${name}`;
-  const phrase = fractionPhrase(row, value);
-  const lines: ReadoutLine[] = phrase ? [{ name: phrase, value: "" }] : [];
+  const title = row.label;
+  const lines = [figureLine(row, side, name)];
 
+  if (!value.display) {
+    return { title, lines, note: missingNote(row, value, name) };
+  }
+
+  // A zero has nothing to watch, with or without a video, so it says so and
+  // nothing more. That holds even where the cut finds points: a lone first
+  // serve in the net, its second serve never recorded, is a double fault to the
+  // Video tab's filter but not to the published count, and "0" beside "Watch
+  // it" would contradict itself.
+  if (isZeroCount(value)) {
+    const note = row.noun ? `No ${row.noun} for ${name}` : undefined;
+    return { title, lines, note };
+  }
   if (hasVideo && row.cut && count > 0) {
     return { title, lines, footer: { kind: "watch", count } };
   }
-  const note =
-    isZeroCount(value) && row.noun ? `No ${row.noun} ${IN_SCOPE}` : undefined;
-  // A zero has nothing to watch with or without a video, so it says so and
-  // nothing more.
   const footer: ReadoutFooter | undefined =
-    noVideoLine && row.cut && !note ? { kind: "no-video" } : undefined;
-  return { title, lines, note, footer };
+    noVideoLine && row.cut ? { kind: "no-video" } : undefined;
+  return { title, lines, footer };
 }
 
 /**
- * The label's readout — "both players". The per-side fractions, then the same
- * footer rule a figure follows, over the row's own sideless cut.
+ * The label's readout — "both players", then the same footer rule a figure
+ * follows, over the row's own sideless cut.
  */
 export function rowReadout(
   row: H2HRow,
-  youName: string,
-  oppName: string,
+  names: SideNames,
   { hasVideo, count, noVideoLine }: ReadoutScope,
 ): ReadoutContent {
   const title = row.label;
   const hasFigure = Boolean(row.you.display || row.opp.display);
-  const youFraction = fractionWords(row.you);
-  const oppFraction = fractionWords(row.opp);
-  const lines: ReadoutLine[] =
-    youFraction || oppFraction
-      ? [
-          { name: youName, value: youFraction ?? "—" },
-          { name: oppName, value: oppFraction ?? "—", muted: true },
-        ]
-      : [];
+  const lines = hasFigure
+    ? [figureLine(row, "you", names.you), figureLine(row, "opp", names.opp)]
+    : [];
 
+  // Both players at a measured zero: the label answers the way each zero
+  // does, with nothing to watch, rather than going silent between them.
+  if (isZeroCount(row.you) && isZeroCount(row.opp)) {
+    const note = row.noun ? `No ${row.noun} ${IN_SCOPE}` : row.note;
+    return { title, lines, note };
+  }
+  // Likewise two dashes that both mean "never happened".
+  if (row.you.none && row.opp.none && row.noun && !row.note) {
+    return { title, lines, note: `No ${row.noun} ${IN_SCOPE}` };
+  }
   if (hasVideo && row.cut && count > 0 && hasFigure) {
     return { title, lines, note: row.note, footer: { kind: "watch", count } };
   }
-  // Both players at a measured zero: the label answers the way each zero
-  // does, rather than going silent between them.
-  const bothZero =
-    Boolean(row.noun) && isZeroCount(row.you) && isZeroCount(row.opp);
-  const note = bothZero ? `No ${row.noun} ${IN_SCOPE}` : row.note;
   const footer: ReadoutFooter | undefined =
-    noVideoLine && row.cut && hasFigure && !bothZero
-      ? { kind: "no-video" }
-      : undefined;
-  return { title, lines, note, footer };
+    noVideoLine && row.cut && hasFigure ? { kind: "no-video" } : undefined;
+  return { title, lines, note: row.note, footer };
 }
 
 /** A readout's note and no-video line as a sentence (the lines excluded). */
@@ -310,7 +324,7 @@ function tailWords(content: ReadoutContent): string {
 function readoutWords(content: ReadoutContent): string {
   return [
     content.lines
-      .map((line) => [line.name, line.value].filter(Boolean).join(" "))
+      .map((line) => `${line.name} ${line.detail ?? line.value}`)
       .join("; "),
     tailWords(content),
   ]
@@ -319,16 +333,10 @@ function readoutWords(content: ReadoutContent): string {
 }
 
 /**
- * The dark readout, in three tiers: which statistic (title), the evidence
- * behind the figures (a name/value line per player, in the card's column
- * order), then what a click opens, set off by a hairline so it reads as a
- * consequence rather than more data. Inter tabular throughout — a fraction is
- * a statistic, and Roboto Mono is for machine values.
- *
- * It opens ABOVE its anchor, never over the numbers: for the label it starts at
- * the label's left edge, for a number it ends at that number's right edge. The
- * 168 px floor is the Data Tooltip spec's compact width, and keeps the box
- * from changing size as the cursor crosses from the label to a number.
+ * One target's readout, in the page's shared shape (`ChartReadout`). It opens
+ * ABOVE its anchor, never over the numbers: for the label it starts at the
+ * label's left edge, for a number it ends at that number's right edge. One
+ * with nothing to say does not open (`hasReadout`).
  */
 function Readout({
   open,
@@ -339,96 +347,29 @@ function Readout({
   align: "start" | "end";
   content: ReadoutContent | null;
 }) {
-  // A readout with nothing past its title does not open (`hasReadout`).
   if (!hasReadout(content)) return null;
   const { title, lines, note, footer } = content;
-  const hasEvidence = lines.length > 0 || Boolean(note);
   return (
-    <ChartTooltip
+    <ChartReadout
       open={open}
       align={align}
-      offset={6}
-      className="min-w-[168px] gap-1 px-3 py-2.5 text-left"
-    >
-      <span className="text-[12px] leading-4 font-medium text-white">
-        {title}
-      </span>
-      {lines.length > 0 && (
-        <span className="flex flex-col gap-px">
-          {lines.map((line) => (
-            <span
-              key={line.name}
-              className={cn(
-                "tabular flex justify-between gap-6 text-[11px] leading-[15px]",
-                line.muted ? "text-[var(--on-dark-strong)]" : "text-white",
-              )}
-            >
-              <span>{line.name}</span>
-              <span>{line.value}</span>
-            </span>
-          ))}
-        </span>
-      )}
-      {note && (
-        <span className="text-[11px] leading-[15px] text-[var(--on-dark)]">
-          {note}
-        </span>
-      )}
-      {footer && (
-        <span
-          className={cn(
-            "tabular flex items-center gap-1.5 text-[11px] leading-[15px]",
-            footer.kind === "watch"
-              ? "text-[var(--on-dark-strong)]"
-              : "text-[var(--on-dark)]",
-            // The hairline divides evidence from the action; with no evidence
-            // (a count row) there is nothing to divide it from.
-            hasEvidence && "mt-[5px] border-t border-white/10 pt-[7px]",
-          )}
-        >
-          {footer.kind === "watch" ? (
-            <>
-              <CirclePlay
-                aria-hidden="true"
-                className="h-3 w-3 shrink-0"
-                strokeWidth={1.5}
-              />
-              {watchLine(footer.count)}
-            </>
-          ) : (
-            NO_VIDEO_LINE
-          )}
-        </span>
-      )}
-    </ChartTooltip>
+      title={title}
+      rows={lines}
+      note={note}
+      footer={footer}
+    />
   );
-}
-
-/** How many points each of a row's three targets opens. */
-interface RowCounts {
-  both: number;
-  you: number;
-  opp: number;
 }
 
 export function HeadToHeadCard() {
   const { match, points } = useMatchData();
   const { meta, actions } = useMatchReport();
   const sides = useMatchSides();
-  // Only the filter CONTEXT (you/opp seat and hands), never the applied
-  // filters: it is what the Video tab resolves a cut with, so the counts
-  // below say what the tab will list. The card itself is always the whole
-  // match — the match filters live on the Video tab alone.
-  const { context: sharedContext } = useMatchFilters();
-  // The ball-paths file's lobs (`StatisticsLobKeysProvider`), laid into the
-  // context the counts below run on, so the Lob row's "Watch all N" and the
-  // Video tab it lands in read the same lobs.
+  // Only the filter CONTEXT, never the applied filters: the card itself is
+  // always the whole match — the match filters live on the Video tab alone.
+  const { context } = useMatchFilters();
   const lobKeys = useStatisticsLobKeys();
   const lobDataAbsent = useStatisticsLobDataAbsent();
-  const context = useMemo(
-    () => (lobKeys ? { ...sharedContext, lobKeys } : sharedContext),
-    [sharedContext, lobKeys],
-  );
   const [hover, setHover] = useState<HoverTarget | null>(null);
   // Touch: a tap selects a target and its readout stays until a tap lands
   // outside the card; a second tap on it opens its cut in Video.
@@ -486,33 +427,29 @@ export function HeadToHeadCard() {
     });
   }, [groups, youStats, oppStats, youIsPlayer1, points, lobKeys]);
 
-  // The exact points each target opens, counted with the Video tab's own
-  // predicate — `applyFilmCut` over EVERY point of the match, the same whole
-  // match the card's figures describe — so the readout's "Watch all 12" is
-  // the cut's own size. On a video-derived match that can differ from the
-  // published figure, and the readout says the true count rather than
-  // borrowing the statistic's. Each of `both`/`you`/`opp` is its own count —
-  // see the comment below on why `both` is not simply `you + opp`.
-  const counts = useMemo(() => {
-    const byRow = new Map<string, RowCounts>();
-    if (!meta.hasPlayableVideo) return byRow;
-    const count = (cut: FilmCut) =>
-      applyFilmCut(points, points, cut, context).length;
-    const configs = groups.flatMap((group) => group.configs);
-    for (const config of configs) {
-      if (!config.cut) continue;
-      // `both` is counted, not summed: a row's own cut carries no side, so
-      // it also admits what neither side's does — the rare two-shot "winner"
-      // the server won on Return winners, every point a won-row's sides did
-      // not win — and the readout must say what the tab will actually list.
-      byRow.set(config.label, {
-        both: count(config.cut),
-        you: count(sideCut(config.cut, "you", config.sideBy, config.sideWon)),
-        opp: count(sideCut(config.cut, "opp", config.sideBy, config.sideWon)),
-      });
-    }
-    return byRow;
-  }, [meta.hasPlayableVideo, groups, points, context]);
+  // Each row's three cuts, keyed `Aces|you`, for `useCutCounts`. `both` is a
+  // cut of its own, not `you + opp`: a row's own cut carries no side, so it
+  // also admits what neither side's does — the rare two-shot "winner" the
+  // server won on Return winners, every point a won-row's sides did not win —
+  // and the readout must say what the tab will actually list.
+  const cuts = useMemo(
+    () =>
+      Object.fromEntries(
+        groups
+          .flatMap((group) => group.configs)
+          .flatMap(({ label, cut, sideBy, sideWon }) =>
+            cut
+              ? [
+                  [`${label}|both`, cut],
+                  [`${label}|you`, sideCut(cut, "you", sideBy, sideWon)],
+                  [`${label}|opp`, sideCut(cut, "opp", sideBy, sideWon)],
+                ]
+              : [],
+          ),
+      ) as Record<string, FilmCut>,
+    [groups],
+  );
+  const counts = useCutCounts(cuts);
 
   if (sections.length === 0) return null;
 
@@ -550,7 +487,6 @@ export function HeadToHeadCard() {
    * through.
    */
   const interaction = (row: H2HRow): RowInteraction => {
-    const rowCounts = row.cut ? counts.get(row.label) : undefined;
     const noun = row.noun ?? "points";
     const names = { you: youName, opp: oppName };
     const hasVideo = meta.hasPlayableVideo;
@@ -562,12 +498,15 @@ export function HeadToHeadCard() {
       const content = figureReadout(row, side, name, {
         hasVideo,
         noVideoLine,
-        count: rowCounts?.[side] ?? 0,
+        count: counts[`${row.label}|${side}`] ?? 0,
       });
       if (!hasReadout(content)) {
         return { content: null, target: undefined };
       }
-      const figure = `${row.label}, ${name}: ${figureWords(row, side)}`;
+      // A dash has no figure to read out; its note follows the name.
+      const figure = row[side].display
+        ? `${row.label}, ${name}: ${figureWords(row, side)}`
+        : `${row.label}, ${name}`;
       const { footer } = content;
       const watch = () =>
         actions.watchCut(
@@ -591,10 +530,10 @@ export function HeadToHeadCard() {
     const you = cell("you");
     const opp = cell("opp");
 
-    const rowContent = rowReadout(row, youName, oppName, {
+    const rowContent = rowReadout(row, names, {
       hasVideo,
       noVideoLine,
-      count: rowCounts?.both ?? 0,
+      count: counts[`${row.label}|both`] ?? 0,
     });
     const rowHasReadout = hasReadout(rowContent);
     const rowFooter = rowContent.footer;

@@ -9,7 +9,10 @@ import {
   VERIFICATION_PENDING,
   VERIFIED_BY_ADVANTAGE,
 } from "@/lib/data/match-verification";
+import { rowCheck } from "@/lib/data/match-change";
 import { isScoutingMatch } from "@/lib/matches/match-type";
+import { rememberListScroll } from "./list-scroll";
+import { RowCheck, saysCheck } from "./row-state";
 import { MatchActionsMenu } from "@/components/dashboard/matches/match-actions/match-actions-menu";
 
 interface ScoreRowProps {
@@ -78,6 +81,7 @@ export function MatchCardGallery({
   isNew,
   scope = "personal",
 }: MatchCardGalleryProps): React.JSX.Element {
+  const check = rowCheck(match, scope);
   return (
     <div
       className={`group relative w-full${isNew ? "animate-[highlight-new-match_1.5s_ease-out_0.4s_both]" : ""}`}
@@ -100,6 +104,7 @@ export function MatchCardGallery({
       <Link
         href={`/dashboard/matches/${match.id}`}
         id={matchCardId(match.id)}
+        onClick={(event) => rememberListScroll(event.currentTarget)}
         className="block w-full overflow-hidden rounded-[var(--radius-card)] border border-[#F3F3F3] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[box-shadow,border-color] duration-[var(--duration-hover)] hover:border-[#E5E5EA] hover:shadow-[0px_6px_20px_0px_rgba(0,0,0,0.10)] focus-visible:outline-none"
       >
         <div className="p-5">
@@ -116,14 +121,11 @@ export function MatchCardGallery({
               </span>
               {match.verification ? (
                 <VerifiedMark size={14} label={VERIFIED_BY_ADVANTAGE} />
+              ) : match.verificationPending ? (
+                <VerifiedMark size={14} label={VERIFICATION_PENDING} pending />
               ) : (
-                match.verificationPending && (
-                  <VerifiedMark
-                    size={14}
-                    label={VERIFICATION_PENDING}
-                    pending
-                  />
-                )
+                match.analysis &&
+                saysCheck(match.analysis, check) && <RowCheck check={check} />
               )}
             </div>
             {match.duration && (

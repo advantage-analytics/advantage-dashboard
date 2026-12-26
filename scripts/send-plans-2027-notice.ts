@@ -25,9 +25,11 @@
  *    its key so the next run retries it.
  *
  * Env (the shell wins over `.env.local`): NEXT_PUBLIC_SUPABASE_URL,
- * SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY (send only), NEXT_PUBLIC_SITE_URL.
+ * SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY (send only), NEXT_PUBLIC_SITE_URL
+ * (a send refuses unless it is the live app, since the links are built from it).
  * Prints no address in full and no secret.
  */
+import { pilotHoursOf, type PilotHoursEmbed } from "@/lib/billing/plan-fields";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { loadEnvLocal } from "./lib/env";
@@ -40,6 +42,8 @@ import {
 } from "../src/lib/services/email";
 import { readAllPages } from "../src/lib/data/admin-range-read";
 import { programDisplayName } from "../src/lib/data/programs-server";
+import { emailOrigin, PRODUCTION_APP_URL } from "../src/lib/site-url";
+import { getMonthlyCapHours } from "../src/lib/services/splitstep/config";
 import {
   noticeDedupeKey,
   PILOT_2027_PROGRAM_IDS,
@@ -143,10 +147,15 @@ async function main() {
       team: string | null;
       owner_user_id: string | null;
       pilot_ends_on: string | null;
+      program_pilot_hours: PilotHoursEmbed;
     }>(
       db
         .from("programs")
-        .select("id, school_name, team, owner_user_id, pilot_ends_on")
+        // Not `withPilotHours()`: a database without the table must stop the
+        // run, not mail every team 75.
+        .select(
+          "id, school_name, team, owner_user_id, pilot_ends_on, program_pilot_hours(monthly_hours)",
+        )
         .or(
           `owner_user_id.not.is.null,id.in.(${PILOT_2027_PROGRAM_IDS.join(",")})`,
         )
@@ -167,6 +176,7 @@ async function main() {
       name: programDisplayName(p.school_name, p.team),
       ownerUserId: p.owner_user_id,
       pilotEndsOn: p.pilot_ends_on,
+      pilotMonthlyHours: pilotHoursOf(p.program_pilot_hours),
     })),
     pilotNoticeReady: PILOT_NOTICE_APPROVED,
     excludeEmails: [
@@ -183,7 +193,7 @@ async function main() {
   console.log(`  pilot notice       ${r.pilot.length}`);
   for (const p of r.pilot)
     console.log(
-      `    ${p.programName} · ${redact(p.email)} · ends ${p.pilotEndsOn}`,
+      `    ${p.programName} · ${redact(p.email)} · ${p.pilotMonthlyHours ?? getMonthlyCapHours("program")} h · ends ${p.pilotEndsOn}`,
     );
   console.log(
     `  pilot held         ${r.pilotHeld.length} (sent the general notice until their pilot mail can go)`,
@@ -199,6 +209,12 @@ async function main() {
   console.log(
     `  skipped            unconfirmed ${skippedBy("unconfirmed")} · banned ${skippedBy("banned")} · test ${skippedBy("test")}`,
   );
+
+  // Run from a laptop, the links would otherwise point at localhost.
+  if (args.send && emailOrigin() !== PRODUCTION_APP_URL)
+    fail(
+      `The email's links would point at ${emailOrigin()}. Set NEXT_PUBLIC_SITE_URL=${PRODUCTION_APP_URL} for this run.`,
+    );
 
   const queue: {
     recipient: GeneralRecipient | PilotRecipient;
@@ -226,6 +242,7 @@ async function main() {
           programName: p.programName,
           programId: p.programId,
           pilotEndsOn: p.pilotEndsOn,
+          pilotMonthlyHours: p.pilotMonthlyHours,
         }),
       });
     }

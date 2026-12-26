@@ -14,7 +14,12 @@ import {
   MatchReportWhen,
 } from "@/components/dashboard/matches/match-detail/match-report";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
-import type { ReportView } from "@/components/dashboard/matches/match-detail/report-view";
+import {
+  parseReportView,
+  sharedDefaultView,
+  sharedReportViews,
+} from "@/components/dashboard/matches/match-detail/report-view";
+import { ReadOnlyMatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { MATCH_FILTERS_PARAM } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { getSharedMatchVideo } from "@/lib/data/match-video-server";
@@ -27,7 +32,10 @@ import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/re
 import { VerificationWatch } from "@/components/dashboard/matches/match-detail/verification-watch";
 import { StatisticsView } from "@/components/dashboard/matches/match-detail/statistics-view";
 import { SharedByFooter } from "@/components/public/shared-by-footer";
-import { SharedPhoneReport } from "@/components/public/shared-phone-report";
+import {
+  NotOnPhonePage,
+  SharedPhoneReport,
+} from "@/components/public/shared-phone-report";
 import { lazyAdminClient } from "@/lib/supabase/admin";
 import { signMatchThumbnails } from "@/lib/data/match-thumbnails-server";
 import {
@@ -36,7 +44,10 @@ import {
   VisualizationsPanePending,
 } from "@/components/dashboard/loading/match-report-pending";
 import { getSharedMatchData } from "@/lib/data/match-share-server";
-import { readShareToken } from "@/lib/data/match-share-format";
+import {
+  readShareToken,
+  sharedPlaylistsForReport,
+} from "@/lib/data/match-share-format";
 import { formatScoreText, playedSets } from "@/lib/ui/score-format";
 
 /**
@@ -62,6 +73,18 @@ import { formatScoreText, playedSets } from "@/lib/ui/score-format";
  * No video, no Video row: an anonymous reader is never shown an empty player. A match still analysing draws
  * the scoreboard and an empty Statistics view rather than a pipeline state.
  *
+ * With the video come the link's playlists and its staff notes
+ * (`getSharedMatchData`, board 9): the playlists nest under the Video row and
+ * `?pl=` opens one, through a read-only playlists provider; the This point
+ * card reads the notes, with no reply field. A playlist that is gone or
+ * hidden reads as no playlist — the link opens as it would without `?pl=`.
+ *
+ * Statistics is on the page only when the link carries it
+ * (`includesStatistics`); off, there is no Statistics row and the page opens
+ * on Video, else Visualizations. A link left with no view at all (statistics
+ * off, and no visualizations or video yet — a match still analysing, say)
+ * draws the same unavailable pane as a bad token rather than an empty frame.
+ *
  * `force-dynamic`: the answer depends on a row that is deleted the moment the
  * sharer turns the link off. Unknown, mistyped and revoked tokens all land on
  * one screen, so a bad token cannot learn whether it was ever a good one.
@@ -76,7 +99,7 @@ const ShotsTab = nextDynamic(
     import("@/components/dashboard/matches/match-detail/shots/shots-tab").then(
       (m) => m.ShotsTab,
     ),
-  { loading: () => <VisualizationsPanePending /> },
+  { loading: () => <VisualizationsPanePending saved={false} /> },
 );
 
 const FilmTab = nextDynamic(
@@ -86,18 +109,6 @@ const FilmTab = nextDynamic(
     ),
   { loading: () => <FilmPanePending /> },
 );
-
-/** The views a link offers, in rail order. Statistics is always there. */
-function sharedViews(
-  includesVisualizations: boolean,
-  hasVideo: boolean,
-): readonly ReportView[] {
-  return [
-    "statistics",
-    ...(includesVisualizations ? (["shots"] as const) : []),
-    ...(hasVideo ? (["film"] as const) : []),
-  ];
-}
 
 interface PageProps {
   params: Promise<{ token: string }>;
@@ -120,6 +131,9 @@ export async function generateMetadata({
     };
   }
   const { match } = data;
+  // Names, the score, the day and the event — the rail's scoreboard says as
+  // much on every link. Never a statistic or the summary, so a link that
+  // leaves statistics out (`includesStatistics`) unfurls the same way.
   const title = `${match.player1.name} vs ${match.player2.name} · Advantage`;
   const score = formatScoreText(playedSets(match.score.sets));
   const description = [score, match.date, match.tournamentName]
@@ -141,22 +155,7 @@ export default async function SharedMatchPage({
   const [{ token }, query] = await Promise.all([params, searchParams]);
   const data = await load(token);
 
-  if (!data) {
-    return (
-      <JoinPane
-        width={440}
-        eyebrow="Match report"
-        title="That link isn't valid"
-        body="It may have been turned off by whoever shared it. Ask them for a new one."
-      >
-        <ClaimActions>
-          <Link href="/login" className={CLAIM_BUTTON}>
-            Go to Advantage
-          </Link>
-        </ClaimActions>
-      </JoinPane>
-    );
-  }
+  if (!data) return <UnavailableLink />;
 
   const {
     match,
@@ -164,9 +163,12 @@ export default async function SharedMatchPage({
     points,
     summary,
     sharedBy,
+    includesStatistics,
     includesVisualizations,
     videoShared,
     bandSettings,
+    playlists,
+    staffNotes,
     winner,
   } = data;
   // Signed here and nowhere above: the layout, the metadata and the preview
@@ -195,7 +197,19 @@ export default async function SharedMatchPage({
     hasVideo ? sharedPoster(match.id) : null,
   ]);
   const poster = video ? signedPoster : null;
-  const views = sharedViews(includesVisualizations, video !== null);
+  const views = sharedReportViews({
+    statistics: includesStatistics,
+    visualizations: includesVisualizations,
+    video: video !== null,
+  });
+  const defaultView = sharedDefaultView(views);
+  // Nothing left to show: the unavailable pane, never an empty report.
+  if (!defaultView) return <UnavailableLink />;
+  const tab = [query.tab].flat()[0];
+  // The playlists only ride with a playable video — they live in its view.
+  const reportPlaylists = video
+    ? sharedPlaylistsForReport(match.id, playlists)
+    : [];
   const p1 = statsResult?.statistics?.player1Stats;
   const p2 = statsResult?.statistics?.player2Stats;
   const statsPublished = Boolean(p1 && p2);
@@ -211,7 +225,17 @@ export default async function SharedMatchPage({
       {/* `MatchReportProvider` reads `useSearchParams`, which needs a
           Suspense boundary above it on a page that is not itself a client
           component. */}
-      <Suspense fallback={<MatchReportPending view="statistics" />}>
+      <Suspense
+        fallback={
+          <MatchReportPending
+            view={parseReportView(tab, defaultView, views)}
+            summary={Boolean(summary)}
+            judged={match.errorSplitJudged}
+            flight={isDerived}
+            saved={false}
+          />
+        }
+      >
         {/* The Visualizations view's filters read hands and serve order from
             this context, and the Video view's filters live in it — seeded
             from `?f=` as on the dashboard, so a reload or a forwarded URL
@@ -221,77 +245,117 @@ export default async function SharedMatchPage({
           bands={bandSettings}
           unit="ft"
         >
-          <MatchReportProvider
-            matchId={match.id}
-            summary={summary}
-            isDerived={isDerived}
-            statsPublished={statsPublished}
-            hasPlayableVideo={video !== null}
-            savedViews={[]}
-            workspaceRole="player"
-            workspaceKind="personal"
-            workspaceName=""
-            bandSettings={bandSettings}
-            views={views}
-            canEditBands={false}
-            unit="ft"
-            defaultView="statistics"
-            readOnly
-            verificationEndpoint={`/api/share/${encodeURIComponent(token)}/verification`}
-          >
-            <MatchReportFrame>
-              <MatchReportRail>
-                <MatchReportScoreboard />
-                {views.length > 1 && <MatchReportViewSwitcher />}
-                <MatchReportSpacer />
-                <SharedByFooter
-                  sharedBy={sharedBy}
-                  includesVisualizations={includesVisualizations}
-                  includesVideo={video !== null}
-                />
-              </MatchReportRail>
-
-              <MatchReportPane>
-                <MatchReportTitleRow>
-                  <div className="min-w-0">
-                    <MatchReportTitle />
-                    <MatchReportFacts />
-                    {/* Redraws the report from the reviewed data if Advantage
-                        verifies the match while it is open. Renders nothing. */}
-                    <VerificationWatch />
-                  </div>
-                </MatchReportTitleRow>
-
-                <MatchReportWhen view="statistics">
-                  <StatisticsView />
-                </MatchReportWhen>
-                {includesVisualizations && (
-                  <MatchReportWhen view="shots">
-                    <ShotsTab />
-                  </MatchReportWhen>
-                )}
-                {video && (
-                  <MatchReportWhen view="film">
-                    <FilmTab video={video} unit="ft" readOnly />
-                  </MatchReportWhen>
-                )}
-              </MatchReportPane>
-            </MatchReportFrame>
-            <SharedPhoneReport
+          <ReadOnlyMatchPlaylistsProvider playlists={reportPlaylists}>
+            <MatchReportProvider
               matchId={match.id}
               summary={summary}
               isDerived={isDerived}
               statsPublished={statsPublished}
+              hasPlayableVideo={video !== null}
+              savedViews={[]}
+              workspaceRole="player"
+              workspaceKind="personal"
+              workspaceName=""
               bandSettings={bandSettings}
-              sharedBy={sharedBy}
-              includesVisualizations={includesVisualizations}
-              winner={winner}
-              video={video ? { video, poster } : null}
-            />
-          </MatchReportProvider>
+              views={views}
+              canEditBands={false}
+              unit="ft"
+              defaultView={defaultView}
+              readOnly
+              verificationEndpoint={`/api/share/${encodeURIComponent(token)}/verification`}
+            >
+              <MatchReportFrame>
+                <MatchReportRail>
+                  <MatchReportScoreboard />
+                  {/* One view and no playlists needs no switcher. With
+                    playlists the Video row is drawn even alone, since they
+                    nest under it (board 9). */}
+                  {(views.length > 1 || reportPlaylists.length > 0) && (
+                    <MatchReportViewSwitcher />
+                  )}
+                  <MatchReportSpacer />
+                  <SharedByFooter
+                    sharedBy={sharedBy}
+                    includesVisualizations={includesVisualizations}
+                    includesVideo={video !== null}
+                  />
+                </MatchReportRail>
+
+                <MatchReportPane>
+                  <MatchReportTitleRow>
+                    <div className="min-w-0">
+                      <MatchReportTitle />
+                      <MatchReportFacts />
+                      {/* Redraws the report from the reviewed data if Advantage
+                        verifies the match while it is open. Renders nothing. */}
+                      <VerificationWatch />
+                    </div>
+                  </MatchReportTitleRow>
+
+                  {includesStatistics && (
+                    <MatchReportWhen view="statistics">
+                      <StatisticsView />
+                    </MatchReportWhen>
+                  )}
+                  {includesVisualizations && (
+                    <MatchReportWhen view="shots">
+                      <ShotsTab />
+                    </MatchReportWhen>
+                  )}
+                  {video && (
+                    <MatchReportWhen view="film">
+                      <NotOnPhonePage>
+                        <FilmTab
+                          video={video}
+                          unit="ft"
+                          readOnly
+                          sharedNotes={staffNotes}
+                        />
+                      </NotOnPhonePage>
+                    </MatchReportWhen>
+                  )}
+                </MatchReportPane>
+              </MatchReportFrame>
+              <SharedPhoneReport
+                matchId={match.id}
+                summary={summary}
+                isDerived={isDerived}
+                statsPublished={statsPublished}
+                bandSettings={bandSettings}
+                sharedBy={sharedBy}
+                includesStatistics={includesStatistics}
+                includesVisualizations={includesVisualizations}
+                winner={winner}
+                video={video ? { video, poster } : null}
+              />
+            </MatchReportProvider>
+          </ReadOnlyMatchPlaylistsProvider>
         </MatchFiltersProvider>
       </Suspense>
     </MatchDataProvider>
+  );
+}
+
+/**
+ * The page's one unavailable pane: an unknown, mistyped or revoked token, and
+ * a live link that has nothing left to show (statistics off and neither
+ * visualizations nor a video yet). One screen for both, so a bad token cannot
+ * learn whether it was ever a good one.
+ */
+function UnavailableLink() {
+  return (
+    <JoinPane
+      width={440}
+      eyebrow="Match report"
+      title="That link isn't valid"
+      body="It may have been turned off by whoever shared it. Ask them for a new one."
+    >
+      <ClaimActions>
+        <Link href="/login" className={CLAIM_BUTTON}>
+          Go to Advantage
+        </Link>
+      </ClaimActions>
+    </JoinPane>
   );
 }
 

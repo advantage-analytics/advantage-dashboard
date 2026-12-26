@@ -48,15 +48,12 @@ test.describe("a practice session never publishes", () => {
   test("its confirm says Submit, never Publish: it is graded", () => {
     const names = { p1: "Player 1", p2: "Player 2" };
     for (const unmarked of [0, 2]) {
-      const copy = labelConfirmCopy(
-        {
-          kind: "complete-session",
-          warnings: [],
-          unmarked,
-          audience: "practice",
-        },
-        names,
-      );
+      const copy = labelConfirmCopy({
+        kind: "complete-session",
+        warnings: [],
+        unmarked,
+        audience: "practice",
+      });
       expect(copy.title).toMatch(/^Submit/);
       expect(copy.confirmLabel).toMatch(/^Submit/);
       expect(`${copy.title} ${copy.description}`).not.toMatch(/publish/i);

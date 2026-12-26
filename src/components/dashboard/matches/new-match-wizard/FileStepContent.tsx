@@ -57,6 +57,7 @@ import { controlName } from "@/lib/ui/control-name";
 import { formatProbeFps } from "@/lib/services/upload/validators/splitstep-validator";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { NoticeSlot } from "@/components/ui/notice-slot";
 
 export interface FileStepContentProps {
   kind: ProviderKind;
@@ -74,14 +75,16 @@ export interface FileStepContentProps {
   /** Facts about the file that are not cautions. They join row 1's line. */
   notes?: string[];
   /**
-   * What this tab will do to the file before it uploads. Grey, under the file,
-   * in place of "Nothing is uploading yet" — it says when, too.
+   * What this tab will do to the file before it uploads: one note at most
+   * (`evaluateVideoProbe`). Grey, under the file, in place of the hours note
+   * and "Nothing is uploading yet" — it says when, too.
    */
   notices?: string[];
   /**
    * The step's one-line hours note (`FileHoursNote`), or null when hours are
    * not the news. It takes the grey strip's slot under the drop zone / file
-   * row, in place of "Nothing is uploading yet" — one grey strip per place.
+   * row, in place of "Nothing is uploading yet", and gives way to `notices`
+   * and to a caution — one grey strip per place.
    */
   hoursNote?: React.ReactNode;
   /** Probing a video, validating or reading an export. */
@@ -284,6 +287,20 @@ function FoundInExport({ formData }: { formData: FormData }) {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The wizard's grey note strip with its Info glyph. */
+function GreyNote({ children }: { children: React.ReactNode }) {
+  return (
+    <div className={noteStripCls}>
+      <Info
+        className={`${noteIconCls} text-[var(--ink-400)]`}
+        strokeWidth={1.5}
+        aria-hidden="true"
+      />
+      {children}
     </div>
   );
 }
@@ -557,34 +574,29 @@ function FileStepContentImpl({
             </div>
           ))}
 
-          {notices.map((n) => (
-            <div key={n} className={noteStripCls}>
-              <Info
-                className="mt-0.5 size-[13px] shrink-0 text-[var(--ink-400)]"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              <NoticeText>{n}</NoticeText>
-            </div>
-          ))}
-
-          {/* The step's one grey-strip slot: the hours note when hours are
-              the news, otherwise the idle note. */}
-          {hoursNote ??
-            (isVideo && warnings.length === 0 && notices.length === 0 && (
-              /* The honest thing about timing: nothing has left the machine. */
-              <div className={noteStripCls}>
-                <Info
-                  className="mt-0.5 size-[13px] shrink-0 text-[var(--ink-400)]"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-                <span>
-                  Nothing is uploading yet. The upload starts when the match is
-                  saved — trimming and details come first.
-                </span>
-              </div>
-            ))}
+          {/* The step's one grey bar. What this tab will do to the file comes
+              first: it asks for the tab to stay open. Hours give way to it and
+              to a caution: the drop zone said them before the file was picked,
+              and the footer's meter says when this video goes over. */}
+          <NoticeSlot
+            notes={[
+              notices.length > 0 && (
+                <GreyNote>
+                  <NoticeText>{notices[0]}</NoticeText>
+                </GreyNote>
+              ),
+              warnings.length === 0 && hoursNote,
+              isVideo && warnings.length === 0 && (
+                /* The honest thing about timing: nothing has left the machine. */
+                <GreyNote>
+                  <span>
+                    Nothing is uploading yet. The upload starts when the match
+                    is saved — trimming and details come first.
+                  </span>
+                </GreyNote>
+              ),
+            ]}
+          />
 
           {parsingState.parseWarnings.map((w) => (
             <div key={w} className={warningStripCls}>

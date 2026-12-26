@@ -291,6 +291,17 @@ that file.
   slept carries the upload on when it wakes, and only a closed tab needs a
   second one.
 
+- **`playlistSharedEmail`** (`templates/playlists.ts`) — "Dana Reid shared a
+  playlist with you". Sent by `/api/cron/shared-playlist-mail` through
+  `services/notifications/shared-playlist-mail.ts`, every five minutes from
+  Postgres and only when somebody is due (`schedule_shared_playlist_mail`
+  migration). Who is due is `shared_playlist_mail_due()`: the player in the
+  match, ten minutes to a day after the eye went on, not yet opened, with the
+  "Email me when a coach shares a playlist" switch on. Ten minutes so a tap by
+  mistake sends nothing and several shared together make one email. Once per
+  match per player, `claimSend("playlist_shared:<match_id>:<user_id>")`.
+  Notes and later playlists show in Activity only.
+
 - **`firstUploadNudgeEmail`** (`templates/first-upload.ts`) — two emails
   to a player who signed up and has not added a match. Step 1 (sign-up 2–7
   days old) points at the SwingVision import; step 2 (7–14 days) at video.

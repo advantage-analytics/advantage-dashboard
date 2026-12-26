@@ -227,13 +227,11 @@ test("the console runs the fix by itself, once, after any cut still to run", () 
   );
   expect(source).toContain("`${session.id}:serve-fix`,");
   expect(source).toContain(
-    "return setGameServer(serveFix.game, serveFix.server) ?? true;",
+    "return runFix(() => setGameServer(game, server, points, joins) ?? true);",
   );
-  expect(source).toContain(
-    "switchPlayersByEnd(serveFix.pointIds, true)?.then(",
-  );
+  expect(source).toContain("switchPlayersByEnd(pointIds, true, joins)?.then(");
   // Every serve must save for the fix to count as done.
   expect(source).toContain(
-    "if (!(await patchShot(shotId, { hitter: server }))) return false;",
+    "if (!(await patchShot(shotId, { hitter: server }, { joins }))) {",
   );
 });

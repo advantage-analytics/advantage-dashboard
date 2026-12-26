@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { unstable_rethrow, usePathname, useRouter } from "next/navigation";
+import { unstable_rethrow, usePathname } from "next/navigation";
 import {
   Activity,
   Check,
@@ -40,9 +40,10 @@ import { invitationHref } from "@/lib/services/programs/join-links";
 import { acceptPendingInvite } from "@/lib/services/programs/join-actions";
 import { inviteSubtitle } from "@/lib/services/programs/join-role";
 import { setActiveWorkspace } from "@/lib/workspace/actions";
-import { messagesHref } from "@/components/dashboard/support/support-dialog-mount";
+import { showMessages } from "@/components/dashboard/support/support-dialog-mount";
 import { STAFF_NAME_FALLBACK } from "@/lib/data/support-view";
 import { trayDetail } from "./tray-detail";
+import { newsRows, type NewsRow } from "./tray-news";
 import { setupOutstanding, type SetupStep } from "./tray-setup";
 import { trayStartedDay, trayStartedTitle } from "./tray-started";
 import {
@@ -66,7 +67,11 @@ import type {
 import type { PendingInvite } from "@/lib/data/pending-invites-server";
 // Type-only for the same reason: `support-server.ts` is the server loader.
 import { NO_SUPPORT, type SupportUnread } from "@/lib/data/support-view";
-import { PROGRAM_ROLE_LABEL } from "@/lib/workspace/types";
+import { INVITE_REWARD_HOURS } from "@/lib/billing/plans";
+import { isProgramStaff, PROGRAM_ROLE_LABEL } from "@/lib/workspace/types";
+import { PersonAvatar } from "@/components/ui/person-avatar";
+import { useLiveNews } from "@/components/dashboard/matches/match-news-context";
+import { NO_NEWS, type MatchNews } from "@/lib/data/match-news";
 import { cn } from "@/lib/utils";
 
 /**
@@ -87,21 +92,23 @@ import { cn } from "@/lib/utils";
  * ── The leading column carries state, not air ──────────────────────────────
  * 14px, always present, so every row's text starts on the same x. Work rows
  * lead with the match page's own stepper marks at their compact size — the
- * ink spinner on a row that is moving, the loss-red cross on a failure — so
+ * ink spinner on a row that is moving, the red triangle on a failure — so
  * the tray and the page it opens say "running" and "failed" in one glyph. The
  * blue dot is left to the one row waiting on the reader, an invitation: blue
  * in the chrome means "this needs you", on the row and on the trigger alike.
  * An unread note from Advantage staff is the other such row and takes the
  * same dot; once read, its row stays (the newest note, for the "Open match"
  * link and the way back into the thread) with the column left empty, and
- * stops lighting the trigger. The Roster's ink-400 `Users` marks a staff-only "joined the team" row,
- * which is news rather than a task. Nothing renders without one.
+ * stops lighting the trigger. The Roster's ink-400 `Users` marks a staff-only
+ * "joined the team" row, which is news rather than a task. Nothing renders
+ * without one.
  *
  * ── Row order ──────────────────────────────────────────────────────────────
  * Getting set up (grey, its own section) · a staff note · invitations ·
- * in-flight work · failures · joins (behind a hairline) · other workspaces'
- * uploads (behind a hairline). The staff note leads the feed: a person at
- * Advantage wrote to this reader, which no other row can say.
+ * playlists and notes not yet opened · in-flight work · failures · joins
+ * (behind a hairline) · other workspaces' uploads (behind a hairline). The
+ * staff note leads the feed: a person at Advantage wrote to this reader, which
+ * no other row can say.
  *
  * ── Actions are always visible ─────────────────────────────────────────────
  * A popover cannot be hovered on touch, and the rows with an action are the
@@ -478,14 +485,13 @@ function InviteRow({
  *
  * Wash, 12px title, an 11px one-line preview, then the action line: a blue
  * "Read and reply" that opens the "Message Advantage" dialog over this page
- * (`?messages=open`, through the account menu row's own `messagesHref`), and
+ * (`?messages=open`, through the account menu row's own `showMessages`), and
  * a grey "Open match" when the note was written about a match. The dialog
  * stamps the thread read on open and refreshes, which is what clears this
  * row's dot and the trigger's — no "mark read" here.
  *
- * "Read and reply" is a button, not a link, for the same reason the account
- * menu's is: the search string is read at click time, so every other param on
- * the page survives without this component subscribing to `useSearchParams`.
+ * "Read and reply" is a button, not a link, as the account menu's is: it
+ * opens over this page rather than going anywhere.
  */
 function SupportNoteRow({
   note,
@@ -496,8 +502,6 @@ function SupportNoteRow({
   unread: boolean;
   onOpen: () => void;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
   const from =
     note.authorName === STAFF_NAME_FALLBACK
       ? STAFF_NAME_FALLBACK
@@ -523,10 +527,7 @@ function SupportNoteRow({
             type="button"
             onClick={() => {
               onOpen();
-              router.replace(
-                messagesHref(pathname, window.location.search, true),
-                { scroll: false },
-              );
+              showMessages(true);
             }}
             className={TEXT_ACTION_CLASS}
           >
@@ -544,6 +545,78 @@ function SupportNoteRow({
         </span>
       </div>
     </div>
+  );
+}
+
+/**
+ * A coach shared a playlist, or someone wrote on a point (`tray-news.ts`).
+ *
+ * The one row led by a person's picture: who did it is the news. Its blue dot
+ * sits on the picture's top right corner while the thing it names is unopened;
+ * once opened, the row goes grey and leaves after a week. The match name is
+ * never cut short, the note is.
+ */
+function MatchNewsRow({ row, onOpen }: { row: NewsRow; onOpen: () => void }) {
+  return (
+    <Link
+      href={row.href}
+      onClick={onOpen}
+      data-row={`match-${row.kind}`}
+      className={cn(ROW_CLASS, ROW_INTERACTIVE_CLASS, "group")}
+    >
+      <span className="relative shrink-0 self-start">
+        <PersonAvatar
+          initials={row.actor.initials}
+          photoUrl={row.actor.avatarUrl}
+          className="size-[26px] text-[9px]"
+        />
+        {!row.read && (
+          <span
+            aria-hidden="true"
+            data-news-dot=""
+            className="absolute -top-px -right-px size-[7px] rounded-full bg-[var(--blue)] ring-2 ring-[var(--surface-card)] group-hover:ring-[var(--surface-subtle)]"
+          />
+        )}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-baseline gap-2">
+          <span
+            className={cn(
+              "min-w-0 flex-1 text-[12px] [text-wrap:pretty] text-[var(--ink-900)]",
+              row.read && "text-[var(--ink-600)]",
+            )}
+          >
+            <b className={row.read ? "font-normal" : "font-medium"}>
+              {row.actorName}
+            </b>{" "}
+            {row.verb}
+            {row.object && (
+              <>
+                {" "}
+                <b className={row.read ? "font-normal" : "font-medium"}>
+                  {row.object}
+                </b>
+              </>
+            )}
+            {!row.read && <span className="sr-only">, new</span>}
+          </span>
+          <span className="shrink-0 text-[11px] text-[var(--ink-600)] tabular-nums">
+            {trayStartedDay(row.at)}
+          </span>
+        </span>
+        <span className="mt-[3px] flex text-[11px] whitespace-nowrap text-[var(--ink-600)]">
+          <span
+            className={cn(
+              "min-w-0 truncate",
+              row.kind === "notes" && !row.read && "text-[var(--ink-700)]",
+            )}
+          >
+            {row.detail}
+          </span>
+          <span className="shrink-0 whitespace-pre"> · {row.match}</span>
+        </span>
+      </span>
+    </Link>
   );
 }
 
@@ -588,7 +661,7 @@ function JoinRow({ join, onOpen }: { join: MemberJoin; onOpen: () => void }) {
 }
 
 /**
- * A friend subscribed with the viewer's invite link, and an hour was added
+ * A friend subscribed with the viewer's invite link, and verified hours were added
  * (board 4 of the affiliate plan). Built like `JoinRow`: a grey glyph, no
  * trailing word, and it never lights the dot. Opens Settings › Usage.
  */
@@ -624,7 +697,7 @@ function ReferralRow({
           with your link
         </span>
         <span className="mt-[3px] text-[11px] text-[var(--ink-600)]">
-          1 hour added · Lasts until {until}
+          {INVITE_REWARD_HOURS} verified hours added · Lasts until {until}
         </span>
       </span>
     </Link>
@@ -784,6 +857,7 @@ export function ActivityTray({
   setup = [],
   support = NO_SUPPORT,
   referrals = [],
+  news: serverNews = NO_NEWS,
 }: {
   feed: ActivityFeed;
   invites: PendingInvite[];
@@ -807,8 +881,21 @@ export function ActivityTray({
    * never counted toward the dot or the tooltip.
    */
   referrals?: ReferralNews[];
+  /**
+   * Playlists shared with the viewer and notes on the team's matches. Unopened
+   * ones count toward the dot; opened ones stay a week, in grey.
+   */
+  news?: MatchNews;
 }) {
-  const { viewer } = useWorkspace();
+  const { viewer, active } = useWorkspace();
+  const [liveNews] = useLiveNews(serverNews);
+  const people = useMemo(
+    () =>
+      newsRows(liveNews, { staff: isProgramStaff(active), now: new Date() }),
+    [liveNews, active],
+  );
+  const freshPeople = people.filter((row) => !row.read);
+  const readPeople = people.filter((row) => row.read);
   const [isOpen, setIsOpen] = useState(false);
   const pathname = usePathname();
   const armed = useActivityHintArmed(viewer.id);
@@ -875,11 +962,12 @@ export function ActivityTray({
   // read. `feedRows` is the feed alone, for the empty line beneath the note.
   const note = support.latestStaff;
   const unreadNotes = note && support.unreadStaff ? 1 : 0;
-  const feedRows = inFlight.length + invites.length + failed.length;
+  const feedRows =
+    inFlight.length + invites.length + failed.length + freshPeople.length;
   const unread = feedRows + unreadNotes;
   const elsewhereCount = elsewhere.reduce((sum, work) => sum + work.count, 0);
-  /** News rows: joins and referral hours. Neither lights the dot. */
-  const news = joins.length + referrals.length;
+  /** News rows: opened playlists and notes, joins, referral hours. None lights the dot. */
+  const news = readPeople.length + joins.length + referrals.length;
 
   // The trigger carries a dot, not a number: the chrome has no numeric badges,
   // so the count lives here — in the tooltip and, word for word, in the
@@ -891,6 +979,11 @@ export function ActivityTray({
     failed.length,
     joins.length,
     unreadNotes,
+    freshPeople.filter((row) => row.kind === "playlist").length,
+    freshPeople.reduce(
+      (sum, row) => sum + (row.kind === "notes" ? row.unread : 0),
+      0,
+    ),
   );
   const approved = useMemo(
     () => new Set(approvedInviteIds),
@@ -904,6 +997,12 @@ export function ActivityTray({
           <button
             type="button"
             data-tour="activity-tray"
+            // What `FeatureTours` reads: no card opens over a running upload.
+            data-uploading={
+              inFlight.some((item) => item.analysis.status === "uploading")
+                ? ""
+                : undefined
+            }
             aria-label={`Activity, ${detail}`}
             className={cn(
               "group relative flex size-7 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] focus-visible:outline-none touch:hit-area",
@@ -983,6 +1082,13 @@ export function ActivityTray({
                   approved={approved.has(invite.id)}
                 />
               ))}
+              {freshPeople.map((row) => (
+                <MatchNewsRow
+                  key={row.key}
+                  row={row}
+                  onOpen={() => setIsOpen(false)}
+                />
+              ))}
               {inFlight.map((item) => (
                 <InFlightRow key={item.matchId} item={item} />
               ))}
@@ -994,6 +1100,13 @@ export function ActivityTray({
               {news > 0 && (feedRows > 0 || note) && (
                 <div className="mx-2.5 my-1.5 h-px bg-[var(--border-hairline)]" />
               )}
+              {readPeople.map((row) => (
+                <MatchNewsRow
+                  key={row.key}
+                  row={row}
+                  onOpen={() => setIsOpen(false)}
+                />
+              ))}
               {joins.map((join) => (
                 <JoinRow
                   key={`${join.userId}-${join.at}`}

@@ -19,7 +19,7 @@ import { createClient } from "@/lib/supabase/server";
 import { IdentifySignedIn } from "@/components/analytics/identify-signed-in";
 import { OnboardingFlow } from "./onboarding-flow";
 
-export const metadata = { title: "Your name" };
+export const metadata = { title: "Set up your account" };
 
 /**
  * First-run onboarding — Onboarding & Team Setup screens 1.2 through 1.4, plus

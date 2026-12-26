@@ -1,9 +1,20 @@
+import { recordCheckMinute } from "./check-minute-actions";
+import {
+  countLeftToCheck,
+  loadCleanCompare,
+  loadVendorCalls,
+} from "./clean-compare-actions";
+import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
+import {
+  cleaningOffered,
+  ownsPersonalMatch,
+} from "@/lib/data/match-verification";
 import { isUuid } from "@/lib/admin/validation";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/server";
-import { reconcileWithinBudget } from "@/lib/data/reconcile-budget-server";
+import { loadCurrentMatchAnalysis } from "@/lib/data/match-analysis-current-server";
 
 import { getMatchDetailData } from "@/lib/data/match-detail-server";
 import { getMatchShareState } from "@/lib/data/match-share-server";
@@ -13,15 +24,14 @@ import { getPreferences } from "@/lib/data/preferences-server";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canEditBandsFor } from "@/lib/workspace/types";
+import { mayManageMatch } from "@/lib/matches/manage-match";
+import { canTagErrors } from "@/lib/data/point-error-tags-logic";
 import {
   isStatsUnavailable,
   matchPageKind,
   withStatsPublished,
 } from "@/lib/data/match-analysis";
-import {
-  analysisFor,
-  loadMatchAnalysis,
-} from "@/lib/data/match-analysis-server";
+import { analysisFor } from "@/lib/data/match-analysis-server";
 import { AnalysisSteps } from "@/components/dashboard/matches/match-detail/analysis-steps-column";
 import { MarkReportSeen } from "@/components/dashboard/matches/match-detail/mark-report-seen";
 
@@ -40,9 +50,17 @@ import {
   MatchReportSpacer,
   MatchReportWhen,
 } from "@/components/dashboard/matches/match-detail/match-report";
-import { resolveDefaultView } from "@/components/dashboard/matches/match-detail/report-view";
+import {
+  memberReportViews,
+  resolveDefaultView,
+} from "@/components/dashboard/matches/match-detail/report-view";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import { railPlayerViewsFor } from "@/components/dashboard/matches/match-detail/report-player-views";
+import { setMatchPlayerView } from "./player-view-actions";
+import { PointReportProvider } from "@/components/dashboard/matches/match-detail/point-report-context";
+import { getFlaggedPoints } from "@/lib/data/flagged-points-server";
+import { CheckFirstNotice } from "@/components/dashboard/matches/match-detail/check-first-notice";
 import {
   MatchReportAskLink,
   MatchReportTitle,
@@ -50,6 +68,7 @@ import {
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
 import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/report-facts";
+import { RememberReportFacts } from "@/components/dashboard/matches/match-detail/report-facts-memory";
 import { VerificationWatch } from "@/components/dashboard/matches/match-detail/verification-watch";
 import { MatchReportMoreMenu } from "@/components/dashboard/matches/match-detail/report-more-menu";
 import {
@@ -59,10 +78,8 @@ import {
 import { StatisticsView } from "@/components/dashboard/matches/match-detail/statistics-view";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { MATCH_FILTERS_PARAM } from "@/components/dashboard/matches/match-detail/match-filters/model";
-import {
-  FilmPanePending,
-  VisualizationsPanePending,
-} from "@/components/dashboard/loading/match-report-pending";
+import { FilmPaneLoading } from "@/components/dashboard/loading/film-pane-loading";
+import { VisualizationsPanePending } from "@/components/dashboard/loading/match-report-pending";
 import { getMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { insightSummaryFor } from "@/lib/data/insight-voice";
 import { playedSets } from "@/lib/ui/score-format";
@@ -77,7 +94,11 @@ import {
   firstReportTourEligible,
   hasSeenAReport,
 } from "@/lib/onboarding/tours";
+import { isProgramStaff } from "@/lib/workspace/types";
+import { FeatureTours } from "@/components/dashboard/onboarding/feature-tours";
 import { TourRunner } from "@/components/dashboard/onboarding/tour-runner";
+import { checkAdmin } from "@/lib/services/programs/admin-guard";
+import { plansOnSale } from "@/lib/billing/plans";
 
 // Statistics is the default view and loads eagerly with the page; Shots and
 // Film are each a substantial subtree (filters, an SVG court, a video
@@ -99,7 +120,7 @@ const FilmTab = dynamic(
     import("@/components/dashboard/matches/match-detail/film/film-tab").then(
       (m) => m.FilmTab,
     ),
-  { loading: () => <FilmPanePending /> },
+  { loading: () => <FilmPaneLoading /> },
 );
 
 interface PageProps {
@@ -149,14 +170,15 @@ export default async function MatchDetailPage({
   // check, and nothing else here depends on them. No link for every match
   // with sharing off; `canShare` false for a viewer who may see the match
   // but not publish it.
+  // Started once and shared: the Share popover's locked views read what
+  // players may open off this same report (`getMatchShareState`).
+  const detailRead = getMatchDetailData(matchId);
   const [data, jobs, video, workspace, preferences, shareState] =
     await Promise.all([
-      getMatchDetailData(matchId),
+      detailRead,
       createClient().then(async (supabase) => {
-        // Ask the vendor about jobs that look stuck BEFORE reading, so what the
-        // poll learns is what this page renders. Never fatal — and not inside
-        // loadMatchAnalysis, which client components import and the
-        // reconciler's admin/Azure dependencies must never reach.
+        // Jobs that look stuck are asked about BEFORE the read, so what the
+        // poll learns is what this page renders. Never fatal.
         //
         // Gated on an RLS-scoped existence check first. reconcileBeforePageRead
         // runs on the ADMIN client, which enforces no ownership of its own —
@@ -168,28 +190,29 @@ export default async function MatchDetailPage({
         // This SELECT uses the same request-scoped, cookie-authenticated
         // client as everything else here, so it answers exactly what the
         // viewer's own RLS policy would: nothing, if they cannot see this row.
-        const { data: accessible } = await supabase
-          .from("matches")
-          .select("id")
-          .eq("id", matchId)
-          .maybeSingle();
-        //
+        // Asked only when there is a catch-up to gate.
+        const readable = () =>
+          supabase
+            .from("matches")
+            .select("id")
+            .eq("id", matchId)
+            .maybeSingle()
+            .then(({ data }) => data != null);
         // Bounded: a slow vendor must not hold the page's first byte. Past
         // the budget this read shows the stored status and the poll finishes
-        // after the response — see `reconcileWithinBudget`.
-        if (accessible) {
-          await reconcileWithinBudget(
-            [matchId],
-            "match-detail",
-            RECONCILE_BUDGET_MS,
-          );
-        }
-        return loadMatchAnalysis(supabase, [matchId], { reap: true });
+        // after the response — see `reconcileWithinBudget`. And skipped
+        // altogether when no job of this match is in flight, which is nearly
+        // every visit (`loadCurrentMatchAnalysis`).
+        return loadCurrentMatchAnalysis(supabase, [matchId], "match-detail", {
+          reap: true,
+          budgetMs: RECONCILE_BUDGET_MS,
+          readable,
+        });
       }),
       getMatchVideo(matchId),
       getWorkspaceContext(),
       getPreferences(),
-      getMatchShareState(matchId),
+      getMatchShareState(matchId, detailRead),
     ]);
   const unit = preferences.unit;
 
@@ -224,6 +247,24 @@ export default async function MatchDetailPage({
 
   const { match, statsResult, insights, kpiHistory } = data;
 
+  // Check match belongs to two people, and the actions behind it refuse
+  // anyone else (`requireMatchChecker`): an admin on any match, and the
+  // player who filed a personal match on that match. An admin also gets the
+  // compare with the analyst's labels, and may open a verified match to read.
+  const checkAsAdmin =
+    workspace?.viewer.isInternal === true && (await checkAdmin()).ok;
+  const checkAsOwner =
+    !checkAsAdmin &&
+    ownsPersonalMatch(workspace?.viewer.id, {
+      createdBy: match.createdBy,
+      programId: match.programId,
+      scouting: match.isScouting,
+    }) &&
+    // The owner never opens a match Advantage has checked or is checking.
+    !match.verification &&
+    match.verificationPending !== true;
+  const mayClean = checkAsAdmin || checkAsOwner;
+
   // The single attribution point (guardrails §4): every you/opp decision on
   // this page routes through `getMatchSides`, keyed on `match.isUserPlayer1`.
   const sides = getMatchSides(match, statsResult);
@@ -244,8 +285,25 @@ export default async function MatchDetailPage({
     { you: sides.you.name, opp: sides.opp.name },
   );
 
-  const p1 = statsResult?.statistics?.player1Stats;
-  const p2 = statsResult?.statistics?.player2Stats;
+  // What this reader gets of Statistics and Visualizations
+  // (`insightAccessForViewer`, decided in the loader against the MATCH's
+  // team, its per-match overrides and the viewer's role on that team). The
+  // loader has already left Statistics' data out of `data` when it is not
+  // open; here the report offers only the open views, and the rail draws a
+  // lock on a view hidden on this match alone. Staff, and every personal
+  // match, get both open.
+  const { insightAccess, playerViewSettings } = data;
+  const views = memberReportViews(insightAccess);
+  const statisticsOpen = insightAccess.statistics === "open";
+  const visualizationsOpen = insightAccess.visualizations === "open";
+  // Staff of the match's team get the quiet per-match eye (board 4); a
+  // player a locked row (board 7). Nobody else is told anything.
+  const playerViews = railPlayerViewsFor({
+    matchId,
+    access: insightAccess,
+    settings: playerViewSettings,
+    onChange: setMatchPlayerView,
+  });
 
   // A match whose video hasn't finished analysing has no stats to show. Every
   // section below would render zeroes, and an empty serve chart reads as "you
@@ -265,7 +323,10 @@ export default async function MatchDetailPage({
   // serve as rallies, and aces cannot be told from service winners at all. When
   // the derivation ran but no statistics were published, this resolves to
   // `timeline` and the sections below split accordingly.
-  const statsPublished = Boolean(p1 && p2);
+  // The loader's own reading of `match_stats`, not `statsResult`: that is
+  // null for a reader kept from Statistics, and a published match must not
+  // read as "timeline" (or fall back to the steps) because of who opened it.
+  const { statsPublished } = data;
   // A video-derived match publishes what it can measure and withholds what it
   // cannot, per statistic rather than per card. Winners and errors are marked
   // approximate because identifying the stroke that ended a point is a model
@@ -305,6 +366,17 @@ export default async function MatchDetailPage({
   // `firstReportTourEligible`'s, below, from the same facts.
   const viewerId = workspace?.viewer.id ?? null;
   const isCreator = viewerId !== null && match.createdBy === viewerId;
+  // Edit and delete, on the viewer's role on the match's own team: the match
+  // can be open from another workspace.
+  const canManage = mayManageMatch(
+    viewerId,
+    {
+      createdBy: match.createdBy,
+      programId: match.programId,
+      scouting: match.isScouting,
+    },
+    workspace?.available.find((w) => w.id === match.programId)?.role,
+  );
   const firstReportTourCandidate =
     activeWorkspace?.kind === "personal" &&
     viewerId !== null &&
@@ -316,13 +388,21 @@ export default async function MatchDetailPage({
   // awaiting-analysis branch below never renders `ShotsTab`, so a match still
   // analysing skips both queries entirely. Run together: neither depends on
   // the other's result.
-  const [savedViews, bandSettings] =
+  //
+  // Saved views are the Visualizations view's alone, so a reader who is not
+  // offered it is not sent them. The bands stay: the Video view's filters
+  // bucket by them.
+  const [savedViews, bandSettings, flaggedPoints] =
     !isAwaitingAnalysis && activeWorkspace
       ? await Promise.all([
-          getSavedViews(activeWorkspace.id),
+          visualizationsOpen ? getSavedViews(activeWorkspace.id) : [],
           getBandSettings(activeWorkspace.id),
+          // Only a verified match has a flag on its points.
+          match.verification && workspace
+            ? getFlaggedPoints(matchId, workspace.viewer.email)
+            : [],
         ])
-      : [[], DEFAULT_BANDS];
+      : [[], DEFAULT_BANDS, []];
   // On the request's workspace context already — no read of its own.
   const firstReportTourDoneAt = workspace?.viewer.firstReportTourDoneAt ?? null;
   // The sample-report line's audience: a player who has never seen a report
@@ -377,7 +457,7 @@ export default async function MatchDetailPage({
       <AnalysisSteps
         analysis={analysis}
         canAct={canAct}
-        canDelete={isCreator}
+        canDelete={canManage}
         showSampleLink={workspaceKind === "personal" && neverSeenAReport}
         matchId={matchId}
         match={{
@@ -466,57 +546,127 @@ export default async function MatchDetailPage({
           foldUnreconciled={data.foldUnreconciled}
           hasPlayableVideo={Boolean(video)}
           // "Match report opens at" (Settings › Preferences), clamped to an
-          // available view.
+          // available view: Video, for a reader offered nothing else.
           defaultView={resolveDefaultView(
             preferences.matchReportOpensAt,
             Boolean(video),
+            views,
           )}
+          views={views}
           savedViews={savedViews}
           workspaceRole={workspaceRole}
           workspaceKind={workspaceKind}
           workspaceName={workspaceName}
           bandSettings={bandSettings}
           canEditBands={canEditBands}
+          canManage={canManage}
+          // Check match: an admin or the personal match's owner (`mayClean`), on an
+          // analysed match with a video, and never while the match waits on
+          // Advantage's review (`cleaningOffered`).
+          canClean={
+            mayClean && isDerived && Boolean(video) && cleaningOffered(match)
+          }
+          // Forced or unforced: a team's owner, coaches and staff on the
+          // team's match, the creator on a personal one. The role is the
+          // active workspace's only when that workspace is the match's own.
+          canTagErrors={canTagErrors({
+            readOnly: false,
+            teamMatch: Boolean(match.programId),
+            role:
+              activeWorkspace?.kind === "team" &&
+              activeWorkspace.id === match.programId
+                ? workspaceRole
+                : null,
+            isCreator,
+          })}
+          // "Get this match verified": its owner, on their own analysed match
+          // that is neither verified nor waiting, once plans are on sale.
+          // Checkout re-checks all of it and prices it off the job itself.
+          verifyOffer={
+            plansOnSale() &&
+            isDerived &&
+            analysis.reservedSeconds !== undefined &&
+            ownsPersonalMatch(workspace?.viewer.id, {
+              createdBy: match.createdBy,
+              programId: match.programId,
+              scouting: match.isScouting,
+            }) &&
+            !match.verification &&
+            match.verificationPending !== true
+              ? {
+                  seconds: analysis.reservedSeconds,
+                  plan: workspace?.viewer.plan ?? "free",
+                }
+              : null
+          }
+          // Compare mode reads analyst labels: admins only (the action checks).
+          loadCleanCompare={checkAsAdmin ? loadCleanCompare : undefined}
+          loadVendorCalls={mayClean ? loadVendorCalls : undefined}
+          // Done saves the cleaning: admins only (the action checks).
+          saveCleanMatch={mayClean ? saveCleanMatch : undefined}
+          undoCleanMatch={mayClean ? undoCleanMatch : undefined}
+          recordCheckMinute={mayClean ? recordCheckMinute : undefined}
           unit={unit}
         >
-          <MatchReportFrame>
-            <MatchReportRail>
-              <MatchReportScoreboard />
-              <MatchReportViewSwitcher />
-              <MatchReportSpacer />
-              {share}
-            </MatchReportRail>
+          {/* Flag a point: the Video view's flag opens the Verified
+              fact's report dialog on that point. */}
+          <PointReportProvider initialSent={flaggedPoints}>
+            <MatchReportFrame>
+              <MatchReportRail>
+                <MatchReportScoreboard />
+                <MatchReportViewSwitcher playerViews={playerViews} />
+                <MatchReportSpacer />
+                {share}
+              </MatchReportRail>
 
-            <MatchReportPane>
-              <MatchReportTitleRow>
-                {/* `min-w-0` (F1): a long facts line shrinks its block rather
+              <MatchReportPane>
+                {/* First check: one grey line above the title, on every view
+                  but Video, for the owner who has never opened the Check
+                  room. It draws nothing for anyone else. */}
+                <CheckFirstNotice />
+                <MatchReportTitleRow>
+                  {/* `min-w-0` (F1): a long facts line shrinks its block rather
                   than pushing the actions out of the row. */}
-                <div className="min-w-0">
-                  <MatchReportTitle />
-                  <MatchReportFacts />
-                  {/* Redraws the report from the reviewed data if Advantage
+                  <div className="min-w-0">
+                    <MatchReportTitle />
+                    <MatchReportFacts />
+                    <RememberReportFacts />
+                    {/* Redraws the report from the reviewed data if Advantage
                       verifies the match while it is open. Renders nothing. */}
-                  <VerificationWatch />
-                </div>
-                <MatchReportTitleActions>
-                  <MatchReportAskLink />
-                  <MatchReportMoreMenu />
-                </MatchReportTitleActions>
-              </MatchReportTitleRow>
+                    <VerificationWatch />
+                  </div>
+                  <MatchReportTitleActions>
+                    <MatchReportAskLink />
+                    <MatchReportMoreMenu countLeft={countLeftToCheck} />
+                  </MatchReportTitleActions>
+                </MatchReportTitleRow>
 
-              <MatchReportWhen view="statistics">
-                <StatisticsView />
-              </MatchReportWhen>
-              <MatchReportWhen view="shots">
-                <ShotsTab />
-              </MatchReportWhen>
-              <MatchReportWhen view="film">
-                {/* `video` is the short-lived playback SAS, or null when there
+                {/* Not mounted at all for a reader they are kept from (locked
+                  or absent): Statistics' data is not on this page, nor are
+                  Visualizations' saved views, and `?tab=` cannot open a view
+                  outside `views` either. */}
+                {statisticsOpen && (
+                  <MatchReportWhen view="statistics">
+                    <StatisticsView />
+                  </MatchReportWhen>
+                )}
+                {visualizationsOpen && (
+                  <MatchReportWhen view="shots">
+                    <ShotsTab />
+                  </MatchReportWhen>
+                )}
+                <MatchReportWhen view="film">
+                  {/* `video` is the short-lived playback SAS, or null when there
                   is no file to serve. Points come from `MatchDataProvider`. */}
-                <FilmTab video={video} unit={unit} />
-              </MatchReportWhen>
-            </MatchReportPane>
-          </MatchReportFrame>
+                  <FilmTab
+                    video={video}
+                    unit={unit}
+                    pending={<FilmPaneLoading />}
+                  />
+                </MatchReportWhen>
+              </MatchReportPane>
+            </MatchReportFrame>
+          </PointReportProvider>
           {/* After the frame, inside the provider: the runner reads
               `useMatchReport()` to switch views and finds the `[data-tour]`
               targets the report above has rendered. Mounted only when
@@ -534,6 +684,30 @@ export default async function MatchDetailPage({
                   ? []
                   : (["shots"] as const)),
               ]}
+            />
+          )}
+          {/* What's new's tours, and the playlist hint. Neither opens by
+              itself on someone's first report, which has a tour of its own;
+              a "Show me" still does. */}
+          {viewerId && (
+            <FeatureTours
+              viewerId={viewerId}
+              team={workspaceKind === "team"}
+              hintDue={
+                !firstReportTour &&
+                Boolean(video) &&
+                (workspaceKind === "personal" ||
+                  isProgramStaff({
+                    kind: workspaceKind,
+                    role: workspaceRole,
+                  })) &&
+                workspace?.viewer.playlistHintDoneAt === null
+              }
+              checkDue={
+                !firstReportTour &&
+                checkAsOwner &&
+                workspace?.viewer.checkMatchTourDoneAt === null
+              }
             />
           )}
         </MatchReportProvider>

@@ -23,6 +23,7 @@
  * | Analysis failed (internal) | `notifyAnalysisOutcome({ outcome: "failed" })`, same final failures as above, to `INTERNAL_ALERTS_ADDRESS` only — no pref, `claimSend("analysis_failed_internal:<job_id>")` — WIRED |
  * | Webhook unreadable (internal) | the SplitStep webhook route, a SIGNED delivery whose body is not JSON or names no job id or status (`unreadableWebhookReason()`), to `INTERNAL_ALERTS_ADDRESS` only, `claimSend("webhook_unreadable:<reason>:<utc day>")` — WIRED |
  * | Upload paused           | `/api/cron/reap-stalled-uploads` (every 5 min, `pg_cron` → `pg_net`) — a job still `uploading` with no progress write for 20 minutes, to its `created_by` · pref `notifyAnalysisFailed`, `claimSend("upload_paused:<job_id>")` — WIRED once the schedule migration is applied |
+ * | Playlist shared         | `/api/cron/shared-playlist-mail` (every 5 min, `pg_cron` → `pg_net`) — a coach turned a playlist's eye on 10 minutes to a day ago, to the player in the match who has not opened it, picked by `shared_playlist_mail_due()` · pref `emailSharedPlaylists`, `claimSend("playlist_shared:<match_id>:<user_id>")` — WIRED once the schedule migration is applied |
  * | Usage alert (80% / spent) | `reserveQuota()` crosses a line, to owner + coaches · pref `notifyUsageAlerts`, `claimSend("usage_<severity>:<program_id>:<billing month \| season start>")` — the season wording for a program on a season plan — WIRED |
  * | Plan usage alert (80% / spent) | the same crossing on a player's Player / Player Pro hours (`notifyUsageThreshold()`), to the player · pref `notifyUsageAlerts`, `claimSend("usage_<severity>:<user_id>:<hours window start>")`, one per threshold per hours window — WIRED |
  * | Weekly team digest       | Monday schedule · pref `weeklyTeamDigest` — NOT WIRED, row hidden |
@@ -145,6 +146,10 @@ export {
   type WebhookUnreadableInternalInput,
 } from "./templates/analysis";
 
+export {
+  playlistSharedEmail,
+  type PlaylistSharedInput,
+} from "./templates/playlists";
 export { labelTodoEmail, type LabelTodoInput } from "./templates/label-todo";
 export {
   affiliateStatementEmail,

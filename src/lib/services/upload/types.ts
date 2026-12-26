@@ -31,6 +31,8 @@ export type ProviderKind = "import" | "processing";
  * container average to judge by, or a standard sub-30 average (24, or just
  * under 25) the sample agrees with; `frame_rate_variable` is any other whole-track average
  * under `MIN_CONTAINER_AVERAGE_FPS` — a file that opens at 30 and drifts.
+ * `read_timeout` is a file the browser did not finish opening in time, twice:
+ * usually a busy browser, not a bad file, so it is kept apart from `unreadable`.
  */
 export type VideoRejectionReason =
   | "resolution"
@@ -39,7 +41,8 @@ export type VideoRejectionReason =
   | "too_short"
   | "unsupported_format"
   | "too_large"
-  | "unreadable";
+  | "unreadable"
+  | "read_timeout";
 
 /** File validation result */
 export interface ValidationResult {

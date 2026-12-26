@@ -33,13 +33,18 @@ const rows = LABEL_SHORTCUT_GROUPS.flatMap((group) => group.items);
 const sheetKeys = new Set(rows.map((row) => row.keys.join(" ")));
 
 test.describe("the shortcut sheet", () => {
-  test("four groups, every action once", () => {
+  test("the ten essentials first, the rest behind them, every action once", () => {
     expect(LABEL_SHORTCUT_GROUPS.map((g) => g.label)).toEqual([
-      "Playback",
-      "Move around",
-      "Selected shot",
-      "Edit",
+      "The essentials",
+      "The shot",
+      "Getting around",
     ]);
+    expect(LABEL_SHORTCUT_GROUPS.map((g) => g.more ?? false)).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    expect(LABEL_SHORTCUT_GROUPS[0].items).toHaveLength(10);
     const actions = rows.map((row) => row.action);
     expect(new Set(actions).size).toBe(actions.length);
   });
@@ -54,6 +59,8 @@ test.describe("the shortcut sheet", () => {
       "1 2 3 4",
       "C",
       "X",
+      "⇧ X",
+      "D",
       "H",
       "T",
       "A",
@@ -69,10 +76,10 @@ test.describe("the shortcut sheet", () => {
   test("the console's own keys are on it too: the flag walks, ⌘Z, ⌘ enter, esc and the player's ⇧D ⇧L M", () => {
     for (const keys of [
       "space",
-      "←",
-      "→",
-      "↑",
-      "↓",
+      "← →",
+      "↑ ↓",
+      "Y",
+      "N",
       "enter",
       "esc",
       "]",
@@ -92,14 +99,12 @@ test.describe("the shortcut sheet", () => {
   });
 
   test("E: forced or unforced, right after Serve, and the only binding on E", () => {
-    const shot = LABEL_SHORTCUT_GROUPS.find(
-      (g) => g.label === "Selected shot",
-    )!;
+    const shot = LABEL_SHORTCUT_GROUPS.find((g) => g.label === "The shot")!;
     const at = shot.items.findIndex((row) => row.keys.join(" ") === "E");
     expect(shot.items[at]).toEqual({
       keys: ["E"],
       action: "Forced or unforced error",
-      note: "On a missed last shot. Again to switch back. While asked, forced and on to the next",
+      note: "On a missed last shot. Again to switch. While asked, forced and on to the next",
     });
     expect(shot.items[at - 1].action).toBe("Serve");
     // One row on the sheet uses E, alone or in a combo.
@@ -152,21 +157,20 @@ test.describe("the shortcut sheet", () => {
     expect(key("k", { metaKey: true })).toBe(false);
   });
 
-  test("the dialog draws Kbd chips at ConfirmDialog's geometry, and the rail button opens it in full screen", () => {
-    expect(DIALOG).toContain("<Kbd key={key}>{key}</Kbd>");
-    expect(DIALOG).toContain('width: "560px"');
+  test("the dialog draws Kbd chips at ConfirmDialog's geometry, and the rail's ⋯ opens it", () => {
+    expect(DIALOG).toContain("<KeyChips keys={shortcut.keys} />");
+    expect(DIALOG).toContain('width: "840px"');
     // Shorter than the sheet (a 900px laptop), the list scrolls inside the
     // panel: a clipping column, the list the one part that grows and scrolls.
     expect(DIALOG).toContain('maxHeight: "calc(100dvh - 64px)"');
-    expect(DIALOG).toMatch(/className="flex flex-col gap-0 overflow-hidden/);
-    expect(DIALOG).toMatch(/grid min-h-0 flex-1 [^"]*overflow-y-auto/);
+    expect(DIALOG).toMatch(/"flex flex-col gap-0 overflow-hidden/);
+    expect(DIALOG).toMatch(/"min-h-0 flex-1 overflow-y-auto"/);
     expect(DIALOG).toContain("Keyboard shortcuts");
-    // An icon button: a label, a dark tooltip naming the key.
-    expect(RAIL).toContain('aria-label="Keyboard shortcuts"');
-    expect(RAIL).toMatch(/label="Keyboard shortcuts"\s+shortcut="⌘\/"/);
-    expect(CONSOLE).toContain(
-      "onShowShortcuts={fullScreen ? () => setShortcutsOpen(true) : undefined}",
+    // The first row of the header's ⋯, with its key.
+    expect(RAIL).toContain(
+      'row("Keyboard shortcuts", onShowShortcuts, undefined, "⌘/")',
     );
+    expect(CONSOLE).toContain("onShowShortcuts={() => setShortcutsOpen(true)}");
     expect(CONSOLE).toContain("isShortcutSheetKey(event)");
   });
 });

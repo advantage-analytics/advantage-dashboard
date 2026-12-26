@@ -31,7 +31,10 @@ import {
   NET_ZONE_DEPTH_M,
   cameToNet,
 } from "@/components/dashboard/matches/match-detail/match-filters/model";
-import { netPointsWonPct } from "@/lib/data/match-stats-server";
+import {
+  netPointsWonPct,
+  transformToPlayerStats,
+} from "@/lib/data/match-stats-server";
 
 /**
  * The head-to-head table's sixteen rows and the rule that emphasises one of
@@ -311,6 +314,9 @@ test.describe("orientation", () => {
   });
 });
 
+/** The surnames a readout names its two rows with. */
+const names = { you: "Ace", opp: "Opp" };
+
 test.describe("hover readouts, with and without video", () => {
   // Every figure answers a hover the same way whether or not the match has a
   // playable video; only the footer changes. Without video, a figure that
@@ -339,21 +345,21 @@ test.describe("hover readouts, with and without video", () => {
   const videoNoPoints = { hasVideo: true, count: 0, noVideoLine: false };
 
   test("without video, a figure on a row with a cut gets the no-video footer", () => {
-    const readout = figureReadout(aces, "you", "Ace", noVideo);
+    const readout = figureReadout(aces, "you", names.you, noVideo);
     expect(hasReadout(readout)).toBe(true);
     expect(readout?.footer).toEqual({ kind: "no-video" });
   });
 
   test("a zero keeps its empty state and no footer, with or without video", () => {
     for (const scope of [noVideo, videoNoPoints]) {
-      const readout = figureReadout(aces, "opp", "Opp", scope);
-      expect(readout?.note).toBe("No aces in this match");
+      const readout = figureReadout(aces, "opp", names.opp, scope);
+      expect(readout?.note).toBe("No aces for Opp");
       expect(readout?.footer).toBeUndefined();
     }
   });
 
   test("with video and points behind it, a figure gets the watch footer", () => {
-    const readout = figureReadout(aces, "you", "Ace", {
+    const readout = figureReadout(aces, "you", names.you, {
       ...videoNoPoints,
       count: 3,
     });
@@ -363,40 +369,165 @@ test.describe("hover readouts, with and without video", () => {
 
   test("a row with no cut shows its fraction and no footer either way", () => {
     for (const scope of [noVideo, videoNoPoints]) {
-      const readout = figureReadout(uncut, "you", "Ace", scope);
-      expect(readout?.lines.map((line) => line.name)).toEqual(["6 of 10 won"]);
+      const readout = figureReadout(uncut, "you", names.you, scope);
+      expect(readout?.lines.map((line) => line.detail)).toEqual(["6 of 10"]);
       expect(readout?.footer).toBeUndefined();
     }
   });
 
   test("the label follows the same footer rule", () => {
-    expect(rowReadout(aces, "Ace", "Opp", noVideo).footer).toEqual({
+    expect(rowReadout(aces, names, noVideo).footer).toEqual({
       kind: "no-video",
     });
     expect(
-      rowReadout(aces, "Ace", "Opp", { ...videoNoPoints, count: 3 }).footer,
+      rowReadout(aces, names, { ...videoNoPoints, count: 3 }).footer,
     ).toEqual({ kind: "watch", count: 3 });
-    expect(rowReadout(uncut, "Ace", "Opp", noVideo).footer).toBeUndefined();
-    expect(hasReadout(rowReadout(uncut, "Ace", "Opp", noVideo))).toBe(true);
+    expect(rowReadout(uncut, names, noVideo).footer).toBeUndefined();
+    expect(hasReadout(rowReadout(uncut, names, noVideo))).toBe(true);
   });
 
   test("a read-only share link never says no video — it may have one", () => {
     // /m/[token] never shows video, whatever the match has, so the readout
     // keeps its evidence and drops the footer rather than state something
     // false.
-    const figure = figureReadout(aces, "you", "Ace", shareLink);
+    const figure = figureReadout(aces, "you", names.you, shareLink);
     expect(figure?.footer).toBeUndefined();
-    expect(rowReadout(aces, "Ace", "Opp", shareLink).footer).toBeUndefined();
-    const fraction = figureReadout(uncut, "you", "Ace", shareLink);
+    expect(rowReadout(aces, names, shareLink).footer).toBeUndefined();
+    const fraction = figureReadout(uncut, "you", names.you, shareLink);
     expect(hasReadout(fraction)).toBe(true);
-    expect(figureReadout(aces, "opp", "Opp", shareLink)?.note).toBe(
+    expect(figureReadout(aces, "opp", names.opp, shareLink)?.note).toBe(
+      "No aces for Opp",
+    );
+  });
+
+  test("a figure shows its player alone; the label shows both", () => {
+    const you = {
+      side: "you",
+      name: "Ace",
+      detail: "6 of 10",
+      value: "60%",
+    };
+    const opp = { side: "opp", name: "Opp", detail: "4 of 8", value: "50%" };
+    const figure = figureReadout(uncut, "you", names.you, noVideo);
+    expect(figure?.title).toBe("Service games won");
+    expect(figure?.lines).toEqual([you]);
+    expect(figureReadout(uncut, "opp", names.opp, noVideo)?.lines).toEqual([
+      opp,
+    ]);
+    expect(rowReadout(uncut, names, noVideo).lines).toEqual([you, opp]);
+  });
+
+  test("a bare count repeats the row, so it opens nothing on its own", () => {
+    const figure = figureReadout(aces, "you", names.you, shareLink);
+    expect(figure?.lines.map((line) => line.value)).toEqual(["3"]);
+    expect(hasReadout(figure)).toBe(false);
+  });
+
+  test("a zero offers nothing to watch, even where its cut finds points", () => {
+    // The sample match's Double faults: published 0, one lone first serve in
+    // the net that the Video tab's filter reads as a double fault.
+    const cutFinds = { hasVideo: true, count: 1, noVideoLine: false };
+    const figure = figureReadout(aces, "opp", names.opp, cutFinds);
+    expect(figure?.note).toBe("No aces for Opp");
+    expect(figure?.footer).toBeUndefined();
+
+    const none = buildStatRows(
+      SERVE_ROWS,
+      side({ aces: 0 }),
+      side({ aces: 0 }),
+    );
+    const label = rowReadout(byLabel(none, "Aces"), names, cutFinds);
+    expect(label.note).toBe("No aces in this match");
+    expect(label.footer).toBeUndefined();
+    // One player's figure is enough for the label to offer the points.
+    expect(rowReadout(aces, names, cutFinds).footer).toEqual({
+      kind: "watch",
+      count: 1,
+    });
+  });
+
+  test("only the label, with both players at zero, speaks for the match", () => {
+    // One player's zero says nothing about the other's, so its note names them.
+    expect(rowReadout(aces, names, noVideo).note).toBeUndefined();
+    const none = buildStatRows(
+      SERVE_ROWS,
+      side({ aces: 0 }),
+      side({ aces: 0 }),
+    );
+    expect(rowReadout(byLabel(none, "Aces"), names, noVideo).note).toBe(
       "No aces in this match",
     );
   });
 
-  test("an em dash has no readout — it keeps its own tooltip", () => {
+  test("an unrecorded figure is a dash that says No data", () => {
     const [missing] = buildStatRows(SERVE_ROWS, side(), side());
-    expect(figureReadout(missing, "you", "Ace", noVideo)).toBeNull();
+    expect(figureReadout(missing, "you", names.you, noVideo)).toEqual({
+      title: "Aces",
+      lines: [{ side: "you", name: names.you, detail: undefined, value: "—" }],
+      note: "No data",
+    });
+  });
+
+  test("a rate over nothing says so, for the player and for the match", () => {
+    const measured = {
+      fractions: { secondServeWinPct: { made: 0, attempts: 0 } },
+    };
+    const one = byLabel(
+      buildStatRows(SERVE_ROWS, side(measured), side()),
+      "Second serve points won",
+    );
+    expect(figureReadout(one, "you", names.you, noVideo).note).toBe(
+      `No second-serve points for ${names.you}`,
+    );
+    // The other side was never recorded: unknown, not none.
+    expect(figureReadout(one, "opp", names.opp, noVideo).note).toBe("No data");
+    expect(rowReadout(one, names, noVideo).note).toBeUndefined();
+
+    const both = byLabel(
+      buildStatRows(SERVE_ROWS, side(measured), side(measured)),
+      "Second serve points won",
+    );
+    expect(rowReadout(both, names, noVideo).note).toBe(
+      "No second-serve points in this match",
+    );
+  });
+
+  test("zero break points is none only when the other player had some", () => {
+    const zero = {
+      fractions: { breakpointsSaved: { made: 0, attempts: 0 } },
+    };
+    const faced = {
+      fractions: { breakpointsSaved: { made: 1, attempts: 3 } },
+    };
+    const row = (you: H2HStats, opp: H2HStats) =>
+      byLabel(buildStatRows(SERVE_ROWS, you, opp), "Break points saved");
+
+    const held = row(side(zero), side(faced));
+    expect(figureReadout(held, "you", names.you, noVideo).note).toBe(
+      `No break points for ${names.you}`,
+    );
+    const lost = row(side(faced), side(zero));
+    expect(figureReadout(lost, "opp", names.opp, noVideo).note).toBe(
+      `No break points for ${names.opp}`,
+    );
+    // Neither has any: the score was not read, so nothing is known.
+    const unread = row(side(zero), side(zero));
+    expect(figureReadout(unread, "you", names.you, noVideo).note).toBe(
+      "No data",
+    );
+    expect(rowReadout(unread, names, noVideo).note).toBeUndefined();
+  });
+
+  test("a recorded zero reaches the readout, a missing column does not", () => {
+    const from = (row: object) =>
+      transformToPlayerStats(row as never, 0).fractions.breakpointsSaved;
+    expect(from({ break_points_saved: 0, break_points_faced: 0 })).toEqual({
+      made: 0,
+      attempts: 0,
+    });
+    expect(
+      from({ break_points_saved: null, break_points_faced: null }),
+    ).toBeUndefined();
   });
 });
 
@@ -603,6 +734,7 @@ test.describe("net points", () => {
     const won = byLabel(rows, "Net points won");
     expect(won.you).toMatchObject({ display: "67%", detail: "2/3" });
     expect(won.opp.display).toBe("");
+    expect(won.opp.none).toBeUndefined();
   });
 
   test("nobody at the net: zero attempts, and no rate rather than 0%", () => {
@@ -618,8 +750,10 @@ test.describe("net points", () => {
     );
     expect(byLabel(rows, "Net point attempts").you.display).toBe("0");
     const won = byLabel(rows, "Net points won");
-    expect(won.you).toMatchObject({ value: null, display: "" });
-    expect(figureReadout(won, "you", "You", scope)).toBeNull();
+    expect(won.you).toMatchObject({ value: null, display: "", none: true });
+    expect(figureReadout(won, "you", names.you, scope).note).toBe(
+      `No net points for ${names.you}`,
+    );
   });
 
   test("the rule's floor, exclusions and missing positions", () => {

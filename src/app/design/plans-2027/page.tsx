@@ -3,7 +3,7 @@ import { seasonAllowance } from "@/lib/billing/plans";
 import { planUsageAlertEmail, usageAlertEmail } from "@/lib/services/email";
 import { Plans2027Preview } from "./plans-2027-preview";
 
-export const metadata = { title: "Plans 2027 preview" };
+export const metadata = { title: "2027 plans" };
 
 /**
  * The 2027 plan surfaces on fixtures, reachable without a session, a

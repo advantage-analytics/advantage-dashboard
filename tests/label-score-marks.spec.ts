@@ -10,6 +10,7 @@ import {
   labelledServeSide,
   liveScoreMarks,
   replayedServeGap,
+  serveServedAgain,
   withLiveScoreMarks,
   type ScoreMarkPoint,
 } from "@/lib/services/labels/score-marks";
@@ -312,6 +313,102 @@ test.describe("Same side twice", () => {
   });
 });
 
+test.describe("let_or_fault: a serve called in, then served again", () => {
+  /** One serve at 10 s, then a point opening `gap` later. */
+  const pair = ({
+    gap = 9,
+    first = {},
+    second = [],
+    after = [],
+  }: {
+    gap?: number;
+    first?: Partial<LabelShot>;
+    after?: LabelShot[];
+    second?: LabelShot[];
+  } = {}) => {
+    n = 0;
+    const serve = (id: string, pointId: string, videoTime: number) =>
+      labelShot(id, pointId, {
+        stroke: "first_serve",
+        hitter: "p1",
+        result: "in",
+        videoTime,
+      });
+    return [
+      {
+        ...point("a"),
+        shots: [{ ...serve("a1", "a", 10), ...first }, ...after],
+      },
+      { ...point("b"), shots: [serve("b1", "b", 10 + gap), ...second] },
+    ];
+  };
+  const DEUCE = { a: "deuce", b: "deuce" } as const;
+  const ask = (
+    points: ReturnType<typeof pair>,
+    heights: Record<string, number> = {},
+  ) => serveServedAgain(points[0], points[1], "deuce", heights);
+
+  test("low over the net leans let, clear of it fault, unmeasured fault with no reason", () => {
+    expect(ask(pair(), { a1: 0.98 })?.params).toEqual({
+      shotId: "a1",
+      side: "deuce",
+      gap: 9,
+      likely: "let",
+      why: "low",
+    });
+    expect(ask(pair(), { a1: 1.4 })?.params).toMatchObject({
+      likely: "fault",
+      why: "clear",
+    });
+    expect(ask(pair())?.params).toMatchObject({ likely: "fault", why: null });
+  });
+
+  test("not once the labeller has called the serve in", () => {
+    expect(ask(pair())).not.toBeNull();
+    expect(ask(pair({ first: { resultCalled: true } }))).toBeNull();
+  });
+
+  test("a second serve in the later point rules the fault out", () => {
+    const second = labelShot("b2", "b", {
+      stroke: "second_serve",
+      hitter: "p1",
+      videoTime: 27,
+    });
+    expect(ask(pair({ second: [second] }), { a1: 1.4 })?.params).toMatchObject({
+      likely: "let",
+      why: "second_serve",
+    });
+  });
+
+  test("not asked past 16 s, of a serve already called, or after a rally", () => {
+    expect(ask(pair({ gap: 16 }))).not.toBeNull();
+    expect(ask(pair({ gap: 17 }))).toBeNull();
+    for (const result of ["let", "out", "net", null] as const) {
+      expect(ask(pair({ first: { result } })), String(result)).toBeNull();
+    }
+    const rally = [2, 3, 4].map((i) =>
+      labelShot(`a${i}`, "a", {
+        stroke: "forehand",
+        hitter: i % 2 ? "p1" : "p2",
+        videoTime: 10 + i,
+      }),
+    );
+    expect(ask(pair({ after: rally }))).toBeNull();
+  });
+
+  test("it sits on the serve's own point, in place of the later point's repeat", () => {
+    const points = pair();
+    const marks = liveScoreMarks(points, true, DEUCE);
+    expect(codes(marks, "a")).toContain("let_or_fault");
+    expect(codes(marks, "b")).not.toContain("service_court_repeat");
+    expect(marks.suggestions).toEqual([]);
+    // Served later than that, the repeat is asked as before.
+    const late = liveScoreMarks(pair({ gap: 25 }), true, DEUCE);
+    expect(codes(late, "a")).not.toContain("let_or_fault");
+    expect(codes(late, "b")).toContain("service_court_repeat");
+  });
+});
+
 test.describe("withLiveScoreMarks", () => {
   test("appends to the file's marks and suggestions, and leaves the rest alone", () => {
     n = 0;
@@ -366,7 +463,6 @@ type ConsoleProps = {
   session: LabelSession;
   video: null;
   marks?: LabelMarks | null;
-  initialLayoutMode?: "black";
   initialExpandedPointId?: string | null;
   operations?: Record<string, unknown>;
   onSaveShot?: () => Promise<unknown>;
@@ -382,7 +478,6 @@ function renderBlack(session: LabelSession, marks: LabelMarks): string {
       session,
       video: null,
       marks,
-      initialLayoutMode: "black",
       initialExpandedPointId: null,
       operations: {},
       onSaveShot: async () => ({ ok: true, status: "edited" }),
@@ -501,9 +596,7 @@ test.describe("the console reads them live", () => {
     const p2 = row(html, P2);
     expect(p2).toContain('data-mark-state="open"');
     // The chip asks the game item among the point's open items.
-    expect(p2).toMatch(
-      /aria-label="Review · \d\.[^"]*6 · Game &amp; serve order/,
-    );
+    expect(p2).toMatch(/aria-label="[^"]*Right game and server\?/);
     // Its evidence reads the LABELLED score — "0–15", server first — not
     // anything the vendor read.
     const live = withLiveScoreMarks(marks, unchecked.points, true);
@@ -518,12 +611,12 @@ test.describe("the console reads them live", () => {
         .map((member) => markHover(member.mark, { p1: "Lee", p2: "Vargas" }))
         .join(" "),
     ).toMatch(
-      /At 0–15 the serve should come from the ad side\. This one came from the deuce side\./,
+      /At 0–15 the serve comes from the ad side\. This one came from the deuce side\./,
     );
     // Two flags on one point: one point, and amber — the serve-side marks
     // are the score again since 2026-11-19 (marks.ts `DATA_MARK_CODES`).
     expect(p2).toContain('data-mark-tone="score"');
-    expect(html).toContain('aria-label="1 point to review"');
+    expect(html).toContain('aria-label="1 point to fix"');
     expect(
       markSummary(
         unchecked.points,
@@ -620,8 +713,39 @@ test.describe("Same side twice after a replayed serve", () => {
         side: "deuce",
         pointNumbers: [1, 2],
         replayGap: 16,
+        asked: true,
       },
     ]);
+  });
+
+  test("the pair is asked about within 16 s, and once in a run from one side", () => {
+    /** Four strokes from `at`, so nothing reads as a replayed serve. */
+    const rally = (id: string, at: number) =>
+      [0, 1, 2, 3].map((i) =>
+        labelShot(`${id}-${i}`, id, {
+          stroke: i === 0 ? "first_serve" : "forehand",
+          hitter: i % 2 === 0 ? "p1" : "p2",
+          videoTime: at + i,
+        }),
+      );
+    const asked = (...at: number[]) => {
+      n = 0;
+      const points = at.map((time, i) => ({
+        ...point(`q${i}`, { winner: i % 2 === 0 ? "p1" : "p2" }),
+        shots: rally(`q${i}`, time),
+      }));
+      return liveScoreMarks(
+        points,
+        true,
+        Object.fromEntries(points.map((p) => [p.id, "deuce" as const])),
+      ).suggestions.map((s) => s.kind === "missing_point" && s.asked === true);
+    };
+    // The last stroke is 3 s in: the next serve 16 s after it, then 17.
+    expect(asked(0, 19)).toEqual([true]);
+    expect(asked(0, 20)).toEqual([false]);
+    // Three from one side: the first pair alone, whether it was asked or not.
+    expect(asked(0, 10, 20)).toEqual([true, false]);
+    expect(asked(0, 60, 70)).toEqual([false, false]);
   });
 
   test("without strokes the suggestion stays a missing point", () => {

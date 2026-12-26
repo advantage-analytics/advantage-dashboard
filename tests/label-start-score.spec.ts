@@ -86,7 +86,6 @@ function black(
       session,
       video: null,
       marks,
-      initialLayoutMode: "black",
       initialExpandedPointId: null,
       operations: operations ?? undefined,
       ...SAVES,
@@ -112,7 +111,6 @@ function railProps(session: LabelSession, operations: Props): Props {
       session,
       video: null,
       marks: EMPTY_MARKS,
-      initialLayoutMode: "black",
       operations,
       ...SAVES,
     }),
@@ -125,11 +123,6 @@ function startModule() {
     LabelStartScoreEditor: (props: Props) => React.ReactElement;
     startScorePrompt: (props: Props) => React.ReactElement;
     startScoreError: (start: LabelStartScore, type: string) => string | null;
-    startScoreLine: (
-      start: LabelStartScore,
-      names: Record<string, string>,
-      type?: string,
-    ) => string;
     formatStartScore: (start: LabelStartScore, type?: string) => string;
   };
 }
@@ -159,7 +152,7 @@ test.describe("the prompt above point 1", () => {
     );
     expect(text(html)).toContain("Does the video start mid-match?");
     expect(text(html)).toContain(
-      "Set 1 adds up to 0–0, but the record says 6–3.",
+      "Set 1 adds up to 1–0, but the record says 6–3.",
     );
     expect(html).toContain(">Set the starting score<");
     expect(html).toContain(">It starts at 0–0<");
@@ -170,7 +163,7 @@ test.describe("the prompt above point 1", () => {
   test("not when the set adds up, a start is saved, or the rail is read-only", () => {
     const agrees = {
       ...labelSessionFixture(),
-      matchScore: { player1: [0], player2: [0] },
+      matchScore: { player1: [1], player2: [0] },
     };
     expect(black(agrees)).not.toContain("data-start-score-prompt");
     expect(black(withStart())).not.toContain("data-start-score-prompt");
@@ -236,7 +229,7 @@ test.describe("the prompt above point 1", () => {
 // ── The header menu ────────────────────────────────────────────────────────
 
 test.describe("the rail header's session menu", () => {
-  test("drawn on an editable rail, prompt or none; not read-only", () => {
+  test("drawn on an editable rail, prompt or none; read-only it keeps the shortcuts", () => {
     expect(black(labelSessionFixture())).toContain(
       "data-label-rail-session-menu",
     );
@@ -246,47 +239,53 @@ test.describe("the rail header's session menu", () => {
       matchScore: { player1: [0], player2: [0] },
     };
     const menu = tag(black(agrees), "data-label-rail-session-menu");
-    expect(menu).toContain('aria-label="Session actions"');
+    expect(menu).toContain('aria-label="More"');
     expect(menu).toContain('aria-haspopup="menu"');
-    expect(black(labelSessionFixture(), null)).not.toContain(
+    expect(black(labelSessionFixture(), null)).toContain(
       "data-label-rail-session-menu",
     );
   });
 
   test("“Video starts mid-match…” closes the menu and opens the editor", () => {
     const { RailSessionMenuRows } = createLoader().load(RAIL) as {
-      RailSessionMenuRows: (props: Props) => React.ReactElement<Props>;
+      RailSessionMenuRows: (
+        props: Props,
+      ) => React.ReactElement<{ children: React.ReactElement<Props>[] }>;
     };
+    const rows = (props: Props) =>
+      RailSessionMenuRows(props).props.children.filter(Boolean);
     const order: string[] = [];
-    const row = RailSessionMenuRows({
+    const [row, ...others] = rows({
       close: () => order.push("close"),
       startScore: null,
       onEditStartScore: () => order.push("edit"),
     });
+    // What has nothing to do is not listed.
+    expect(others).toEqual([]);
     expect(row.props.label).toBe("Video starts mid-match…");
-    expect(row.props.description).toBe(
-      "Set the score before the first point on video",
-    );
+    expect(row.props.description).toBe("Sets the score at the first point");
     (row.props.onSelect as () => void)();
     expect(order).toEqual(["close", "edit"]);
-    const saved = RailSessionMenuRows({
+    const all = rows({
       close: () => {},
       startScore: START,
+      missingShots: 3,
+      onShowShortcuts: () => {},
+      onAddMissingShots: () => {},
       onEditStartScore: () => {},
+      onClearEnteredScore: () => {},
     });
-    expect(saved.props.description).toBe("Starts at 2–0 · 15–0");
+    expect(all.map((r) => r.props.label)).toEqual([
+      "Keyboard shortcuts",
+      "Add all 3 missing shots",
+      "Video starts mid-match…",
+      "Use the match score again",
+    ]);
+    expect(all[2].props.description).toBe("Starts at 2–0 · 15–0");
   });
 });
 
 // ── The editor ─────────────────────────────────────────────────────────────
-
-/** The markup from the element carrying `from` to the one carrying `to`. */
-function between(html: string, from: string, to: string): string {
-  return html.slice(
-    html.lastIndexOf("<", html.indexOf(from)),
-    html.lastIndexOf("<", html.indexOf(to)),
-  );
-}
 
 /** The editor's tree as one render returns it, and its markup. */
 function editor(props: Props): { save: () => void; html: string } {
@@ -306,35 +305,29 @@ function editor(props: Props): { save: () => void; html: string } {
 
 const EDITOR = {
   initial: null,
-  defaultServer: "p2",
+  server: "p2",
   names: NAMES,
   gameType: "game",
   onCancel: () => {},
 };
 
 test.describe("the inline editor", () => {
-  test("sets, games, 0/15/30/40 points per player and the server", () => {
+  test("sets, games, 0/15/30/40 points per player; nobody is asked who serves", () => {
     const { html } = editor({ ...EDITOR, onSave: () => {} });
-    expect(text(html)).toContain("Score before the first point on video");
+    expect(tag(html, "data-start-score-editor")).toContain(
+      'aria-label="Score before the first point on video"',
+    );
     for (const side of ["p1", "p2"]) {
       expect(html).toContain(`data-start-sets-${side}="0"`);
       expect(html).toContain(`data-start-games-${side}="0"`);
     }
-    const points = between(
-      html,
-      "data-start-points-p1",
-      "data-start-points-p2",
+    const points = html.slice(
+      html.indexOf("data-start-points-p1"),
+      html.indexOf("Vargas</span>"),
     );
-    expect(text(points)).toBe("0 15 30 40");
-    const server = between(
-      html,
-      "data-start-server",
-      "data-start-score-summary",
-    );
-    expect(text(server)).toBe("Lee Vargas");
-    // Nothing saved: the first game's server is pressed.
-    expect(server).toMatch(/aria-pressed="true"[^>]*>Vargas</);
-    expect(text(html)).toContain("Starts at 0–0 · 0–0");
+    expect(text(points)).toContain("0 15 30 40");
+    expect(html).not.toMatch(/serv/i);
+    expect(text(html)).toContain("Video starts at 0–0 · 0–0");
     expect(html).toContain(">Cancel<");
     expect(tag(html, "data-start-score-save")).not.toContain(`disabled=""`);
   });
@@ -356,6 +349,8 @@ test.describe("the inline editor", () => {
       },
     });
     expect(won.html).toContain("data-start-score-error");
+    // The reason stands where the score did.
+    expect(won.html).not.toContain("data-start-score-text");
     expect(tag(won.html, "data-start-score-save")).toContain(`disabled=""`);
     won.save();
   });
@@ -364,12 +359,26 @@ test.describe("the inline editor", () => {
     const saved: unknown[] = [];
     const { save } = editor({
       ...EDITOR,
+      server: "p1",
       initial: START,
       onSave: (start: unknown) => saved.push(start),
     });
     save();
     expect(saved).toEqual([START]);
     expect(saved[0]).not.toBe(START);
+  });
+
+  test("the start is saved with the first game's server, whoever it held", () => {
+    const saved: LabelStartScore[] = [];
+    const { save, html } = editor({
+      ...EDITOR,
+      initial: START,
+      onSave: (start: LabelStartScore) => saved.push(start),
+    });
+    save();
+    expect(saved[0].server).toBe("p2");
+    // The call reads the server's points first.
+    expect(text(html)).toContain("Video starts at 2–0 · 0–15");
   });
 
   test("the console's save calls updateSessionFields with start_score", async () => {
@@ -384,51 +393,6 @@ test.describe("the inline editor", () => {
     // Read-only: nothing to save with.
     const complete = { ...labelSessionFixture(), status: "complete" as const };
     expect(railProps(complete, operations).onSaveStartScore).toBe(undefined);
-  });
-
-  test("the overview's scoring saves as ad_scoring, and not on a complete session", async () => {
-    const dashboardProps = (
-      session: LabelSession,
-      operations: Props,
-    ): Props => {
-      let dashboard: Props = {};
-      const { LabelConsole } = createLoader({
-        stubs: {
-          "@/components/admin/labels/label-dashboard": {
-            LabelDashboard: (given: Props) => {
-              dashboard = given;
-              return null;
-            },
-          },
-        },
-      }).load(CONSOLE) as { LabelConsole: React.ComponentType<Props> };
-      renderToStaticMarkup(
-        React.createElement(LabelConsole, {
-          session,
-          video: null,
-          marks: EMPTY_MARKS,
-          initialLayoutMode: "overview",
-          operations,
-          ...SAVES,
-        }),
-      );
-      return dashboard;
-    };
-    const { calls, operations } = spies();
-    const session = { ...labelSessionFixture(), adScoring: false };
-    const dashboard = dashboardProps(session, operations);
-    expect(dashboard.adScoring).toBe(false);
-    (dashboard.onSessionFields as (patch: object) => void)({
-      ad_scoring: true,
-    });
-    await Promise.resolve();
-    expect(calls.updateSessionFields).toEqual([
-      [session.id, { ad_scoring: true }],
-    ]);
-    expect(
-      dashboardProps({ ...session, status: "complete" }, operations)
-        .onSessionFields,
-    ).toBe(undefined);
   });
 
   test("startScoreError: an ordinary game stops at 40; a tiebreak at its target and two clear", () => {
@@ -452,14 +416,15 @@ test.describe("the inline editor", () => {
 // ── The saved line ─────────────────────────────────────────────────────────
 
 test.describe("the saved line", () => {
-  test("replaces the prompt: “Video starts at 2–0 · 15–0, Lee serving”, with Edit", () => {
+  test("replaces the prompt: “Video starts at 2–0 · 15–0”, with Edit", () => {
     const html = black(withStart());
     expect(html).not.toContain("data-start-score-prompt");
     const at = html.indexOf("data-start-score-line");
     expect(at).toBeGreaterThan(html.indexOf("data-label-rail-header"));
     expect(at).toBeLessThan(html.indexOf("data-label-rail-scroller"));
     const line = html.slice(at, html.indexOf("data-label-rail-scroller"));
-    expect(text(line)).toContain("Video starts at 2–0 · 15–0, Lee serving");
+    expect(text(line)).toContain("Video starts at 2–0 · 15–0");
+    expect(text(line)).not.toContain("serving");
     expect(tag(line, "data-start-score-edit")).toContain(
       'aria-label="Edit where the video starts"',
     );
@@ -469,17 +434,27 @@ test.describe("the saved line", () => {
     expect(readOnly).not.toContain("data-start-score-edit");
   });
 
+  test("a 0–0 start draws no line, and still answers the prompt", () => {
+    const html = black({
+      ...labelSessionFixture(),
+      startScore: { sets: [0, 0], games: [0, 0], points: [0, 0], server: "p1" },
+    });
+    expect(html).not.toContain("data-start-score-line");
+    expect(html).not.toContain("data-start-score-prompt");
+    expect(html).toContain("data-label-rail-session-menu");
+  });
+
   test("the line's words: sets lead once one is played, and the receiver can lead the call", () => {
-    const { startScoreLine, formatStartScore } = startModule();
-    expect(startScoreLine(START, NAMES)).toBe(
-      "Video starts at 2–0 · 15–0, Lee serving",
-    );
+    const { formatStartScore } = startModule();
+    expect(formatStartScore(START)).toBe("2–0 · 15–0");
     expect(
-      startScoreLine(
-        { sets: [1, 0], games: [3, 4], points: [2, 3], server: "p2" },
-        NAMES,
-      ),
-    ).toBe("Video starts at sets 1–0 · 3–4 · 40–30, Vargas serving");
+      formatStartScore({
+        sets: [1, 0],
+        games: [3, 4],
+        points: [2, 3],
+        server: "p2",
+      }),
+    ).toBe("sets 1–0 · 3–4 · 40–30");
     expect(
       formatStartScore(
         { sets: [0, 0], games: [6, 6], points: [3, 2], server: "p2" },

@@ -30,6 +30,14 @@ function stroke(hitter: LabelSide, contactY: number | null): CourtEndShot {
     hitter,
     contactY,
     seed: { hitter } as CourtEndShot["seed"],
+    statusBeforeDelete: null,
+    stroke: "forehand",
+    result: "in",
+    spin: null,
+    contactX: null,
+    landingX: null,
+    landingY: null,
+    videoTime: nextId,
     siteRemoval: null,
     siteRemovalRestoredAt: null,
   };
@@ -108,6 +116,18 @@ test.describe("players at the wrong end", () => {
     expect(courtEndSwapReason(swap)).toBe(
       "1 of 3 points in game 3 has the players at each other’s end",
     );
+  });
+
+  test("a point served by its game's own server is never at the wrong end", () => {
+    // The changeovers say point 2 is turned; its serve is the server's.
+    const rows = (server: LabelSide) =>
+      setOne({ swappedGame3: [1] }).map((point) =>
+        point.gameNumber === 3 ? { ...point, server } : point,
+      );
+    expect(courtEndSwaps(rows("p2"), SETTLED)).toEqual([]);
+    expect(courtEndSwaps(rows("p1"), SETTLED).map((s) => s.pointIds)).toEqual([
+      ["set1-g3-p2"],
+    ]);
   });
 
   test("a whole game swapped reads as all of it", () => {

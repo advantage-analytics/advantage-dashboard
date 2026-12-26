@@ -78,6 +78,8 @@ export type LabelGameOutcome =
 
 export interface LabelGameBand {
   setNumber: number;
+  /** `shownSetNumber`, when it is not `setNumber`. */
+  setShown?: number;
   gameNumber: number;
   gameInSet: number;
   /** The game's first live point's type speaks for the whole game. */
@@ -92,8 +94,12 @@ export interface LabelGameBand {
   server: LabelSide | null;
   /**
    * Who won the game: the winner of its last counted point, or null while
-   * no point of it counts. Kept for the readers that name a game by its
-   * last point; `set-scores.ts` tallies a set from `outcome`.
+   * no point of it counts. Every games tally reads this one (`gamesBefore`,
+   * `set-scores.ts`), never `outcome`: one point missing or won by the wrong
+   * player leaves a game short or over, and its last point still says who
+   * took it. Over 67 analysed matches as first published, the last point
+   * made 84 of 135 entered set scores and counting to four made 44
+   * (2026-12-23). `outcome` still says whether the game adds up.
    */
   winner: LabelSide | null;
   /** Every counted point of the game, by who won it — leftovers included. */
@@ -172,6 +178,35 @@ export function bandsBeforePoints(
     bandByGame.delete(key);
   }
   return bandBefore;
+}
+
+/**
+ * The set a stored set number reads as. The rows count sets from the video's
+ * first, so a video that starts with sets already won (`start.sets`) shows
+ * its opening set as the one after them: at 1–0 it is Set 2. Words only: the
+ * rows, the match record and the publish keep the stored number. A practice
+ * copy of a later set already stores the match's own number and is left as
+ * it is.
+ */
+export function shownSetNumber(
+  setNumber: number,
+  /** The video's first set, as stored; undefined with no game. */
+  opening: number | undefined,
+  start: LabelStartScore | null,
+): number {
+  if (!start || opening === undefined) return setNumber;
+  const played = start.sets[0] + start.sets[1];
+  return setNumber + Math.max(0, played + 1 - opening);
+}
+
+/** `setShown` to spread into a row that names a set; empty when it is stored. */
+export function setShownField(
+  setNumber: number,
+  opening: number | undefined,
+  start: LabelStartScore | null,
+): { setShown?: number } {
+  const setShown = shownSetNumber(setNumber, opening, start);
+  return setShown === setNumber ? {} : { setShown };
 }
 
 /**
@@ -263,6 +298,7 @@ export function labelScores(
     gameInSet.set(game, set.rank);
     bands.push({
       setNumber: game.setNumber,
+      ...setShownField(game.setNumber, games[0]?.setNumber, start),
       gameNumber: game.gameNumber,
       gameInSet: set.rank,
       gameType: game.gameType,
@@ -273,9 +309,8 @@ export function labelScores(
       decidedBy: decidedBy(game),
       outcome: gameOutcome(game),
     });
-    // The band's running count credits a game only once it is settled, as
-    // the set totals do (`set-scores.ts`): an unfinished game is nobody's.
-    if (game.won) set.won[game.won.by] += 1;
+    // By its last point, as the set totals do (`set-scores.ts`).
+    if (game.winner) set.won[game.winner] += 1;
   }
 
   const pointScores = new Map<string, LabelPointScore>();
@@ -286,6 +321,23 @@ export function labelScores(
     });
   }
   return { points: pointScores, games: bands };
+}
+
+/**
+ * Whether a match may be counted from its first point: it opens at 0–0 in sets
+ * and games (`first`, stored as "0-0" or not read at all), or somebody said
+ * where it starts. A film that begins mid-match without a start would be
+ * counted from nothing, over the scores the analysis read.
+ */
+export function countsFromFirstPoint(
+  start: LabelStartScore | null,
+  first: { setScore: unknown; gameScore: unknown } | undefined,
+): boolean {
+  const zero = (score: unknown) => !score || score === "0-0";
+  return (
+    start !== null ||
+    (first !== undefined && zero(first.setScore) && zero(first.gameScore))
+  );
 }
 
 // ── Formatting ──────────────────────────────────────────────────────────────

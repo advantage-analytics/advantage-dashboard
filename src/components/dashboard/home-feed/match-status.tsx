@@ -4,6 +4,7 @@ import {
   isSubmitStalled,
   isUploadPaused,
 } from "@/lib/data/match-analysis";
+import { rowCheck } from "@/lib/data/match-change";
 import { AnalysisStatusLine } from "@/components/dashboard/shared/analysis-status-line";
 import { RowLifecycle } from "@/components/dashboard/matches/row-state";
 
@@ -15,7 +16,13 @@ import { RowLifecycle } from "@/components/dashboard/matches/row-state";
  * that table draws as a line over a track and a single row here has no second
  * line for: it prints the same word and percentage without the track.
  */
-export function MatchStatus({ match }: { match: DisplayMatch }) {
+export function MatchStatus({
+  match,
+  scope,
+}: {
+  match: DisplayMatch;
+  scope: "personal" | "team";
+}) {
   const { analysis } = match;
   if (!analysis) return null;
   if (
@@ -41,6 +48,7 @@ export function MatchStatus({ match }: { match: DisplayMatch }) {
       analysis={analysis}
       verification={match.verification}
       verificationPending={match.verificationPending}
+      check={rowCheck(match, scope)}
       label={[match.player2.name, match.tournamentName]
         .filter(Boolean)
         .join(", ")}

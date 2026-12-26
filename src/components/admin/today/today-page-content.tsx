@@ -25,6 +25,7 @@ import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { approveClaim } from "@/lib/services/programs/admin-actions";
 import { actionRejected } from "@/lib/ui/action-rejected";
 import { advButton } from "@/lib/ui/adv-button";
@@ -352,13 +353,15 @@ function TodayRow({
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             {href ? (
-              <Link
+              // On intent: a match row's page is a full report to render, so
+              // the list does not load every one on sight.
+              <IntentLink
                 href={href}
                 onClick={onTouch}
                 className="min-w-0 truncate rounded-[var(--radius-element)]"
               >
                 {title}
-              </Link>
+              </IntentLink>
             ) : (
               title
             )}
@@ -391,14 +394,14 @@ function TodayRow({
                 switch (action.type) {
                   case "link":
                     return (
-                      <Link
+                      <IntentLink
                         key={key}
                         href={action.href}
                         onClick={onTouch}
                         className={advButton("outline", "sm")}
                       >
                         {action.label}
-                      </Link>
+                      </IntentLink>
                     );
                   case "approve":
                     return (

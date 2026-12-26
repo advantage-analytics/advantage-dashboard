@@ -35,13 +35,16 @@ const OFFLINE_SLICES = ["a", "b-k", "l", "m-r", "s"].map(
  * Two kinds of project. `live-db` holds the specs that create auth users on a
  * live Supabase project and runs them one file at a time on one worker, so
  * their auth calls stay under the per-IP rate limits; the `offline-*` slices
- * are everything else, fully parallel as before. `globalSetup` takes a
+ * are everything else, one worker per file and files side by side. `globalSetup` takes a
  * machine-wide lock before a run that may write, so two worktrees' live runs
  * queue instead of stacking — see `tests/fixtures/live-db-lock.ts`.
  */
 export default defineConfig({
   testDir: "./tests",
-  fullyParallel: true,
+  // One worker per file. Spreading a file's tests out made every worker load
+  // it again, and rebuild its page in a browser spec: 2,600 loads for 833
+  // files, and 39% of the suite's CPU time.
+  fullyParallel: false,
   // Live specs share one Supabase project and Auth IP bucket. The CPU-based
   // default overlaps their already-concurrent fixture logins and database
   // writes, causing statement timeouts and exhausted auth retries. Run one

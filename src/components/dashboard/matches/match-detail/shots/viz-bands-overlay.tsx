@@ -3,14 +3,16 @@
 import { memo } from "react";
 
 import type { BandRow } from "@/lib/data/viz-bands";
-import { LINE_COLOR } from "./court-art";
+import { LINE_COLOR, ZONE_WASH } from "./court-art";
+import { courtSpotProps, rowTotals } from "./court-spot";
 import {
   VIEWER_COURT,
   viewerBandEdges,
   RETURN_COURT,
   projectReturnDot,
   heatBoundsFor,
-  zoneOpacity,
+  ZONE_APRON_LIFT,
+  zoneShade,
 } from "./court-geometry";
 import type { StatRow, VizBandZones } from "./viz-model";
 
@@ -88,7 +90,21 @@ const BAND_LABEL_X = VIEWER_COURT.doubles.x - BAND_LABEL_GAP;
 /** How far the wash runs past the art on each side: the stage shows apron
  *  beyond the art's own box whenever it is wider than the court, and a wash
  *  that stopped there read as a box drawn on the green. */
-export const BAND_BLEED = 600;
+const BAND_BLEED = 600;
+
+/** Where a band runs across the opened court. A zone (`painted`) is a place on
+ *  the court and stops at the singles lines; a band runs out to the stage. */
+export function bandSpan(painted: boolean): { left: number; width: number } {
+  return painted
+    ? {
+        left: VIEWER_COURT.singlesLeft,
+        width: VIEWER_COURT.singlesRight - VIEWER_COURT.singlesLeft,
+      }
+    : {
+        left: VIEWER_COURT.viewBox.minX - BAND_BLEED,
+        width: VIEWER_COURT.viewBox.w + 2 * BAND_BLEED,
+      };
+}
 
 /** `--font-mono`'s ascent and descent as fractions of the size (rounded
  *  up), and the range line's baseline below the name's, in sizes. */
@@ -105,8 +121,12 @@ const BAND_LABEL_PAD = 3.7;
  * when the band is too thin to hold the block that way — centred in it (a
  * thin band would otherwise push its own label out through the bottom edge).
  */
-function bandLabelBaseline(top: number, bottom: number, lines: 1 | 2): number {
-  const size = COURT_LABEL_SIZE;
+function bandLabelBaseline(
+  top: number,
+  bottom: number,
+  lines: 1 | 2,
+  size = COURT_LABEL_SIZE,
+): number {
   const ascent = BAND_FONT_ASCENT * size;
   const block =
     ascent + (lines - 1) * BAND_LINE_STEP * size + BAND_FONT_DESCENT * size;
@@ -183,6 +203,25 @@ export interface VizBandsOverlayProps {
   labelBottom?: number;
 }
 
+/** A painted zone's own hairline (in `LINE_COLOR`), so two zones of one shade
+ *  stay two. */
+const ZONE_EDGE = {
+  strokeOpacity: 0.5,
+  strokeWidth: 0.6,
+} as const;
+
+/** One band's shade as a zone. Every contact band but the first ("Inside the
+ *  baseline") lies on the green. */
+function bandShade(
+  kind: "depth" | "contact",
+  index: number,
+  count: number,
+  busiest: number,
+): number {
+  const onApron = kind === "contact" && index > 0;
+  return zoneShade(count, busiest) + (onApron ? ZONE_APRON_LIFT : 0);
+}
+
 export const VizBandsOverlay = memo(function VizBandsOverlay({
   kind,
   dividersFt,
@@ -199,8 +238,8 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
   if (rows.length !== edges.length - 1) return null;
 
   const maxCount = Math.max(0, ...(statRows ?? []).map((row) => row.count));
-  const left = VIEWER_COURT.viewBox.minX - BAND_BLEED;
-  const width = VIEWER_COURT.viewBox.w + 2 * BAND_BLEED;
+  const painted = zones && !editing;
+  const { left, width } = bandSpan(painted);
 
   return (
     <g
@@ -240,10 +279,11 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
               y={top}
               width={width}
               height={height}
-              fill={LINE_COLOR}
+              {...(painted ? { ...ZONE_EDGE, stroke: LINE_COLOR } : {})}
+              fill={painted ? ZONE_WASH : LINE_COLOR}
               fillOpacity={
-                zones && !editing
-                  ? zoneOpacity(stat?.count ?? 0, maxCount)
+                painted
+                  ? bandShade(kind, index, stat?.count ?? 0, maxCount)
                   : bandOpacity(index)
               }
               style={BAND_WASH_TRANSITION}
@@ -281,20 +321,24 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
   );
 });
 
-/** The same bands in the compact court's logical depth-x coordinates.
- * Labels counter-rotate the court so both placement and contact stay upright. */
-export function CourtBandZones({
-  zones,
-  labels = false,
-}: {
-  zones: VizBandZones;
-  labels?: boolean;
-}) {
+/** The opened court's 11px names, a step smaller for a card's court. */
+const CARD_LABEL_SIZE = 9;
+
+/** Each band's slice of the compact court, in its logical depth-x units. */
+function courtBandSlices(zones: VizBandZones): {
+  row: VizBandZones["rows"][number];
+  from: number;
+  to: number;
+}[] {
   const placement = zones.kind === "depth";
-  const bounds = heatBoundsFor(placement ? "returnPlacement" : "returnContact");
-  const origin = RETURN_COURT.nearBaselineX;
-  const end = placement ? RETURN_COURT.netX : bounds.xMax;
-  const start = placement ? origin : RETURN_COURT.serviceLineNearX;
+  const start = placement
+    ? RETURN_COURT.nearBaselineX
+    : RETURN_COURT.serviceLineNearX;
+  const end = placement
+    ? RETURN_COURT.netX
+    : heatBoundsFor("returnContact").xMax;
+  const low = Math.min(start, end);
+  const high = Math.max(start, end);
   const edges = [
     start,
     ...zones.dividersFt.map(
@@ -305,29 +349,34 @@ export function CourtBandZones({
         }).cx,
     ),
     end,
-  ];
-  const maxCount = Math.max(
-    0,
-    ...(zones.statRows ?? []).map((row) => row.count),
-  );
+  ].map((x) => Math.min(high, Math.max(low, x)));
+  return zones.rows.map((row, index) => ({
+    row,
+    from: Math.min(edges[index], edges[index + 1]),
+    to: Math.max(edges[index], edges[index + 1]),
+  }));
+}
+
+/** The same zones on the compact court, painted inside the singles lines.
+ *  `spots`: each says what it holds when pointed at (the wall card). */
+export function CourtBandZones({
+  zones,
+  spots = false,
+}: {
+  zones: VizBandZones;
+  spots?: boolean;
+}) {
+  const statRows = zones.statRows ?? [];
+  const busiest = Math.max(0, ...statRows.map((row) => row.count));
+  const average = { name: "Average", ...rowTotals(statRows) };
   return (
     <g
       data-viz-bands={zones.kind}
       aria-hidden="true"
-      style={{ pointerEvents: "none" }}
+      pointerEvents={spots ? undefined : "none"}
     >
-      {zones.rows.map((row, index) => {
-        const a = Math.max(
-          Math.min(start, end),
-          Math.min(Math.max(start, end), edges[index]),
-        );
-        const b = Math.max(
-          Math.min(start, end),
-          Math.min(Math.max(start, end), edges[index + 1]),
-        );
-        const stat = zones.statRows?.find((r) => r.key === row.key);
-        const cx = (a + b) / 2;
-        const cy = RETURN_COURT.centerY;
+      {courtBandSlices(zones).map(({ row, from, to }, index) => {
+        const stat = statRows.find((r) => r.key === row.key);
         return (
           <g
             key={row.key}
@@ -336,30 +385,83 @@ export function CourtBandZones({
             data-win-pct={stat?.winPct ?? ""}
           >
             <rect
-              x={Math.min(a, b)}
-              y={bounds.yMin}
-              width={Math.abs(b - a)}
-              height={bounds.yMax - bounds.yMin}
-              fill={LINE_COLOR}
-              fillOpacity={zoneOpacity(stat?.count ?? 0, maxCount)}
+              {...(spots && stat && stat.count > 0
+                ? courtSpotProps({
+                    title: row.label,
+                    count: stat.count,
+                    won: stat.won,
+                    average,
+                  })
+                : {})}
+              {...ZONE_EDGE}
+              stroke={LINE_COLOR}
+              x={from}
+              y={RETURN_COURT.singlesTop}
+              width={to - from}
+              height={RETURN_COURT.singlesBottom - RETURN_COURT.singlesTop}
+              fill={ZONE_WASH}
+              fillOpacity={bandShade(
+                zones.kind,
+                index,
+                stat?.count ?? 0,
+                busiest,
+              )}
               style={BAND_WASH_TRANSITION}
             />
-            {labels && Math.abs(b - a) > 8 && (
-              <g transform={`rotate(${placement ? 90 : -90} ${cx} ${cy})`}>
-                <text
-                  x={cx}
-                  y={cy + 2.5}
-                  textAnchor="middle"
-                  fill={LINE_COLOR}
-                  fontFamily="var(--font-sans)"
-                  fontSize={8}
-                >
-                  {row.label}
-                  {stat && stat.count > 0
-                    ? ` · ${stat.count} · ${stat.winPct}% won`
-                    : ""}
-                </text>
-              </g>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/** Their names, over the court lines and beside the court as the opened one
+ *  sets them: the name, its range beneath, ending just outside the left
+ *  sideline. Counter-rotated, so they read upright on either half. */
+export function CourtBandLabels({ zones }: { zones: VizBandZones }) {
+  const placement = zones.kind === "depth";
+  // One card pixel in the court's own units (a card's art is 300px at most;
+  // the frame's inner group is drawn at 1.02).
+  const px = RETURN_COURT.viewBox.h / 300 / 1.02;
+  const size = CARD_LABEL_SIZE * px;
+  const cy = RETURN_COURT.centerY;
+  const halfCourt = (RETURN_COURT.doublesBottom - RETURN_COURT.doublesTop) / 2;
+  return (
+    <g data-viz-band-names="" aria-hidden="true" pointerEvents="none">
+      {courtBandSlices(zones).map(({ row, from, to }) => {
+        if (to - from <= 8) return null;
+        const lines = bandLines(row, false);
+        const cx = (from + to) / 2;
+        const half = (to - from) / 2;
+        const x = cx - halfCourt - 6 * px;
+        const y = bandLabelBaseline(
+          cy - half,
+          cy + half,
+          lines.range === null ? 1 : 2,
+          size,
+        );
+        return (
+          <g
+            key={row.key}
+            transform={`rotate(${placement ? 90 : -90} ${cx} ${cy})`}
+            textAnchor="end"
+            fill={LINE_COLOR}
+            fontFamily="var(--font-mono)"
+            fontSize={size}
+            letterSpacing={0.9 * px}
+          >
+            <text x={x} y={y} fillOpacity={COURT_LABEL_OPACITY}>
+              {/* "Inside the baseline" is too long for a card's green. */}
+              {lines.name.replace(" THE BASELINE", "")}
+            </text>
+            {lines.range !== null && (
+              <text
+                x={x}
+                y={y + BAND_LINE_STEP * size}
+                fillOpacity={COURT_SIDE_LABEL_OPACITY}
+              >
+                {lines.range}
+              </text>
             )}
           </g>
         );

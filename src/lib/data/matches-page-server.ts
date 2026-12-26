@@ -1,9 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { reconcileBeforePageRead } from "@/lib/services/splitstep/reconcile";
-import {
-  analysisFor,
-  loadMatchAnalysis,
-} from "@/lib/data/match-analysis-server";
+import { loadCurrentMatchAnalysis } from "@/lib/data/match-analysis-current-server";
+import { analysisFor } from "@/lib/data/match-analysis-server";
 import {
   type DbMatch,
   type DisplayMatch,
@@ -16,6 +13,88 @@ import {
   getMyPlayerIdsOrThrow,
 } from "@/lib/data/player-identity-server";
 import { canonicalRosterIds, type RosterIdRow } from "@/lib/data/roster-ids";
+import { matchKeptFromViewer } from "@/lib/workspace/players-match-access";
+import { mayManageMatch } from "@/lib/matches/manage-match";
+import type { ProgramRole } from "@/lib/workspace/types";
+import { one } from "@/lib/data/embed";
+
+/** A stored row as the Matches list reads it. */
+export type MatchesListRow = DbMatch & {
+  player2_id: string | null;
+  created_by: string | null;
+};
+
+/** The `matches` columns the list reads. */
+export const MATCHES_LIST_COLUMNS =
+  "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id, to_check, cleaned_at, cleaned_by, cleaned_by_name, added_at";
+
+/**
+ * What a team PLAYER's read adds: each match's hold
+ * (`match_player_settings.held_from_players`), embedded so the rule costs the
+ * list no second request. Staff and the personal list never ask for it.
+ */
+export const PLAYER_MATCHES_LIST_COLUMNS = `${MATCHES_LIST_COLUMNS}, player_settings:match_player_settings(held_from_players)`;
+
+/** Whose list is being read: the active workspace and the viewer in it. */
+export interface MatchesListScope {
+  /** The active team's id, or null for the personal workspace. */
+  programId: string | null;
+  /** The viewer's role in the active workspace (`Workspace.role`). */
+  role: ProgramRole | null | undefined;
+  viewerId: string;
+}
+
+type KeptFacts = {
+  player_settings?:
+    | { held_from_players: boolean | null }
+    | { held_from_players: boolean | null }[]
+    | null;
+};
+
+/**
+ * The Matches list's rows for one workspace, newest first.
+ *
+ * Personal: the viewer's own uploads with no program. Team: the program's
+ * matches, which row security already limits to its members. See the page
+ * (`matches/(list)/page.tsx`) for why those are the two scopes.
+ *
+ * For a player of the team, a match the team holds from its players is left
+ * out (`matchKeptFromViewer`, the rule the match page applies too). Row
+ * security already hides it (20261217120000); the read still asks for the
+ * hold beside each row and drops it here, so the rule is stated once in
+ * TypeScript too and a list built on a laxer client agrees. One request
+ * either way: the fact rides on the same select.
+ */
+export async function loadMatchesListRows(
+  supabase: SupabaseClient,
+  scope: MatchesListScope,
+): Promise<MatchesListRow[]> {
+  const { programId, role, viewerId } = scope;
+  const asPlayer = programId != null && role === "player";
+  const query = supabase
+    .from("matches")
+    .select(asPlayer ? PLAYER_MATCHES_LIST_COLUMNS : MATCHES_LIST_COLUMNS)
+    .order("date", { ascending: false });
+  const { data, error } = await (programId != null
+    ? query.eq("program_id", programId)
+    : query.eq("created_by", viewerId).is("program_id", null));
+  if (error) throw new Error("Could not load matches", { cause: error });
+  // Through `unknown`: the select string is chosen at run time, so the
+  // client cannot type the rows from it.
+  const rows = (data ?? []) as unknown as (MatchesListRow & KeptFacts)[];
+  if (!asPlayer) return rows;
+
+  return rows
+    .filter(
+      (row) =>
+        !matchKeptFromViewer({
+          matchProgramId: programId,
+          role,
+          held: one(row.player_settings)?.held_from_players,
+        }),
+    )
+    .map(({ player_settings: _settings, ...row }) => row);
+}
 
 export async function enrichMatches(
   supabase: SupabaseClient,
@@ -24,6 +103,8 @@ export async function enrichMatches(
     created_by: string | null;
   })[],
   user: { id: string },
+  /** The team listed and the viewer's role on it; absent in the personal list. */
+  team?: { id: string; role: ProgramRole | null | undefined } | null,
 ): Promise<DisplayMatch[]> {
   // Collect unique opponent user IDs to fetch hand/backhand
   const opponentIds = [
@@ -43,23 +124,15 @@ export async function enrichMatches(
           .select("id, hand, backhand")
           .in("id", opponentIds)
       : Promise.resolve({ data: null }),
-    (async () => {
-      // Vendor-status reconciliation, sequenced before the analysis read
-      // so what the poll learns is what this list renders. Never fatal.
-      // Lives here and on the match detail page, not in
-      // loadMatchAnalysis — client components import that module, and the
-      // reconciler's admin/Azure dependencies must never enter a client
-      // module graph.
-      await reconcileBeforePageRead(
-        data.map((r) => r.id),
-        "matches",
-      );
-      return loadMatchAnalysis(
-        supabase,
-        data.map((r) => r.id),
-        { reap: true },
-      );
-    })(),
+    // Caught up with the vendor before it is read, when any of these matches
+    // has a job still in flight, and the viewer's stalled uploads retired
+    // (`loadCurrentMatchAnalysis`). Never fatal.
+    loadCurrentMatchAnalysis(
+      supabase,
+      data.map((r) => r.id),
+      "matches",
+      { reap: true },
+    ),
   ]);
 
   const opponentMap = new Map<
@@ -80,7 +153,15 @@ export async function enrichMatches(
       // (`withViewerSide`).
       const display = transformDbMatch(row, user.id);
       if (!display) return null;
-      display.canManage = row.created_by === user.id;
+      display.canManage = mayManageMatch(
+        user.id,
+        {
+          createdBy: row.created_by,
+          programId: team?.id,
+          scouting: row.scouting,
+        },
+        team?.role,
+      );
       const opp = row.player2_id ? opponentMap.get(row.player2_id) : undefined;
       if (opp) {
         display.player2Hand = opp.hand ?? undefined;
@@ -135,6 +216,9 @@ export async function withRosterProfiles(
   programId: string,
   matches: Promise<DisplayMatch[]>,
   rows?: readonly Pick<DbMatch, "id" | "score" | "player1_id">[],
+  /** Members' photos by login (`getMemberAvatarUrls`), for a list that draws
+   *  them; without it no seat carries a photo. */
+  avatars?: Promise<Map<string, string>>,
 ): Promise<DisplayMatch[]> {
   // A turned row's opponent sat in seat one, whose hand the list's enrichment
   // never read (it reads seat two's). Read seat one's hands alongside the
@@ -147,7 +231,7 @@ export async function withRosterProfiles(
         .filter((id): id is string => id != null),
     ),
   ];
-  const [list, roster, myPlayerIds, seatOneHands] = await Promise.all([
+  const [list, roster, myPlayerIds, seatOneHands, photos] = await Promise.all([
     matches,
     supabase.rpc("program_roster_full", { p_program_id: programId }),
     // Never fatal: a failed read only means the viewer's own seat is not
@@ -160,6 +244,7 @@ export async function withRosterProfiles(
           .in("id", seatOneIds)
           .then(({ data }) => data ?? [])
       : Promise.resolve([]),
+    avatars,
   ]);
   if (roster.error) {
     // Degrades to "links nobody" — the list still renders — but a
@@ -173,12 +258,23 @@ export async function withRosterProfiles(
   const profileOf = (id: string | null | undefined) =>
     id ? (canonical.get(id) ?? null) : null;
   const byId = new Map((rows ?? []).map((row) => [row.id, row]));
+  // Photos are stored by login, seats by profile: the same fold joins them.
+  const photoOf = new Map<string, string>();
+  for (const [login, url] of photos ?? []) {
+    const profile = profileOf(login);
+    if (profile) photoOf.set(profile, url);
+  }
+  const resolved = <T extends { id?: string | null }>(seat: T) => {
+    const profileId = profileOf(seat.id);
+    const photoUrl = profileId ? photoOf.get(profileId) : undefined;
+    return { ...seat, profileId, ...(photoUrl ? { photoUrl } : {}) };
+  };
 
   const oriented = list.map((match) => {
     const linked: DisplayMatch = {
       ...match,
-      player1: { ...match.player1, profileId: profileOf(match.player1.id) },
-      player2: { ...match.player2, profileId: profileOf(match.player2.id) },
+      player1: resolved(match.player1),
+      player2: resolved(match.player2),
     };
     const row = byId.get(match.id);
     return row

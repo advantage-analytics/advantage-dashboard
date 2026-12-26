@@ -32,6 +32,13 @@ export const ASSUMED_POINT_SECONDS = 10;
 /** Lead-in before a point's serve and run-out after its end, in seconds. */
 export const POINT_BUFFER_SECONDS = 1.5;
 
+/**
+ * How long a point of one shot plays past that shot, before the run-out, in
+ * seconds. A point's length runs from its first shot to its last, so an ace
+ * is stored as 0: a real length, but the serve still has to land and go by.
+ */
+export const ONE_SHOT_SECONDS = 1.5;
+
 /** The cushion that makes "previous" go back a point instead of re-seeking. */
 const STEP_CUSHION_SECONDS = 0.5;
 
@@ -42,6 +49,13 @@ const STEP_CUSHION_SECONDS = 0.5;
  * started, and the playing row, the position and Save point all go blank.
  */
 export const REACHED_EPSILON_SECONDS = 0.1;
+
+/**
+ * A `<video>` keeps its time in whole microseconds, so a seek to 0.45 reads
+ * back as 0.449999: still inside a point that ends where the one asked for
+ * starts. Far under a frame, so nothing else can tell.
+ */
+const SEEK_ROUNDING_SECONDS = 1e-4;
 
 /**
  * The film's clock: the one offset, and the film's own length.
@@ -140,8 +154,9 @@ export interface FilmStop<P extends StopPoint = MatchPoint> {
  * Every timed point, in film order, each with its window.
  *
  * The point itself runs from its recorded start to its own `duration` when
- * there is one (the real length of the rally), otherwise to the next point's
- * start (so the progress rule still advances on a source that timed starts
+ * there is one (the real length of the rally; `ONE_SHOT_SECONDS` for the 0 of
+ * an ace, which is not a missing length), otherwise to the next point's start
+ * (so the progress rule still advances on a source that timed starts
  * but not lengths), otherwise `ASSUMED_POINT_SECONDS`.
  *
  * The window is that span padded by `POINT_BUFFER_SECONDS` on both sides, so a
@@ -184,8 +199,8 @@ export function filmStops(points: MatchPoint[], clock: FilmClock): FilmStop[] {
     const next = timed[i + 1];
     const nextStart = next ? paddedStart(serves[i + 1]) : Infinity;
     const end =
-      point.duration && point.duration > 0
-        ? serve + point.duration + POINT_BUFFER_SECONDS
+      point.duration !== null && point.duration >= 0
+        ? serve + (point.duration || ONE_SHOT_SECONDS) + POINT_BUFFER_SECONDS
         : next
           ? nextStart
           : serve + ASSUMED_POINT_SECONDS + POINT_BUFFER_SECONDS;
@@ -260,7 +275,7 @@ export function playingStopAt<S extends FilmStop<StopPoint>>(
   for (const stop of stops) {
     // Sorted by start, so nothing after this one can have opened either.
     if (stop.start - REACHED_EPSILON_SECONDS > filmTime) break;
-    if (filmTime < stop.end) return stop;
+    if (filmTime + SEEK_ROUNDING_SECONDS < stop.end) return stop;
   }
   return null;
 }

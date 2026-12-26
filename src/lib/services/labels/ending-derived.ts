@@ -13,6 +13,8 @@
  * ordinary stroke: the same flag `pointEndedEarly` and the volley link take.
  */
 
+import { BASELINE_M } from "@/lib/services/splitstep/derivation/court";
+
 import type { LabelPointPatch } from "./edit";
 import {
   isMissedResult,
@@ -53,7 +55,8 @@ type EndingPoint = Pick<LabelPoint, "winner" | "shots">;
  *   earlier live serve exists; a lone faulted first serve says nothing → `null`
  * - a serve otherwise (in, or no result yet) → `ace`: nothing came back
  * - any other stroke that missed → `service_winner` when it is the stroke
- *   right after the serve (the return), else `error`
+ *   right after the serve (the return), else `error`. The server's own miss
+ *   right after their serve is an `error`: the return between is missing
  * - any other stroke marked in → `winner`, by its hitter
  * - any other stroke with no result yet → `winner` when its hitter is the
  *   point's labelled `winner` or no winner is labelled, else `error`
@@ -84,7 +87,11 @@ export function deriveEnding(
     const previous = earlier.at(-1);
     return {
       ending:
-        previous && isServeStroke(previous.stroke) ? "service_winner" : "error",
+        previous &&
+        isServeStroke(previous.stroke) &&
+        (endedBy === null || previous.hitter !== endedBy)
+          ? "service_winner"
+          : "error",
       endedBy,
       winner: lostBy(endedBy),
     };
@@ -102,6 +109,64 @@ export function deriveEnding(
     endedBy,
     winner: null,
   };
+}
+
+/**
+ * Whether a person has said who won, by the last ball rather than by a tick:
+ * its call or its landing is theirs, and the point's winner is the one it
+ * gives. So a winner the analysis only guessed (`winner_guessed`) is a guess
+ * no more. A miss says it however it was made: called, placed on the court, or
+ * a shot they added. A ball in says it only when the call itself is theirs:
+ * one nudged and still in, as the analysis had it, says nothing new.
+ */
+export function winnerSettledByHand(
+  point: Pick<LabelPoint, "shots" | "ending" | "winner">,
+): boolean {
+  if (isNonPointEnding(point.ending)) return false;
+  const last = liveShotsInOrder(point, false)
+    .filter((shot) => !isLetServe(shot))
+    .at(-1);
+  if (!last || last.result === null) return false;
+  const winner = deriveEnding(point, false)?.winner ?? null;
+  if (winner === null || winner !== point.winner) return false;
+  if (last.resultCalled || last.status === "added") return true;
+  const was = last.seed;
+  if (!was) return false;
+  if (last.result !== was.result) {
+    return isMissedResult(last.result) || isMissedResult(was.result);
+  }
+  return (
+    isMissedResult(last.result) &&
+    landedElsewhere(last, { x: was.landing_x, y: was.landing_y })
+  );
+}
+
+/**
+ * Whether a person has vouched for the point's winner, by a tick or by the
+ * last ball (`winnerSettledByHand`): a guess nobody has is still to check.
+ */
+export function winnerVouched(
+  point: Pick<LabelPoint, "shots" | "ending" | "winner" | "checkedAt">,
+): boolean {
+  return point.checkedAt !== null || winnerSettledByHand(point);
+}
+
+/**
+ * Whether a landing is a new place, not the old one seen from the other end:
+ * placing one hit turns the shots after it across the net (`settleEnds`), and
+ * a landing carried along with them is nobody's word about that ball.
+ */
+export function landedElsewhere(
+  shot: Pick<LabelShot, "landingX" | "landingY">,
+  was: { x: number | null; y: number | null },
+): boolean {
+  const { landingX: x, landingY: y } = shot;
+  if (x === null || y === null) return false;
+  if (was.x === null || was.y === null) return true;
+  // The net, a baseline's length up the court.
+  const net = BASELINE_M;
+  const off = (a: number, b: number) => Math.abs(Math.abs(a) - Math.abs(b));
+  return off(x, was.x) > 0.01 || off(y - net, was.y - net) > 0.01;
 }
 
 /** The hitter of a last stroke marked in; null with no result or no hitter. */
@@ -341,7 +406,7 @@ export function markableErrorStroke<T extends ErrorPoint>(
  * Whether a point can be marked forced or unforced
  * (`label_points.error_kind`): it publishes as an error (`publishesAsError`)
  * and has a stroke to put the mark on. The one reading behind the Mark
- * complete warning and the errors the rail asks for (`errorStops`), the tray's Forced | Unforced pair and the
+ * complete warning and the errors the rail asks for (`errorStops`), the tray's error toggle and the
  * E key (`errorKindShotId`), whichever way the console draws ghosts.
  */
 export function isMarkableError(point: ErrorPoint): boolean {

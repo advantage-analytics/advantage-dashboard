@@ -29,13 +29,12 @@
 
 import { formatHoursLong } from "@/lib/data/usage-format";
 import {
-  EXTRA_HOUR_PRICE,
   EXTRA_HOUR_VALIDITY_MONTHS,
-  FIRST_MONTH_DISCOUNT_PERCENT,
+  CODE_DISCOUNT_MONTHS,
+  codeDiscountedCents,
+  codeOffer,
   PERSONAL_PLAN_AUDIENCE,
-  betaOfferLine,
   extraHourRate,
-  firstMonthOffer,
   formatUsdCents,
   matchesPhrase,
   personalPlan,
@@ -43,6 +42,15 @@ import {
   planHoursShort,
   planHoursSeconds,
   usd,
+  VERIFIED_HOUR_PRICE,
+  VERIFY_HOUR_PRICE,
+  VERIFY_MIN_HOURS,
+  YEARLY_FREE_MONTHS,
+  verifiedMatchPriceCents,
+  billedPeriod,
+  hasYearly,
+  planPrice,
+  planPriceLabel,
   type PersonalPlanId,
   type PlanPeriod,
 } from "./plans";
@@ -83,6 +91,19 @@ export type CheckoutMode =
   | { kind: "hours" }
   /** The upload wizard, at Send: the trimmed video costs `neededSeconds`. */
   | { kind: "paywall"; neededSeconds: number }
+  /**
+   * The upload wizard's verify switch, at Send: pay for this one match to be
+   * verified (checkout `kind: "match"`), priced by its `neededSeconds`.
+   */
+  // `onPlanHours`: a Player whose plan hours cover the video pays for the
+  // check alone (checkout `kind: "match"` with `onPlanHours`).
+  | { kind: "verify-match"; neededSeconds: number; onPlanHours?: boolean }
+  /**
+   * The match report: a person's check of a match that is ALREADY analysed
+   * (checkout `kind: "verify"`). Its AI analysis is paid for, so only the
+   * check is charged, by the video's `neededSeconds`.
+   */
+  | { kind: "verify-match"; neededSeconds: number; matchId: string }
   | { kind: "upgrade" }
   /** Settings › Plan "Switch to yearly": the same plan, paid yearly from today. */
   | { kind: "yearly" }
@@ -104,6 +125,7 @@ export type CheckoutScene =
   | "hours"
   | "paywall-free"
   | "paywall-subscriber"
+  | "verify-match"
   | "upgrade"
   | "pay-yearly"
   | "change";
@@ -136,6 +158,22 @@ export interface CheckoutAccount {
    * change is offered until it is updated.
    */
   pastDue?: boolean;
+}
+
+/**
+ * The account for a scene that only needs the plan (a check of one match,
+ * whose price is the video's): everything else is empty.
+ */
+export function planOnlyAccount(plan: PersonalPlanId): CheckoutAccount {
+  return {
+    plan,
+    period: null,
+    planLeftSeconds: 0,
+    extraSeconds: 0,
+    resetsOn: null,
+    firstMonthEligible: false,
+    pastDue: false,
+  };
 }
 
 /**
@@ -185,7 +223,13 @@ export function afterUpgradeRefusal(
 }
 
 export type CheckoutChoice =
-  PaidPlan | "hours" | "upgrade" | "yearly" | "change";
+  | PaidPlan
+  | "hours"
+  /** The Free paywall's "AI hours for this match", beside one verified match. */
+  | "ai-hours"
+  | "upgrade"
+  | "yearly"
+  | "change";
 
 export interface CheckoutSelection {
   choice: CheckoutChoice;
@@ -206,7 +250,23 @@ export type CheckoutAction =
       /** Under the pay step's discount row: "Coach Rivera's code". */
       codeLabel?: string;
     }
-  | { kind: "hours"; hours: number; amountCents: number }
+  | {
+      kind: "hours";
+      hours: number;
+      amountCents: number;
+      /**
+       * Set: this is one verified match of that many seconds, not extra hours
+       * (checkout `kind: "match"`). `hours` is then the video's length.
+       */
+      matchSeconds?: number;
+      /** With `matchSeconds`: the check alone, on top of plan hours. */
+      matchOnPlanHours?: true;
+      /**
+       * Set: a person's check of this analysed match (checkout
+       * `kind: "verify"`), not extra hours. The server prices it.
+       */
+      verifyMatchId?: string;
+    }
   /** `period: "yearly"` is the switch to yearly; left out, Player → Player Pro. */
   | {
       kind: "upgrade";
@@ -353,13 +413,17 @@ export function checkoutScene(
   if (mode.kind === "paywall") {
     return isPaid(account.plan) ? "paywall-subscriber" : "paywall-free";
   }
+  if (mode.kind === "verify-match") return "verify-match";
+  // Extra hours are sold to every account, at its own kind and price.
   if (mode.kind === "hours") return "hours";
   // A plan to change is a plan held: anyone else is choosing their first.
   if (account.plan === "free") return "choose";
   if (mode.kind === "change") return "change";
   if (mode.kind === "yearly") {
     // Only a monthly subscriber has a year to switch to.
-    return account.period === "monthly" ? "pay-yearly" : "hours";
+    return account.period === "monthly" && hasYearly(account.plan)
+      ? "pay-yearly"
+      : "hours";
   }
   // Choosing or upgrading: by the plan the account is already on.
   if (account.plan === "player") return "upgrade";
@@ -405,6 +469,38 @@ function shortfall(mode: CheckoutMode, account: CheckoutAccount): number {
 }
 
 /** What is chosen when the dialog opens. */
+/**
+ * The selection after a row is picked. A monthly-only plan (Player Verified)
+ * moves the Billing pill to Monthly, so the pill always names what is charged.
+ */
+export function chooseRow(
+  current: CheckoutSelection,
+  choice: CheckoutChoice,
+): CheckoutSelection {
+  const period =
+    choice === "player" || choice === "player-pro"
+      ? billedPeriod(choice, current.period)
+      : current.period;
+  return { ...current, choice, period };
+}
+
+/**
+ * The selection after the Billing pill changes. Yearly while a monthly-only
+ * plan is chosen picks the plan that has a year (Player).
+ */
+export function choosePeriod(
+  current: CheckoutSelection,
+  period: PlanPeriod,
+): CheckoutSelection {
+  const choice =
+    current.choice === "player-pro" &&
+    !hasYearly("player-pro") &&
+    period === "yearly"
+      ? "player"
+      : current.choice;
+  return { ...current, choice, period };
+}
+
 export function initialSelection(
   mode: CheckoutMode,
   account: CheckoutAccount,
@@ -412,12 +508,11 @@ export function initialSelection(
   const scene = checkoutScene(mode, account);
   const hours = extraHoursToCover(shortfall(mode, account));
   switch (scene) {
-    case "choose":
-      return {
-        choice: (mode.kind === "choose" && mode.plan) || "player",
-        period: (mode.kind === "choose" && mode.period) || "monthly",
-        hours,
-      };
+    case "choose": {
+      const choice = (mode.kind === "choose" && mode.plan) || "player";
+      const asked = (mode.kind === "choose" && mode.period) || "monthly";
+      return { choice, period: billedPeriod(choice, asked), hours };
+    }
     case "paywall-free":
       return { choice: "player", period: "monthly", hours };
     case "upgrade":
@@ -434,6 +529,7 @@ export function initialSelection(
         hours,
       };
     case "paywall-subscriber":
+    case "verify-match":
     case "hours":
       return { choice: "hours", period: account.period ?? "monthly", hours };
   }
@@ -445,22 +541,26 @@ export function planPricing(
   period: PlanPeriod,
   firstMonthEligible: boolean,
 ): { dueCents: number; wasCents: number | null; then: string } {
-  const { monthly, yearly } = personalPlan(plan);
-  if (period === "yearly") {
-    // Eleven months' price: the struck figure is the twelve it replaces.
-    return {
-      dueCents: yearly * 100,
-      wasCents: monthly * 12 * 100,
-      then: "a year",
-    };
+  // `firstMonthEligible`: a code's discount (`CODE_DISCOUNT_PERCENT` off for
+  // `CODE_DISCOUNT_MONTHS` months, which on a yearly plan is its first year).
+  const { monthly } = personalPlan(plan);
+  if (billedPeriod(plan, period) === "yearly") {
+    const year = planPrice(plan, "yearly") * 100;
+    if (firstMonthEligible) {
+      return {
+        dueCents: codeDiscountedCents(year),
+        wasCents: year,
+        then: "first year",
+      };
+    }
+    // Ten months' price: the struck figure is the twelve it replaces.
+    return { dueCents: year, wasCents: monthly * 12 * 100, then: "a year" };
   }
   if (firstMonthEligible) {
     return {
-      dueCents: Math.round(
-        (monthly * 100 * (100 - FIRST_MONTH_DISCOUNT_PERCENT)) / 100,
-      ),
+      dueCents: codeDiscountedCents(monthly * 100),
       wasCents: monthly * 100,
-      then: `then ${usd(monthly)} a month`,
+      then: `a month for ${CODE_DISCOUNT_MONTHS} months`,
     };
   }
   return { dueCents: monthly * 100, wasCents: null, then: "a month" };
@@ -491,10 +591,13 @@ function hoursCoverLine(hours: number): string {
     : HOURS_LAST;
 }
 
-/** The price beside an extra-hours figure, where the row's line says the rest. */
-const HOUR_RATE = `${usd(EXTRA_HOUR_PRICE)} an hour`;
-/** The buy-hours band's rate: the price, and about what a match costs. */
-const HOUR_RATE_LINE = extraHourRate();
+/**
+ * What one extra hour costs this account: its plan's rate (AI on Free and
+ * Player, verified on Player Verified).
+ */
+function hourPrice(plan: PersonalPlanId): number {
+  return personalPlan(plan).extraHour?.price ?? VERIFIED_HOUR_PRICE;
+}
 const HOURS_LAST = `Last ${EXTRA_HOUR_VALIDITY_MONTHS} months`;
 const SALES_FINAL = "All sales final, except where required by law.";
 
@@ -554,10 +657,7 @@ function upgradeRow(
   const quote = preview.preview;
   const total = exactTotalCents(quote);
   const exact = total !== null;
-  const then =
-    quote.period === "yearly"
-      ? `then ${usd(pro.yearly)} a year`
-      : `then ${usd(pro.monthly)} a month`;
+  const then = `then ${planPriceLabel("player-pro", quote.period)}`;
   return {
     id: "upgrade",
     name: pro.name,
@@ -739,6 +839,18 @@ function noHoursToCredit(preview: PreviewState): boolean {
   );
 }
 
+/** What one verified match of `needed` seconds costs, said under the rows. */
+function verifiedMatchAside(needed: number, onPlanHours = false): string {
+  const short = needed < VERIFY_MIN_HOURS * 3600;
+  // On top of plan hours the analysis is already paid for: the check alone.
+  const rate = onPlanHours
+    ? `${usd(VERIFY_HOUR_PRICE)} an hour of video, on top of your plan hours`
+    : `${usd(VERIFIED_HOUR_PRICE)} an hour of video`;
+  return `${rate}${
+    short ? `, ${VERIFY_MIN_HOURS} hour minimum` : ""
+  }. A person checks every point before it's marked Verified. ${SALES_FINAL}`;
+}
+
 function payLabel(amount: string, sendsAfterPay: boolean): string {
   return sendsAfterPay ? `Pay ${amount} and send` : `Continue to pay ${amount}`;
 }
@@ -818,16 +930,19 @@ export function buildCheckoutView(input: {
   )
     ? { ...input.account, firstMonthEligible: true }
     : input.account;
-  // The band names the beta and its last day only where the beta rule gives
-  // the 30%. A code's 30% has no such deadline, and its strip names the code.
-  const offerLine = input.account.firstMonthEligible
-    ? betaOfferLine()
-    : firstMonthOffer();
+  // A code's discount, as the band names it; the strip names the code.
+  const offerLine = codeOffer();
+  const discounted = account.firstMonthEligible;
   const preview: PreviewState = input.preview ?? { status: "idle" };
   const sendsAfterPay = input.sendsAfterPay === true;
   const scene = checkoutScene(mode, account);
   const hours = clampHours(selection.hours);
-  const hoursCents = hours * EXTRA_HOUR_PRICE * 100;
+  const rate = hourPrice(account.plan);
+  /** The price beside an extra-hours figure, where the row's line says the rest. */
+  const hourRate = `${usd(rate)} an hour`;
+  /** The buy-hours band's rate: the price, and about what a match costs. */
+  const hourRateLine = extraHourRate(account.plan) ?? hourRate;
+  const hoursCents = hours * rate * 100;
   const secondary =
     input.canShortenTrim && mode.kind === "paywall"
       ? "Shorten the trim instead"
@@ -862,10 +977,10 @@ export function buildCheckoutView(input: {
       account.firstMonthEligible,
     );
     const code = typedCode(account.code, codeEntry);
-    const codeLabel =
-      pricing.wasCents !== null && selection.period === "monthly"
-        ? codeDiscountLabel(account.code, codeEntry)
-        : null;
+    // A code discounts monthly and yearly alike: the row names it either way.
+    const codeLabel = account.firstMonthEligible
+      ? codeDiscountLabel(account.code, codeEntry)
+      : null;
     // Continue waits while a code is checked: nobody pays the old price
     // while the new one loads (board 2b, 4).
     const waiting = codeChecking(codeEntry);
@@ -876,17 +991,20 @@ export function buildCheckoutView(input: {
         figure: plan.name,
         trail: ".",
         body: `${PERSONAL_PLAN_AUDIENCE} ${planHeadline(chosen)}, from ${plan.hours ?? 0} hours of match video.`,
-        offer:
-          selection.period === "yearly"
-            ? "1 month free"
-            : pricing.wasCents !== null
-              ? offerLine
+        offer: discounted
+          ? offerLine
+          : !plan.yearly
+            ? "Monthly only"
+            : selection.period === "yearly"
+              ? `${YEARLY_FREE_MONTHS} months free`
               : "Billed monthly",
         offerDetail:
-          selection.period === "yearly"
-            ? `${usd(plan.yearly)} a year`
-            : pricing.wasCents !== null
-              ? `${formatUsdCents(due)} today, then ${usd(plan.monthly)} a month`
+          billedPeriod(chosen, selection.period) === "yearly"
+            ? discounted
+              ? `${formatUsdCents(due)} the first year, then ${planPriceLabel(chosen, "yearly")}`
+              : planPriceLabel(chosen, "yearly")
+            : discounted
+              ? `${formatUsdCents(due)} a month for ${CODE_DISCOUNT_MONTHS} months, then ${usd(plan.monthly)}`
               : `${usd(plan.monthly)} a month`,
       },
       periodPills: true,
@@ -904,7 +1022,8 @@ export function buildCheckoutView(input: {
         : {
             kind: "plan",
             plan: chosen,
-            period: selection.period,
+            // A monthly-only plan chosen under the Yearly pill bills monthly.
+            period: billedPeriod(chosen, selection.period),
             amountCents: due,
             ...(code ? { code } : {}),
             ...(codeLabel ? { codeLabel } : {}),
@@ -920,13 +1039,13 @@ export function buildCheckoutView(input: {
         figure: "extra hours",
         trail: ".",
         body: current
-          ? `${HOUR_RATE_LINE}. Extra hours last ${EXTRA_HOUR_VALIDITY_MONTHS} months and are used after your plan's hours.`
-          : `${HOUR_RATE_LINE}, no plan needed. Extra hours last ${EXTRA_HOUR_VALIDITY_MONTHS} months.`,
+          ? `${hourRateLine}. Extra hours last ${EXTRA_HOUR_VALIDITY_MONTHS} months and are used after your plan's hours.`
+          : `${hourRateLine}, no plan needed. Extra hours last ${EXTRA_HOUR_VALIDITY_MONTHS} months.`,
         ...(current
           ? subscriberOffer
           : {
               offer: `Free · ${totalLeftLabel(account.planLeftSeconds, account.extraSeconds)} left`,
-              offerDetail: HOUR_RATE,
+              offerDetail: hourRate,
             }),
       },
       periodPills: false,
@@ -937,7 +1056,7 @@ export function buildCheckoutView(input: {
           name: hoursName(hours),
           line: hoursCoverLine(hours),
           price: formatUsdCents(hoursCents),
-          then: HOUR_RATE,
+          then: hourRate,
           selectable: true,
           selected: true,
           adjustable: true,
@@ -952,6 +1071,94 @@ export function buildCheckoutView(input: {
     };
   }
 
+  if (scene === "verify-match" && mode.kind === "verify-match") {
+    const needed = mode.neededSeconds;
+    if ("matchId" in mode) {
+      // An analysed match: the check alone, at the covered rate. Full price
+      // here; a code's 10% on a first match shows at the payment step.
+      const cents = verifiedMatchPriceCents(needed, false, true);
+      const short = needed < VERIFY_MIN_HOURS * 3600;
+      return {
+        scene,
+        band: {
+          lead: "Verify",
+          figure: "this match",
+          trail: ".",
+          body: "A person at Advantage checks every point, not just the flags, and marks the match Verified by Advantage.",
+          offer: `${formatHoursLong(needed)} of video: ${formatUsdCents(cents)}`,
+          offerDetail: `${usd(VERIFY_HOUR_PRICE)} an hour${short ? `, ${VERIFY_MIN_HOURS} hour minimum` : ""} · Paid once`,
+        },
+        periodPills: false,
+        radioLabel: "Verify this match",
+        rows: [
+          {
+            id: "hours",
+            name: "Verify this match",
+            line: `${formatHoursLong(needed)} of video · Checked by a person`,
+            price: formatUsdCents(cents),
+            then: "once",
+            selectable: true,
+            selected: true,
+          },
+        ],
+        aside: `Their version replaces this match's points, including any fixes you have made. Checking is locked while it waits. ${SALES_FINAL}`,
+        sampleLink: false,
+        problem: null,
+        secondary: "Not now",
+        primary: payLabel(formatUsdCents(cents), false),
+        action: {
+          kind: "hours",
+          hours: needed / 3600,
+          amountCents: cents,
+          verifyMatchId: mode.matchId,
+        },
+      };
+    }
+    // Full price, as the Free paywall shows it: a code's 10% is for the
+    // account's first match only, which checkout knows and this view does
+    // not, so the payment step shows Stripe's amount.
+    const onPlanHours = mode.onPlanHours === true;
+    const matchCents = verifiedMatchPriceCents(needed, false, onPlanHours);
+    return {
+      scene,
+      band: {
+        lead: "Verify",
+        figure: "this match",
+        trail: ".",
+        body: "A person checks every point and marks the match Verified by Advantage.",
+        offer: `${formatHoursLong(needed)} of video`,
+        offerDetail: onPlanHours
+          ? "On top of your plan hours"
+          : "Paid once, no plan change",
+      },
+      periodPills: false,
+      radioLabel: "Verified match",
+      rows: [
+        {
+          id: "hours",
+          name: "One verified match",
+          line: `${formatHoursLong(needed)} of video · Checked by a person`,
+          price: formatUsdCents(matchCents),
+          then: "once",
+          selectable: true,
+          selected: true,
+        },
+      ],
+      aside: verifiedMatchAside(needed, onPlanHours),
+      sampleLink: false,
+      problem: null,
+      secondary: "Not now",
+      primary: payLabel(formatUsdCents(matchCents), sendsAfterPay),
+      action: {
+        kind: "hours",
+        hours: needed / 3600,
+        amountCents: matchCents,
+        matchSeconds: needed,
+        ...(onPlanHours ? { matchOnPlanHours: true as const } : {}),
+      },
+    };
+  }
+
   const needed = mode.kind === "paywall" ? mode.neededSeconds : 0;
   const neededBand = {
     lead: "This match needs",
@@ -962,8 +1169,10 @@ export function buildCheckoutView(input: {
     account.planLeftSeconds + account.extraSeconds + hours * 3600;
 
   if (scene === "paywall-free") {
-    const chosen: PaidPlan | "hours" =
-      selection.choice === "hours" || selection.choice === "player-pro"
+    const chosen: PaidPlan | "hours" | "ai-hours" =
+      selection.choice === "hours" ||
+      selection.choice === "ai-hours" ||
+      selection.choice === "player-pro"
         ? selection.choice
         : "player";
     const picked = { ...selection, choice: chosen };
@@ -976,24 +1185,51 @@ export function buildCheckoutView(input: {
       "monthly",
       account.firstMonthEligible,
     );
+    // The other way to pay at Send is one verified match, priced by this
+    // video's length (`verifiedMatchCents`). Shown at full
+    // price: a code takes 10% off only the account's FIRST match, which this
+    // view cannot see, so checkout applies it and the payment step shows
+    // Stripe's amount.
+    const matchCents = verifiedMatchPriceCents(needed, false);
     const hoursRow: CheckoutRowView = {
       id: "hours",
-      name: hoursName(hours),
-      line: `${HOUR_RATE} · No plan · ${HOURS_LAST}`,
-      price: formatUsdCents(hoursCents),
+      name: "One verified match",
+      line: `${formatHoursLong(needed)} of video · Checked by a person · No plan`,
+      price: formatUsdCents(matchCents),
+      then: "once",
       selectable: true,
       selected: chosen === "hours",
+    };
+
+    // The cheapest way on: AI hours for this video, with no plan. Whole
+    // hours, as extra hours are sold; what the video leaves over is kept.
+    const aiHours = selection.hours;
+    const aiCents = aiHours * hourPrice(account.plan) * 100;
+    const aiRow: CheckoutRowView = {
+      id: "ai-hours",
+      name: `${aiHours} ${aiHours === 1 ? "hour" : "hours"} of AI analysis`,
+      line: `Covers this match · You check the flagged points · No plan`,
+      price: formatUsdCents(aiCents),
+      then: "once",
+      selectable: true,
+      selected: chosen === "ai-hours",
+      // Heads the two ways to pay for this match alone.
       caption: "Or pay for just this match",
     };
 
     let aside: string;
     let action: CheckoutAction;
-    if (chosen === "hours") {
-      aside =
-        afterHours >= needed
-          ? `Covers it, ${unbroken(formatHoursLong(afterHours - needed))} to spare. ${SALES_FINAL}`
-          : `Covers ${unbroken(formatHoursLong(afterHours))} of this match; shorten the trim to fit. ${SALES_FINAL}`;
-      action = { kind: "hours", hours, amountCents: hoursCents };
+    if (chosen === "ai-hours") {
+      aside = `${usd(hourPrice(account.plan))} an hour. ${HOURS_LAST}; what this match doesn't use is kept. ${SALES_FINAL}`;
+      action = { kind: "hours", hours: aiHours, amountCents: aiCents };
+    } else if (chosen === "hours") {
+      aside = verifiedMatchAside(needed);
+      action = {
+        kind: "hours",
+        hours: needed / 3600,
+        amountCents: matchCents,
+        matchSeconds: needed,
+      };
     } else {
       const plan = personalPlan(chosen);
       // A new plan's hours replace whatever the month held; extra hours stay.
@@ -1002,7 +1238,9 @@ export function buildCheckoutView(input: {
         after >= needed
           ? `${plan.name} covers this match with ${unbroken(formatHoursLong(after - needed))} to spare.`
           : `${plan.name} covers ${unbroken(formatHoursLong(after))} of this match; shorten the trim to fit.`;
-      aside = `${covers} Prefer yearly? ${usd(plan.yearly)}, one month free.`;
+      aside = plan.yearly
+        ? `${covers} Prefer yearly? ${usd(plan.yearly)}, ${YEARLY_FREE_MONTHS} months free.`
+        : covers;
       action = {
         kind: "plan",
         plan: chosen,
@@ -1022,12 +1260,12 @@ export function buildCheckoutView(input: {
             : `Plans from ${usd(player.monthly)} a month`,
         offerDetail:
           playerPricing.wasCents !== null
-            ? `${player.name} ${formatUsdCents(playerPricing.dueCents)} today, then ${usd(player.monthly)} a month`
-            : `Extra hours ${HOUR_RATE}`,
+            ? `${player.name} ${formatUsdCents(playerPricing.dueCents)} a month for ${CODE_DISCOUNT_MONTHS} months`
+            : `Or one verified match, ${usd(VERIFIED_HOUR_PRICE)} an hour of video`,
       },
       periodPills: false,
       radioLabel: "How to pay",
-      rows: [...plans.map((entry) => entry.row), hoursRow],
+      rows: [...plans.map((entry) => entry.row), aiRow, hoursRow],
       aside,
       sampleLink: chosen !== "hours",
       problem: null,
@@ -1040,7 +1278,9 @@ export function buildCheckoutView(input: {
   if (scene === "paywall-subscriber") {
     // A failed payment: no plan change is offered; extra hours still work.
     const pastDue = account.pastDue === true;
-    const canUpgrade = account.plan === "player" && !pastDue;
+    // Player Verified is monthly only: a yearly Player is not offered it here.
+    const canUpgrade =
+      account.plan === "player" && account.period !== "yearly" && !pastDue;
     const upgrade = canUpgrade
       ? upgradeRow(preview, selection.choice === "upgrade")
       : null;
@@ -1054,7 +1294,7 @@ export function buildCheckoutView(input: {
           ? `Covers it, ${formatHoursLong(afterHours - needed)} to spare · ${HOURS_LAST}`
           : HOURS_LAST,
       price: formatUsdCents(hoursCents),
-      then: HOUR_RATE,
+      then: hourRate,
       selectable: true,
       selected: !upgrading,
     };
@@ -1125,7 +1365,7 @@ export function buildCheckoutView(input: {
     name: player.name,
     pill: "Your plan",
     line: planLine("player"),
-    price: usd(yearly ? player.yearly : player.monthly),
+    price: usd(planPrice("player", period)),
     then: yearly ? "a year" : "a month",
     selectable: false,
     selected: false,
@@ -1134,8 +1374,9 @@ export function buildCheckoutView(input: {
     id: "upgrade",
     name: pro.name,
     line: planLine("player-pro"),
-    price: usd(yearly ? pro.yearly : pro.monthly),
-    then: yearly ? "a year" : "a month",
+    price: usd(planPrice("player-pro", period)),
+    then:
+      billedPeriod("player-pro", period) === "yearly" ? "a year" : "a month",
     selectable: true,
     selected: true,
   };
@@ -1225,7 +1466,7 @@ function payYearlyView(input: {
       id: "yearly",
       name,
       line: planLine(current.id as PaidPlan),
-      price: usd(current.yearly),
+      price: usd(planPrice(current.id, "yearly")),
       then: "a year",
       selectable: true,
       selected: true,
@@ -1250,7 +1491,7 @@ function payYearlyView(input: {
       trail: ".",
       body: noHoursToCredit(preview)
         ? `You've used this month's hours, so there's no credit. Starts today with ${hours} fresh hours, then ${hours} more each month.`
-        : `12 months for the price of ${Math.round(current.yearly / current.monthly)}. Starts today with ${hours} fresh hours, then ${hours} more each month.`,
+        : `12 months for the price of ${Math.round(planPrice(current.id, "yearly") / current.monthly)}. Starts today with ${hours} fresh hours, then ${hours} more each month.`,
       offer: `You're on ${current.name}, monthly · ${changeLeftLabel(account)} left`,
       offerDetail: "",
     },
@@ -1296,10 +1537,7 @@ function scheduledChangeView(input: {
   const wasYearly = account.period === "yearly";
   // A year's renewal is far enough off to want its year.
   const on = utcDayLabel(change.effectiveOn, wasYearly) ?? "renewal";
-  const toPrice =
-    change.to.period === "yearly"
-      ? `${usd(to.yearly)} a year`
-      : `${usd(to.monthly)} a month`;
+  const toPrice = planPriceLabel(to.id, change.to.period);
   const periodOnly = change.to.plan === current.id;
   const currentHours = current.hours ?? 0;
   const offer = {
@@ -1345,7 +1583,7 @@ function scheduledChangeView(input: {
           : current.name,
         pill: "Your plan",
         line: planLine(current.id as PaidPlan),
-        price: usd(wasYearly ? current.yearly : current.monthly),
+        price: usd(planPrice(current.id, wasYearly ? "yearly" : "monthly")),
         then: wasYearly ? "a year" : "a month",
         selectable: false,
         selected: false,
@@ -1379,6 +1617,10 @@ function scheduledChangeView(input: {
 export type FileStepHoursNote =
   | { kind: "none" }
   | { kind: "no-hours" }
+  /** Free, first match unused: it is on us, up to `seconds` of video. */
+  | { kind: "free-match"; seconds: number }
+  /** Free, first match unused, but this video is longer than it covers. */
+  | { kind: "free-match-too-long"; seconds: number }
   | { kind: "too-long"; leftSeconds: number }
   /** A subscriber whose last payment failed: this month's hours wait on it. */
   | { kind: "past-due" };
@@ -1392,10 +1634,23 @@ export function fileStepHoursNote(input: {
   videoSeconds?: number | null;
   /** `VideoAllowance.pastDue` for the billed workspace. */
   pastDue?: boolean;
+  /**
+   * The free first match still open to this account (`QuotaPeek
+   * .freeMatchSeconds`): how long a video it covers by itself; 0 once used.
+   */
+  freeMatchSeconds?: number;
 }): FileStepHoursNote {
   const { enabled, plan, remainingSeconds, videoSeconds } = input;
   if (!enabled || remainingSeconds === undefined) return { kind: "none" };
   if (!isPaid(plan)) {
+    // The first match is free, and the step that would otherwise say "no
+    // video hours" says so: Settings promises it with no card or plan.
+    const free = input.freeMatchSeconds ?? 0;
+    if (free > 0 && remainingSeconds <= 0) {
+      return typeof videoSeconds === "number" && videoSeconds > free
+        ? { kind: "free-match-too-long", seconds: free }
+        : { kind: "free-match", seconds: free };
+    }
     return remainingSeconds <= 0 ? { kind: "no-hours" } : { kind: "none" };
   }
   if (input.pastDue) return { kind: "past-due" };
@@ -1428,7 +1683,16 @@ export function meterSuffix(input: {
 
 /** What a finished purchase hands back to the page that opened the dialog. */
 export type CheckoutResult =
-  | { kind: "hours"; hours: number; seconds: number; expiresAt: string }
+  | {
+      kind: "hours";
+      hours: number;
+      seconds: number;
+      expiresAt: string;
+      /** The purchase was one verified match, not extra hours. */
+      verifiedMatch?: true;
+    }
+  /** An analysed match was sent to be verified by a person. */
+  | { kind: "verify"; matchId: string }
   | { kind: "plan"; plan: PaidPlan; period: PlanPeriod }
   | { kind: "upgrade"; plan: PaidPlan; period: PlanPeriod }
   /** The same plan, now paid yearly. */
@@ -1450,6 +1714,18 @@ export function purchaseNote(
   lead: string;
   rest: string;
 } {
+  if (result.kind === "verify") {
+    return {
+      lead: "Sent to be verified.",
+      rest: "A person at Advantage checks every point. The match reads Verified by Advantage when it's done, and a receipt is on its way to your email.",
+    };
+  }
+  if (result.kind === "hours" && result.verifiedMatch) {
+    return {
+      lead: "Verified match paid.",
+      rest: "A person checks every point once it's analyzed. A receipt is on its way to your email.",
+    };
+  }
   if (result.kind === "hours") {
     const until = new Date(result.expiresAt);
     // One hour is "it": "1 extra hour added. They last…" did not agree.
@@ -1476,7 +1752,7 @@ export function purchaseNote(
   if (result.kind === "plan" && invitedBy) {
     return {
       lead: `You're on ${plan.name}.`,
-      rest: `${(plan.hours ?? 0) + 1} hours this month, 1 of them from ${invitedBy}'s invite. A receipt is on its way to your email.`,
+      rest: `Thanks for joining with ${invitedBy}'s invite. Your ${plan.hours ?? 0} hours are ready, and a receipt is on its way to your email.`,
     };
   }
   return {

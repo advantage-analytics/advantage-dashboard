@@ -6,6 +6,7 @@ import {
   countUnnamedMatches,
   currentSeason,
   groupPersonalOpponents,
+  personalOpponentInput,
   personalOpponentTotals,
   type PersonalOpponent,
   type PersonalOpponentMatchInput,
@@ -171,16 +172,21 @@ async function readStatValues(
 export async function loadPersonalOpponents(
   supabase: SupabaseClient,
   userId: string,
-  myPlayerIds: readonly string[],
+  /** May still be on its way: it is awaited beside the match read. */
+  myPlayerIdsRead: readonly string[] | PromiseLike<readonly string[]>,
   now: Date = new Date(),
 ): Promise<PersonalOpponentsData> {
   const season = currentSeason(now);
-  const { data: matchRows, error: matchError } = await supabase
-    .from("matches")
-    .select(PERSONAL_MATCH_COLUMNS)
-    .eq("created_by", userId)
-    .is("program_id", null)
-    .order("date", { ascending: false, nullsFirst: false });
+  const [{ data: matchRows, error: matchError }, myPlayerIds] =
+    await Promise.all([
+      supabase
+        .from("matches")
+        .select(PERSONAL_MATCH_COLUMNS)
+        .eq("created_by", userId)
+        .is("program_id", null)
+        .order("date", { ascending: false, nullsFirst: false }),
+      myPlayerIdsRead,
+    ]);
   if (matchError)
     throw new Error("Could not load personal opponents", { cause: matchError });
 
@@ -206,19 +212,11 @@ export async function loadPersonalOpponents(
     if (side === null) return [];
     const isUserPlayer1 = side === "player1";
     return [
-      {
-        id: match.id,
-        date: match.date,
+      personalOpponentInput(
+        match,
         isUserPlayer1,
-        player1_name: match.player1_name,
-        player2_name: match.player2_name,
-        opponent_player_id: match.opponent_player_id,
-        opponent_hand: match.opponent_hand,
-        opponent_backhand: match.opponent_backhand,
-        tournament_name: match.tournament_name,
-        score: match.score,
-        values: valuesBySide.get(statKey(match.id, isUserPlayer1)) ?? null,
-      },
+        valuesBySide.get(statKey(match.id, isUserPlayer1)) ?? null,
+      ),
     ];
   });
 
@@ -305,7 +303,7 @@ export async function loadTeamOpponents(
   supabase: SupabaseClient,
   programId: string,
   viewerId: string,
-  avatarUrls: ReadonlyMap<string, string>,
+  avatarUrls: AvatarUrls,
   now: Date = new Date(),
 ): Promise<TeamOpponentsData> {
   const { data } = await readTeamOpponents(
@@ -343,21 +341,27 @@ export async function loadTeamOpponentRows<T>(
   return { opponents: data.opponents, rows: rows as unknown as T[] };
 }
 
+/** Photos by login. May still be on its way: awaited beside the first reads. */
+type AvatarUrls =
+  ReadonlyMap<string, string> | PromiseLike<ReadonlyMap<string, string>>;
+
 /** `extraColumns` null reads each meeting's measures; a string reads none. */
 async function readTeamOpponents(
   supabase: SupabaseClient,
   programId: string,
   viewerId: string,
-  avatarUrls: ReadonlyMap<string, string>,
+  avatarUrlsRead: AvatarUrls,
   now: Date,
   extraColumns: string | null,
 ): Promise<{ data: TeamOpponentsData; rows: DbTeamOpponentMatch[] }> {
   const season = currentSeason(now);
 
   const [
+    avatarUrls,
     { data: matchRows, error: matchError },
     { data: rosterRows, error: rosterError },
   ] = await Promise.all([
+    avatarUrlsRead,
     supabase
       .from("matches")
       .select(

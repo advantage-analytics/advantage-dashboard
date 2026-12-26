@@ -716,6 +716,53 @@ test("an unreachable store offers a retry, and the retry recovers", async ({
  * The fullscreen room
  * ---------------------------------------------------------------------- */
 
+test("F opens the film room, and not while typing or on a control", async ({
+  page,
+}) => {
+  await open(page, "ok-room-f-key");
+  // On a control the key is the control's.
+  await page
+    .getByRole("button", { name: "Open the film room fullscreen" })
+    .focus();
+  await page.keyboard.press("f");
+  await expect(page.locator(ROOM)).toHaveCount(0);
+  // Hands off the page: F opens the room.
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  // Its tooltip goes with the focus; while one is open the keys stand down.
+  await expect(page.locator("[data-radix-popper-content-wrapper]")).toHaveCount(
+    0,
+  );
+  await page.keyboard.press("f");
+  await page.waitForSelector(ROOM);
+  await leaveRoom(page);
+});
+
+test("in the room, N switches the notes and the speed shows its keys", async ({
+  page,
+}) => {
+  await open(page, "ok-room-n-key");
+  await page
+    .getByRole("button", { name: "Open the film room fullscreen" })
+    .click();
+  await page.waitForSelector(ROOM);
+  const notes = page.getByRole("button", { name: /^Show notes — / });
+  await expect(notes).toHaveAttribute("aria-label", "Show notes — on");
+  // Hands off the controls: N is the switch's key.
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  await page.keyboard.press("n");
+  await expect(notes).toHaveAttribute("aria-label", "Show notes — off");
+  await page.keyboard.press("n");
+  await expect(notes).toHaveAttribute("aria-label", "Show notes — on");
+  // Speed's keys are named on its tooltip.
+  await page
+    .getByRole("button", { name: /^Playback speed/ })
+    .last()
+    .hover();
+  await expect(page.getByRole("tooltip")).toContainText("<");
+  await expect(page.getByRole("tooltip")).toContainText(">");
+  await leaveRoom(page);
+});
+
 test("the room swaps with the report player and hands the playhead back", async ({
   page,
 }) => {
@@ -907,6 +954,162 @@ test("Watch point lands the aligned point in the Video tab, playing, not the roo
   await expect(page).not.toHaveURL(/[?&]point=/);
   await expect(page).not.toHaveURL(/fullscreen=1/);
   await expect(page.getByRole("dialog", { name: "Film room" })).toHaveCount(0);
+});
+
+test.describe("All points' cover", () => {
+  const coverOf = (page: Page) => page.locator('[data-cover="all-points"]');
+  const IDEA = { idea: "Return crosscourt.", ttl: "600000", tab: "film" };
+  const rail = (page: Page, row: "chooseAllPoints" | "choosePlaylist") =>
+    page.evaluate(
+      (name) =>
+        (window as unknown as FilmRefreshHarnessWindow)[
+          name as "chooseAllPoints"
+        ]!(),
+      row,
+    );
+
+  test("up when Video opens; Play starts the first point", async ({ page }) => {
+    await open(page, "ok-idea-open", IDEA);
+    await expect(coverOf(page)).toContainText("Return crosscourt.");
+    await expect(coverOf(page).getByRole("heading")).toHaveText("All points");
+    await coverOf(page)
+      .getByRole("button", { name: "Play the first point" })
+      .click();
+    await expect(coverOf(page)).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "This point" }),
+    ).toBeVisible();
+  });
+
+  test("a click on the rail's row brings it back, paused on the point it was on", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-again", IDEA);
+    await seekTo(page, REPORT, 0.47);
+    await expect(coverOf(page)).toHaveCount(0);
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    await expect
+      .poll(async () => (await state(page, REPORT))?.time)
+      .toBeCloseTo(0.47);
+    expect((await state(page, REPORT))?.paused).toBe(true);
+    // Another point takes the card back.
+    await seekTo(page, REPORT, 0.25);
+    await expect(coverOf(page)).toHaveCount(0);
+
+    // So does the point's own row, though the film is already there.
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    await page.locator('[data-point-id="b"][role="button"]').first().click();
+    await expect(coverOf(page)).toHaveCount(0);
+  });
+
+  test("the selected point stays selected in a list that holds it", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-keep", IDEA);
+    await seekTo(page, REPORT, 0.47);
+    const at = async () => (await state(page, REPORT))?.time;
+    await rail(page, "choosePlaylist");
+    await expect(page.locator('[data-cover="playlist"]')).toBeVisible();
+    expect(await at()).toBeCloseTo(0.47);
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    expect(await at()).toBeCloseTo(0.47);
+
+    // The playlist does not hold the first point: it waits on its own first.
+    // Only the time is read: b starts within c's reached tolerance here.
+    await seekTo(page, REPORT, 0.2);
+    await rail(page, "choosePlaylist");
+    await expect.poll(at).toBeCloseTo(0.35);
+  });
+
+  test("full screen from a later point's cover still opens on it", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-keep-room", IDEA);
+    await seekTo(page, REPORT, 0.47);
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    await page.keyboard.press("f");
+    await expect(
+      page
+        .getByRole("dialog", { name: "Film room" })
+        .getByRole("region", { name: "All points" }),
+    ).toContainText("Return crosscourt.");
+  });
+
+  test("a playlist has its own, and All points comes back to this one", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-playlist", IDEA);
+    // On c, which the playlist holds. Cued to b instead, the film would read c
+    // here: b starts on the edge of c's reach (0.45 - 0.1), so b's cover goes.
+    await seekTo(page, REPORT, 0.47);
+    await rail(page, "choosePlaylist");
+    await expect(page.locator('[data-cover="playlist"]')).toContainText(
+      "Play the backhand.",
+    );
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toContainText("Return crosscourt.");
+    // It stays on the same point.
+    await expect
+      .poll(async () => (await state(page, REPORT))?.time)
+      .toBeCloseTo(0.47);
+  });
+
+  test("a point's link and a set of points go straight to the point", async ({
+    page,
+  }) => {
+    for (const [id, extra] of [
+      ["ok-idea-link", { point: "b" }],
+      ["ok-idea-set", { pn: "2" }],
+    ] as const) {
+      // Recorded from the first paint: the cover must not flash by.
+      await page.addInitScript(() => {
+        const seen = window as unknown as { __coverSeen?: boolean };
+        new MutationObserver(() => {
+          if (document.querySelector("[data-cover]")) seen.__coverSeen = true;
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await open(page, id, { ...IDEA, ...extra });
+      await expect
+        .poll(async () => (await state(page, REPORT))?.time ?? 0)
+        .toBeGreaterThan(0.3);
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __coverSeen?: boolean }).__coverSeen,
+        ),
+      ).toBeUndefined();
+    }
+  });
+
+  test("full screen opens on it from the cover, and nowhere else", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-room", IDEA);
+    const room = page.getByRole("dialog", { name: "Film room" });
+    const opening = room.getByRole("region", { name: "All points" });
+    await page.keyboard.press("f");
+    await expect(opening).toContainText("Return crosscourt.");
+    await expect(opening).not.toContainText("Playlist");
+    await opening.getByRole("button", { name: "Play the first point" }).click();
+    await expect(opening).toHaveCount(0);
+
+    await open(page, "ok-idea-room-point", IDEA);
+    await seekTo(page, REPORT, 0.37);
+    await expect(coverOf(page)).toHaveCount(0);
+    await page.keyboard.press("f");
+    await expect(room).toBeVisible();
+    await expect(opening).toHaveCount(0);
+  });
+
+  test("nothing written: the owner gets the empty field", async ({ page }) => {
+    await open(page, "ok-idea-empty", { ...IDEA, idea: "" });
+    await expect(
+      coverOf(page).getByRole("textbox", { name: "Main idea" }),
+    ).toHaveAttribute("placeholder", "What is the main idea?");
+  });
 });
 
 test("a statistic's cut drops the point set an earlier hand-off left", async ({
@@ -1583,6 +1786,70 @@ test("Enter on a row's bookmark toggles the bookmark and leaves the film alone",
   expect(await seeks()).toBe(0);
 });
 
+/** Picks "Saved only", leaving focus on the Filters button Radix returns it to. */
+async function pickSavedOnly(page: Page) {
+  const filters = page.locator(DRAWER).getByRole("button", { name: "Filters" });
+  const menu = page.getByRole("menu", { name: "Point filters" });
+  await filters.click();
+  await menu.getByText("Saved only").click();
+  await expect(menu).toHaveCount(0);
+  await expect(filters).toBeFocused();
+  return { filters, menu };
+}
+
+test("after a filter pick, Escape collapses the drawer from the Filters button", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "room-filter-escape");
+  await pickSavedOnly(page);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(DRAWER)).toHaveCount(0);
+  // One layer per press: the room itself is still up.
+  await expect(page.locator(ROOM)).toHaveCount(1);
+});
+
+test("on the focused Filters button, Space and the arrows are the film's and Enter opens the menu", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "room-filter-keys");
+  const { filters, menu } = await pickSavedOnly(page);
+
+  await playThenPause(page);
+  await expect(menu).toHaveCount(0);
+
+  // Shift, for the five-second seek: this cut holds one point, so a bare arrow
+  // has no other point to step to.
+  const seeks = await countRoomSeeks(page);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect.poll(seeks).toBeGreaterThan(0);
+  await expect(menu).toHaveCount(0);
+
+  await expect(filters).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(1);
+});
+
+test("Escape peels one layer per press: the open Filters menu, the drawer, the room", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "room-menu-escape");
+  const menu = page.getByRole("menu", { name: "Point filters" });
+  await page.locator(DRAWER).getByRole("button", { name: "Filters" }).click();
+  await expect(menu.locator(":focus")).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(DRAWER)).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(DRAWER)).toHaveCount(0);
+  await expect(page.locator(ROOM)).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(ROOM)).toHaveCount(0);
+});
+
 /** Three different rows, 200 ms apart, each landing on its own stop. */
 async function jumpRows(page: Page) {
   for (const id of ["c", "a", "b"]) {
@@ -1705,12 +1972,26 @@ test("T14: with the trace flag set, each jump prints one table", async ({
  *
  * Installed with `page.evaluate` AFTER the room is ready, never with
  * `addInitScript` — at mount it would defer `settle` / `land` too.
+ *
+ * The page's clock is frozen, and only the test moves it. The dim is decided
+ * by a timer (`useSeekSettling`'s 120 ms grace) racing the decoder, and on a
+ * loaded machine the decoder loses: even this buffered clip has taken 120 ms+
+ * to seek, with `el.seeking` still true when the dim appeared. The app is
+ * right to dim then, so a test on the wall clock cannot say which side of the
+ * grace a seek lands. Frozen, the grace and the hold both count the test's
+ * milliseconds, and the real seek takes as long as it likes between them.
  * ---------------------------------------------------------------------- */
 
+/** Well past the grace: the dim must show. */
 const HOLD_MS = 400;
+/** Just inside the grace (120 ms): the dim must not. */
+const BUFFERED_MS = 100;
 const SEEKING = "data-film-seeking";
 
 async function holdSeeks(page: Page, holdMs = HOLD_MS) {
+  // First, so the hold's own `setTimeout` below is on the frozen clock too.
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 60_000);
   await page.evaluate((ms) => {
     const proto = HTMLMediaElement.prototype;
     const real = Object.getOwnPropertyDescriptor(proto, "currentTime")!;
@@ -1726,19 +2007,12 @@ async function holdSeeks(page: Page, holdMs = HOLD_MS) {
   }, holdMs);
 }
 
-/** Present within 200 ms of the click, then gone once the film lands on `c`. */
+/** Present 200 ms after the click, then gone once the film lands on `c`. */
 async function expectSeekingThenLanded(page: Page, selector: string) {
-  await expect
-    .poll(() => page.locator(selector).getAttribute(SEEKING), {
-      timeout: 200,
-      intervals: [20],
-    })
-    .toBe("true");
-  await expect
-    .poll(() => page.locator(selector).getAttribute(SEEKING), {
-      timeout: 5000,
-    })
-    .toBeNull();
+  await page.clock.runFor(200);
+  await expect(page.locator(selector)).toHaveAttribute(SEEKING, "true");
+  await page.clock.runFor(HOLD_MS - 200);
+  await expect(page.locator(selector)).not.toHaveAttribute(SEEKING, /.*/);
   const time = (await state(page, selector))?.time ?? -1;
   expect(Math.abs(time - STOP_START.c)).toBeLessThan(0.1);
 }
@@ -1761,18 +2035,13 @@ test("T16: a held seek in the room dims the frame while the chrome is already on
   await holdSeeks(page);
 
   await page.click(DRAWER_ROW("c"));
-  // Option A: the row lights on the click, not on `seeked`.
-  await expect
-    .poll(
-      () =>
-        page
-          .locator(
-            `aside[aria-label="Points"] [data-point-id="c"][data-playing="true"]`,
-          )
-          .count(),
-      { timeout: 200, intervals: [20] },
-    )
-    .toBe(1);
+  // Option A: the row lights on the click, not on `seeked`, which cannot
+  // come while the clock stands still.
+  await expect(
+    page.locator(
+      `aside[aria-label="Points"] [data-point-id="c"][data-playing="true"]`,
+    ),
+  ).toHaveCount(1);
   await expectSeekingThenLanded(page, ROOM);
 });
 
@@ -1780,6 +2049,11 @@ test("T16: buffered jumps in the room never set the seeking attribute", async ({
   page,
 }) => {
   await openRoomWithDrawer(page, "hold-off");
+  // A frame on screen first: the dim is withheld until there is one, which
+  // would pass the first jump for the wrong reason.
+  await seekTo(page, ROOM, 0.3);
+  await expect(page.locator(ROOM)).not.toHaveAttribute(SEEKING, /.*/);
+  await holdSeeks(page, BUFFERED_MS);
   await page.evaluate(
     ([sel, attr]) => {
       const w = window as unknown as { __seekingSets: number };
@@ -1797,7 +2071,23 @@ test("T16: buffered jumps in the room never set the seeking attribute", async ({
     [ROOM, SEEKING] as const,
   );
 
-  await jumpRows(page);
+  for (const id of ["c", "a", "b"]) {
+    const landed = page.locator(ROOM).evaluate(
+      (el) =>
+        new Promise<void>((done) => {
+          el.addEventListener("seeked", () => done(), { once: true });
+        }),
+    );
+    await page.click(DRAWER_ROW(id));
+    // The film lands inside the grace, then the rest of the grace goes by.
+    await page.clock.runFor(BUFFERED_MS);
+    await landed;
+    await page.clock.runFor(1000);
+    // Real time, for React to commit a dim if the grace did fire.
+    await page.waitForTimeout(200);
+    const time = (await state(page, ROOM))?.time ?? -1;
+    expect(Math.abs(time - STOP_START[id])).toBeLessThan(0.1);
+  }
 
   expect(
     await page.evaluate(
@@ -2269,7 +2559,9 @@ test("T19: a playing point the cut excludes reads 'not in this cut', with no che
   await drawer.getByRole("button", { name: "Filters" }).click();
   await menu.getByText("Saved only").click();
   await expect(drawer.locator('[data-point-id="b"]')).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  // The pick closes the menu by itself. No Escape here: one that lands during
+  // the menu's exit animation is the room's, and collapses the drawer and pill.
+  await expect(menu).toHaveCount(0);
 
   const pill = page.locator(PILL);
   await expect(pill).toHaveText("Now playing · Not in this cut");
@@ -2417,9 +2709,8 @@ test("T21: hysteresis — a lit row straddling the edge keeps the pill's edge; w
  * T20 made the card hold with the shell list; T22 returned it to always
  * showing the PLAYING point, like the scoreboard, court and transport counter
  * beside it. Only the shell list (and the room drawer) hold. So with the list
- * held on `a` and the film playing `b`, the card reads `b`, its counter stays,
- * and there is no header line. Every step — the card's, the transport's
- * glyphs, the arrow keys — still re-follows the LIST through
+ * held on `a` and the film playing `b`, the card reads `b`, and there is no
+ * header line. Every step — the transport's glyphs, the arrow keys — still re-follows the LIST through
  * `FilmPlayer.onStep`.
  *
  * `a` is held by a click at film zero, where nothing is playing yet: a click
@@ -2428,7 +2719,6 @@ test("T21: hysteresis — a lit row straddling the edge keeps the pill's edge; w
  * ---------------------------------------------------------------------- */
 
 const CARD = 'section[aria-label="This point"]';
-const CARD_HEAD = `${CARD} > div:first-child`;
 const SHELL_ROW = (id: string) =>
   `[data-point-id="${id}"][role="button"]:not(aside *)`;
 /** T20's card header line — must never mount now. */
@@ -2570,9 +2860,8 @@ test("T22: with the list held, the card follows the playing point and draws no h
   await expect(page.locator(SHELL_PILL)).toHaveCount(0);
   await shellHoldAThenPlayB(page);
 
-  // The card reads the PLAYING point `b`, counter and all — no line.
+  // The card reads the PLAYING point `b` — no line.
   await expect.poll(() => cardPoint(page)).toBe("b");
-  await expect(page.locator(`${CARD_HEAD} .mono`)).toHaveText("2 / 3");
   await expect(page.locator(LINE)).toHaveCount(0);
   await expect(page.locator(SHELL_PILL)).toHaveCount(0);
 
@@ -2587,33 +2876,14 @@ test("T22: the transport's Next point glyph re-follows the list through onStep",
   await shellHoldAThenPlayB(page);
   await expect.poll(() => cardPoint(page)).toBe("b");
 
-  // The player's own glyph — not the card's — which only `onStep` lets the
-  // tab observe. The fixture's stops sit 0.1-0.15s apart, inside the step's
+  // The player's own glyph, which only `onStep` lets the tab observe. The fixture's stops sit 0.1-0.15s apart, inside the step's
   // 0.5s cushion, so from `b` there is nothing to step to (as in T18's `→`
   // case): the step re-follows, which the room's drawer then shows — its
   // well under the PLAYING point — proving the notification fired.
-  await page.locator(`button[aria-label="Next point"]:not(${CARD} *)`).click();
+  await page.locator(`button[aria-label="Next point"]`).click();
   await expect.poll(() => playingRow(page)).toBe("b");
   await expect.poll(() => cardPoint(page)).toBe("b");
-  await expect(page.locator(`${CARD_HEAD} .mono`)).toHaveText("2 / 3");
   await expect(page.locator(LINE)).toHaveCount(0);
-  expect(await roomWellUnder(page)).toBe("b");
-});
-
-test("T22: the card's own Next point step button re-follows the list", async ({
-  page,
-}) => {
-  await openShell(page, "card-own-step");
-  await shellHoldAThenPlayB(page);
-
-  // Same cushion as above, so the proof is the room's well landing on the
-  // playing point (`handleStep` calls `followPlayback` before the step).
-  await page.locator(`${CARD} button[aria-label="Next point"]`).click();
-  await expect.poll(() => playingRow(page)).toBe("b");
-  await expect.poll(() => cardPoint(page)).toBe("b");
-  await expect(page.locator(`${CARD_HEAD} .mono`)).toHaveText("2 / 3");
-  await expect(page.locator(LINE)).toHaveCount(0);
-  await expect(page.locator(SHELL_PILL)).toHaveCount(0);
   expect(await roomWellUnder(page)).toBe("b");
 });
 
@@ -3167,7 +3437,9 @@ test("T25: a null hold survives a cut change — the pill says the playing point
   await drawer.getByRole("button", { name: "Filters" }).click();
   await menu.getByText("Saved only").click();
   await expect(drawer.locator('[data-point-id="b"]')).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  // The pick closes the menu by itself. No Escape here: one that lands during
+  // the menu's exit animation is the room's, and collapses the drawer and pill.
+  await expect(menu).toHaveCount(0);
 
   await seekTo(page, ROOM, 0.4);
   await expect(page.locator(PILL)).toHaveCount(1);
@@ -3885,28 +4157,22 @@ test("the room's own transport keeps its Save glyph on a writable report", async
   ).toBeVisible();
 });
 
-test("the card reads the point in one line and opens an empty thread with a reply field", async ({
+test("the card reads the point in one line, with the note field at its foot", async ({
   page,
 }) => {
   await openShell(page, "card-notes");
   await seekTo(page, REPORT, 0.3);
   await expect.poll(() => cardPoint(page)).toBe("b");
   const card = page.locator(CARD);
-  // Winner, then score · set · game · shots, in the subline.
-  await expect(card.locator(".text-micro").first()).toContainText(" won · ");
-  await expect(card.locator(".text-micro").first()).toContainText(
-    "Set 1 · Game",
-  );
-  await expect(card.getByText("No notes on this point yet.")).toBeVisible();
-  const reply = card.getByRole("textbox", { name: "Add a note on this point" });
-  await expect(reply).toBeVisible();
-  // Send stays off until there is something to send.
-  const send = card.getByRole("button", { name: "Send" });
-  await expect(send).toBeDisabled();
-  await reply.fill("   ");
-  await expect(send).toBeDisabled();
-  await reply.fill("Split-step earlier");
-  await expect(send).toBeEnabled();
+  await expect(card.locator("header")).toContainText(/ · \d+ shots?$/);
+  // No notes, and nothing said about it.
+  await expect(card.locator("[data-notes-list]")).toHaveCount(0);
+  const field = card.getByRole("textbox", { name: "Add a note" });
+  await expect(field).toBeVisible();
+  // The arrow comes with the words.
+  await expect(card.getByRole("button", { name: "Send note" })).toHaveCount(0);
+  await field.fill("Split-step earlier");
+  await expect(card.getByRole("button", { name: "Send note" })).toBeVisible();
   await expect(
     card.getByRole("button", { name: "Copy link to this point" }),
   ).toBeVisible();
@@ -3925,7 +4191,6 @@ test("on a read-only report the card draws no bookmark, tags, thread or reply fi
   await expect(
     card.getByRole("button", { name: "Copy link to this point" }),
   ).toHaveCount(0);
-  await expect(card.getByText("No notes on this point yet.")).toHaveCount(0);
 });
 
 /* -------------------------------------------------------------------------
@@ -4400,4 +4665,148 @@ test("before the first point the card says so and offers the first point", async
   await card.getByRole("button", { name: "Go to the first point" }).click();
   await expect.poll(() => cardPoint(page)).toBe("a");
   await expect(card.getByText("No point playing")).toHaveCount(0);
+});
+
+/* -------------------------------------------------------------------------
+ * Check match loads only for a viewer who may check (`clean/clean-kit.ts`).
+ * The room is the same component either way; what differs is whether the
+ * tab was handed a cleaning session and the parts that draw it. Both halves
+ * are opened here in a real browser, since no test account has a match with
+ * video to try it on.
+ * ---------------------------------------------------------------------- */
+
+const CLEAN_ACTION = "[data-clean-action]";
+
+async function offerOfCheckMatch(page: Page) {
+  // The bar under the list offers it when points are flagged; otherwise the
+  // transport's More menu does.
+  if ((await page.locator(CLEAN_ACTION).count()) > 0) return "bar" as const;
+  const more = page.getByRole("button", { name: /more/i }).last();
+  if ((await more.count()) === 0) return null;
+  await more.click();
+  const item = page.getByRole("menuitem", { name: /check match/i });
+  return (await item.count()) > 0 ? ("menu" as const) : null;
+}
+
+test("a viewer who may check gets the room with Check match, and it starts", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openRoomWithDrawer(page, "clean-may-check", { clean: "1" });
+  const offer = await offerOfCheckMatch(page);
+  expect(offer).not.toBeNull();
+  if (offer === "bar") {
+    await page.locator('[data-clean-action="start"]').click();
+  } else {
+    await page.getByRole("menuitem", { name: /check match/i }).click();
+  }
+  // Cleaning: the bar's action is now the one that ends it, and the list is
+  // the cleaning list over the same points.
+  await expect(page.locator('[data-clean-action="done"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a viewer who may not check gets the same room with no Check match", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "clean-may-not-check");
+  // The same list of points, and nothing of Check match in the room.
+  await expect(page.locator(CLEAN_ACTION)).toHaveCount(0);
+  await expect(page.getByText(/check match/i)).toHaveCount(0);
+});
+
+const EDIT_POINT = `${CARD} [data-edit-point]`;
+/** The point open in the checking list: its shots are the ones listed. */
+const openToCheck = (page: Page, id: string) =>
+  page.locator(`[data-clean-open-point] [data-shot-id="${id}-shot-1"]`);
+
+test("Edit this point opens Check match on that point, and leaving keeps it", async ({
+  page,
+}) => {
+  await openShell(page, "clean-edit-point", { clean: "1" });
+  await page.click(SHELL_ROW("c"));
+  await expect.poll(() => cardPoint(page)).toBe("c");
+  // The row already playing, clicked again, lets go of the hold: the list
+  // follows the film, and only the clock says which point is open.
+  await page.click(SHELL_ROW("c"));
+  await page.locator(EDIT_POINT).click();
+
+  const done = page.locator('[data-clean-action="done"]');
+  await expect(done).toBeVisible();
+  await expect(openToCheck(page, "c")).toBeVisible();
+
+  // Nothing was changed, so this only ends the checking: still on `c`, and
+  // the bar is still there to go back in.
+  await expect(done).toHaveText("Done");
+  await done.click();
+  await expect(page.locator('[data-clean-action="start"]')).toBeVisible();
+  await expect(
+    page.locator(`${DRAWER} [data-shot-well] [data-shot-id="c-shot-1"]`),
+  ).toBeVisible();
+  await page.locator('[data-clean-action="start"]').click();
+  await expect(done).toBeVisible();
+  await expect(openToCheck(page, "c")).toBeVisible();
+});
+
+const PAGE_BAR = "[data-check-bar]";
+
+test("the page's list ends in the room's own count, and opens the room checking", async ({
+  page,
+}) => {
+  await openShell(page, "clean-page-bar", { clean: "1" });
+  await page.click(SHELL_ROW("c"));
+  await expect.poll(() => cardPoint(page)).toBe("c");
+  const bar = page.locator(PAGE_BAR);
+  await expect(bar).toContainText(/^\d+ to check/);
+  const count = (await bar.locator("span").first().innerText()).trim();
+  // Only the number: no question of the room's is on the page.
+  await expect(page.locator("[data-point-hint]")).toHaveCount(0);
+
+  await bar.getByRole("button", { name: "Check match" }).click();
+  await expect(page.locator('[data-clean-action="done"]')).toBeVisible();
+  await expect(openToCheck(page, "c")).toBeVisible();
+  await expect(page.locator("[data-clean-next]")).toContainText(count);
+});
+
+test("no bar for who may not check, nor on a verified match", async ({
+  page,
+}) => {
+  await openShell(page, "clean-page-bar-none");
+  await expect(page.locator(PAGE_BAR)).toHaveCount(0);
+  await openShell(page, "clean-page-bar-verified", {
+    clean: "1",
+    verified: "1",
+  });
+  await expect(page.locator(PAGE_BAR)).toHaveCount(0);
+});
+
+test("a point is not editable by who may not check, nor once verified", async ({
+  page,
+}) => {
+  await openShell(page, "clean-edit-none");
+  await page.click(SHELL_ROW("c"));
+  await expect.poll(() => cardPoint(page)).toBe("c");
+  await expect(page.locator(EDIT_POINT)).toHaveCount(0);
+
+  await openShell(page, "clean-edit-verified", { clean: "1", verified: "1" });
+  await page.click(SHELL_ROW("c"));
+  await expect.poll(() => cardPoint(page)).toBe("c");
+  await expect(page.locator(EDIT_POINT)).toHaveCount(0);
+});
+
+test("Edit point from the room's bar brings an off-screen point into view", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "clean-edit-scrolls", {
+    clean: "1",
+    pad: "40",
+  });
+  await page.click(DRAWER_ROW("c"));
+  await parkDrawer(page, "end");
+  const row = page.locator(`${DRAWER} [data-point-id="c"]`);
+  await expect(row).not.toBeInViewport();
+  await page.locator('[data-clean-action="start"]').click();
+  await expect(openToCheck(page, "c")).toBeVisible();
+  await expect(row).toBeInViewport({ ratio: 1 });
 });

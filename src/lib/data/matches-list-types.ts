@@ -5,6 +5,8 @@ import { matchContextCaption, scoreWinner } from "@/lib/data/match-utils";
 import { viewerSide } from "@/lib/data/viewer-side";
 import { isScoutingMatch } from "@/lib/matches/match-type";
 import {
+  cleanedByFor,
+  type CleanedBy,
   verificationFor,
   type MatchVerification,
 } from "@/lib/data/match-verification";
@@ -32,8 +34,16 @@ export interface DbMatch {
   court_type: string | null;
   verified: boolean | null;
   verified_at?: string | null;
+  /** `matches.to_check`: left to check in the film room; null until counted. */
+  to_check?: number | null;
+  /** When a check that left nothing was saved; null otherwise. */
+  cleaned_at?: string | null;
+  cleaned_by?: string | null;
+  cleaned_by_name?: string | null;
   duration: number | null;
   source_provider?: string | null;
+  /** When the row was created; null for a match older than the column. */
+  added_at?: string | null;
   /** Seat two's id — an auth uid or a `program_players.id`, like `player1_id`. */
   player2_id?: string | null;
 }
@@ -68,6 +78,17 @@ export interface DisplayMatch {
    */
   verificationPending: boolean;
   /**
+   * Check match, for the row's Analysis cell: how much is left to check
+   * (`matches.to_check`, null until counted) and whether a check that left
+   * nothing was saved. Read only on an unverified match.
+   */
+  toCheck?: number | null;
+  checked?: boolean;
+  /** Who saved that check, as this viewer may be told. */
+  checkedBy?: CleanedBy;
+  /** When that check was saved, ISO (`matches.cleaned_at`). */
+  checkedAt?: string;
+  /**
    * The score names no winner: level on sets with no stored winner (a
    * practice set stopped at 4-4, a match halted at a set all). `score.winner`
    * still reads "player2" on such a row — the transform's old default — so a
@@ -87,6 +108,11 @@ export interface DisplayMatch {
   duration?: string;
   sourceProvider?: string;
   /**
+   * When an analysed or imported match was added, for one with no video job (a
+   * SwingVision import). Left out for a hand score: nothing was uploaded.
+   */
+  addedAt?: string;
+  /**
    * `id` is `matches.player1_id` — an auth uid or a `program_players.id`
    * (both spaces live in that column), so compare it against both.
    */
@@ -99,9 +125,16 @@ export interface DisplayMatch {
      * were) — that page would 404. Absent outside a team list.
      */
     profileId?: string | null;
+    /** Their profile photo; set only where a list asked for it. */
+    photoUrl?: string | null;
   };
-  /** `id` and `profileId` as on `player1`, for seat two. */
-  player2: { name: string; id?: string | null; profileId?: string | null };
+  /** The same as `player1`, for seat two. */
+  player2: {
+    name: string;
+    id?: string | null;
+    profileId?: string | null;
+    photoUrl?: string | null;
+  };
   /**
    * Set by `fromPlayerSide`: player1 here is the row's seat TWO, so its own
    * `match_stats` row is `is_player1 = false`.
@@ -136,13 +169,14 @@ export interface DisplayMatch {
 }
 
 /**
- * The row in its stored seat order, whoever is looking. A surface that reads
+ * The row in its stored seat order, whoever is looking: `viewerId` settles
+ * only whether its check was theirs. A surface that reads
  * player1 as "you" turns it afterwards: `toViewerSide`, or `fromPlayerSide` on
  * a player's profile.
  */
 export function transformDbMatch(
   row: DbMatch,
-  _userId: string,
+  viewerId: string,
 ): DisplayMatch | null {
   if (!row.score?.player1?.length || !row.score?.player2?.length) return null;
 
@@ -165,10 +199,15 @@ export function transformDbMatch(
     courtType: row.court_type ?? undefined,
     verification: verificationFor(row),
     verificationPending: false,
+    toCheck: row.to_check ?? null,
+    checked: Boolean(row.cleaned_at),
+    checkedBy: cleanedByFor(row, viewerId),
+    checkedAt: row.cleaned_at ?? undefined,
     round: row.round ?? undefined,
     matchContext: matchContextCaption(row.result),
     duration: formatMatchDuration(row.duration),
     sourceProvider: row.source_provider ?? undefined,
+    addedAt: (row.source_provider && row.added_at) || undefined,
     player1: { name: row.player1_name, id: row.player1_id },
     player2: { name: row.player2_name, id: row.player2_id ?? null },
     score: {

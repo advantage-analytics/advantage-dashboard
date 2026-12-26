@@ -28,8 +28,21 @@ import {
   type Transcript,
 } from "./derivation";
 import { RESULTS_BUCKET } from "./config";
-import { HAND_LABELLED_FLAG } from "./derivation/flags";
-import { readCorrectedAdScoring } from "@/lib/services/labels/ad-scoring";
+import {
+  HAND_LABELLED_FLAG,
+  LET_REPLAYED_FLAG,
+  GAME_SETTLED_FLAG,
+  SELF_CLEANED_FLAG,
+  SELF_EDITED_FLAG,
+} from "./derivation/flags";
+import {
+  ownerCorrectedScoring,
+  readCorrectedAdScoring,
+} from "@/lib/services/labels/ad-scoring";
+import { pullBackPublishedServeLandings } from "@/lib/services/labels/serve-autofix";
+import { readAllPages } from "@/lib/data/admin-range-read";
+import { one } from "@/lib/data/embed";
+import { relinkToNearest } from "@/lib/services/matches/nearest-relink";
 
 const LOG = "[splitstep:persist]";
 
@@ -143,8 +156,8 @@ export interface MatchRow {
  * match record is the fallback for a job that predates the column, then ad.
  * Same order as `initialTopIsPlayer1` below and the submit/resubmit paths.
  *
- * A labeller's correction (`readCorrectedAdScoring`) beats both: a person has
- * said how the match was really played. It does not change which rally the
+ * A labeller's correction (`readCorrectedAdScoring`), or the owner's made in
+ * Check match (`ownerCorrectedScoring`), beats both: a person has said how the match was really played. It does not change which rally the
  * fold puts in which game, only what the pressure flags, the point flags and
  * the segmentation count at 40-40.
  */
@@ -169,7 +182,7 @@ export async function readJobAndMatch(
       ok: true;
       job: StoredJobRow;
       match: MatchRow;
-      /** `readCorrectedAdScoring`; null when no labeller has set it. */
+      /** A person's correction, a labeller's first; null with none. */
       correctedAdScoring: boolean | null;
     }
   | {
@@ -246,8 +259,25 @@ export async function readJobAndMatch(
     ok: true,
     job: job as StoredJobRow,
     match,
-    correctedAdScoring: corrected.data,
+    correctedAdScoring: corrected.data ?? ownerCorrectedScoring(match.format),
   };
+}
+
+/** The vendor's results JSON, as parsed from Storage. */
+export async function readResultsFile(
+  supabase: ReturnType<typeof createAdminClient>,
+  objectKey: string,
+): Promise<{ ok: true; raw: unknown } | { ok: false; reason: string }> {
+  const { data: blob, error } = await supabase.storage
+    .from(RESULTS_BUCKET)
+    .download(objectKey);
+  if (error || !blob) {
+    return {
+      ok: false,
+      reason: `could not read results: ${error?.message ?? "no data"}`,
+    };
+  }
+  return { ok: true, raw: JSON.parse(await blob.text()) };
 }
 
 /**
@@ -269,6 +299,8 @@ export async function buildTranscriptForJob(params: {
     match: MatchRow;
     correctedAdScoring: boolean | null;
   };
+  /** The parsed results file, when the caller already downloaded it. */
+  raw?: unknown;
 }): Promise<{
   transcript: Transcript | null;
   reason: string | null;
@@ -297,6 +329,12 @@ export async function buildTranscriptForJob(params: {
   match?: MatchRow;
   /** What the build counted over the job's value; a new session starts from it. */
   correctedAdScoring?: boolean | null;
+  /**
+   * The job has a trajectories file and it could not be downloaded, so the
+   * transcript was built without its line calls. A later build may read it:
+   * never cache this one.
+   */
+  trajectoriesUnread?: boolean;
 }> {
   const { supabase, jobId } = params;
 
@@ -306,26 +344,28 @@ export async function buildTranscriptForJob(params: {
   if (!rows.ok) return rows.failure;
   const { job, match, correctedAdScoring } = rows;
 
-  const { data: blob, error: readError } = await supabase.storage
-    .from(RESULTS_BUCKET)
-    .download(job.results_object_key);
-
-  if (readError || !blob) {
-    return {
-      transcript: null,
-      reason: `could not read results: ${readError?.message ?? "no data"}`,
-      failure: "error",
-      job,
-    };
+  const file =
+    params.raw !== undefined
+      ? { ok: true as const, raw: params.raw }
+      : await readResultsFile(supabase, job.results_object_key);
+  if (!file.ok) {
+    return { transcript: null, reason: file.reason, failure: "error", job };
   }
 
   // The trim offset belongs here and only here: `points.video_time` and
   // `shots.video_time` are what the player seeks against, and the player seeks
   // in the ORIGINAL video while the vendor timestamps the trimmed one.
   const startTimeSeconds = Number(job.start_time_seconds ?? 0);
-  const raw: unknown = JSON.parse(await blob.text());
+  const { raw } = file;
   const analysis = analyzeResults(raw, {
     startTimeSeconds: Number.isFinite(startTimeSeconds) ? startTimeSeconds : 0,
+  });
+
+  const lines = await lineCallsForJob({
+    supabase,
+    jobId: job.id,
+    objectKey: job.trajectories_object_key,
+    strokes: analysis.strokes,
   });
 
   const transcript = buildTranscript({
@@ -344,12 +384,7 @@ export async function buildTranscriptForJob(params: {
       correctedAdScoring,
     ),
     bestOf: match.format?.best_of ?? 3,
-    lineCalls: await lineCallsForJob({
-      supabase,
-      jobId: job.id,
-      objectKey: job.trajectories_object_key,
-      strokes: analysis.strokes,
-    }),
+    lineCalls: lines.calls,
   });
 
   return {
@@ -361,6 +396,7 @@ export async function buildTranscriptForJob(params: {
     rallies: analysis.rallies,
     match,
     correctedAdScoring,
+    trajectoriesUnread: lines.unread,
   };
 }
 
@@ -451,30 +487,40 @@ export async function persistTranscript(params: {
     // leaves the labelled rows exactly as they were, and before the dry-run
     // return, so a dry run says up front that --write would be refused.
     if (!allowOverwriteLabels) {
-      const { count: labelledCount, error: labelledError } = await supabase
-        .from("points")
-        .select("id", { count: "exact", head: true })
-        .eq("match_id", job.match_id)
-        // flags is jsonb: a bare JS array serialises as the Postgres array
-        // literal {hand_labelled}, which jsonb rejects (22P02).
-        .contains("flags", JSON.stringify([HAND_LABELLED_FLAG]));
-      if (labelledError) {
-        return {
-          ok: false,
-          reason: `could not check for hand-labelled points: ${labelledError.message}`,
-          transcript,
-          failure: "refused",
-        };
-      }
-      if ((labelledCount ?? 0) > 0) {
-        return {
-          ok: false,
-          reason:
-            "hand labels applied — pass allowOverwriteLabels to replace them",
-          transcript,
-          failure: "refused",
-          labelsProtected: true,
-        };
+      // An analyst's labels, or the match's own cleaning (clean-save.ts).
+      for (const flag of [
+        HAND_LABELLED_FLAG,
+        SELF_CLEANED_FLAG,
+        SELF_EDITED_FLAG,
+        GAME_SETTLED_FLAG,
+      ]) {
+        const { count: labelledCount, error: labelledError } = await supabase
+          .from("points")
+          .select("id", { count: "exact", head: true })
+          .eq("match_id", job.match_id)
+          // flags is jsonb: a bare JS array serialises as the Postgres array
+          // literal {hand_labelled}, which jsonb rejects (22P02).
+          .contains("flags", JSON.stringify([flag]));
+        if (labelledError) {
+          return {
+            ok: false,
+            reason: `could not check for hand-labelled points: ${labelledError.message}`,
+            transcript,
+            failure: "refused",
+          };
+        }
+        if ((labelledCount ?? 0) > 0) {
+          return {
+            ok: false,
+            reason:
+              flag === HAND_LABELLED_FLAG
+                ? "hand labels applied — pass allowOverwriteLabels to replace them"
+                : "the match was cleaned by hand — pass allowOverwriteLabels to replace it",
+            transcript,
+            failure: "refused",
+            labelsProtected: true,
+          };
+        }
       }
     }
 
@@ -547,6 +593,40 @@ export async function persistTranscript(params: {
       }
     }
 
+    // Staff playlists hang off these points and `match_playlist_items`
+    // cascades with them, so read them first and put each back on the nearest
+    // new point once the rebuild is written (as label publish does).
+    let kept: KeptPlaylistItems;
+    try {
+      kept = await readPlaylistItems(supabase, job.match_id);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      // Nothing is written yet. On a rebuild that is a refusal, as for the
+      // previous-points read above: the published rows and the job's
+      // completed status stay.
+      if (keepPlayerMapping) {
+        return { ok: false, reason, transcript, failure: "refused" };
+      }
+      // Not a rebuild, but points may already stand (a repeat delivery, a
+      // second job on the match): their playlist items would cascade away
+      // unread, so that stays a retryable failure, as it was.
+      const standing = await supabase
+        .from("points")
+        .select("id", { count: "exact", head: true })
+        .eq("match_id", job.match_id)
+        .eq("derived", true);
+      if (standing.error || (standing.count ?? 0) > 0) {
+        return { ok: false, reason, transcript, failure: "error" };
+      }
+      // A first derivation has no playlists to keep: never a reason to fail it.
+      console.error(`${LOG} playlist items not read; publishing without`, {
+        jobId,
+        matchId: job.match_id,
+        error: reason,
+      });
+      kept = { items: [], oldTimes: new Map() };
+    }
+
     // Rebuild rather than upsert. `shots.point_id` is ON DELETE CASCADE, so
     // removing the derived points takes their shots with them and there is no
     // window where a point exists without its strokes.
@@ -609,7 +689,9 @@ export async function persistTranscript(params: {
       idByNumber.set(row.point_number, row.id);
     }
 
-    const shotRows = transcript.points.flatMap((p) => {
+    // Only the rows move: the transcript stays what the file says.
+    const landed = pullBackPublishedServeLandings(transcript.points);
+    const shotRows = landed.flatMap((p) => {
       const pointId = idByNumber.get(p.point_number);
       if (!pointId) return [];
       return p.shots.map((s) => ({
@@ -661,6 +743,36 @@ export async function persistTranscript(params: {
       };
     }
 
+    const relinked = relinkToNearest(
+      kept.items,
+      kept.oldTimes,
+      transcript.points.flatMap((p) => {
+        const id = idByNumber.get(p.point_number);
+        // A replayed let is no point to keep a playlist item on.
+        return id && !p.flags.includes(LET_REPLAYED_FLAG)
+          ? [{ id, video_time: p.video_time }]
+          : [];
+      }),
+    );
+    if (relinked.length > 0) {
+      const { error: relinkError } = await supabase
+        .from("match_playlist_items")
+        .upsert(relinked, {
+          onConflict: "playlist_id,point_id",
+          ignoreDuplicates: true,
+        });
+      // The match's rows are written and right; only playlists lost points.
+      // Logged rather than failed, so the job still publishes.
+      if (relinkError) {
+        console.error(`${LOG} playlist re-link failed`, {
+          jobId,
+          matchId: job.match_id,
+          items: relinked.length,
+          error: relinkError.message,
+        });
+      }
+    }
+
     // Stamped only now. `resolveAnalysisStatus()` reads a non-null version on a
     // completed job as "Analyzed", so it must not be set until the rows it
     // refers to actually exist.
@@ -690,6 +802,44 @@ export async function persistTranscript(params: {
   }
 }
 
+type PlaylistItemRow = Record<string, unknown> & { point_id: string };
+
+interface KeptPlaylistItems {
+  items: PlaylistItemRow[];
+  oldTimes: Map<string, number | null>;
+}
+
+type PointEmbed = { video_time: number | null };
+
+/** The match's derived points' playlist items, with each point's video time. */
+async function readPlaylistItems(
+  supabase: ReturnType<typeof createAdminClient>,
+  matchId: string,
+): Promise<KeptPlaylistItems> {
+  const rows = await readAllPages<
+    PlaylistItemRow & { points: PointEmbed | PointEmbed[] | null }
+  >(
+    supabase
+      .from("match_playlist_items")
+      .select(
+        "playlist_id, point_id, added_by, added_at, points!inner(match_id, derived, video_time)",
+      )
+      .eq("points.match_id", matchId)
+      .eq("points.derived", true)
+      .order("playlist_id")
+      .order("point_id"),
+    "could not read the match's playlist items before the rebuild",
+  );
+  const items: PlaylistItemRow[] = [];
+  const oldTimes = new Map<string, number | null>();
+  for (const { points, ...row } of rows) {
+    // The embed is no column to write back; it carries the old point's time.
+    oldTimes.set(row.point_id, one(points)?.video_time ?? null);
+    items.push(row as PlaylistItemRow);
+  }
+  return { items, oldTimes };
+}
+
 /**
  * Our own line calls for a job, from its stored trajectories file.
  *
@@ -702,21 +852,25 @@ async function lineCallsForJob(params: {
   jobId: string;
   objectKey: string | null;
   strokes: SplitStepStroke[];
-}): Promise<LineCalls | undefined> {
+}): Promise<{ calls: LineCalls | undefined; unread: boolean }> {
   const { supabase, jobId, objectKey, strokes } = params;
-  if (!objectKey) return undefined;
+  if (!objectKey) return { calls: undefined, unread: false };
+  let downloaded = false;
   try {
     const { data, error } = await supabase.storage
       .from(RESULTS_BUCKET)
       .download(objectKey);
     if (error || !data) throw new Error(error?.message ?? "no data");
-    return lineCallsFor(strokes, JSON.parse(await data.text()));
+    const text = await data.text();
+    downloaded = true;
+    return { calls: lineCallsFor(strokes, JSON.parse(text)), unread: false };
   } catch (err) {
     console.error(`${LOG} trajectories unreadable, deriving without them`, {
       jobId,
       objectKey,
       error: err instanceof Error ? err.message : String(err),
     });
-    return undefined;
+    // A file that arrived but does not parse never will, so it is not "unread".
+    return { calls: undefined, unread: !downloaded };
   }
 }

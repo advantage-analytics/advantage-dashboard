@@ -61,7 +61,7 @@ test.describe("standing", () => {
     });
     expect(standing(PLAYER)).toMatchObject({
       name: "Player",
-      capSeconds: 5 * H,
+      capSeconds: 10 * H,
       resetsOn: "Feb 14",
       pastDue: false,
     });
@@ -122,7 +122,8 @@ test.describe("Home's usage card", () => {
       creditSeconds,
       analyzed: 6,
       today: TODAY,
-      firstMonthEligible: true,
+      // A failed payment is said first, whatever else is open.
+      freeMatchOpen: true,
     });
 
   test("the card's sentence is the failed payment, and it links to the plan", () => {
@@ -273,11 +274,11 @@ test.describe("the upload paywall", () => {
 
     const view = paywall();
     expect(view.rows.map((row) => [row.id, row.name, row.price])).toEqual([
-      ["hours", "2 extra hours", "$70"],
+      ["hours", "2 extra hours", "$10"],
     ]);
     expect(view.rows[0].selected).toBe(true);
-    expect(view.action).toEqual({ kind: "hours", hours: 2, amountCents: 7000 });
-    expect(view.primary).toBe("Pay $70 and send");
+    expect(view.action).toEqual({ kind: "hours", hours: 2, amountCents: 1000 });
+    expect(view.primary).toBe("Pay $10 and send");
     expect(view.band.body).not.toContain("move up");
   });
 
@@ -289,7 +290,7 @@ test.describe("the upload paywall", () => {
     expect(view.band.offerDetail).toBe("Payment failed");
   });
 
-  test("Player Pro the same; a paid-up subscriber has no portal link", () => {
+  test("Player Verified the same; a paid-up subscriber has no portal link", () => {
     const pro = paywall({ ...account, plan: "player-pro" });
     expect(pro.aside).toBe(SENTENCE);
     expect(pro.rows.map((row) => row.id)).toEqual(["hours"]);

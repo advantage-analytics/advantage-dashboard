@@ -5,6 +5,12 @@ import { gameNumbersInSet } from "@/lib/data/game-in-set";
 import { pickServeShot, pickReturnShot } from "@/lib/data/serve-return-shots";
 import { isMissingFunction } from "@/lib/supabase/missing-function";
 import { isLetPointFlags } from "@/lib/data/let-points";
+import {
+  GAME_SETTLED_FLAG,
+  OFF_VIDEO_FLAG,
+  SELF_CLEANED_FLAG,
+  SELF_EDITED_FLAG,
+} from "@/lib/services/splitstep/derivation/flags";
 
 /** One shot inside a point, in rally order — the film room's shot feed. */
 export interface MatchShot {
@@ -77,6 +83,17 @@ export interface MatchPoint {
    * true on a point read with `includeLetReplayed`.
    */
   letReplayed?: boolean;
+  /**
+   * The match's own cleaner checked it (`self_cleaned`, clean-save.ts): the
+   * film room's cleaning opens it checked.
+   */
+  cleaned?: boolean;
+  /** A saved cleaning changed its facts, or made it (`self_edited`). */
+  cleanEdited?: boolean;
+  /** Played, but its film can't be seen (`off_video`): a winner, no shots. */
+  offVideo?: boolean;
+  /** It opens a game a person said is right as it stands (`game_settled`). */
+  gameSettled?: boolean;
   resultType: string;
   eventType: string;
   description: string;
@@ -533,6 +550,12 @@ function toMatchPoints(
       winnerGuessed: point.flags?.includes("winner_guessed") ?? false,
       scoreFrozen: point.flags?.includes("score_frozen") ?? false,
       ...(isLetPointFlags(point.flags) ? { letReplayed: true } : {}),
+      ...(point.flags?.includes(SELF_CLEANED_FLAG) ? { cleaned: true } : {}),
+      ...(point.flags?.includes(SELF_EDITED_FLAG) ? { cleanEdited: true } : {}),
+      ...(point.flags?.includes(OFF_VIDEO_FLAG) ? { offVideo: true } : {}),
+      ...(point.flags?.includes(GAME_SETTLED_FLAG)
+        ? { gameSettled: true }
+        : {}),
       resultType,
       eventType: buildEventType(resultType),
       description: buildDescription(resultType, firstShot, lastShot, point),

@@ -38,6 +38,11 @@ const BARS = [
   { x: 10, y: 1, width: 3, height: 12 },
 ] as const;
 
+/** The mark's word alone, for a line of text. */
+export function urgencyWord(level: UrgencyMarkLevel): string {
+  return LEVELS[level].word;
+}
+
 export function UrgencyMark({ level }: { level: UrgencyMarkLevel }) {
   const { word, filled, fill, wordClass } = LEVELS[level];
   return (

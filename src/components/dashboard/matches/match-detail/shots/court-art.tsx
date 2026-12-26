@@ -1,9 +1,19 @@
+import type { DistanceUnit } from "@/lib/format/distance";
 import { cn } from "@/lib/utils";
-import { CourtBandZones } from "./viz-bands-overlay";
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo } from "react";
+import {
+  CourtBandLabels,
+  CourtBandZones,
+  COURT_LABEL_OPACITY,
+  COURT_SIDE_LABEL_OPACITY,
+} from "./viz-bands-overlay";
+import { HexLayer } from "./hex-layer";
+import { buildHexField } from "./hexagons";
+import { courtSpotProps } from "./court-spot";
 import {
   ZONES,
   ZONE_NAME,
+  serveSideTotals,
   type ZoneKey,
   type ZoneStats,
 } from "@/lib/data/serve-zones";
@@ -15,18 +25,13 @@ import {
   RETURN_COURT,
   RETURN_BACKGROUND_PATH,
   RETURN_DOT_R,
-  heatDotRadiusFor,
-  heatFilterRegionFor,
-  type HeatFilterRegion,
-  HEAT_RAMP_R_TABLE,
-  HEAT_RAMP_G_TABLE,
-  HEAT_RAMP_B_TABLE,
-  HEAT_ALPHA_TABLE,
+  returnCardBounds,
+  returnCardViewBox,
   projectServeMetricDot,
   projectReturnDot,
   netGutterFor,
   zoneCellX,
-  zoneOpacity,
+  zoneShade,
   trianglePointsFor,
   type TriangleKind,
   starPoints,
@@ -83,30 +88,18 @@ const DOT_STROKE_W = 0.4;
  */
 export const VIEWER_MISS_FILL = "#C9CBCE";
 
-// G3b (P2i): while a heat chart is showing, the court desaturates — the
-// design's own two literals, allowlisted alongside this file's other three
-// (`scripts/check-design-drift.mjs`). Lines stay white regardless.
-// Exported so `viz-focused.tsx` can give the art box wrapper the same
-// desaturated colour as the court itself under `chart === "heat"` (the
-// letterbox-strip defect fix), rather than a second `#9FB3A5` literal the
-// design-drift checker doesn't allowlist there.
-export const HEAT_APRON_FILL = "#9FB3A5";
-export const HEAT_COURT_FILL = "#9DB4CE";
-
-// User decision (heat-blob rewrite): "just blobs/blurs like a regular
-// [heatmap]" — one white circle per dot, blurred and colourized by a single
-// SVG filter (`heatFilter` below), rather than a binned grid of `<rect>`s.
-// "More focused for each point" (follow-up): a smaller `HEAT_BLUR_RADIUS_RATIO`
-// (0.4× the dot radius, down from 0.5×) keeps the blur tight enough that
-// individual shots read as distinct small hot spots — only a real overlap
-// merges two into one. `HEAT_DOT_FILL_OPACITY` is the "sensitivity" knob: how
-// much each individual dot's circle contributes before the filter's own
-// alpha ramp (`HEAT_ALPHA_TABLE`, `court-geometry.ts`) takes over — raised to
-// 0.55 (from 0.4) alongside the tighter radius so a single, now-smaller blob
-// still reads clearly on its own.
-const HEAT_DOT_FILL_OPACITY = 0.55;
-const HEAT_BLUR_RADIUS_RATIO = 0.4;
-const HEAT_DOT_FILL = "#FFFFFF";
+/** A zone's wash: the court's own blue, darkened. More shots, more of it
+ *  (`zoneShade`), so the busiest zone is the darkest. */
+export const ZONE_WASH = "#16305C";
+/** A hexagon's colour, points lost to points won: the outcome red and green
+ *  at the ends, a cool near-white for about even. */
+export const HEX_COLORS = [
+  "#E51837",
+  "#E46B81",
+  "#E2E8F0",
+  "#92D892",
+  "#5DCD54",
+] as const;
 
 // Serve marks are 2.54 radius, return marks 2.4 (`RETURN_DOT_R`, imported
 // from `court-geometry.ts` — fix round 5: that module's own `RETURN_COURT`
@@ -410,97 +403,6 @@ const HEAT_NOUN: Record<
   approaches: "approaches",
 };
 
-/**
- * One `<circle>` per dot — plain white, fixed `HEAT_DOT_FILL_OPACITY` — fed
- * into `heatFilter`'s blur+colourize chain as `SourceGraphic`. Overlapping
- * circles accumulate alpha (that's what turns a cluster into a hot spot);
- * a lone dot's opacity alone is enough to read once the filter's own alpha
- * ramp (`HEAT_ALPHA_TABLE`) lifts it, per the "more sensitive" feedback.
- */
-function heatDotCircle(
-  key: string,
-  cx: number,
-  cy: number,
-  r: number,
-): ReactNode {
-  return (
-    <circle
-      key={key}
-      cx={cx}
-      cy={cy}
-      r={r}
-      fill={HEAT_DOT_FILL}
-      fillOpacity={HEAT_DOT_FILL_OPACITY}
-    />
-  );
-}
-
-/**
- * The blur→colourize→ramp filter every heat chart now uses, in place of the
- * old rect-grid (P2i/P2j). `feGaussianBlur` spreads each dot's alpha into a
- * blob; `feColorMatrix` copies the resulting alpha into R/G/B so the next
- * step reads a plain grayscale "how much heat here" signal; `feComponentTransfer`
- * colourizes that signal through the ramp (`HEAT_RAMP_*_TABLE`) and lifts its
- * alpha through `HEAT_ALPHA_TABLE`, which now starts at 0 (NOT a floor — see
- * "the tint is not consistent on the view" below). The filter region
- * (`heatFilterRegionFor`, `court-geometry.ts`) only needs to be generous
- * enough that no blob's blur gets clipped at its edge; it no longer needs to
- * span the frame's whole visible view, since nothing paints a floor there any
- * more. `color-interpolation-filters="sRGB"` keeps the maths in the same
- * colour space the ramp's own 0..1 numbers were derived in (SVG's filter
- * default, linearRGB, would shift every colour).
- *
- * The floor tint used to live HERE, painted by `type="table"` running over
- * the whole filter region regardless of whether a dot reached a given pixel
- * — but that only covered the svg's own CONTENT box, while the wrapper
- * around it (`viz-focused.tsx`/`court-tile.tsx`) painted a second, separate
- * green under any letterbox `preserveAspectRatio` left inside the svg
- * (the return frame's viewBox doesn't quite match the wrapper's own
- * aspect ratio) — two different tints that read as visibly inconsistent.
- * The floor now lives entirely OUTSIDE the svg, as one flat wash div over
- * the whole art box (`heatFloorTintRgba()`), so there is only ever one tint
- * to be consistent with.
- */
-function HeatFilterDef({
-  id,
-  stdDeviation,
-  region,
-}: {
-  id: string;
-  stdDeviation: number;
-  region: HeatFilterRegion;
-}) {
-  return (
-    <filter
-      id={id}
-      filterUnits="userSpaceOnUse"
-      x={region.x}
-      y={region.y}
-      width={region.width}
-      height={region.height}
-      colorInterpolationFilters="sRGB"
-    >
-      <feGaussianBlur in="SourceGraphic" stdDeviation={stdDeviation} />
-      <feColorMatrix
-        type="matrix"
-        values="0 0 0 1 0  0 0 0 1 0  0 0 0 1 0  0 0 0 1 0"
-      />
-      <feComponentTransfer>
-        <feFuncR type="table" tableValues={HEAT_RAMP_R_TABLE} />
-        <feFuncG type="table" tableValues={HEAT_RAMP_G_TABLE} />
-        <feFuncB type="table" tableValues={HEAT_RAMP_B_TABLE} />
-        <feFuncA type="table" tableValues={HEAT_ALPHA_TABLE} />
-      </feComponentTransfer>
-    </filter>
-  );
-}
-
-/**
- * The three frame-specific dot projections the heat layer feeds on, as
- * module-level functions rather than closures built during render — so
- * `HeatLayer`'s own `useMemo` over its circle array has a stable `project`
- * identity to key on.
- */
 /** A serve mark that lands past the wall card's zoomed window, pinned ON
  *  the window's edge (in the serve group's own units): the frame cuts it in
  *  half, which reads as "beyond here" rather than as a landing spot. */
@@ -515,101 +417,28 @@ function pinToServeWindowEdge(p: { cx: number; cy: number }): {
   };
 }
 
-const projectServeHeatDot = (d: VizDot) =>
-  projectServeMetricDot({ lateralM: d.lateralM, depthPastNetM: d.depthM });
-const projectReturnPlacementHeatDot = (d: VizDot) =>
-  projectReturnDot("placement", {
-    lateralM: d.lateralM ?? 0,
-    depthM: d.depthM ?? 0,
-  });
-const projectReturnContactHeatDot = (d: VizDot) =>
-  projectReturnDot("contact", {
-    lateralM: d.lateralM ?? 0,
-    depthM: d.depthM ?? 0,
-  });
-
-/**
- * The whole heat-blob pipeline for one frame — the `<filter>` definition and
- * the `<g filter=…>` of blurred white circles it colourizes — as ONE element
- * both courts mount (Phase 2A, Task 4): the in-shell `CourtArt` below and the
- * fullscreen viewer's own court (`viz-fullscreen-court.tsx`), which draws the
- * same dots in `VIEWER_COURT`'s coordinates. Extracted rather than forked so
- * the two can never drift on the blur ratio, the ramp, the alpha table, or
- * the exclusion rule.
- *
- * Invariants preserved verbatim from the in-shell version this replaces:
- *
- * - the filter id comes from `useId()`, one per mounted instance (a wall of
- *   tiles each renders its own `CourtArt`, so a shared id would have them all
- *   reference the first one's filter);
- * - `atNet` dots are EXCLUDED — a netted ball is pinned to a fixed gutter,
- *   not a real position, so it must not contribute density; an OUT dot is a
- *   real position and stays in;
- * - nothing renders at all when there are no dots, so an empty result is left
- *   for the caller's own empty-state overlay rather than washed in ramp
- *   colour.
- *
- * The `<filter>` element now sits beside the circles instead of earlier in
- * the document — filters are definitions, never rendered in place, and the
- * filter's `userSpaceOnUse` region resolves against the REFERENCING element's
- * user space (unchanged), so the drawn output is identical.
- */
-export function HeatLayer({
-  cut,
-  dots,
-  project,
-  radius,
-  region,
-}: {
-  cut: Cut;
-  dots: VizDot[];
-  /** Where one dot sits in the caller's own frame. Must be referentially
-   *  stable (a module-level function, or `useCallback`'d). */
-  project: (dot: VizDot) => { cx: number; cy: number };
-  /** Blob radius in that frame's units. Defaults to the in-shell
-   *  `heatDotRadiusFor(cut)`. */
-  radius?: number;
-  /** The `<filter>`'s `userSpaceOnUse` box. Defaults to the in-shell
-   *  `heatFilterRegionFor(cut)`. */
-  region?: HeatFilterRegion;
-}) {
-  const filterId = useId();
-  const dotRadius = radius ?? heatDotRadiusFor(cut);
-  const filterRegion = region ?? heatFilterRegionFor(cut);
-  const empty = dots.length === 0;
-  const circles = useMemo<ReactNode[]>(() => {
-    if (empty) return [];
-    return dots
-      .filter((d) => !d.atNet)
-      .map((d) => {
-        const { cx, cy } = project(d);
-        return heatDotCircle(d.id, cx, cy, dotRadius);
-      });
-  }, [empty, dots, project, dotRadius]);
-
-  if (empty) return null;
-  return (
-    <>
-      <HeatFilterDef
-        id={filterId}
-        stdDeviation={dotRadius * HEAT_BLUR_RADIUS_RATIO}
-        region={filterRegion}
-      />
-      <g filter={`url(#${filterId})`}>{circles}</g>
-    </>
-  );
+/** The same for the half courts beside it (`returnCardBounds`). */
+function pinToReturnWindowEdge(
+  kind: "placement" | "contact",
+  p: { cx: number; cy: number },
+): { cx: number; cy: number } {
+  const edge = returnCardBounds(kind);
+  return {
+    cx: Math.min(Math.max(p.cx, edge.xMin), edge.xMax),
+    cy: Math.min(Math.max(p.cy, edge.yMin), edge.yMax),
+  };
 }
 
-// Re-tuned zone-cell label sizes: the old 447-wide legacy frame's cells were
-// ~46.4 units wide (10.37% of the frame) drawn with no group scale, at
-// fontSize 11/9. The new cell is 31.25 units wide (7.95% of the 334-wide
-// frame) AND sits inside the serve `<g>`'s 0.85 scale, so a fontSize
-// attribute here renders at 0.85× in the unscaled viewBox. Scaling the old
-// sizes by the cell's narrower share (31.25/334 ÷ 46.4/447 ≈ 0.767) and then
-// dividing by 0.85 to cancel the group scale gives the attribute values that
-// read at roughly the same apparent size as before: 11 → 10, 9 → 8.
-const ZONE_LABEL_COUNT_SIZE = 10;
-const ZONE_LABEL_PCT_SIZE = 8;
+const projectServe = (d: VizDot) =>
+  projectServeMetricDot({ lateralM: d.lateralM, depthPastNetM: d.depthM });
+const projectReturnPlacement = (d: VizDot) =>
+  projectReturnDot("placement", { lateralM: d.lateralM, depthM: d.depthM });
+const projectReturnContact = (d: VizDot) =>
+  projectReturnDot("contact", { lateralM: d.lateralM, depthM: d.depthM });
+
+/** The opened court's 11px names, a step smaller for a card's court, in the
+ *  serve group's own units. */
+const SERVE_CARD_LABEL_SIZE = 8.1;
 
 /** The landscape full court's two surface rects (doubles, then singles), in
  *  `RETURN_COURT` units — shared by the return frames and, turned upright,
@@ -697,7 +526,7 @@ function ReturnCourtLines() {
     ],
   ];
   return (
-    <>
+    <g pointerEvents="none">
       {lines.map(([x1, y1, x2, y2]) => (
         <line
           key={`${x1},${y1},${x2},${y2}`}
@@ -718,7 +547,7 @@ function ReturnCourtLines() {
         stroke={LINE_COLOR}
         strokeWidth={RETURN_COURT.netStrokeWidth}
       />
-    </>
+    </g>
   );
 }
 
@@ -954,7 +783,8 @@ export function CourtArt({
   draft = false,
   markInteraction,
   zoneInteraction,
-  serveFrame = "half",
+  card = false,
+  unit,
 }: {
   cut: Cut;
   dots: VizDot[];
@@ -967,11 +797,8 @@ export function CourtArt({
   zones?: Record<ZoneKey, ZoneStats>;
   bandZones?: VizBandZones | null;
   /**
-   * `"heat"` draws a density blob per dot (`heatDotCircle`/`HeatFilterDef`)
-   * instead of the usual outcome-coloured marks, and desaturates the court.
-   * Reads straight off the SAME `dots` prop every other chart draws — no
-   * separate binned-grid prop needed (the P2i/P2j cell grid this replaced
-   * did need one; the density rewrite doesn't).
+   * `"heat"` draws the hexagons (`hexagons.ts`) instead of the
+   * outcome-coloured marks, off the SAME `dots` every other chart draws.
    */
   chart?: Chart;
   className?: string;
@@ -984,10 +811,8 @@ export function CourtArt({
    */
   fill?: boolean;
   /**
-   * Draws each zone cell's count and win% centred inside the cell
-   * (visual-fix round 2, Defect B) — the focused view only. Tiles stay
-   * label-free: at tile scale the figures would be illegibly small and the
-   * cells already read fine as a plain shade gradient there.
+   * Names each zone, in the opened court's own labels: on a serve court the
+   * zone inside its cell, elsewhere the band beside the court.
    */
   labels?: boolean;
   /**
@@ -1003,12 +828,14 @@ export function CourtArt({
   /** The same for the Zones chart. */
   zoneInteraction?: CourtZoneInteraction;
   /**
-   * Serve only. `"half"` (the default) stops at the net, the frame every
-   * tile and focused view draws. `"throughNet"` — the wall card — carries on
-   * past the net to the near service line (`SERVE_COURT_THROUGH_NET`), at the
-   * same scale, so the net sits inside the art rather than along its edge.
+   * The wall card's window (`CARD_ART`): every half court at one depth, its
+   * baseline and net level with the cards beside it, a mark past the window's
+   * edge pinned on the edge. Its zones and hexagons say what they hold when
+   * pointed at (`courtSpotProps`).
    */
-  serveFrame?: "half" | "throughNet";
+  card?: boolean;
+  /** The viewer's distance unit, for a hexagon's label. */
+  unit?: DistanceUnit;
 }) {
   const clipId = useId();
   const showHeat = chart === "heat";
@@ -1016,8 +843,6 @@ export function CourtArt({
   const maxZonePct = zones
     ? Math.max(...ZONES.map((z) => zones[z.key].pct))
     : 0;
-  const apronFill = showHeat ? HEAT_APRON_FILL : APRON_FILL;
-  const courtFillColor = showHeat ? HEAT_COURT_FILL : COURT_FILL;
   const dotNoun =
     cut === "errors"
       ? "error"
@@ -1033,41 +858,40 @@ export function CourtArt({
         : showZones
           ? "Serve placement by zone: six service-box zones shaded by serve frequency"
           : `${CUT_NOUN[cut]} court, ${dots.length} ${dotNoun}${dots.length === 1 ? "" : "s"} shown`;
-  // Zero dots ⇒ drawing the filter would still paint the floor tint over
-  // the whole view (every pixel of the filter region gets touched, dots or
-  // not — see `HeatFilterDef`'s doc comment), which would wash an empty
-  // result in colour instead of leaving it for the caller's own empty-state
-  // overlay (`result.count === 0`) to cover, so no heat layer draws at all
-  // here when there's nothing to plot.
-  const drawHeat = showHeat && dots.length > 0;
-  // This frame's own dot projection, handed to the shared `HeatLayer` above
-  // (which owns the filter id, the memoised circle array and the `atNet`
-  // exclusion). Module-level functions, so the identity is stable across
-  // renders and `HeatLayer`'s `useMemo` keys on it correctly.
-  const heatProject =
-    cut === "serve"
-      ? projectServeHeatDot
-      : isPlacementCut(cut)
-        ? projectReturnPlacementHeatDot
-        : projectReturnContactHeatDot;
+  // Approaches draws its own frame below, whatever the chart.
+  const hexField = useMemo(
+    () =>
+      showHeat && cut !== "approaches"
+        ? buildHexField(
+            cut,
+            dots,
+            "card",
+            cut === "serve"
+              ? projectServe
+              : isPlacementCut(cut)
+                ? projectReturnPlacement
+                : projectReturnContact,
+          )
+        : null,
+    [showHeat, cut, dots],
+  );
 
   if (cut === "serve") {
-    const throughNet = serveFrame === "throughNet";
-    const serveBox = throughNet
+    const serveBox = card
       ? SERVE_COURT_THROUGH_NET.viewBox
       : SERVE_COURT.viewBox;
-    const backgroundPath = throughNet
+    const backgroundPath = card
       ? SERVE_THROUGH_NET_BACKGROUND_PATH
       : SERVE_BACKGROUND_PATH;
     // How far down the court surface and its sidelines run: the net on the
     // half court, the crop past the near service line through the net.
-    const courtBottomY = throughNet
+    const courtBottomY = card
       ? SERVE_COURT_THROUGH_NET.cropY
       : SERVE_COURT.netY;
     return (
       <svg
         viewBox={`${serveBox.minX} ${serveBox.minY} ${serveBox.w} ${serveBox.h}`}
-        data-serve-frame={serveFrame}
+        data-court-card={card ? "" : undefined}
         {...(fill ? { height: "100%" } : {})}
         width="100%"
         preserveAspectRatio="xMidYMid meet"
@@ -1075,13 +899,12 @@ export function CourtArt({
         aria-label={ariaLabel}
         className={className}
       >
-        <path d={backgroundPath} fill={apronFill} />
+        <path d={backgroundPath} fill={APRON_FILL} />
         <clipPath id={clipId}>
           <path d={backgroundPath} />
         </clipPath>
-        {/* Clipped to the background path — the heat filter's own margin
-            (`heatFilterRegionFor`) would otherwise bleed past the rounded
-            corners `SERVE_BACKGROUND_PATH` cuts into the frame. */}
+        {/* Clipped to the background path: the court surface runs past the
+            card's window, and a pinned mark is cut by its edge. */}
         <g clipPath={`url(#${clipId})`}>
           <g transform={SERVE_COURT.groupTransform}>
             <rect
@@ -1089,29 +912,27 @@ export function CourtArt({
               y={SERVE_COURT.baselineY}
               width={SERVE_COURT.doublesRight - SERVE_COURT.doublesLeft}
               height={courtBottomY - SERVE_COURT.baselineY}
-              fill={courtFillColor}
+              fill={COURT_FILL}
             />
             <rect
               x={SERVE_COURT.singlesLeft}
               y={SERVE_COURT.baselineY}
               width={SERVE_COURT.singlesRight - SERVE_COURT.singlesLeft}
               height={courtBottomY - SERVE_COURT.baselineY}
-              fill={courtFillColor}
+              fill={COURT_FILL}
             />
 
             {/* Zone cells span the service line down to the net, same as the
-              service boxes. White fill/outline (not a blue tint): the cells
-              sit on the blue court fill, so a blue-on-blue overlay was
-              unreadable — white at 0.06–0.42 opacity, scaled to the busiest
-              zone actually drawn, reads at every share. */}
+              service boxes: the court's own blue, darker for more serves. */}
             {showZones &&
               zones &&
               ZONES.map((z, i) => {
                 const zs = zones[z.key];
                 const cell = zoneCellX(i);
                 const cellCx = (cell.x1 + cell.x2) / 2;
-                const cellCy =
-                  (SERVE_COURT.zoneTop + SERVE_COURT.zoneBottom) / 2;
+                // A serve zone is read against its own court, as it is on
+                // the opened one and in Statistics.
+                const side = serveSideTotals(z.key, zones);
                 return (
                   <g
                     key={z.key}
@@ -1132,170 +953,178 @@ export function CourtArt({
                       : {})}
                   >
                     <rect
+                      {...(card && zs.count > 0
+                        ? courtSpotProps({
+                            title: ZONE_NAME[z.key],
+                            count: zs.count,
+                            won: zs.won + zs.ace,
+                            average: {
+                              name: `${side.label} average`,
+                              count: side.count,
+                              won: side.won,
+                            },
+                          })
+                        : {})}
                       x={cell.x1}
                       y={SERVE_COURT.zoneTop}
                       width={cell.x2 - cell.x1}
                       height={SERVE_COURT.zoneBottom - SERVE_COURT.zoneTop}
-                      fill={LINE_COLOR}
-                      fillOpacity={zoneOpacity(zs.pct, maxZonePct)}
+                      fill={ZONE_WASH}
+                      fillOpacity={zoneShade(zs.pct, maxZonePct)}
                       stroke={LINE_COLOR}
                       strokeOpacity={
                         zoneInteraction?.activeKey === z.key ? 1 : 0.5
                       }
                       strokeWidth={1}
                     />
-                    {labels && zs.count > 0 && (
-                      <>
+                    {labels && (
+                      <g
+                        textAnchor="middle"
+                        fill={LINE_COLOR}
+                        fontFamily="var(--font-mono)"
+                        fontSize={SERVE_CARD_LABEL_SIZE}
+                        letterSpacing={0.8}
+                        pointerEvents="none"
+                      >
                         <text
                           x={cellCx}
-                          y={cellCy - 3}
-                          textAnchor="middle"
-                          fill={LINE_COLOR}
-                          fontSize={ZONE_LABEL_COUNT_SIZE}
-                          fontWeight={600}
-                          style={{ fontVariantNumeric: "tabular-nums" }}
+                          y={SERVE_COURT.serviceLineY - 4.5}
+                          fillOpacity={COURT_LABEL_OPACITY}
                         >
-                          {zs.count}
+                          {z.label.toUpperCase()}
                         </text>
-                        {/* Win rate only, no " won" suffix (review M1) — the
-                          zone card beside the court already says these are
-                          win rates, and the cell can't fit "80% won" beneath
-                          "38%" without the two lines' text colliding. */}
-                        <text
-                          x={cellCx}
-                          y={cellCy + 10}
-                          textAnchor="middle"
-                          fill={LINE_COLOR}
-                          fillOpacity={0.8}
-                          fontSize={ZONE_LABEL_PCT_SIZE}
-                          fontWeight={400}
-                          style={{ fontVariantNumeric: "tabular-nums" }}
-                        >
-                          {zs.winPct}%
-                        </text>
-                      </>
+                        {/* Each court's name over its middle zone. */}
+                        {(i === 1 || i === 4) && (
+                          <text
+                            x={cellCx}
+                            y={SERVE_COURT.baselineY - 9}
+                            fillOpacity={COURT_SIDE_LABEL_OPACITY}
+                          >
+                            {side.label.toUpperCase()}
+                          </text>
+                        )}
+                      </g>
                     )}
                   </g>
                 );
               })}
 
-            <line
-              x1={SERVE_COURT.doublesLeft}
-              y1={SERVE_COURT.baselineY}
-              x2={SERVE_COURT.doublesRight}
-              y2={SERVE_COURT.baselineY}
-              stroke={LINE_COLOR}
-              strokeWidth={SERVE_COURT.lineWidth}
-              // Square caps fill the two corners the butt-ended sidelines
-              // leave open (see lightbox-court.tsx's CourtLines).
-              strokeLinecap="square"
-            />
-            <line
-              x1={SERVE_COURT.doublesLeft}
-              y1={SERVE_COURT.baselineY}
-              x2={SERVE_COURT.doublesLeft}
-              y2={courtBottomY}
-              stroke={LINE_COLOR}
-              strokeWidth={SERVE_COURT.lineWidth}
-            />
-            <line
-              x1={SERVE_COURT.doublesRight}
-              y1={SERVE_COURT.baselineY}
-              x2={SERVE_COURT.doublesRight}
-              y2={courtBottomY}
-              stroke={LINE_COLOR}
-              strokeWidth={SERVE_COURT.lineWidth}
-            />
-            <line
-              x1={SERVE_COURT.singlesLeft}
-              y1={SERVE_COURT.baselineY}
-              x2={SERVE_COURT.singlesLeft}
-              y2={courtBottomY}
-              stroke={LINE_COLOR}
-              strokeWidth={SERVE_COURT.lineWidth}
-            />
-            <line
-              x1={SERVE_COURT.singlesRight}
-              y1={SERVE_COURT.baselineY}
-              x2={SERVE_COURT.singlesRight}
-              y2={courtBottomY}
-              stroke={LINE_COLOR}
-              strokeWidth={SERVE_COURT.lineWidth}
-            />
-            {/* Service line. */}
-            <line
-              x1={SERVE_COURT.singlesLeft}
-              y1={SERVE_COURT.serviceLineY}
-              x2={SERVE_COURT.singlesRight}
-              y2={SERVE_COURT.serviceLineY}
-              stroke={LINE_COLOR}
-              strokeWidth={SERVE_COURT.lineWidth}
-            />
-            {/* Centre service line — splits the two service boxes, service
+            {/* Deaf to the pointer, as every court line is: a line crossing a
+              zone would otherwise drop its label. */}
+            <g pointerEvents="none">
+              <line
+                x1={SERVE_COURT.doublesLeft}
+                y1={SERVE_COURT.baselineY}
+                x2={SERVE_COURT.doublesRight}
+                y2={SERVE_COURT.baselineY}
+                stroke={LINE_COLOR}
+                strokeWidth={SERVE_COURT.lineWidth}
+                // Square caps fill the two corners the butt-ended sidelines
+                // leave open (see lightbox-court.tsx's CourtLines).
+                strokeLinecap="square"
+              />
+              <line
+                x1={SERVE_COURT.doublesLeft}
+                y1={SERVE_COURT.baselineY}
+                x2={SERVE_COURT.doublesLeft}
+                y2={courtBottomY}
+                stroke={LINE_COLOR}
+                strokeWidth={SERVE_COURT.lineWidth}
+              />
+              <line
+                x1={SERVE_COURT.doublesRight}
+                y1={SERVE_COURT.baselineY}
+                x2={SERVE_COURT.doublesRight}
+                y2={courtBottomY}
+                stroke={LINE_COLOR}
+                strokeWidth={SERVE_COURT.lineWidth}
+              />
+              <line
+                x1={SERVE_COURT.singlesLeft}
+                y1={SERVE_COURT.baselineY}
+                x2={SERVE_COURT.singlesLeft}
+                y2={courtBottomY}
+                stroke={LINE_COLOR}
+                strokeWidth={SERVE_COURT.lineWidth}
+              />
+              <line
+                x1={SERVE_COURT.singlesRight}
+                y1={SERVE_COURT.baselineY}
+                x2={SERVE_COURT.singlesRight}
+                y2={courtBottomY}
+                stroke={LINE_COLOR}
+                strokeWidth={SERVE_COURT.lineWidth}
+              />
+              {/* Service line. */}
+              <line
+                x1={SERVE_COURT.singlesLeft}
+                y1={SERVE_COURT.serviceLineY}
+                x2={SERVE_COURT.singlesRight}
+                y2={SERVE_COURT.serviceLineY}
+                stroke={LINE_COLOR}
+                strokeWidth={SERVE_COURT.lineWidth}
+              />
+              {/* Centre service line — splits the two service boxes, service
               line down to the net. */}
-            <line
-              x1={SERVE_COURT.centerX}
-              y1={SERVE_COURT.serviceLineY}
-              x2={SERVE_COURT.centerX}
-              y2={SERVE_COURT.netY}
-              stroke={LINE_COLOR}
-              strokeWidth={SERVE_COURT.lineWidth}
-            />
-            {/* Centre mark on the baseline. */}
-            <line
-              x1={SERVE_COURT.centerX}
-              y1={SERVE_COURT.centerMarkTopY}
-              x2={SERVE_COURT.centerX}
-              y2={SERVE_COURT.centerMarkBottomY}
-              stroke={LINE_COLOR}
-              strokeWidth={SERVE_COURT.lineWidth}
-            />
-            {/* Through the net: the near service boxes — the near service
+              <line
+                x1={SERVE_COURT.centerX}
+                y1={SERVE_COURT.serviceLineY}
+                x2={SERVE_COURT.centerX}
+                y2={SERVE_COURT.netY}
+                stroke={LINE_COLOR}
+                strokeWidth={SERVE_COURT.lineWidth}
+              />
+              {/* Centre mark on the baseline. */}
+              <line
+                x1={SERVE_COURT.centerX}
+                y1={SERVE_COURT.centerMarkTopY}
+                x2={SERVE_COURT.centerX}
+                y2={SERVE_COURT.centerMarkBottomY}
+                stroke={LINE_COLOR}
+                strokeWidth={SERVE_COURT.lineWidth}
+              />
+              {/* Through the net: the near service boxes — the near service
               line and the centre service line down to it from the net. The
               sidelines above already run on to the crop. */}
-            {throughNet && (
-              <>
-                <line
-                  x1={SERVE_COURT.singlesLeft}
-                  y1={SERVE_COURT_THROUGH_NET.nearServiceLineY}
-                  x2={SERVE_COURT.singlesRight}
-                  y2={SERVE_COURT_THROUGH_NET.nearServiceLineY}
-                  stroke={LINE_COLOR}
-                  strokeWidth={SERVE_COURT.lineWidth}
-                />
-                <line
-                  x1={SERVE_COURT.centerX}
-                  y1={SERVE_COURT.netY}
-                  x2={SERVE_COURT.centerX}
-                  y2={SERVE_COURT_THROUGH_NET.nearServiceLineY}
-                  stroke={LINE_COLOR}
-                  strokeWidth={SERVE_COURT.lineWidth}
-                />
-              </>
-            )}
-            {/* Net — the bottom of the half-court frame (the middle of the
+              {card && (
+                <>
+                  <line
+                    x1={SERVE_COURT.singlesLeft}
+                    y1={SERVE_COURT_THROUGH_NET.nearServiceLineY}
+                    x2={SERVE_COURT.singlesRight}
+                    y2={SERVE_COURT_THROUGH_NET.nearServiceLineY}
+                    stroke={LINE_COLOR}
+                    strokeWidth={SERVE_COURT.lineWidth}
+                  />
+                  <line
+                    x1={SERVE_COURT.centerX}
+                    y1={SERVE_COURT.netY}
+                    x2={SERVE_COURT.centerX}
+                    y2={SERVE_COURT_THROUGH_NET.nearServiceLineY}
+                    stroke={LINE_COLOR}
+                    strokeWidth={SERVE_COURT.lineWidth}
+                  />
+                </>
+              )}
+              {/* Net — the bottom of the half-court frame (the middle of the
               through-net one), extending past the doubles sidelines as a
               physical net does. */}
-            <line
-              x1={SERVE_COURT.netLineLeft}
-              y1={SERVE_COURT.netY}
-              x2={SERVE_COURT.netLineRight}
-              y2={SERVE_COURT.netY}
-              stroke={LINE_COLOR}
-              strokeWidth={SERVE_COURT.netStrokeWidth}
-            />
+              <line
+                x1={SERVE_COURT.netLineLeft}
+                y1={SERVE_COURT.netY}
+                x2={SERVE_COURT.netLineRight}
+                y2={SERVE_COURT.netY}
+                stroke={LINE_COLOR}
+                strokeWidth={SERVE_COURT.netStrokeWidth}
+              />
+            </g>
 
-            {drawHeat && (
-              <HeatLayer cut={cut} dots={dots} project={heatProject} />
-            )}
+            {hexField !== null && <HexLayer field={hexField} unit={unit} />}
 
             {!showHeat &&
               !showZones &&
               dots.map((d, index) => {
-                const projected = projectServeMetricDot({
-                  lateralM: d.lateralM,
-                  depthPastNetM: d.depthM,
-                });
+                const projected = projectServe(d);
                 // Fix round 4A: a net serve is pinned to the net gutter
                 // (its lateral position, the net's own fixed depth), never
                 // its real (hitter's-own-side) landing spot — POSITION only
@@ -1307,9 +1136,7 @@ export function CourtArt({
                 // off part of the back court: a mark beyond its edge is
                 // pinned on the edge, half cut by the frame, never dropped
                 // off the card.
-                const { cx, cy } = throughNet
-                  ? pinToServeWindowEdge(placed)
-                  : placed;
+                const { cx, cy } = card ? pinToServeWindowEdge(placed) : placed;
                 const mark = (
                   <CourtMark
                     key={d.id}
@@ -1362,9 +1189,11 @@ export function CourtArt({
   // not. `projectReturnDot` accounts for that extra flip in the lateral
   // sign it uses for each kind — see its own doc comment.
   const kind = isPlacementCut(cut) ? "placement" : "contact";
+  const view = card ? returnCardViewBox(kind) : RETURN_COURT.viewBox;
   return (
     <svg
-      viewBox={`${RETURN_COURT.viewBox.minX} ${RETURN_COURT.viewBox.minY} ${RETURN_COURT.viewBox.w} ${RETURN_COURT.viewBox.h}`}
+      viewBox={`${view.minX} ${view.minY} ${view.w} ${view.h}`}
+      data-court-card={card ? "" : undefined}
       {...(fill ? { height: "100%" } : {})}
       width="100%"
       preserveAspectRatio="xMidYMid meet"
@@ -1373,39 +1202,41 @@ export function CourtArt({
       className={className}
       style={kind === "placement" ? { transform: "rotate(180deg)" } : undefined}
     >
-      <path d={RETURN_BACKGROUND_PATH} fill={apronFill} />
+      <path d={RETURN_BACKGROUND_PATH} fill={APRON_FILL} />
       <clipPath id={clipId}>
         <path d={RETURN_BACKGROUND_PATH} />
       </clipPath>
       <g clipPath={`url(#${clipId})`}>
         <g transform={RETURN_COURT.outerGroupTransform}>
           <g transform={RETURN_COURT.innerGroupTransform}>
-            <ReturnCourtSurface fill={courtFillColor} />
+            <ReturnCourtSurface fill={COURT_FILL} />
             {chart === "zones" && !draft && bandZones && (
-              <CourtBandZones zones={bandZones} labels={labels} />
+              <CourtBandZones zones={bandZones} spots={card} />
             )}
             <ReturnCourtLines />
-
-            {/* Every return-frame cut's blobs draw through the same blur +
-                colourize filter — still inside the same clipPath, still in
-                the same logical coordinates the dots below use. */}
-            {drawHeat && (
-              <HeatLayer cut={cut} dots={dots} project={heatProject} />
+            {chart === "zones" && !draft && bandZones && labels && (
+              <CourtBandLabels zones={bandZones} />
             )}
+
+            {hexField !== null && <HexLayer field={hexField} unit={unit} />}
 
             {chart === "scatter" &&
               dots.map((d, index) => {
-                const projected = projectReturnDot(kind, {
-                  lateralM: d.lateralM ?? 0,
-                  depthM: d.depthM ?? 0,
-                });
+                const projected = (
+                  kind === "placement"
+                    ? projectReturnPlacement
+                    : projectReturnContact
+                )(d);
                 // Fix round 4A: a netted return is pinned to the net gutter
                 // (its lateral position, a fixed depth just past the net on
                 // the hitter's side), never its real (hitter's-own-side)
                 // landing — only `returnPlacement` dots ever set `atNet`.
                 // POSITION only: it draws through the same forehand-circle/
                 // backhand-triangle glyph path every other dot uses.
-                const { cx, cy } = atNetPosition(d.atNet, cut, projected);
+                const placed = atNetPosition(d.atNet, cut, projected);
+                const { cx, cy } = card
+                  ? pinToReturnWindowEdge(kind, placed)
+                  : placed;
                 return (
                   <CourtMark
                     key={d.id}

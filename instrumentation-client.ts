@@ -24,9 +24,10 @@ if (isPostHogOffInDev) {
     defaults: "2026-01-30",
     capture_exceptions: true,
     // Link-scanner rejections and other errors no code of ours can fix are
-    // dropped; a React removeChild-on-null crash is sent with a snapshot of
-    // the page's <head> so the next one can say what detached the node
-    // (PostHog issue 01a25eea, see posthog-dom-diagnostics.ts).
+    // dropped; a React removeChild-on-null crash or hydration mismatch is
+    // sent with a snapshot of the page's <head> and <body> roots so the next
+    // one can say whether an extension was editing the page (PostHog issues
+    // 01a25eea and 01a285d4, see posthog-dom-diagnostics.ts).
     before_send: [dropUnfixableNoise, withDomDiagnostics],
     debug: process.env.NODE_ENV === "development",
 

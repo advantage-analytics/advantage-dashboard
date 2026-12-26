@@ -1687,7 +1687,9 @@ for (const [cut, kind, drawn] of [
     await page.mouse.up();
     await expect(row).toHaveAttribute("aria-pressed", "false");
     await expect(strip).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Reset view" }).click();
+    // The key, not the button: where 100% already shows the whole frame the
+    // drag moved nothing and Reset view is spent.
+    await page.keyboard.press("0");
 
     await page.mouse.click(at.x, at.y);
     // Picked, as a click on its row picks it: the row pressed, the strip
@@ -1956,16 +1958,29 @@ test("a click on a serve zone picks its Statistics row, as the row does; a secon
   expect(await marks.count()).toBeLessThanOrEqual(all);
 
   // Aimed afresh once the court has settled: the strip that came in above
-  // it slides it down.
-  let again = (await zone.boundingBox())!;
-  await expect
-    .poll(async () => {
-      const now = (await zone.boundingBox())!;
-      const still = Math.abs(now.y - again.y) < 0.5;
-      again = now;
-      return still;
-    })
-    .toBe(true);
+  // it slides it down. The slide is waited out by its own transitions, not
+  // by two equal reads of the zone's place: both can come before a slow
+  // first frame, and a click aimed there lands outside the zone. Then ten
+  // drawn frames in one place, for the court's own re-fit.
+  await dialog
+    .locator("[data-filter-strip-reveal][data-open]")
+    .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  await zone.evaluate(
+    (node) =>
+      new Promise<void>((resolve) => {
+        let from = node.getBoundingClientRect().y;
+        let still = 0;
+        const frame = () => {
+          const { y } = node.getBoundingClientRect();
+          if (Math.abs(y - from) < 0.5) still++;
+          else [from, still] = [y, 0];
+          if (still >= 10) resolve();
+          else requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+  );
+  const again = (await zone.boundingBox())!;
   await page.mouse.click(again.x + 4, again.y + 4);
   await expect(row).toHaveAttribute("aria-pressed", "false");
   await expect(strip).toHaveCount(0);
@@ -2721,6 +2736,30 @@ test("with reduced motion the glide is a jump; a Points row glides the court too
   );
 });
 
+test("a serve zone's readout sits over the far court, clear of every zone, and says what its Statistics row says", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${origin}/?tab=shots&cut=serve&chart=zones`);
+  const dialog = page.getByRole("dialog");
+  const zone = dialog.locator('[data-serve-zone-cell="ad-t"]');
+  const readout = dialog.locator("[data-viz-readout]");
+  await zone.hover();
+  await expect(readout).toContainText("Click to keep these 8 points");
+  const box = (await readout.boundingBox())!;
+  const cell = (await zone.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(cell.y);
+  const words = await readout.textContent();
+
+  await dialog.getByRole("button", { name: "Statistics" }).click();
+  await dialog.getByRole("button", { name: /^Ad T:/ }).hover();
+  await expect(page.locator("[data-stat-tooltip]")).toHaveText(words!);
+
+  await zone.click();
+  await zone.hover();
+  await expect(readout).toContainText("Click to show all again");
+});
+
 /* ── Pass 3: the second click, the hint, the Statistics row's readout ──── */
 
 test("the readout: a pill on hover (a play badge only with video), a pinned card on select ending in Watch point or No video for this point", async ({
@@ -2900,8 +2939,9 @@ test("a Statistics row's tooltip hangs beside it with the row's own numbers, and
   await expect(tip).toBeVisible();
   await expect(tip).toContainText(name);
   await expect(tip).toContainText(`${pct}%`);
-  await expect(tip).toContainText(new RegExp(`\\d+ of ${count} serves? won`));
-  await expect(tip).toContainText(/Average \d+% across the court/);
+  await expect(tip).toContainText("Points won");
+  await expect(tip).toContainText(new RegExp(`You\\d+ of ${count}`));
+  await expect(tip).toContainText(/Deuce court average\d+ of \d+/);
   await expect(tip).toContainText(`Click to keep these ${count} points`);
   // Beside the row, to its left, vertically centred on it.
   const r = (await row.boundingBox())!;
@@ -3088,6 +3128,109 @@ test("Reset view puts a zoomed, dragged court back as it opened, and is spent th
   await expect(reset).toBeDisabled();
   const back = await courtTransform(page);
   expect(back.z).toBeCloseTo(home.z, 4);
+});
+
+test("the zoom and pan keys work wherever focus is in the lightbox: as it opens, after a press on the empty court, on a spent button", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.goto(`${origin}/?tab=shots&cut=serve`);
+  const dialog = page.getByRole("dialog");
+  const stage = page.locator("[data-court-stage]");
+  await expect(stage.locator("[data-viz-mark]").first()).toBeVisible();
+  const home = await courtTransform(page);
+  const z = async () => (await courtTransform(page)).z / home.z;
+
+  // Focus is on the title, as the lightbox opens.
+  await expect(dialog.locator("[data-lightbox-title]")).toBeFocused();
+  await page.keyboard.press("+");
+  await expect.poll(z).toBeCloseTo(1.2, 2);
+  await page.keyboard.press("=");
+  await expect.poll(z).toBeCloseTo(1.44, 2);
+  const { px } = await courtTransform(page);
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(async () => (await courtTransform(page)).px)
+    .toBeCloseTo(px - 40, 0);
+  await page.keyboard.press("-");
+  await expect.poll(z).toBeCloseTo(1.2, 2);
+  await page.keyboard.press("0");
+  await expect.poll(z).toBeCloseTo(1, 4);
+
+  // A press on the empty court leaves focus on the dialog itself.
+  const s = (await stage.boundingBox())!;
+  await page.mouse.click(s.x + 12, s.y + 12);
+  await page.keyboard.press("+");
+  await expect.poll(z).toBeCloseTo(1.2, 2);
+
+  // The press that spends Reset view keeps focus there, and the keys.
+  const reset = dialog.getByRole("button", { name: "Reset view" });
+  await reset.click();
+  await expect(reset).toBeDisabled();
+  await expect(reset).toBeFocused();
+  await page.keyboard.press("+");
+  await expect.poll(z).toBeCloseTo(1.2, 2);
+  await page.keyboard.press("0");
+
+  // A Statistics row's arrows are its column's; its zoom keys are the court's.
+  await dialog.locator("[data-viz-stat-row], li button").first().focus();
+  const before = await courtTransform(page);
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(50);
+  expect(await courtTransform(page)).toEqual(before);
+  await page.keyboard.press("+");
+  await expect.poll(z).toBeCloseTo(1.2, 2);
+  await page.keyboard.press("0");
+  await expect.poll(z).toBeCloseTo(1, 4);
+
+  // An open panel above the lightbox keeps its own keys.
+  await dialog.getByRole("button", { name: "Filters" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Filter the court" }),
+  ).toBeVisible();
+  await page.keyboard.press("+");
+  await page.waitForTimeout(50);
+  expect(await z()).toBeCloseTo(1, 4);
+});
+
+test("zooming out stops at Full court and a long drag stops at the court's edge", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.goto(`${origin}/?tab=shots&cut=serve`);
+  const dialog = page.getByRole("dialog");
+  const stage = page.locator("[data-court-stage]");
+  await expect(stage.locator("[data-viz-mark]").first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Full court" }).click();
+  const full = await courtTransform(page);
+  const out = dialog.getByRole("button", { name: "Zoom out" });
+  await expect(out).toBeDisabled();
+  await page.keyboard.press("0");
+  await expect(out).toBeEnabled();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("-");
+  await expect(out).toBeDisabled();
+  expect((await courtTransform(page)).z).toBeCloseTo(full.z, 4);
+
+  await page.keyboard.press("0");
+  await page.keyboard.press("+");
+  const s = (await stage.boundingBox())!;
+  // The wheel, far further than there is court to see, each way: the far
+  // baseline (14) never drops past the top third of the stage, and the near
+  // one (458) never rises past the bottom third.
+  const stageY = (t: { z: number; py: number }, y: number) =>
+    (t.py + ((y + 117) / 706) * 1258 * t.z) / s.height;
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+  await page.mouse.wheel(0, -5000);
+  await page.waitForTimeout(100);
+  const top = stageY(await courtTransform(page), 14);
+  expect(top).toBeGreaterThan(0);
+  expect(top).toBeLessThan(1 / 3);
+  await page.screenshot({ path: test.info().outputPath("pan-limit-top.png") });
+  await page.mouse.wheel(0, 5000);
+  await page.waitForTimeout(100);
+  const bottom = stageY(await courtTransform(page), 458);
+  expect(bottom).toBeLessThan(1);
+  expect(bottom).toBeGreaterThan(2 / 3);
 });
 
 /** The open dark tooltip reads `title` (12px, 500) over `detail` (11px). */

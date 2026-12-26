@@ -1,59 +1,54 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
 import {
-  Bookmark,
-  ChevronLeft,
-  ChevronRight,
-  Link2,
-  MoreHorizontal,
-  Plus,
-} from "lucide-react";
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Bookmark, Flag, ListVideo, Pencil, Play } from "lucide-react";
 
 import type { MatchPoint } from "@/lib/data/match-points-server";
-import type { NoteAuthor, PointNote, PointTag } from "@/lib/data/point-notes";
 import {
-  NOTE_MAX_LENGTH,
-  noteAge,
-  normalizeNoteBody,
-  tagSuggestions,
-  TAG_MAX_LENGTH,
-} from "@/lib/data/point-notes-logic";
+  pointsWord,
+  type MatchPlaylist,
+} from "@/lib/data/match-playlists-logic";
+import { NOTE_MAX_LENGTH } from "@/lib/data/point-notes-logic";
+import { reportPointOf } from "@/lib/data/match-verification";
 import { advButton } from "@/lib/ui/adv-button";
+import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 import { cn } from "@/lib/utils";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import {
-  FloatMenu,
-  FloatMenuDivider,
-  FloatMenuItem,
-  FloatMenuNote,
-} from "@/components/ui/float-menu";
-import { PersonAvatar } from "@/components/ui/person-avatar";
-import {
-  PendingBar,
-  PendingRegion,
-} from "@/components/dashboard/loading/pending";
+import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { pointResultLabel } from "@/components/dashboard/matches/match-detail/match-filters/model";
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
+import { useOptionalMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
+import { useOptionalPointReport } from "@/components/dashboard/matches/match-detail/point-report-context";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 
+import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-playlists-context";
+import { AddToPlaylistButton, usePlaylistWrites } from "./add-to-playlist-menu";
 import { lastNameOf } from "./film-list-filters";
 import { readPointScore, UNREAD_SCORE, youFirstScore } from "./film-score";
-import { rallyNumbering } from "./film-shots";
-import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
+import { decidingShot, pointFlags, rallyNumbering } from "./film-shots";
+import { NoteChat, type NoteChatProps } from "./note-chat";
+import { MainIdea, type UnsavedIdea } from "./main-idea";
 import { useViewerMark } from "./use-viewer-mark";
 
 /**
- * "This point" — the card under the report player (canvas "W-E chat · tags +
- * icon row", Page 1b frame). It replaced `FilmThisPoint`'s shot table when the
- * shots moved into the point list's well.
+ * "This point" — the card under the report player. One card, two contents
+ * (Cj 2026-12-25):
  *
- * Top to bottom: an icon row (bookmark, copy link, the point stepper), the
- * point in one line (winner mark, how it ended, score before · set · game ·
- * shots · seconds), the point's tags as grey pills, a short thread of notes,
- * and a reply field.
+ * - **A point**: who won it and how, its score and shots, with the icons
+ *   beside (bookmark, add to playlist, copy link, and Edit or Flag for who has
+ *   them), over the point's notes as a chat.
+ * - **A cover**, a playlist's or All points', before one of its points plays:
+ *   its name, how long it runs and what the player won of it, and Play, over
+ *   its main idea (`main-idea.tsx`). Play turns the card into the first point.
  *
  * It always shows the PLAYING point, like the scoreboard and the transport
  * counter beside it (T22) — only the list keeps follow-or-hold.
@@ -62,149 +57,403 @@ import { useViewerMark } from "./use-viewer-mark";
  * `wonByPlayer1`, never from player1/player2 read off the point.
  *
  * Read-only reports (share page, sample match): the film tab passes no
- * `notes`, no `tags` and no `onToggleSaved`, and the card draws none of them —
- * no disabled controls telling a reader that this page writes.
+ * `onToggleSaved`, and the card draws no bookmark — no disabled controls
+ * telling a reader that this page writes. The sample passes no `notes`
+ * either. A share link passes the staff notes it carries with no `onSend`:
+ * the chat reads, and there is no field.
  */
 
-export interface NotesThread {
-  status: "loading" | "ready" | "error";
-  /** This point's notes, oldest first. */
-  notes: PointNote[];
-  authors: Map<string, NoteAuthor>;
-  /** The signed-in viewer, to mark "You" and offer Delete on their own notes. */
-  viewerId: string | null;
-  onSend: (body: string) => Promise<boolean>;
-  onDelete: (noteId: string) => void;
-  onRetry: () => void;
+export interface NotesThread extends Omit<NoteChatProps, "field"> {
+  /** Absent on a share link, whose reader writes nothing: no field is drawn. */
+  onSend?: (body: string) => void;
 }
-
-export interface PointTagsControl {
-  vocabulary: PointTag[];
-  applied: PointTag[];
-  onAdd: (tag: PointTag) => void;
-  onCreate: (name: string) => void;
-  onRemove: (tag: PointTag) => void;
-}
-
-/** Notes shown before "Show N earlier" folds the rest away. */
-const THREAD_TAIL = 3;
 
 const ICON_BUTTON =
   "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--nav-fg)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 touch:hit-area";
 
-/** The shipped grey pill (`lifecycle-chips.tsx`): 26px, hairline at rest. */
-const PILL =
-  "inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-pill)] px-[11px] text-[12px] transition-colors duration-[var(--duration-hover)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
-
 export const FilmPointCard = memo(function FilmPointCard({
   point,
-  position,
   matchId,
-  onStep,
   onToggleSaved,
   canCopyLink = false,
+  onEdit,
   onGoToFirst,
-  tags,
+  onPlayFirst,
   notes,
+  coverUp = false,
 }: {
   /** The point the playhead is inside, or null before the first serve. */
   point: MatchPoint | null;
-  /** 1-based place of the point in the applied cut, and the cut's size. */
-  position: { index: number; total: number } | null;
   matchId: string;
-  /** Walk the applied cut — the same step the transport takes. */
-  onStep: (direction: -1 | 1) => void;
   /** Absent on a read-only report: no bookmark control is drawn. */
   onToggleSaved?: () => void;
   /** A link into the dashboard report; off on read-only reports. */
   canCopyLink?: boolean;
+  /** Open Check match on this point; absent for who may not check the match. */
+  onEdit?: (point: MatchPoint) => void;
   /** Seek to the applied cut's first point; absent when the cut holds none. */
   onGoToFirst?: () => void;
-  tags?: PointTagsControl;
+  /** Seek to the applied cut's first point and play it (the cover's Play). */
+  onPlayFirst?: () => void;
   notes?: NotesThread;
+  /**
+   * The open list's cover is up (`isCoverUp`): nothing has played yet, or the
+   * film waits on its first point. The film tab drops it when the film plays,
+   * another point comes, or the viewer steps.
+   */
+  coverUp?: boolean;
 }) {
+  // The open playlist (`?pl=`). Null with no report or no playlists provider
+  // (the sample, a bare mount), so there the card is only ever a point card.
+  const playlist = useOptionalMatchReport()?.state.openPlaylist ?? null;
+  // Each cover's unsaved words, by list: the covers come and go, the card stays.
+  const [unsaved, setUnsaved] = useState<Record<string, UnsavedIdea | null>>(
+    {},
+  );
+
   return (
     <section
-      aria-label="This point"
+      aria-label={
+        !coverUp ? "This point" : playlist ? "This playlist" : "All points"
+      }
       // Which point the card is on, in the DOM: the specs assert the card
       // follows the PLAYING point while the list is held (T22).
       data-point-id={point?.id}
       // No `min-h-0`: the card stops shrinking at its own content — the
-      // pinned rows plus the notes list's floor (see `Thread`) — and the
-      // pane scrolls from there, rather than the thread being squeezed away
-      // when the filter strip or a wrapped tag row takes the height.
+      // header, the field and the chat's floor — and the pane scrolls from
+      // there, rather than the chat being squeezed away when the filter strip
+      // takes the height.
       className="surface-card flex flex-1 flex-col"
-      style={{ padding: "10px 20px 14px" }}
+      style={{ padding: "16px 20px" }}
     >
-      <div className="flex h-7 shrink-0 items-center gap-1">
-        <span className="eyebrow">This point</span>
-        <div className="flex-1" />
-        {point && onToggleSaved && (
-          <ChromeTooltip
-            label={point.saved ? "Remove bookmark" : "Bookmark"}
-            shortcut="S"
-          >
-            <button
-              type="button"
-              aria-label={
-                point.saved ? "Remove bookmark" : "Bookmark this point"
-              }
-              aria-pressed={point.saved}
-              onClick={onToggleSaved}
-              className={ICON_BUTTON}
-              style={point.saved ? { color: "var(--blue)" } : undefined}
-            >
-              <Bookmark
-                className="size-3.5"
-                strokeWidth={1.5}
-                fill={point.saved ? "currentColor" : "none"}
-              />
-            </button>
-          </ChromeTooltip>
-        )}
-        {point && canCopyLink && (
-          <CopyPointLink matchId={matchId} pointId={point.id} />
-        )}
-        {point && (onToggleSaved || canCopyLink) && (
-          <span
-            aria-hidden="true"
-            className="mx-1 h-3.5 w-px bg-[var(--ink-200)]"
+      {/* One body at a time, swapped with the card's entrance (globals.css
+          `.card-swap`): keyed by what it is, not by the point, so a step from
+          one point to the next does not replay it. One cover gives way to
+          another inside it, and only its words fade. */}
+      <div
+        key={coverUp ? "cover" : point ? "point" : "none"}
+        className="card-swap flex flex-1 flex-col"
+      >
+        {coverUp ? (
+          <Cover
+            playlist={playlist}
+            onPlayFirst={onPlayFirst}
+            unsaved={unsaved}
+            onUnsaved={(listKey, words) =>
+              setUnsaved((all) => ({ ...all, [listKey]: words }))
+            }
           />
+        ) : !point ? (
+          <NoPointYet onStart={onGoToFirst} showNotes={Boolean(notes)} />
+        ) : (
+          <>
+            <PointHeader point={point}>
+              {onToggleSaved && (
+                <ChromeTooltip
+                  label={point.saved ? "Remove bookmark" : "Bookmark"}
+                  shortcut="S"
+                >
+                  <button
+                    type="button"
+                    aria-label={
+                      point.saved ? "Remove bookmark" : "Bookmark this point"
+                    }
+                    aria-pressed={point.saved}
+                    onClick={onToggleSaved}
+                    className={ICON_BUTTON}
+                    style={point.saved ? { color: "var(--blue)" } : undefined}
+                  >
+                    <Bookmark
+                      className="size-3.5"
+                      strokeWidth={1.5}
+                      fill={point.saved ? "currentColor" : "none"}
+                    />
+                  </button>
+                </ChromeTooltip>
+              )}
+              {/* Staff only, never read-only: the button decides that itself. */}
+              <AddToPlaylistButton pointId={point.id} className={ICON_BUTTON} />
+              {canCopyLink && (
+                <CopyPointLink
+                  key={point.id}
+                  matchId={matchId}
+                  pointId={point.id}
+                />
+              )}
+              {onEdit && (
+                <ChromeTooltip label="Edit this point">
+                  <button
+                    type="button"
+                    aria-label="Edit this point"
+                    data-edit-point=""
+                    onClick={() => onEdit(point)}
+                    className={ICON_BUTTON}
+                  >
+                    <Pencil className="size-3.5" strokeWidth={1.5} />
+                  </button>
+                </ChromeTooltip>
+              )}
+              {/* A verified match only: it decides itself. */}
+              <FlagPointButton point={point} />
+            </PointHeader>
+            {notes && (
+              <NoteChat
+                // Another point's chat starts folded, with an empty field.
+                key={point.id}
+                {...notes}
+                field={
+                  notes.onSend && {
+                    placeholder: "Add a note…",
+                    maxLength: NOTE_MAX_LENGTH,
+                    onSend: notes.onSend,
+                  }
+                }
+              />
+            )}
+          </>
         )}
-        <StepButton direction={-1} disabled={!position} onStep={onStep} />
-        <span
-          className="mono tabular min-w-10 text-center text-[10px] whitespace-nowrap"
-          style={{ color: "var(--ink-600)" }}
-        >
-          {position ? `${position.index} / ${position.total}` : "– / –"}
-        </span>
-        <StepButton direction={1} disabled={!position} onStep={onStep} />
       </div>
-
-      {!point ? (
-        <NoPointYet
-          onStart={onGoToFirst}
-          showTags={Boolean(tags)}
-          showNotes={Boolean(notes)}
-        />
-      ) : (
-        <>
-          <PointSummary point={point} />
-          {tags && <TagRow tags={tags} />}
-          {notes && <Thread notes={notes} />}
-          {notes && (
-            <Composer
-              key={point.id}
-              onSend={notes.onSend}
-              // "Reply" only once there is something to reply to.
-              hasNotes={notes.notes.length > 0}
-            />
-          )}
-        </>
-      )}
     </section>
   );
 });
+
+/** The card's header, for a point and for a cover: a tile, a name, a line. */
+function CardHeader({
+  mark,
+  title,
+  line,
+  children,
+  wordsKey,
+}: {
+  mark: ReactNode;
+  title: string;
+  line: ReactNode;
+  children?: ReactNode;
+  /** Fades the words in when it changes. */
+  wordsKey?: string;
+}) {
+  return (
+    <header className="flex shrink-0 items-center gap-3 border-b border-[var(--border-hairline)] pb-3.5">
+      {mark}
+      {/* `flex-1`: the column takes the row's width rather than shrinking to
+          its longest line, which clipped the last glyph at a fractional edge. */}
+      <span
+        key={wordsKey}
+        className={cn(
+          "flex min-w-0 flex-1 flex-col",
+          wordsKey !== undefined && "note-word-in",
+        )}
+      >
+        <h3 className="truncate text-[13px] leading-5 font-medium text-[var(--ink-900)]">
+          {title}
+        </h3>
+        <span className="tabular truncate text-[12px] leading-[18px] text-[var(--ink-600)]">
+          {line}
+        </span>
+      </span>
+      {children && (
+        <span className="flex shrink-0 items-center gap-1">{children}</span>
+      )}
+    </header>
+  );
+}
+
+const TILE = "size-8 rounded-[var(--radius-element)]";
+
+function PointHeader({
+  point,
+  children,
+}: {
+  point: MatchPoint;
+  children: ReactNode;
+}) {
+  const sides = useMatchSides();
+  const { context: filterContext } = useMatchFilters();
+  const workspace = useViewerMark();
+  const youIsPlayer1 = sides.you.isPlayer1;
+  const isYou = point.wonByPlayer1 === youIsPlayer1;
+  const winner = isYou ? sides.you : sides.opp;
+  const crestUrl = winner.player.crestUrl ?? null;
+
+  const raw = readPointScore(point);
+  const score =
+    raw === null
+      ? UNREAD_SCORE
+      : (youFirstScore(raw, point.serverIsPlayer1, youIsPlayer1) ?? raw);
+  const [first, ...rest] = useMemo(() => {
+    const shot = decidingShot(point, filterContext.hands);
+    const flags = pointFlags(point);
+    if (shot !== null) return [shot, score, ...flags];
+    const { count } = rallyNumbering(point.shots);
+    if (count === 0) return [score, ...flags];
+    return [score, `${count} ${count === 1 ? "shot" : "shots"}`, ...flags];
+  }, [point, filterContext.hands, score]);
+
+  return (
+    <CardHeader
+      mark={
+        <>
+          <span className="sr-only">{lastNameOf(winner.name)} won. </span>
+          {(isYou && workspace) || crestUrl ? (
+            <WorkspaceMark
+              workspace={
+                isYou && workspace
+                  ? workspace
+                  : { kind: "team", mark: winner.initials, iconUrl: crestUrl }
+              }
+              className={cn(TILE, "text-[11px] tracking-[0.3px]")}
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className={cn(
+                TILE,
+                "flex shrink-0 items-center justify-center bg-[var(--surface-subtle)] text-[11px] font-medium tracking-[0.3px] text-[var(--ink-700)]",
+              )}
+            >
+              {winner.initials}
+            </span>
+          )}
+        </>
+      }
+      title={pointResultLabel(point, filterContext)}
+      line={
+        // One line tall, so a part with no room left wraps out of sight whole
+        // rather than being cut mid-word. The points list says it too.
+        <span className="flex h-[18px] flex-wrap overflow-hidden">
+          <span className="max-w-full truncate">{first}</span>
+          {rest.map((part) => (
+            <span key={part} className="whitespace-pre">
+              {` · ${part}`}
+            </span>
+          ))}
+        </span>
+      }
+    >
+      {children}
+    </CardHeader>
+  );
+}
+
+/** The cover's words. */
+export const COVER_COPY = {
+  allPoints: "All points",
+  play: "Play",
+  playLabel: "Play the first point",
+} as const;
+
+/** "45s", "4 min": how long a list's points run, end to end. */
+function playTimeLabel(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s`;
+  return `${Math.round(seconds / 60)} min`;
+}
+
+/**
+ * What the card shows when a playlist, or All points (`playlist` null), opens,
+ * until one of its points plays. Talk about the points happens on the points;
+ * here is only the one main idea.
+ */
+function Cover({
+  playlist,
+  onPlayFirst,
+  unsaved,
+  onUnsaved,
+}: {
+  playlist: MatchPlaylist | null;
+  onPlayFirst?: () => void;
+  unsaved: Readonly<Record<string, UnsavedIdea | null>>;
+  onUnsaved: (listKey: string, words: UnsavedIdea | null) => void;
+}) {
+  const { points } = useMatchData();
+  const { you } = useMatchSides();
+  const mainIdea = useOptionalMatchPlaylists()?.mainIdea ?? null;
+  const writes = usePlaylistWrites();
+  const playlistPointIds = playlist?.pointIds;
+  const { seconds, played, won } = useMemo(() => {
+    const ids = playlistPointIds && new Set(playlistPointIds);
+    const held = ids ? points.filter((p) => ids.has(p.id)) : points;
+    // A replayed let is in the list, and nobody won it.
+    const played = held.filter((p) => !p.letReplayed);
+    return {
+      seconds: held.reduce((sum, p) => sum + (p.duration ?? 0), 0),
+      played: played.length,
+      won: played.filter((p) => p.wonByPlayer1 === you.isPlayer1).length,
+    };
+  }, [points, playlistPointIds, you.isPlayer1]);
+  // How many there are is over the video and on the list already, so the count
+  // is here only as what the player won them out of.
+  const line = [
+    seconds > 0 ? playTimeLabel(seconds) : null,
+    played > 0
+      ? `${lastNameOf(you.name)} won ${won} of ${played}`
+      : pointsWord((playlistPointIds ?? points).length),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const listKey = playlist?.id ?? "all";
+  const idea = playlist
+    ? {
+        note: playlist.note,
+        writerId: playlist.noteBy ?? playlist.createdBy ?? null,
+        onSave:
+          writes &&
+          ((words: string, by: string | null) =>
+            writes.setPlaylistNote(playlist.id, words, by)),
+      }
+    : {
+        note: mainIdea?.body ?? null,
+        writerId: mainIdea?.writtenBy ?? null,
+        onSave: writes && writes.setMainIdea,
+      };
+
+  return (
+    <div
+      className="flex flex-1 flex-col"
+      data-cover={playlist ? "playlist" : "all-points"}
+    >
+      <CardHeader
+        mark={
+          <span
+            aria-hidden="true"
+            className={cn(
+              TILE,
+              "flex shrink-0 items-center justify-center bg-[var(--blue-tint-08)] text-[var(--blue)]",
+            )}
+          >
+            <ListVideo className="size-4" strokeWidth={1.5} />
+          </span>
+        }
+        title={playlist?.name ?? COVER_COPY.allPoints}
+        line={line}
+        wordsKey={listKey}
+      >
+        {onPlayFirst && (
+          <button
+            type="button"
+            onClick={onPlayFirst}
+            aria-label={COVER_COPY.playLabel}
+            className={cn(advButton("primary", "sm"), "gap-1.5")}
+          >
+            <Play
+              className="size-3"
+              fill="currentColor"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            {COVER_COPY.play}
+          </button>
+        )}
+      </CardHeader>
+      <MainIdea
+        key={listKey}
+        {...idea}
+        unsaved={unsaved[listKey] ?? null}
+        onUnsaved={(words) => onUnsaved(listKey, words)}
+      />
+    </div>
+  );
+}
 
 /**
  * Before the film reaches a point (the opening seconds, or a seek into dead
@@ -212,17 +461,15 @@ export const FilmPointCard = memo(function FilmPointCard({
  * The winner's 30px mark slot as a dashed outline, a title naming the state
  * and one line saying what lands here, plus the one way to make it appear —
  * no action when the cut holds no point to start from. Under them, where the
- * card has tags and notes at all, their furniture drawn dimmed and inert:
- * the tag slot, the thread's rule and the reply field. The card keeps the
- * shape it has while a point plays instead of one row over a blank card.
+ * card has notes at all, their furniture drawn dimmed and inert: the
+ * thread's rule and the reply field. The card keeps the shape it has while a
+ * point plays instead of one row over a blank card.
  */
 function NoPointYet({
   onStart,
-  showTags,
   showNotes,
 }: {
   onStart?: () => void;
-  showTags: boolean;
   showNotes: boolean;
 }) {
   return (
@@ -237,7 +484,7 @@ function NoPointYet({
             No point playing
           </span>
           <span className="text-micro">
-            Its result, tags and notes show here once a point plays.
+            Its result and notes show here once a point plays.
           </span>
         </span>
       </div>
@@ -250,32 +497,17 @@ function NoPointYet({
           Go to the first point
         </button>
       )}
-      {(showTags || showNotes) && (
+      {showNotes && (
         <div
           aria-hidden="true"
           inert
           data-point-card-outline
           className="flex flex-1 flex-col opacity-50"
         >
-          {showTags && (
-            <span
-              className={cn(
-                PILL,
-                "mt-3 w-fit cursor-default border border-dashed border-[var(--border-field)] text-[var(--ink-600)]",
-              )}
-            >
-              <Plus className="size-3" strokeWidth={1.5} />
-              Tag
-            </span>
-          )}
-          {showNotes && (
-            <>
-              <div className="mt-4 flex-1 border-t border-[var(--border-hairline)] @min-[720px]:min-h-20" />
-              <div className="mt-3 flex h-10 shrink-0 items-center rounded-[var(--radius-element)] border border-[var(--border-field)] pl-3 text-[12px] text-[var(--ink-600)]">
-                Notes open when a point plays
-              </div>
-            </>
-          )}
+          <div className="mt-4 flex-1 border-t border-[var(--border-hairline)] @min-[720px]:min-h-20" />
+          <div className="mt-3 flex h-10 shrink-0 items-center rounded-[var(--radius-element)] border border-[var(--border-field)] pl-3 text-[12px] text-[var(--ink-600)]">
+            Notes open when a point plays
+          </div>
         </div>
       )}
     </div>
@@ -283,40 +515,58 @@ function NoPointYet({
 }
 
 /**
- * A point with no notes: one quiet line where the first note will sit. The
- * reply field right under it does the asking ("Add a note on this point…"),
- * so there is no second title, explanation or action here — the old "Add the
- * first note" link only moved the caret to that field.
+ * A point as a report names it: its result and who won it. The card's flag and
+ * the row menu's "Flag for Advantage to review" both file this.
  */
-function EmptyThread() {
-  return (
-    <p className="text-[12px] text-[var(--ink-600)]">
-      No notes on this point yet.
-    </p>
+export function flaggedPointOf(
+  point: MatchPoint,
+  winnerName: string,
+  filterContext: Parameters<typeof pointResultLabel>[1],
+) {
+  return reportPointOf(
+    point,
+    `${pointResultLabel(point, filterContext)} · ${lastNameOf(winnerName)} won`,
   );
 }
 
-function StepButton({
-  direction,
-  disabled,
-  onStep,
-}: {
-  direction: -1 | 1;
-  disabled: boolean;
-  onStep: (direction: -1 | 1) => void;
-}) {
-  const label = direction === -1 ? "Previous point" : "Next point";
-  const Icon = direction === -1 ? ChevronLeft : ChevronRight;
+/**
+ * Flag a point: the one correction on a match Verified by Advantage. It
+ * opens "Something still wrong? Tell us" on this point, the report the
+ * Verified fact already files for the admin queue. Drawn only where that
+ * fact may report (`useOptionalPointReport`), so never on an unverified
+ * match, the share page or the sample. Once sent it stays filled, as a kept
+ * bookmark does, until Advantage closes the report.
+ */
+function FlagPointButton({ point }: { point: MatchPoint }) {
+  const report = useOptionalPointReport();
+  const sides = useMatchSides();
+  const { context: filterContext } = useMatchFilters();
+  if (!report?.available) return null;
+  const winner =
+    point.wonByPlayer1 === sides.you.isPlayer1 ? sides.you : sides.opp;
+  // Sent and not answered yet: the flag stays filled and asks nothing more.
+  const sent = report.sent.has(point.id);
+  const label = sent ? "Sent to Advantage" : "Flag this point for Advantage";
   return (
-    <ChromeTooltip label={label} shortcut={direction === -1 ? "←" : "→"}>
+    <ChromeTooltip label={label}>
       <button
         type="button"
         aria-label={label}
-        disabled={disabled}
-        onClick={() => onStep(direction)}
+        data-flag-point=""
+        // Not `disabled`, which would take its tooltip away.
+        aria-disabled={sent || undefined}
+        onClick={() => {
+          if (sent) return;
+          report.ask(flaggedPointOf(point, winner.name, filterContext));
+        }}
         className={ICON_BUTTON}
+        style={sent ? { color: "var(--blue)", cursor: "default" } : undefined}
       >
-        <Icon className="size-3.5" strokeWidth={1.5} />
+        <Flag
+          className="size-3.5"
+          strokeWidth={1.5}
+          fill={sent ? "currentColor" : "none"}
+        />
       </button>
     </ChromeTooltip>
   );
@@ -331,6 +581,8 @@ function CopyPointLink({
   pointId: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const backRef = useRef(0);
+  useEffect(() => () => window.clearTimeout(backRef.current), []);
   // The link opens the dashboard report, so only people who can already see
   // this match follow it. In a team that is the program; in a personal
   // workspace there is no team to name.
@@ -345,392 +597,61 @@ function CopyPointLink({
     try {
       await navigator.clipboard.writeText(url.toString());
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      window.clearTimeout(backRef.current);
+      backRef.current = window.setTimeout(() => setCopied(false), 1600);
     } catch {
       // Clipboard refused (permissions, insecure context): nothing to show.
     }
   };
   return (
-    <ChromeTooltip
-      label={
-        copied
-          ? "Link copied"
-          : isTeam
-            ? "Copy link for your team"
-            : "Copy link to this point"
-      }
-    >
-      <button
-        type="button"
-        aria-label="Copy link to this point"
-        onClick={copy}
-        className={ICON_BUTTON}
-      >
-        <Link2 className="size-3.5" strokeWidth={1.6} />
-      </button>
-    </ChromeTooltip>
-  );
-}
-
-function PointSummary({ point }: { point: MatchPoint }) {
-  const sides = useMatchSides();
-  const { context: filterContext } = useMatchFilters();
-  const workspace = useViewerMark();
-  const youIsPlayer1 = sides.you.isPlayer1;
-  const isYou = point.wonByPlayer1 === youIsPlayer1;
-  const winner = isYou ? sides.you : sides.opp;
-  const crestUrl = winner.player.crestUrl ?? null;
-
-  const raw = readPointScore(point);
-  const score =
-    raw === null
-      ? UNREAD_SCORE
-      : (youFirstScore(raw, point.serverIsPlayer1, youIsPlayer1) ?? raw);
-  const shots = useMemo(() => rallyNumbering(point.shots).count, [point]);
-  const seconds = point.duration != null ? Math.round(point.duration) : null;
-  const line = [
-    `${lastNameOf(winner.name)} won`,
-    score,
-    `Set ${point.setNumber} · Game ${point.gameNumber}`,
-    `${shots} ${shots === 1 ? "shot" : "shots"}`,
-    seconds != null ? `${seconds}s` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  return (
-    <div className="mt-2.5 flex shrink-0 items-center gap-3">
-      {(isYou && workspace) || crestUrl ? (
-        <WorkspaceMark
-          workspace={
-            isYou && workspace
-              ? workspace
-              : { kind: "team", mark: winner.initials, iconUrl: crestUrl }
-          }
-          className="size-[30px] rounded-[var(--radius-button)] text-[11px] tracking-[0.3px]"
-        />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="flex size-[30px] shrink-0 items-center justify-center rounded-[var(--radius-button)] bg-[var(--surface-subtle)] text-[11px] font-medium tracking-[0.3px] text-[var(--ink-700)]"
-        >
-          {winner.initials}
-        </span>
-      )}
-      {/* `flex-1`: the column takes the row's width rather than shrinking to
-          its longest line. Shrunk to fit, the `truncate` box was exactly the
-          text's width and clipped the last glyph ("2s") at a fractional
-          edge, with no ellipsis because nothing had overflowed. */}
-      <span className="flex min-w-0 flex-1 flex-col gap-px">
-        <span className="truncate text-[13px] font-medium text-[var(--ink-900)]">
-          {pointResultLabel(point, filterContext)}
-        </span>
-        <span className="text-micro tabular truncate">{line}</span>
-      </span>
-    </div>
-  );
-}
-
-function TagRow({ tags }: { tags: PointTagsControl }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const appliedIds = useMemo(
-    () => new Set(tags.applied.map((t) => t.id)),
-    [tags.applied],
-  );
-  const { matches, canCreate } = tagSuggestions(
-    tags.vocabulary,
-    appliedIds,
-    query,
-  );
-  const close = () => {
-    setOpen(false);
-    setQuery("");
-  };
-
-  return (
-    <div
-      role="group"
-      aria-label="Tags"
-      className="mt-3 flex shrink-0 flex-wrap gap-1.5"
-    >
-      {tags.applied.map((tag) => (
-        <ChromeTooltip key={tag.id} label={`Remove “${tag.name}”`}>
-          <button
-            type="button"
-            aria-pressed="true"
-            onClick={() => tags.onRemove(tag)}
-            className={cn(
-              PILL,
-              "border border-[var(--border-medium)] bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]",
-            )}
-          >
-            {tag.name}
-          </button>
-        </ChromeTooltip>
-      ))}
-      <FloatMenu
-        open={open}
-        onOpenChange={(next) => (next ? setOpen(true) : close())}
-        align="start"
-        width={240}
-        label="Tag this point"
-        trigger={
-          <button
-            type="button"
-            aria-expanded={open}
-            className={cn(
-              PILL,
-              "border border-dashed border-[var(--border-field)] text-[var(--ink-600)] hover:bg-[var(--surface-subtle)]",
-            )}
-          >
-            <Plus className="size-2.5" strokeWidth={2} aria-hidden="true" />
-            Tag
-          </button>
+    <>
+      <ChromeTooltip
+        label={
+          copied
+            ? "Link copied"
+            : isTeam
+              ? "Copy link for your team"
+              : "Copy link to this point"
         }
       >
-        <div className="px-1 pb-1">
-          <input
-            autoFocus
-            value={query}
-            maxLength={TAG_MAX_LENGTH}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              // The menu's own typeahead must not eat the letters.
-              e.stopPropagation();
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if (matches[0]) {
-                  tags.onAdd(matches[0]);
-                  close();
-                } else if (canCreate) {
-                  tags.onCreate(query);
-                  close();
-                }
-              }
-            }}
-            placeholder="Find or create a tag"
-            aria-label="Find or create a tag"
-            className="h-8 w-full rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] px-2.5 text-[12px] text-[var(--ink-900)] outline-none focus:border-[var(--field-ring)] focus:shadow-[var(--focus-ring-field)]"
-          />
-        </div>
-        {matches.slice(0, 8).map((tag) => (
-          <FloatMenuItem
-            key={tag.id}
-            label={tag.name}
-            onSelect={() => {
-              tags.onAdd(tag);
-              close();
-            }}
-          />
-        ))}
-        {canCreate && (
-          <>
-            {matches.length > 0 && <FloatMenuDivider />}
-            <FloatMenuItem
-              label={`Create “${query.trim()}”`}
-              onSelect={() => {
-                tags.onCreate(query);
-                close();
-              }}
+        <button
+          type="button"
+          aria-label="Copy link to this point"
+          onClick={copy}
+          data-copied={copied ? "" : undefined}
+          className={cn(ICON_BUTTON, "copy-link")}
+        >
+          {/* The link's two halves click shut and the tick draws in their place
+            (globals.css, `.copy-link`). Lucide's own Link2 and Check paths, in
+            one drawing so each half can move. */}
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="size-3.5 overflow-visible"
+            aria-hidden="true"
+          >
+            <g data-link="">
+              <path data-half="left" d="M9 17H7A5 5 0 0 1 7 7h2" />
+              <path data-half="right" d="M15 7h2a5 5 0 1 1 0 10h-2" />
+              <path d="M8 12h8" />
+            </g>
+            <path
+              data-tick=""
+              d="M4 12l5 5L20 6"
+              pathLength={1}
+              stroke="var(--success)"
+              strokeWidth={2.2}
             />
-          </>
-        )}
-        {matches.length === 0 && !canCreate && (
-          <FloatMenuNote>
-            {tags.vocabulary.length === 0
-              ? "Type a name to make your first tag."
-              : "Every tag is already on this point."}
-          </FloatMenuNote>
-        )}
-      </FloatMenu>
-    </div>
-  );
-}
-
-function Thread({ notes }: { notes: NotesThread }) {
-  const [expanded, setExpanded] = useState(false);
-  const hidden = expanded ? 0 : Math.max(0, notes.notes.length - THREAD_TAIL);
-  const shown = notes.notes.slice(hidden);
-
-  return (
-    <div className="mt-4 flex flex-1 flex-col border-t border-[var(--border-hairline)] pt-3">
-      {notes.status === "loading" ? (
-        <PendingRegion label="notes" innerClassName="flex flex-col gap-3 py-1">
-          {[0, 1].map((i) => (
-            <div key={i} className="flex gap-2.5">
-              <PendingBar className="size-6 shrink-0 rounded-full" />
-              <span className="flex flex-1 flex-col gap-1.5 pt-0.5">
-                <PendingBar className="h-2.5 w-24" />
-                <PendingBar className="h-2.5 w-3/4" />
-              </span>
-            </div>
-          ))}
-        </PendingRegion>
-      ) : notes.status === "error" ? (
-        <p className="text-micro flex items-center gap-2 py-1">
-          Notes didn’t load.
-          <button
-            type="button"
-            onClick={notes.onRetry}
-            className={TEXT_ACTION_CLASS}
-          >
-            Try again
-          </button>
-        </p>
-      ) : notes.notes.length === 0 ? (
-        <EmptyThread />
-      ) : (
-        // Side by side the list is out of flow inside a box with a floor of
-        // about a note and a half: the box takes whatever height the card
-        // has left and the notes scroll within it, but it never drops under
-        // the floor. Stacked, the card is content-height and the notes sit
-        // in flow, all of them showing.
-        <div className="relative flex-1 @min-[720px]:min-h-20">
-          <div
-            data-notes-list
-            className="flex flex-col gap-3.5 @min-[720px]:absolute @min-[720px]:inset-0 @min-[720px]:overflow-y-auto"
-          >
-            {hidden > 0 && (
-              <button
-                type="button"
-                onClick={() => setExpanded(true)}
-                className={`${TEXT_ACTION_CLASS} w-fit`}
-              >
-                Show {hidden} earlier {hidden === 1 ? "note" : "notes"}
-              </button>
-            )}
-            {shown.map((note) => (
-              <NoteRow
-                key={note.id}
-                note={note}
-                author={notes.authors.get(note.authorId) ?? null}
-                mine={note.authorId === notes.viewerId}
-                onDelete={() => notes.onDelete(note.id)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function NoteRow({
-  note,
-  author,
-  mine,
-  onDelete,
-}: {
-  note: PointNote;
-  author: NoteAuthor | null;
-  mine: boolean;
-  onDelete: () => void;
-}) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const name = mine ? "You" : (author?.name ?? "Teammate");
-  return (
-    <div className="group/note flex gap-2.5">
-      <PersonAvatar
-        initials={author?.initials ?? "?"}
-        photoUrl={author?.avatarUrl ?? null}
-        className="size-6 text-[9px]"
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex items-baseline gap-2">
-          <span className="text-[12px] font-medium text-[var(--ink-900)]">
-            {name}
-          </span>
-          <span className="text-micro">
-            {noteAge(note.createdAt)}
-            {note.editedAt ? " · Edited" : ""}
-          </span>
-        </div>
-        <p className="text-[12px] leading-[1.5] break-words whitespace-pre-wrap text-[var(--ink-700)]">
-          {note.body}
-        </p>
-      </div>
-      {mine && (
-        <ChromeTooltip label="Note actions" hidden={menuOpen}>
-          {/* Tooltip and popover each want the trigger's props, so the tooltip anchors to this span. */}
-          <span className="inline-flex">
-            <FloatMenu
-              open={menuOpen}
-              onOpenChange={setMenuOpen}
-              width={160}
-              label="Note actions"
-              trigger={
-                <button
-                  type="button"
-                  aria-label="Note actions"
-                  aria-expanded={menuOpen}
-                  className={cn(
-                    ICON_BUTTON,
-                    "opacity-0 group-hover/note:opacity-100 focus-visible:opacity-100 touch:opacity-100",
-                    menuOpen && "opacity-100",
-                  )}
-                >
-                  <MoreHorizontal className="size-3.5" strokeWidth={1.5} />
-                </button>
-              }
-            >
-              <FloatMenuItem label="Delete note" onSelect={onDelete} />
-            </FloatMenu>
-          </span>
-        </ChromeTooltip>
-      )}
-    </div>
-  );
-}
-
-function Composer({
-  onSend,
-  hasNotes,
-}: {
-  onSend: (body: string) => Promise<boolean>;
-  hasNotes: boolean;
-}) {
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-  const ready = normalizeNoteBody(draft) !== null && !sending;
-
-  const send = async () => {
-    if (!ready) return;
-    setSending(true);
-    const ok = await onSend(draft);
-    setSending(false);
-    if (ok) setDraft("");
-  };
-
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void send();
-      }}
-      className="mt-3 flex h-10 shrink-0 items-center gap-2 rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] pr-1.5 pl-3 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]"
-    >
-      <input
-        // The bordered form is the field and draws the ring; without this the
-        // global field ring draws a second one inside it.
-        data-focus-ring="none"
-        value={draft}
-        maxLength={NOTE_MAX_LENGTH}
-        onChange={(e) => setDraft(e.target.value)}
-        // Space and the arrows drive the player everywhere else on the tab;
-        // inside the field they are text.
-        onKeyDown={(e) => e.stopPropagation()}
-        placeholder={hasNotes ? "Reply…" : "Add a note on this point…"}
-        aria-label="Add a note on this point"
-        className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-500)]"
-      />
-      <button
-        type="submit"
-        disabled={!ready}
-        className={cn(advButton("primary", "sm"), "h-7")}
-      >
-        Send
-      </button>
-    </form>
+          </svg>
+        </button>
+      </ChromeTooltip>
+      <span role="status" className="sr-only">
+        {copied ? "Link copied" : ""}
+      </span>
+    </>
   );
 }

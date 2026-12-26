@@ -79,6 +79,9 @@ let origin: string;
 let outputPath: string;
 let answer: unknown = FAILED;
 let patches: Record<string, unknown>[] = [];
+/** What the rebuild route answers, and what was asked before it ran. */
+let rederive: { status: number; body: unknown } = { status: 200, body: {} };
+let rebuilds = 0;
 
 test.beforeAll(async () => {
   outputPath = mkdtempSync(join(tmpdir(), "edit-match-"));
@@ -111,6 +114,7 @@ test.beforeAll(async () => {
               "tests/fixtures/supabase-client-browser-mock.ts",
             ),
             "@/lib/matches/edit-match-suggestions": mocks,
+            "@/lib/matches/change-scoring": mocks,
             "@/lib/schedule/attach-line": mocks,
             "@/lib/data/programs-server": mocks,
             "@/components/dashboard/matches/match-drawer": mocks,
@@ -150,6 +154,14 @@ test.beforeAll(async () => {
       response.end(JSON.stringify(answer));
       return;
     }
+    if (path === "/api/splitstep/jobs/job-1/rederive") {
+      rebuilds += 1;
+      response.statusCode = rederive.status;
+      response.setHeader("content-type", "application/json");
+      // Held a moment, so a scoring change sent before it would be seen.
+      setTimeout(() => response.end(JSON.stringify(rederive.body)), 300);
+      return;
+    }
     if (path === "/bundle.js") {
       response.setHeader("content-type", "text/javascript; charset=utf-8");
       response.end(bundle);
@@ -183,6 +195,8 @@ test.afterAll(async () => {
 async function open(page: Page, loaded: unknown): Promise<string[]> {
   answer = loaded;
   patches = [];
+  rebuilds = 0;
+  rederive = { status: 200, body: {} };
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
@@ -240,11 +254,183 @@ test.describe("Edit match's format controls", () => {
     expect(await save(page)).not.toHaveProperty("format");
   });
 
+  const CHECKABLE = { ...COMPLETED, canChangeScoring: true };
+  const NOTE = /Saving counts every point again with ad scoring/;
+  const asked = (page: Page) =>
+    page.evaluate(
+      () => (window as unknown as { scoringAsked?: unknown[] }).scoringAsked,
+    );
+
+  test("an analysed match its owner may check has its points counted again", async ({
+    page,
+  }, testInfo) => {
+    const errors = await open(page, CHECKABLE);
+    await expect(caption(page, "Scoring")).toBeVisible();
+    await expect(caption(page, "Format")).toHaveCount(0);
+    await expect(page.getByText(NOTE)).toHaveCount(0);
+    await menu(page, "Scoring").click();
+    await page.getByRole("menuitemradio", { name: "Ad", exact: true }).click();
+    // In sight with no scrolling: the dialog does not grow for it.
+    await expect(page.getByText(NOTE)).toBeInViewport({ ratio: 1 });
+    await page.screenshot({
+      path: testInfo.outputPath("recount-note.png"),
+      animations: "disabled",
+    });
+    // Never through PATCH: that refuses an analysed match's format.
+    expect(await save(page)).not.toHaveProperty("format");
+    await expect
+      .poll(() => asked(page))
+      .toEqual([{ matchId: "m-1", adScoring: true }]);
+    expect(errors).toEqual([]);
+  });
+
+  test("left as it was, nothing is counted again", async ({ page }) => {
+    await open(page, CHECKABLE);
+    await save(page);
+    expect(await asked(page)).toBeUndefined();
+  });
+
+  test("a refused change says what was saved and what was not", async ({
+    page,
+  }) => {
+    await open(page, CHECKABLE);
+    await page.evaluate(() => {
+      (window as unknown as { scoringAnswer: unknown }).scoringAnswer = {
+        ok: false,
+        error: "Advantage is reviewing this match.",
+      };
+    });
+    await menu(page, "Scoring").click();
+    await page.getByRole("menuitemradio", { name: "Ad", exact: true }).click();
+    await save(page);
+    await expect(
+      page.getByText(
+        "Your other changes were saved, but the scoring wasn't: Advantage is reviewing this match.",
+      ),
+    ).toBeVisible();
+  });
+
+  const REBUILDABLE = {
+    ...CHECKABLE,
+    rebuild: { jobId: "job-1", bookmarks: 0 },
+  };
+  /** A new score and Ad, saved together with the rebuild. */
+  async function saveBoth(page: Page) {
+    await page.getByLabel("Riley Rival, set 1").fill("3");
+    await menu(page, "Scoring").click();
+    await page.getByRole("menuitemradio", { name: "Ad", exact: true }).click();
+    await page.getByRole("button", { name: "Save and rebuild" }).click();
+    await expect.poll(() => rebuilds).toBe(1);
+  }
+
+  test("a new score and scoring together: rebuilt first, then counted again", async ({
+    page,
+  }) => {
+    await open(page, REBUILDABLE);
+    await saveBoth(page);
+    expect(await asked(page)).toBeUndefined();
+    await expect
+      .poll(() => asked(page))
+      .toEqual([{ matchId: "m-1", adScoring: true }]);
+  });
+
+  test("a rebuild that kept the points still counts them again", async ({
+    page,
+  }) => {
+    await open(page, REBUILDABLE);
+    rederive = { status: 409, body: { status: "completed" } };
+    await saveBoth(page);
+    await expect(
+      page.getByText("They were counted again with ad scoring."),
+    ).toBeVisible();
+  });
+
   test("a hand-scored match keeps all three controls", async ({ page }) => {
     await open(page, HAND_SCORED);
     await expect(caption(page, "Format")).toBeVisible();
     await expect(caption(page, "Scoring")).toBeVisible();
     await expect(caption(page, "Lets")).toBeVisible();
     expect((await save(page)).format).toEqual(MATCH.format);
+  });
+});
+
+test.describe("Edit match's schools", () => {
+  const TEAM = {
+    id: "team-1",
+    kind: "team",
+    role: "owner",
+    name: "Harbor College",
+    mark: "H",
+    iconUrl: null,
+    team: "mens",
+    myPlayerId: null,
+  };
+  const FILM = {
+    ...LOADED,
+    analysis: { status: "completed" },
+    match: {
+      ...MATCH,
+      source_provider: "splitstep",
+      program_id: TEAM.id,
+      player1_id: null,
+      scouting: true,
+      opponent_school: "Meridian State",
+      player1_program_id: null,
+      player1_school: null,
+      player1_program: null,
+    },
+  };
+  test.beforeEach(({ page }) =>
+    page.addInitScript((team) => {
+      (window as unknown as { workspaceActive: unknown }).workspaceActive =
+        team;
+    }, TEAM),
+  );
+
+  test("scouting film: two players, and player 1's school is sent alone", async ({
+    page,
+  }) => {
+    await open(page, FILM);
+    const players = page.getByRole("region", { name: "Players" });
+    await expect(players.getByText("Player 1")).toBeVisible();
+    await expect(players.getByText("Player 2")).toBeVisible();
+    await expect(players.getByText("Your player")).toHaveCount(0);
+    await expect(players.locator("[data-own-team]")).toHaveCount(0);
+    await players
+      .getByRole("button", { name: "Add their team, Player 1" })
+      .click();
+    await page.getByRole("combobox").fill("Fairfield");
+    await page.getByRole("option", { name: /as typed/ }).click();
+    await expect(players.getByText("Fairfield")).toBeVisible();
+    await save(page);
+    await expect.poll(() => patches.length).toBe(1);
+    expect(patches[0]).toMatchObject({
+      player1_program_id: null,
+      player1_school: "Fairfield",
+    });
+    expect(patches[0]).not.toHaveProperty("opponent_school");
+  });
+
+  test("scouting film left alone sends no school", async ({ page }) => {
+    await open(page, FILM);
+    await save(page);
+    await expect.poll(() => patches.length).toBe(1);
+    expect(patches[0]).not.toHaveProperty("player1_school");
+    expect(patches[0]).not.toHaveProperty("player1_program_id");
+  });
+
+  test("a team's own match reads its school back, with nothing to change", async ({
+    page,
+  }) => {
+    await open(page, {
+      ...FILM,
+      match: { ...FILM.match, scouting: false, player1_id: "p-1" },
+    });
+    const own = page.locator("[data-own-team]");
+    await expect(own).toHaveText(/Harbor College/);
+    await expect(own.getByRole("button")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Change their team, Meridian State" }),
+    ).toBeVisible();
   });
 });

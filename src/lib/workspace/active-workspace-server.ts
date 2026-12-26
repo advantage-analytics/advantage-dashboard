@@ -1,3 +1,4 @@
+import { juniorNameOf } from "@/lib/data/person-name";
 import { toSquad } from "@/lib/data/squad";
 import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -5,7 +6,7 @@ import { cookies } from "next/headers";
 // Defined in a client-safe module so the shell can read the same cookie.
 import { WORKSPACE_COOKIE } from "./workspace-cookie";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-user-server";
+import { getAuthUser, getClaimedUserId } from "@/lib/supabase/auth-user-server";
 import { getInitials } from "@/lib/data/match-utils";
 import { isRecordingSource } from "@/app/onboarding/answers";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
@@ -20,6 +21,9 @@ import {
   withHoursFrom,
   type PlanWindowFacts,
   type ProgramPlanRow,
+  pilotHoursOf,
+  withPilotHours,
+  type PilotHoursEmbed,
 } from "@/lib/billing/plan-fields";
 import { PROGRAM_CRESTS_BUCKET } from "@/lib/data/teams-server";
 import type { ProgramStatus } from "@/lib/services/programs/claim-state";
@@ -231,13 +235,15 @@ async function listProgramWorkspaces(
   userId: string,
 ): Promise<Workspace[]> {
   const [{ data, error }, claimedProfiles, programPlans] = await Promise.all([
-    supabase
-      .from("program_members")
-      .select(
-        "role, upload_enabled, programs!inner(id, school_name, team, status, players_can_upload, upload_policy, events_policy, org_type, pilot_eligible, pilot_ends_on, pilot_ended_at, time_zone, crest_path, division)",
-      )
-      .eq("user_id", userId)
-      .order("joined_at"),
+    withPilotHours((embed) =>
+      supabase
+        .from("program_members")
+        .select(
+          `role, upload_enabled, programs!inner(id, school_name, team, status, players_can_upload, upload_policy, events_policy, org_type, pilot_eligible, pilot_ends_on, pilot_ended_at, time_zone, crest_path, division${embed})`,
+        )
+        .eq("user_id", userId)
+        .order("joined_at"),
+    ),
     claimedProfilesByProgram(supabase, userId),
     programPlansByProgram(supabase),
   ]);
@@ -251,7 +257,12 @@ async function listProgramWorkspaces(
     return [];
   }
 
-  return (data ?? []).flatMap((row) => {
+  const rows = (data ?? []) as unknown as {
+    role: string;
+    upload_enabled: boolean | null;
+    programs: unknown;
+  }[];
+  return rows.flatMap((row) => {
     const program = (
       Array.isArray(row.programs) ? row.programs[0] : row.programs
     ) as
@@ -267,6 +278,7 @@ async function listProgramWorkspaces(
           pilot_eligible: boolean;
           pilot_ends_on: string | null;
           pilot_ended_at: string | null;
+          program_pilot_hours?: PilotHoursEmbed;
           time_zone: string;
           crest_path: string | null;
           division: string | null;
@@ -295,6 +307,7 @@ async function listProgramWorkspaces(
         // Whether that pilot is still running — see `Workspace.pilotEndsOn`.
         pilotEndsOn: program.pilot_ends_on,
         pilotEndedAt: program.pilot_ended_at,
+        pilotMonthlyHours: pilotHoursOf(program.program_pilot_hours),
         // The season plan an admin assigned, or null — see
         // `Workspace.programPlan`.
         programPlan: programPlans.get(program.id) ?? null,
@@ -375,11 +388,15 @@ function toViewer(
     last_name: string | null;
     plan: string | null;
     role: string | null;
+    junior_player_name: string | null;
     created_at: string | null;
     onboarded_at: string | null;
     recording_source: string | null;
     workspace_hint_done_at: string | null;
     activity_hint_done_at: string | null;
+    whats_new_seen_at: string | null;
+    playlist_hint_done_at: string | null;
+    check_match_tour_done_at: string | null;
     sample_tour_done_at: string | null;
     first_report_tour_done_at: string | null;
     first_report_seen_at: string | null;
@@ -401,6 +418,7 @@ function toViewer(
     name: fullName || localPart,
     // Trimmed and nulled rather than defaulted: see `Viewer.firstName`.
     firstName: firstName?.trim() || null,
+    juniorName: juniorNameOf(row),
     // The shared rule, which also handles single-word and "A & B" names the
     // inline version here did not.
     initials:
@@ -433,6 +451,10 @@ function toViewer(
     // columns — see `TOUR_COLUMN`.
     workspaceHintDoneAt: row?.workspace_hint_done_at ?? null,
     activityHintDoneAt: row?.activity_hint_done_at ?? null,
+    joinedAt: row?.created_at ?? null,
+    whatsNewSeenAt: row?.whats_new_seen_at ?? null,
+    playlistHintDoneAt: row?.playlist_hint_done_at ?? null,
+    checkMatchTourDoneAt: row?.check_match_tour_done_at ?? null,
     sampleTourDoneAt: row?.sample_tour_done_at ?? null,
     firstReportTourDoneAt: row?.first_report_tour_done_at ?? null,
     // The first-match feedback prompt's three facts (`firstMatchFeedbackDue`).
@@ -446,26 +468,38 @@ export const getWorkspaceContext = cache(
   async (): Promise<WorkspaceContextValue | null> => {
     const supabase = await createClient();
 
-    // Shared with every other loader in this render — see `getAuthUser`.
-    const user = await getAuthUser();
-    if (!user) return null;
-
     // Own row only — `users` RLS is a blanket `auth.uid() = id`, which is also
     // why other members' names need a SECURITY DEFINER lookup rather than a
     // select from here.
     // Memberships depend only on the authenticated id, not the profile row.
-    const [{ data: row }, programs, planWindow] = await Promise.all([
-      supabase
-        .from("users")
-        .select(
-          "first_name, last_name, plan, role, created_at, onboarded_at, avatar_path, recording_source, individual_pilot, is_admin, video_hours_override, workspace_hint_done_at, activity_hint_done_at, sample_tour_done_at, first_report_tour_done_at, first_report_seen_at, first_match_feedback_done_at",
-        )
-        .eq("id", user.id)
-        .single(),
-      listProgramWorkspaces(supabase, user.id),
-      // Its own tolerant read — see `readPlanWindow`.
-      readPlanWindow(supabase, user.id),
+    const readFor = (userId: string) =>
+      Promise.all([
+        supabase
+          .from("users")
+          .select(
+            "first_name, last_name, plan, role, junior_player_name, created_at, onboarded_at, avatar_path, recording_source, individual_pilot, is_admin, video_hours_override, workspace_hint_done_at, activity_hint_done_at, whats_new_seen_at, playlist_hint_done_at, check_match_tour_done_at, sample_tour_done_at, first_report_tour_done_at, first_report_seen_at, first_match_feedback_done_at",
+          )
+          .eq("id", userId)
+          .single(),
+        listProgramWorkspaces(supabase, userId),
+        // Its own tolerant read — see `readPlanWindow`.
+        readPlanWindow(supabase, userId),
+      ]);
+
+    // Every dashboard page waits for this, so the reads start beside the auth
+    // check instead of after it, on the id the session token carries
+    // (`getClaimedUserId`). The auth server still decides who is signed in:
+    // the early reads count only when they were made for that user.
+    const claimedId = await getClaimedUserId();
+    const [user, early] = await Promise.all([
+      // Shared with every other loader in this render — see `getAuthUser`.
+      getAuthUser(),
+      claimedId ? readFor(claimedId).catch(() => null) : null,
     ]);
+    if (!user) return null;
+
+    const [{ data: row }, programs, planWindow] =
+      early && user.id === claimedId ? early : await readFor(user.id);
 
     const avatarPath = row?.avatar_path ?? null;
     const avatarUrl = publicUrlOrNull(

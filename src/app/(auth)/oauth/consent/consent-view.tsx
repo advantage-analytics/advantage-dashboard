@@ -77,8 +77,8 @@ export function ConsentView({
         eyebrow="Connect an app"
         title={
           name
-            ? `Allow ${name} to Use Your Account?`
-            : "Allow an App on This Computer?"
+            ? `Allow ${name} to use your account?`
+            : "Allow an app on this computer?"
         }
         description={
           <>

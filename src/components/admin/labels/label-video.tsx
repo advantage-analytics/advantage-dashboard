@@ -42,6 +42,7 @@ import {
   type LabelFilmStop,
 } from "./label-film-stops";
 import { KEY_OWNER_SELECTOR } from "./label-layout";
+import { useLabelVideoProblemReport } from "./use-label-video-problem-report";
 
 /**
  * The console's video: the labelled job's own file, with the Video tab's
@@ -172,6 +173,10 @@ export const LabelVideoPlayer = forwardRef<
   const [skipDead, setSkipDead] = useState(false);
   const [failed, setFailed] = useState<PlaybackFailure | null>(initialFailure);
   const [ready, setReady] = useState(initialReady);
+  const reportVideoError = useLabelVideoProblemReport(
+    video?.url ?? null,
+    ready,
+  );
   // The paused frame, painted onto a canvas that stands in for the element:
   // Safari puts its Live Text button on a paused <video> with text in the
   // frame (signage, a scoreboard), over the court and the controls, and no
@@ -535,15 +540,16 @@ export const LabelVideoPlayer = forwardRef<
             paintStill();
             onPlayhead(e.currentTarget.currentTime);
           }}
-          onError={(e) =>
+          onError={(e) => {
+            reportVideoError(e.currentTarget.error?.code);
             setFailed(
               playbackFailure({
                 code: e.currentTarget.error?.code,
                 url: video.url,
                 now: Date.now(),
               }),
-            )
-          }
+            );
+          }}
         >
           Your browser cannot play this video.
         </video>
