@@ -1,0 +1,72 @@
+# Checkout against Stripe itself, in test mode. Run by hand only.
+#
+# This is the one journey that cannot run without a key, so it lives here and
+# not in ci.yml, which stays free of secrets on purpose. Nothing triggers it
+# but a person pressing "Run workflow": no push, no pull request, no schedule.
+#
+# What it needs, as repository secrets:
+#   STRIPE_TEST_MODE_SECRET_KEY       a TEST-mode key. Prefer a restricted one
+#                                     (rk_test_...) with write on Checkout
+#                                     Sessions and Customers and read on
+#                                     Prices and PaymentIntents.
+#   STRIPE_TEST_MODE_PUBLISHABLE_KEY  the same account's pk_test_... key.
+# The names are their own so the app's STRIPE_SECRET_KEY is never what this
+# reads. Until both exist the first step fails and says so; nothing else runs.
+#
+# The Stripe test account needs the app's Prices:
+#   npx tsx scripts/stripe/setup-plans-2027.ts
+#
+# It touches no database. The spec runs the billing services on Stripe's real
+# client and in-memory tables, pays with Stripe's published test cards, and
+# deletes the test customer it made (tests/stripe-test-mode-checkout.spec.ts).
+name: Stripe test mode
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stripe-test-mode
+  cancel-in-progress: false
+
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      STRIPE_TEST_MODE_SECRET_KEY: ${{ secrets.STRIPE_TEST_MODE_SECRET_KEY }}
+      STRIPE_TEST_MODE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_TEST_MODE_PUBLISHABLE_KEY }}
+    steps:
+      # First, before anything is installed: without this the spec would skip
+      # and the run would read green having tested nothing. The spec makes the
+      # same check again itself. Only the prefixes are looked at; neither key
+      # is printed.
+      - name: Refuse anything but test-mode keys
+        run: |
+          case "$STRIPE_TEST_MODE_SECRET_KEY" in
+            sk_test_*|rk_test_*) ;;
+            "") echo "::error::STRIPE_TEST_MODE_SECRET_KEY is not set."; exit 1 ;;
+            *) echo "::error::STRIPE_TEST_MODE_SECRET_KEY is not a test-mode key."; exit 1 ;;
+          esac
+          case "$STRIPE_TEST_MODE_PUBLISHABLE_KEY" in
+            pk_test_*) ;;
+            "") echo "::error::STRIPE_TEST_MODE_PUBLISHABLE_KEY is not set."; exit 1 ;;
+            *) echo "::error::STRIPE_TEST_MODE_PUBLISHABLE_KEY is not a test-mode key."; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Checkout on Stripe test mode
+        run: npx playwright test tests/stripe-test-mode-checkout.spec.ts --trace off --reporter=list
