@@ -123,10 +123,7 @@ export async function enrichMatches(
       : Promise.resolve({ data: null }),
     // Caught up with the vendor before it is read, when any of these matches
     // has a job still in flight, and the viewer's stalled uploads retired
-    // (`loadCurrentMatchAnalysis`). Never fatal. Lives here and on the match
-    // detail page, not in loadMatchAnalysis: client components import that
-    // module, and the reconciler's admin/Azure dependencies must never enter
-    // a client module graph.
+    // (`loadCurrentMatchAnalysis`). Never fatal.
     loadCurrentMatchAnalysis(
       supabase,
       data.map((r) => r.id),

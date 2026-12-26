@@ -171,10 +171,8 @@ export default async function MatchDetailPage({
     await Promise.all([
       detailRead,
       createClient().then(async (supabase) => {
-        // Ask the vendor about jobs that look stuck BEFORE reading, so what the
-        // poll learns is what this page renders. Never fatal — and not inside
-        // loadMatchAnalysis, which client components import and the
-        // reconciler's admin/Azure dependencies must never reach.
+        // Jobs that look stuck are asked about BEFORE the read, so what the
+        // poll learns is what this page renders. Never fatal.
         //
         // Gated on an RLS-scoped existence check first. reconcileBeforePageRead
         // runs on the ADMIN client, which enforces no ownership of its own —
@@ -193,8 +191,7 @@ export default async function MatchDetailPage({
             .select("id")
             .eq("id", matchId)
             .maybeSingle()
-            .then(({ data: accessible }) => accessible != null);
-        //
+            .then(({ data }) => data != null);
         // Bounded: a slow vendor must not hold the page's first byte. Past
         // the budget this read shows the stored status and the poll finishes
         // after the response — see `reconcileWithinBudget`. And skipped

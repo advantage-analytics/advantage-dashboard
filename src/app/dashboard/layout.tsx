@@ -80,7 +80,7 @@ export default async function Layout({
   // (`missingFromAcceptances`). The early read counts only when it was made
   // for the account the auth server confirmed.
   const missingLegal = missingFromAcceptances(
-    earlyAcceptances && claimedId === workspace.viewer.id
+    claimedId === workspace.viewer.id
       ? await earlyAcceptances
       : await readCurrentAcceptances(supabase, workspace.viewer.id),
     workspace.viewer.role,

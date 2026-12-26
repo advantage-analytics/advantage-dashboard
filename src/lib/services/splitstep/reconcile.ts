@@ -475,8 +475,8 @@ export async function matchJobsNeedReconcile(
 /**
  * The render-path entry point: reconcile, but never fatally.
  *
- * Owns the admin client and the try/catch so the two Server Component pages
- * that call this (matches list, match detail) share one copy of the
+ * Owns the admin client and the try/catch so its callers
+ * (`loadCurrentMatchAnalysis`, `reconcileWithinBudget`) share one copy of the
  * "log and carry on" policy instead of each maintaining its own. Server-only
  * by dependency — nothing under a client module graph may import this file.
  */
@@ -499,9 +499,9 @@ export async function reconcileBeforePageRead(
   // The results sweep runs AFTER the response, never in front of it: unlike
   // the poll above (one small GET per job), it downloads a results file and
   // derives a whole match, which is seconds of work no render should wait on.
-  // `after()` is allowed in Server Components, which both callers are (the
-  // matches list loader runs inside its page). The page this read renders will
-  // still say "Stats pending"; the next read shows the recovered match.
+  // `after()` is allowed in Server Components, which every caller runs inside.
+  // The page this read renders will still say "Stats pending"; the next read
+  // shows the recovered match.
   //
   // Both halves are guarded: `after()` itself throws outside a request scope
   // (a script calling this), and nothing inside the callback may reject.
