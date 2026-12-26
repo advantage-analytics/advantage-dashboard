@@ -2,7 +2,7 @@
 # Create (or update) the Azure side of the playback worker. Idempotent: every
 # step checks or uses create-or-update, so re-running after a change is safe.
 #
-#   IMAGE=<registry>/playback-worker:<tag> \
+#   IMAGE=ghcr.io/advantage-analytics/playback-worker:<tag> \
 #   PLAYBACK_CALLBACK_SECRET=<same value as in Vercel> \
 #   R2_ACCOUNT_ID=... R2_BUCKET_VIDEOS=... R2_WRITE_ACCESS_KEY_ID=... R2_WRITE_SECRET_ACCESS_KEY=... \
 #     workers/playback/deploy.sh
@@ -54,7 +54,9 @@ JOB="${JOB:-playback-worker}"
 IDENTITY="${IDENTITY:-playback-worker}"
 TOPIC="${TOPIC:-${ACCT}-events}"
 CALLBACK_URL="${CALLBACK_URL:-https://app.advantage-analytics.com/api/webhooks/playback}"
-# Set when IMAGE lives in a private registry the identity can pull from.
+# The image is public on ghcr.io (.github/workflows/playback-worker-image.yml
+# builds it), so leave this unset. Set it only for a private registry the
+# identity can pull from.
 REGISTRY_SERVER="${REGISTRY_SERVER:-}"
 
 step() { printf '\n== %s\n' "$*"; }
