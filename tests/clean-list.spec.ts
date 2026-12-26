@@ -13,6 +13,7 @@ import {
   landingForCall,
   serveSideByOrder,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
+import { checkLabel } from "@/components/dashboard/matches/match-detail/film/check-bar";
 import { SAVED_WORDS } from "@/components/dashboard/matches/match-detail/film/clean/clean-bar";
 import {
   answersOf,
@@ -538,7 +539,9 @@ test.describe("the bar after a save (option B)", () => {
     );
     expect(bar).toContain('"Finish later"');
     expect(bar).toContain('"Finish"');
-    expect(bar).toContain('"Keep checking"');
+    expect(
+      checkLabel({ allChecked: false, started: true, pointOpen: true }),
+    ).toBe("Keep checking");
     expect(bar).not.toContain("Update stats");
   });
 });

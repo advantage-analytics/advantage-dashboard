@@ -9,6 +9,7 @@ import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
 import { toCheckWords } from "../../to-check-words";
+import { checkLabel } from "../check-bar";
 import { ChangedWord } from "./clean-shot-motion";
 import type { SaveStatus } from "./use-clean-autosave";
 
@@ -109,20 +110,6 @@ const TAKES_LINE: readonly SaveStatus["kind"][] = [
   "refused",
   "held",
 ];
-
-/** What the button that opens checking says, in the room and on the page. */
-export function checkLabel({
-  left,
-  started,
-  pointOpen,
-}: {
-  left: number;
-  started: boolean;
-  pointOpen: boolean;
-}): string {
-  if (left === 0) return pointOpen ? "Edit point" : "Edit points";
-  return started ? "Keep checking" : "Check match";
-}
 
 /** "All checked", with its green tick. */
 export function AllChecked() {
@@ -315,7 +302,7 @@ export function CleanBar({
           {saving
             ? "Saving…"
             : !cleaning
-              ? checkLabel({ left, started, pointOpen })
+              ? checkLabel({ allChecked: left === 0, started, pointOpen })
               : verified
                 ? "Done"
                 : words === null

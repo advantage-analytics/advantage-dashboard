@@ -2,6 +2,7 @@ import {
   managesMatchPlaylists,
   type PlaylistWorkspace,
 } from "@/components/dashboard/matches/match-detail/report-playlist-rows";
+import type { CheckStanding } from "@/components/dashboard/matches/match-detail/film/check-bar";
 import { PLAYLIST_PARAM } from "@/components/dashboard/matches/match-detail/report-view";
 import { linkNamesPoint } from "@/lib/match-video/point-set";
 import type { FilmPaneShape, PlaylistsShape } from "./match-report-pending";
@@ -36,7 +37,7 @@ export function filmPaneShape({
   /** A statistic's cut is on its way to the tab, which no link says. */
   headedForPoint?: boolean;
   playlistCount?: number;
-  checkBar: boolean;
+  checkBar: CheckStanding | null;
 }): { film: FilmPaneShape; playlists: PlaylistsShape } {
   const manages = managesMatchPlaylists(match.programId, active, available);
   // `point_in_my_workspace`: the match's creator, or anyone on its team.

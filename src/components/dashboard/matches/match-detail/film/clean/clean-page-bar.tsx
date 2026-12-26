@@ -2,13 +2,12 @@
 
 import {
   CHECK_BAR_CLASS,
-  CheckButtonPending,
   CheckCountPending,
 } from "@/components/dashboard/loading/check-bar-pending";
-import { advButton } from "@/lib/ui/adv-button";
 
-import { AllChecked, checkLabel } from "./clean-bar";
+import { AllChecked } from "./clean-bar";
 import { toCheckWords } from "../../to-check-words";
+import { checkButtonClass, checkLabel } from "../check-bar";
 
 /**
  * The foot of the report's points list for whoever may check the match: the
@@ -19,17 +18,21 @@ import { toCheckWords } from "../../to-check-words";
  */
 export function CleanPageBar({
   left,
+  looksChecked,
   started,
   pointOpen,
   onOpen,
 }: {
   /** What is left to check; null until it has been counted in full. */
   left: number | null;
+  /** Until then: whether nothing seems to be left, for the button's words. */
+  looksChecked: boolean;
   started: boolean;
   /** A point is open on the card, so all checked the button edits it. */
   pointOpen: boolean;
   onOpen: () => void;
 }) {
+  const allChecked = left === null ? looksChecked : left === 0;
   return (
     <div
       data-check-bar=""
@@ -45,20 +48,16 @@ export function CleanPageBar({
           toCheckWords(left)
         )}
       </span>
-      {/* The number and the button come together: which button it is depends
-          on the number. Until then a bar holds the place of each. */}
-      {left === null ? (
-        <CheckButtonPending />
-      ) : (
-        <button
-          type="button"
-          data-check-open=""
-          onClick={onOpen}
-          className={advButton(left === 0 ? "outline" : "primary", "sm")}
-        >
-          {checkLabel({ left, started, pointOpen })}
-        </button>
-      )}
+      {/* The button does not wait for the number: checking can begin while
+          it is still being counted. */}
+      <button
+        type="button"
+        data-check-open=""
+        onClick={onOpen}
+        className={checkButtonClass({ allChecked })}
+      >
+        {checkLabel({ allChecked, started, pointOpen })}
+      </button>
     </div>
   );
 }

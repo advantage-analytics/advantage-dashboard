@@ -62,6 +62,7 @@ import type { WorkspaceContextValue } from "@/lib/workspace/types";
  *   ?notice=1        its owner has never opened the Check room
  *   ?summary=0       no summary was written for it
  *   ?video=0         a SwingVision match, which has none
+ *   ?left=0          nothing was left to check when it was last counted
  *   ?staff=1         a team's match, read by its coach
  */
 const params = new URLSearchParams(window.location.search);
@@ -73,6 +74,8 @@ const hasVideo = params.get("video") !== "0";
 const hasSummary = params.get("summary") !== "0";
 /** The sample match (`matches/sample`): read-only, and nobody's own. */
 const isSample = params.get("sample") === "1";
+/** What the match says is left to check, before the tab counts it. */
+const toCheck = Number(params.get("left") ?? 4);
 /** A team's match: its coach sets which views the players may open. */
 const isStaff = params.get("staff") === "1";
 const TEAM = { id: "team-1", kind: "team", name: "Team", role: "coach" };
@@ -127,7 +130,7 @@ function Report() {
   const match = {
     ...sample.match,
     ...OWNER,
-    toCheck: 4,
+    toCheck,
     errorSplitJudged: errorsJudged,
   };
   const sides = getMatchSides(match, statsResult);
@@ -249,6 +252,7 @@ createRoot(document.getElementById("root")!).render(
             : {
                 checkBar: canClean,
                 checkFirst: canClean,
+                allChecked: toCheck === 0,
                 hasVideo,
                 hasSummary,
                 errorsJudged,

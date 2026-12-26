@@ -2,7 +2,10 @@
 
 import { useSearchParams } from "next/navigation";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
-import { hasCheckBar } from "@/components/dashboard/matches/match-detail/film/check-bar";
+import {
+  hasCheckBar,
+  hasSavedChecks,
+} from "@/components/dashboard/matches/match-detail/film/check-bar";
 import { usePendingFilmCut } from "@/components/dashboard/matches/match-detail/film-cut-context";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
@@ -35,7 +38,12 @@ export function FilmPaneLoading() {
       canClean: meta.canClean,
       verified: Boolean(match.verification),
       points: points.length,
-    }),
+    })
+      ? {
+          allChecked: match.toCheck === 0,
+          started: hasSavedChecks(match.scoringCorrected, points),
+        }
+      : null,
   });
   return <FilmPanePending {...film} />;
 }
