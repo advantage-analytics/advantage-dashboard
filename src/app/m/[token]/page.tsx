@@ -15,6 +15,7 @@ import {
 } from "@/components/dashboard/matches/match-detail/match-report";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import {
+  parseReportView,
   sharedDefaultView,
   sharedReportViews,
 } from "@/components/dashboard/matches/match-detail/report-view";
@@ -204,6 +205,7 @@ export default async function SharedMatchPage({
   const defaultView = sharedDefaultView(views);
   // Nothing left to show: the unavailable pane, never an empty report.
   if (!defaultView) return <UnavailableLink />;
+  const tab = [query.tab].flat()[0];
   // The playlists only ride with a playable video — they live in its view.
   const reportPlaylists = video
     ? sharedPlaylistsForReport(match.id, playlists)
@@ -224,7 +226,12 @@ export default async function SharedMatchPage({
           Suspense boundary above it on a page that is not itself a client
           component. */}
       <Suspense
-        fallback={<MatchReportPending view={defaultView} saved={false} />}
+        fallback={
+          <MatchReportPending
+            view={parseReportView(tab, defaultView, views)}
+            saved={false}
+          />
+        }
       >
         {/* The Visualizations view's filters read hands and serve order from
             this context, and the Video view's filters live in it — seeded

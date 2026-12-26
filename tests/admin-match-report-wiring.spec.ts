@@ -61,6 +61,19 @@ test.describe("admin match report wiring", () => {
     );
   });
 
+  test("while it hydrates it stays the admin's report, on the tab the link opens", () => {
+    // The page's own Suspense fallback follows the route's skeleton, and shows
+    // on a busy load: a generic Statistics one there flashed the wrong tab.
+    const fallback = (file: string) =>
+      read(file).match(/<Suspense\s+fallback=\{([\s\S]*?)\/>\s*\}/)?.[1] ?? "";
+    expect(fallback("src/app/admin/matches/[matchId]/page.tsx")).toMatch(
+      /<AdminMatchReportPending\s+view=\{parseReportView\(tab, "statistics", views\)\}/,
+    );
+    expect(fallback("src/app/m/[token]/page.tsx")).toMatch(
+      /view=\{parseReportView\(tab, defaultView, views\)\}/,
+    );
+  });
+
   test("a report that asks not to be counted sends no match_viewed", () => {
     const context = read(
       "src/components/dashboard/matches/match-detail/match-report-context.tsx",

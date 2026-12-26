@@ -9,7 +9,10 @@ import {
 } from "@/components/dashboard/loading/pending";
 import { ADMIN_REPORT_BOX } from "@/components/admin/matches/admin-report-box";
 import { ReadOnlyRailNote } from "@/components/admin/matches/admin-report-header";
-import { parseReportView } from "@/components/dashboard/matches/match-detail/report-view";
+import {
+  parseReportView,
+  type ReportView,
+} from "@/components/dashboard/matches/match-detail/report-view";
 
 /** The names' place in the header; "Matches" beside it works already. */
 const NAMES_PENDING = (
@@ -19,11 +22,32 @@ const NAMES_PENDING = (
 );
 
 /**
+ * The player's report pending, as the dashboard report's own skeleton draws it
+ * (`MatchReportPendingFrame`), with the admin's two actions beside the title
+ * and read-only rail foot. The route's skeleton below and the page's own
+ * Suspense fallback both draw it, so one never swaps for something else.
+ */
+export function AdminMatchReportPending({ view }: { view: ReportView }) {
+  return (
+    <MatchReportPendingFrame
+      view={view}
+      readOnly={{
+        footer: <ReadOnlyRailNote />,
+        actions: (
+          <>
+            <PendingBar className="mx-2.5 h-3 w-20" />
+            <PendingBar className="size-8 rounded-[var(--radius-button)]" />
+          </>
+        ),
+      }}
+    />
+  );
+}
+
+/**
  * `/admin/matches/[matchId]` while it loads (`[matchId]/loading.tsx`): the
- * page's bounded box and the player's report pending, as the dashboard
- * report's own skeleton draws it (`MatchReportPendingFrame`), with the
- * admin's two actions beside the title and read-only rail foot. The header
- * keeps its way back and gets a bar for the players.
+ * page's bounded box and the report pending. The header keeps its way back
+ * and gets a bar for the players.
  *
  * It draws the report. A match still analysing lands on its analysis steps
  * instead, which nothing in the URL can predict.
@@ -34,18 +58,7 @@ export function AdminMatchReportPageSkeleton() {
 
   return (
     <div className={ADMIN_REPORT_BOX}>
-      <MatchReportPendingFrame
-        view={parseReportView(search.get("tab"))}
-        readOnly={{
-          footer: <ReadOnlyRailNote />,
-          actions: (
-            <>
-              <PendingBar className="mx-2.5 h-3 w-20" />
-              <PendingBar className="size-8 rounded-[var(--radius-button)]" />
-            </>
-          ),
-        }}
-      />
+      <AdminMatchReportPending view={parseReportView(search.get("tab"))} />
     </div>
   );
 }

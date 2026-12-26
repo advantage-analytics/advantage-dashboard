@@ -8,6 +8,7 @@ import {
   AdminReportCrumb,
   ReadOnlyRailNote,
 } from "@/components/admin/matches/admin-report-header";
+import { AdminMatchReportPending } from "@/components/admin/matches/admin-report-skeleton";
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
 import { AnalysisSteps } from "@/components/dashboard/matches/match-detail/analysis-steps-column";
 import {
@@ -18,7 +19,10 @@ import {
   MatchReportSpacer,
   MatchReportWhen,
 } from "@/components/dashboard/matches/match-detail/match-report";
-import type { ReportView } from "@/components/dashboard/matches/match-detail/report-view";
+import {
+  parseReportView,
+  type ReportView,
+} from "@/components/dashboard/matches/match-detail/report-view";
 import { MatchReportScoreboard } from "@/components/dashboard/matches/match-detail/report-scoreboard";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
 import {
@@ -34,7 +38,6 @@ import { getMatchSides } from "@/components/dashboard/matches/match-detail/use-m
 import { insightSummaryFor } from "@/lib/data/insight-voice";
 import {
   FilmPanePending,
-  MatchReportPending,
   VisualizationsPanePending,
 } from "@/components/dashboard/loading/match-report-pending";
 import { AdminUploadActions } from "@/components/admin/uploads/admin-upload-actions";
@@ -208,6 +211,7 @@ export default async function AdminMatchReportPage({
     "shots",
     ...(video ? (["film"] as const) : []),
   ];
+  const tab = [query.tab].flat()[0];
 
   return (
     <div className={ADMIN_REPORT_BOX}>
@@ -222,7 +226,13 @@ export default async function AdminMatchReportPage({
           insights={insights}
           kpiHistory={null}
         >
-          <Suspense fallback={<MatchReportPending view="statistics" />}>
+          <Suspense
+            fallback={
+              <AdminMatchReportPending
+                view={parseReportView(tab, "statistics", views)}
+              />
+            }
+          >
             <MatchFiltersProvider
               initialQuery={query[MATCH_FILTERS_PARAM]}
               bands={report.bands}
