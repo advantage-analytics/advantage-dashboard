@@ -184,6 +184,19 @@ test("folded and opened again, it does not write itself in twice", async ({
   await expect(card(page).locator("[data-summary-word]")).toHaveCount(0);
 });
 
+test("focus on Why this stays there as the new one comes in", async ({
+  page,
+}) => {
+  await open(page);
+  await reads(page, "writing");
+  const why = paragraphs(page).locator('[data-ask-about="why-this"]');
+  await why.focus();
+  await reads(page, "current", NEW);
+  await expect(why).toBeFocused();
+  await expect(card(page).locator("[data-summary-word]")).toHaveCount(0);
+  await expect(why).toBeFocused();
+});
+
 test("reduced motion: the words change and nothing moves", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);

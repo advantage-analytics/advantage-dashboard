@@ -389,13 +389,14 @@ function SummaryText({
           </span>
         ))
       : words;
-  const suffix = <WhyThisSuffix claim={claim} />;
-  const why = writingIn ? (
-    <span data-summary-word="" style={wordAt(wordsOf(summary).length)}>
-      {suffix}
+  // In its span either way: a link taken out and put back loses the focus.
+  const why = (
+    <span
+      data-summary-word={writingIn ? "" : undefined}
+      style={writingIn ? wordAt(wordsOf(summary).length) : undefined}
+    >
+      <WhyThisSuffix claim={claim} />
     </span>
-  ) : (
-    suffix
   );
   return (
     <div className="flex flex-col gap-2">
