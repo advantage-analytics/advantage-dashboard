@@ -259,7 +259,7 @@ and commits it. `/pr-check` is the branch gate; its Stage 3b opens every changed
 headless browser as the `EYES_ON_*` verifier account (`.env.example`) and has a fresh
 `ui-verifier` agent judge the screens — unset credentials make a UI branch `not-ready`. Its Stage 3c measures the
 changed pages against the base in production builds (`scripts/speed/`): a filter click that
-renders the page on the server again, or a rise in database requests, fails the gate. The staged ICM pipeline in `work/<slug>/` (`/feature-new`,
+renders the page on the server again, or a rise in database requests, fails the gate. `/pr-ready` wraps it: gate, fix what it flags, re-gate, push, open one PR (a draft when not ready). The staged ICM pipeline in `work/<slug>/` (`/feature-new`,
 `/feature-next`) sits in front of the same queue — rules in `.claude/pipeline/CONTEXT.md`,
 spec in `docs/superpowers/specs/2026-08-30-icm-feature-pipeline-design.md`. Everything
 else about them lives in each skill's own SKILL.md and in the queue file's header.
@@ -285,7 +285,7 @@ probably wanted `/feature-new`.
 
 Two rules you need _before_ invoking any of them:
 
-- **IMPORTANT: never present `/task-next`, `/task-add`, `/pr-check` or `/feature-next`
+- **IMPORTANT: never present `/task-next`, `/task-add`, `/pr-check`, `/pr-ready` or `/feature-next`
   inside a ```bash fence.** The app renders a fenced shell block as a Run button, and
   running one there fails with `command not found`.
 - **Never drive them with `/loop <command>`** — a scheduled fire cannot invoke a skill
