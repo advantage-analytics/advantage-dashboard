@@ -128,7 +128,9 @@ export async function readSummary(
 
 /**
  * What an undo owes the summary. `since` is when the check it took back began,
- * and `due` whether that check had one written.
+ * and `rebuilt` whether the statistics are of the points put back. Where they
+ * still hold the fixes, nothing can be said for them: a mark stays, and one
+ * being written is marked as behind when it lands, the points having moved.
  *
  * - One still being written may have read the fixes, so it is written again.
  * - One marked as behind by this check was never written again, so it is of
@@ -139,14 +141,15 @@ export async function readSummary(
  */
 export function summaryAfterUndo(
   summary: SummaryRead | null,
-  { since, due }: { since: string; due: boolean },
+  { since, rebuilt }: { since: string; rebuilt: boolean },
 ): "write" | "clear" | "leave" {
+  if (!rebuilt) return "leave";
   const mark = summary?.mark;
   if (mark && summaryStateOf({ outdated: mark }) === "writing") return "write";
   if (mark && (summary?.writtenAt ?? "") < since) {
     return mark.at >= since ? "clear" : "leave";
   }
-  return due ? "write" : "leave";
+  return "write";
 }
 
 /** The check the mark was made in was taken back: the summary is right again. */
