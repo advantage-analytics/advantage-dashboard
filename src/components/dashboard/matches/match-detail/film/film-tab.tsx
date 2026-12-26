@@ -1630,7 +1630,8 @@ export function FilmRoom({
     setRoom({ ...snapshot, source, fromCover: coverUp });
     writeRoomParam(true);
   }, [currentTime, coverUp, writeRoomParam]);
-  useEffect(() => {
+  // Before paint: a cover on screen is one that F already opens the room on.
+  useLayoutEffect(() => {
     enterRoomRef.current = enterRoom;
   }, [enterRoom]);
 
