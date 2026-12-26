@@ -124,5 +124,30 @@ export async function requireLabelActorFor(
     target,
   );
   if (!sessionId) return null;
-  return requireLabelActor(sessionId, deps);
+  // Hand the answer on: a server action has no per-request cache, so asking
+  // `checkAdmin` again would verify the session with the auth server twice.
+  return requireLabelActor(sessionId, {
+    ...deps,
+    checkAdmin: async () => check,
+  });
+}
+
+/**
+ * `requireLabelActorFor` for one action that checks several rows: the answer
+ * to "who is signed in" is asked once and reused, so each further row costs
+ * no trip to the auth server. Everything about the ROW is still read every
+ * time (which session it belongs to, who that session is assigned to and its
+ * status), so a session that is submitted or reassigned mid-action is refused
+ * from the next row on. Make one per action, never one per module: it holds
+ * a signed-in user.
+ */
+export function requireLabelActorSharingSignIn(
+  deps: LabelActorDependencies = defaultLabelActorDependencies,
+): (target: LabelActorTarget) => Promise<LabelActor | null> {
+  let check: ReturnType<LabelActorDependencies["checkAdmin"]> | undefined;
+  const shared: LabelActorDependencies = {
+    ...deps,
+    checkAdmin: () => (check ??= deps.checkAdmin()),
+  };
+  return (target) => requireLabelActorFor(target, shared);
 }

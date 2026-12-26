@@ -21,7 +21,7 @@ export interface OpenCountsDependencies {
   createAdminClient: () => AdminClient;
 }
 
-const defaults: OpenCountsDependencies = {
+export const defaultOpenCountsDependencies: OpenCountsDependencies = {
   requireLabelActor: requireLabelActorFor,
   createAdminClient,
 };
@@ -32,7 +32,7 @@ const count = (n: unknown): n is number =>
 export async function recordLabelOpenCounts(
   sessionId: string,
   counts: LabelOpenCounts,
-  deps: OpenCountsDependencies = defaults,
+  deps: OpenCountsDependencies = defaultOpenCountsDependencies,
 ): Promise<LabelOpenCountsResult> {
   const viewer = await deps.requireLabelActor({ sessionId });
   if (!viewer) return { error: ACTOR_REQUIRED };

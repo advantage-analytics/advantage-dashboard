@@ -493,8 +493,11 @@ export interface SessionDependencies extends Dependencies {
   buildMarks: (
     db: AdminClient,
     jobId: string,
-    /** The session's players were switched: read the transcript that way. */
-    playersSwitched?: boolean,
+    /**
+     * The session's players were switched: read the transcript that way.
+     * May still be on its way, so the transcript is fetched beside it.
+     */
+    playersSwitched?: boolean | PromiseLike<boolean>,
   ) => Promise<MarksJoin>;
   /** The session's switch and corrections (upload-edits-session.ts). */
   readUploadState?: typeof readSessionUploadState;
@@ -566,14 +569,16 @@ export async function getLabelSession(
       row.id,
     );
     const jobId = row.job_id;
+    // Handed over unresolved: the transcript does not wait for it. A failed
+    // read still fails the marks, through `buildMarks`' own await.
+    const playersSwitched = uploadState.then((state) => state.playersSwitched);
+    playersSwitched.catch(() => {});
     return Promise.all([
       row.marks_enabled && jobId
-        ? uploadState
-            .then((state) => deps.buildMarks(db, jobId, state.playersSwitched))
-            .then(
-              (join) => ({ join }),
-              (cause: unknown) => ({ cause }),
-            )
+        ? deps.buildMarks(db, jobId, playersSwitched).then(
+            (join) => ({ join }),
+            (cause: unknown) => ({ cause }),
+          )
         : null,
       // A session whose job is gone has no video to sign; it still opens.
       (row.job_id
@@ -897,11 +902,14 @@ function joinMarks(
 export async function buildJobMarks(
   db: AdminClient,
   jobId: string,
-  playersSwitched = false,
+  playersSwitched: boolean | PromiseLike<boolean> = false,
 ): Promise<MarksJoin> {
-  const cached = await cachedTranscriptForJob(db, jobId);
+  const [cached, switched] = await Promise.all([
+    cachedTranscriptForJob(db, jobId),
+    playersSwitched,
+  ]);
   const { rallies } = cached;
-  const transcript = playersSwitched
+  const transcript = switched
     ? switchTranscript(cached.transcript, rallies)
     : cached.transcript;
   return (points, options) =>

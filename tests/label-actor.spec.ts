@@ -9,6 +9,7 @@ import {
 } from "@/lib/services/programs/admin-guard";
 import {
   requireLabelActorFor,
+  requireLabelActorSharingSignIn,
   resolveLabelSessionId,
 } from "@/lib/services/labels/label-actor";
 
@@ -385,5 +386,92 @@ test.describe("requireLabelActorFor", () => {
     expect(
       await requireLabelActorFor({ shotIds: [SHOT_1, SHOT_2] }, d.deps),
     ).toBeNull();
+  });
+});
+
+test.describe("one verification per write", () => {
+  /**
+   * A server action has no per-request cache, so every `checkAdmin()` and
+   * `getUser()` here is a round trip to the auth server. A labeller's write
+   * used to make three of them; these pin it at one.
+   */
+  function counted(admin: AdminCheck, uid: string | undefined = LABELLER) {
+    const calls = { checkAdmin: 0, getUser: 0 };
+    const { client } = fakeAdminClient({
+      users: users(true),
+      label_sessions: [session("labelling", LABELLER)],
+      label_shots: [{ id: SHOT_1, session_id: SESSION_A }],
+    });
+    const value: LabelActorDependencies = {
+      checkAdmin: async () => {
+        calls.checkAdmin += 1;
+        return admin;
+      },
+      createClient: async () => ({
+        auth: {
+          getUser: async () => {
+            calls.getUser += 1;
+            return { data: { user: uid ? { id: uid } : null } };
+          },
+        },
+      }),
+      createAdminClient: () => client,
+    };
+    return { deps: value, calls };
+  }
+
+  test("a 403 that names the user is not verified again", async () => {
+    const d = counted({ ok: false, status: 403, id: LABELLER });
+    expect(await requireLabelActor(SESSION_A, d.deps)).toEqual({
+      id: LABELLER,
+      kind: "labeller",
+    });
+    expect(d.calls).toEqual({ checkAdmin: 1, getUser: 0 });
+  });
+
+  test("a 403 that names nobody still asks the auth server", async () => {
+    const d = counted({ ok: false, status: 403 });
+    expect(await requireLabelActor(SESSION_A, d.deps)).toEqual({
+      id: LABELLER,
+      kind: "labeller",
+    });
+    expect(d.calls).toEqual({ checkAdmin: 1, getUser: 1 });
+  });
+
+  test("the user a 403 names decides, not the browser's own answer", async () => {
+    // Someone else's session: the named user is not its assignee.
+    const d = counted({ ok: false, status: 403, id: OTHER });
+    expect(await requireLabelActor(SESSION_A, d.deps)).toBeNull();
+  });
+
+  test("a write that names a shot asks who is signed in once", async () => {
+    const d = counted({ ok: false, status: 403, id: LABELLER });
+    expect(await requireLabelActorFor({ shotId: SHOT_1 }, d.deps)).toEqual({
+      id: LABELLER,
+      kind: "labeller",
+    });
+    expect(d.calls).toEqual({ checkAdmin: 1, getUser: 0 });
+  });
+
+  test("a batch asks who is signed in once, and reads every row", async () => {
+    const d = counted({ ok: false, status: 403, id: LABELLER });
+    const actor = requireLabelActorSharingSignIn(d.deps);
+    expect(await actor({ shotId: SHOT_1 })).toEqual({
+      id: LABELLER,
+      kind: "labeller",
+    });
+    expect(await actor({ shotId: SHOT_1 })).toEqual({
+      id: LABELLER,
+      kind: "labeller",
+    });
+    // A row of no session is still refused: only the sign-in is shared.
+    expect(await actor({ shotId: SHOT_2 })).toBeNull();
+    expect(d.calls).toEqual({ checkAdmin: 1, getUser: 0 });
+  });
+
+  test("signed out is refused before anything is read", async () => {
+    const d = counted({ ok: false, status: 401 }, undefined);
+    expect(await requireLabelActorFor({ shotId: SHOT_1 }, d.deps)).toBeNull();
+    expect(d.calls).toEqual({ checkAdmin: 1, getUser: 0 });
   });
 });

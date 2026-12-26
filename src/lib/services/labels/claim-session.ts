@@ -28,7 +28,7 @@
 import { isUuid } from "@/lib/admin/validation";
 import {
   readHoldingLabelSession,
-  readLabelQueue,
+  readLabelQueueWithoutWorkTime,
 } from "@/lib/data/label-queue-server";
 import { createAdminClient, type AdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -129,7 +129,7 @@ export async function requireLabeller(): Promise<{ id: string } | null> {
 const defaults: ClaimDependencies = {
   requireLabeller,
   createAdminClient,
-  readQueue: readLabelQueue,
+  readQueue: readLabelQueueWithoutWorkTime,
   readHolding: readHoldingLabelSession,
   seed: seedLabelSessionForJob,
 };
