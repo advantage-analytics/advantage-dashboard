@@ -39,6 +39,7 @@ import {
   ownerCorrectedScoring,
   readCorrectedAdScoring,
 } from "@/lib/services/labels/ad-scoring";
+import { pullBackPublishedServeLandings } from "@/lib/services/labels/serve-autofix";
 import { readAllPages } from "@/lib/data/admin-range-read";
 import { one } from "@/lib/data/embed";
 import { relinkToNearest } from "@/lib/services/matches/nearest-relink";
@@ -688,7 +689,9 @@ export async function persistTranscript(params: {
       idByNumber.set(row.point_number, row.id);
     }
 
-    const shotRows = transcript.points.flatMap((p) => {
+    // Only the rows move: the transcript stays what the file says.
+    const landed = pullBackPublishedServeLandings(transcript.points);
+    const shotRows = landed.flatMap((p) => {
       const pointId = idByNumber.get(p.point_number);
       if (!pointId) return [];
       return p.shots.map((s) => ({

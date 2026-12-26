@@ -300,9 +300,17 @@ test.describe("playerMappingFlipped: a rebuild may not swap the players", () => 
  * A stand-in for the whole persist path: the job and match reads, the stored
  * results, the two `points` counts (imported rows, then hand-labelled rows),
  * the paged reads of the playlist items a rebuild keeps, and the delete. The delete answers with an error, so a run that gets past
- * the guards stops there without needing the inserts stubbed.
+ * the guards stops there without needing the inserts stubbed. `saves` lets the
+ * delete and the inserts through instead, and `rows` holds what they wrote.
  */
-function persistClient(counts: { imported: number; labelled: number }) {
+function persistClient(
+  counts: { imported: number; labelled: number },
+  {
+    results = clean,
+    saves = false,
+  }: { results?: unknown; saves?: boolean } = {},
+) {
+  const rows: Record<string, Record<string, unknown>[]> = {};
   const calls: { table: string; op: string; contains?: unknown }[] = [];
   const client = {
     from(table: string) {
@@ -313,7 +321,18 @@ function persistClient(counts: { imported: number; labelled: number }) {
       calls.push(call);
       const answer = async () => {
         if (call.op === "delete") {
-          return { error: { message: "stop after the guards" } };
+          return {
+            error: saves ? null : { message: "stop after the guards" },
+          };
+        }
+        if (call.op === "insert") {
+          return {
+            data: rows[table].map((row, i) => ({
+              id: `${table}-${i}`,
+              ...row,
+            })),
+            error: null,
+          };
         }
         // The playlist-item read before the rebuild: none to keep.
         if (call.op === "range") return { data: [], error: null };
@@ -331,6 +350,12 @@ function persistClient(counts: { imported: number; labelled: number }) {
           call.op = "delete";
           return builder;
         },
+        insert: (written: Record<string, unknown>[]) => {
+          call.op = "insert";
+          rows[table] = written;
+          return builder;
+        },
+        update: () => builder,
         eq: () => builder,
         not: () => builder,
         order: () => builder,
@@ -361,7 +386,7 @@ function persistClient(counts: { imported: number; labelled: number }) {
     storage: {
       from: () => ({
         download: async () => ({
-          data: { text: async () => JSON.stringify(clean) },
+          data: { text: async () => JSON.stringify(results) },
           error: null,
         }),
       }),
@@ -369,6 +394,7 @@ function persistClient(counts: { imported: number; labelled: number }) {
   };
   return {
     calls,
+    rows,
     supabase: client as unknown as ReturnType<typeof createAdminClient>,
   };
 }
@@ -437,4 +463,24 @@ test.describe("persistTranscript: hand labels are not overwritten", () => {
 
     expect(out.ok).toBe(true);
   });
+});
+
+test("a serve called in is saved inside the box, and the transcript keeps the file's landing", async () => {
+  // The match's first serve is in; its bounce now reads half a metre long.
+  const [first, ...rest] = clean;
+  expect(first).toMatchObject({ stroke_type: "serve", in: true });
+  const { rows, supabase } = persistClient(
+    { imported: 0, labelled: 0 },
+    { results: [{ ...first, bounce_y_m: 6.9 }, ...rest], saves: true },
+  );
+  const out = await persistTranscript({ supabase, jobId: "job" });
+
+  expect(out.ok).toBe(true);
+  if (!out.ok) return;
+  const saved = rows.shots.find((s) => s.video_time === first.time);
+  // 0.25 m inside the service line, on the far side of the net (11.885).
+  expect(saved).toMatchObject({ shot_type: "First Serve", result: "In" });
+  expect(saved!.landing_y).toBeCloseTo(11.885 + 6.4 - 0.25, 2);
+  const read = out.transcript.points[0].shots[0];
+  expect(read.landing_y).toBeCloseTo(11.885 + 6.9, 2);
 });
