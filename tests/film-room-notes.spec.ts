@@ -223,8 +223,8 @@ test.describe("in the browser", () => {
 
     // Sent, it is an empty bubble again, ready for the next.
     await field(page).fill("Seen it.");
+    await draft.getByRole("button", { name: "Send note" }).click();
     await expect(draft.getByRole("button")).toHaveCount(0);
-    await field(page).press("Enter");
     expect(await page.evaluate(() => window.__notesSent)).toEqual([
       "p1: Seen it.",
     ]);

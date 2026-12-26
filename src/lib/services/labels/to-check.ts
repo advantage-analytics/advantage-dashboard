@@ -1,8 +1,10 @@
 import { cleaningLeft } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
-import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import {
+  countedAsAdScoring,
+  toLabelPoints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import { parseMatchScore } from "@/lib/data/labels-server";
 import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
-import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { readVendorCalls } from "@/lib/services/labels/vendor-calls";
 import type { AdminClient } from "@/lib/supabase/admin";
 
@@ -68,7 +70,9 @@ export async function countToCheck(
     left: cleaningLeft({
       rows,
       seeded: rows,
-      adScoring: readFormatAdScoring(match.format) === true,
+      // The room's own reading: a match with none on record is read off its
+      // points, or the two would count different games.
+      adScoring: countedAsAdScoring(match.format, points),
       startScore: null,
       calls,
       matchScore: parseMatchScore(match.score ?? null),

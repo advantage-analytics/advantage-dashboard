@@ -314,7 +314,7 @@ test.describe("the share link's Video view in a browser", () => {
     );
     await expect(c.locator("form")).toHaveCount(0);
     await expect(c.getByRole("textbox")).toHaveCount(0);
-    await expect(c.getByRole("button", { name: "Send" })).toHaveCount(0);
+    await expect(c.getByRole("button", { name: "Send note" })).toHaveCount(0);
     for (const name of [
       "Add to playlist",
       "Edit this message",

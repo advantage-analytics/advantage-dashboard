@@ -7,7 +7,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronUp, MoreHorizontal, Trash2 } from "lucide-react";
+import {
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  MoreHorizontal,
+  Trash2,
+} from "lucide-react";
 
 import type { NoteDelivery } from "@/lib/data/note-outbox";
 import type { NoteReader } from "@/lib/data/playlist-notes";
@@ -17,6 +23,7 @@ import {
   noteAgeShort,
   normalizeNoteBody,
 } from "@/lib/data/point-notes-logic";
+import { advButton } from "@/lib/ui/adv-button";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 import { cn } from "@/lib/utils";
 import {
@@ -77,6 +84,7 @@ export const NOTE_CHAT_COPY = {
   retry: "Try again",
   loadFailed: "Notes didn’t load.",
   sent: "Sent",
+  send: "Send note",
   options: "Note options",
   delete: "Delete note",
   earlier: (n: number) => `${n} earlier ${n === 1 ? "note" : "notes"}`,
@@ -566,6 +574,41 @@ export function isSubmitKey(e: React.KeyboardEvent): boolean {
   return e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
 }
 
+/**
+ * The arrow at a field's end, in every place words are written about a point,
+ * a playlist or a match: Ask's own (`ask-composer.tsx`), a size down. It comes
+ * with the first word, in room the field keeps for it, so nothing moves.
+ */
+export function SendButton({
+  label,
+  className,
+  onClick,
+}: {
+  label: string;
+  className?: string;
+  /** Left out inside a form, which it submits. */
+  onClick?: () => void;
+}) {
+  return (
+    <ChromeTooltip label={label} shortcut="↵" side="top">
+      <button
+        type={onClick ? "button" : "submit"}
+        aria-label={label}
+        onClick={onClick}
+        // The words keep the focus, for the next one.
+        onMouseDown={(e) => e.preventDefault()}
+        className={cn(
+          advButton("primary", "sm"),
+          "note-word-in size-7 px-0",
+          className,
+        )}
+      >
+        <ArrowUp aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      </button>
+    </ChromeTooltip>
+  );
+}
+
 interface NoteFieldProps {
   placeholder: string;
   maxLength: number;
@@ -573,15 +616,15 @@ interface NoteFieldProps {
 }
 
 /**
- * One line that grows with the words. Enter sends, with no button beside it
- * (Cj 2026-12-25), and the field empties as it goes: the note itself is
- * already in the chat.
+ * One line that grows with the words. Enter or the arrow sends, and the field
+ * empties as it goes: the note itself is already in the chat.
  */
 function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
   const [draft, setDraft] = useState("");
   const ref = useGrow(draft, 5);
+  const ready = normalizeNoteBody(draft) !== null;
   const send = () => {
-    if (normalizeNoteBody(draft) === null) return;
+    if (!ready) return;
     onSend(draft);
     setDraft("");
     ref.current?.focus();
@@ -593,7 +636,7 @@ function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
         e.preventDefault();
         send();
       }}
-      className="mt-3 flex min-h-10 shrink-0 items-end rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] px-3 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]"
+      className="relative mt-3 flex min-h-10 shrink-0 items-end rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] pr-11 pl-3 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]"
     >
       <textarea
         ref={ref}
@@ -620,8 +663,14 @@ function NoteField({ placeholder, maxLength, onSend }: NoteFieldProps) {
             e.currentTarget.blur();
           }
         }}
-        className="my-[9px] h-5 min-w-0 flex-1 resize-none bg-transparent text-[13px] leading-5 text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-500)]"
+        className="my-[9px] h-5 min-w-0 flex-1 resize-none bg-transparent text-[13px] leading-5 text-[var(--ink-900)] outline-none placeholder:text-[var(--ink-600)]"
       />
+      {ready && (
+        <SendButton
+          label={NOTE_CHAT_COPY.send}
+          className="absolute right-[5px] bottom-[5px]"
+        />
+      )}
     </form>
   );
 }

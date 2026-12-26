@@ -1043,16 +1043,19 @@ test.describe("All points' cover", () => {
     page,
   }) => {
     await open(page, "ok-idea-playlist", IDEA);
+    // On c, which the playlist holds. Cued to b instead, the film would read c
+    // here: b starts on the edge of c's reach (0.45 - 0.1), so b's cover goes.
+    await seekTo(page, REPORT, 0.47);
     await rail(page, "choosePlaylist");
     await expect(page.locator('[data-cover="playlist"]')).toContainText(
       "Play the backhand.",
     );
     await rail(page, "chooseAllPoints");
     await expect(coverOf(page)).toContainText("Return crosscourt.");
-    // It stays on the point the playlist was waiting on.
+    // It stays on the same point.
     await expect
       .poll(async () => (await state(page, REPORT))?.time)
-      .toBeCloseTo(0.35);
+      .toBeCloseTo(0.47);
   });
 
   test("a point's link and a set of points go straight to the point", async ({
@@ -4166,9 +4169,10 @@ test("the card reads the point in one line, with the note field at its foot", as
   await expect(card.locator("[data-notes-list]")).toHaveCount(0);
   const field = card.getByRole("textbox", { name: "Add a note" });
   await expect(field).toBeVisible();
-  // Enter sends: no button comes with the words.
+  // The arrow comes with the words.
+  await expect(card.getByRole("button", { name: "Send note" })).toHaveCount(0);
   await field.fill("Split-step earlier");
-  await expect(card.getByRole("button", { name: "Send" })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Send note" })).toBeVisible();
   await expect(
     card.getByRole("button", { name: "Copy link to this point" }),
   ).toBeVisible();

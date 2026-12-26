@@ -18,7 +18,7 @@ import {
   type BoardPosition,
   type BoardSize,
 } from "./board-position";
-import { isSubmitKey, NOTE_CHAT_COPY } from "./note-chat";
+import { SendButton, isSubmitKey, NOTE_CHAT_COPY } from "./note-chat";
 import { SnugText } from "./snug-text";
 import { useReadPointNotes } from "./use-read-point-notes";
 
@@ -270,8 +270,8 @@ const DRAFT_PLACEHOLDER = "Type here…";
 
 /**
  * The viewer's next note, already a bubble in the chat: as wide as its words,
- * then as tall, up to five lines. Enter sends it. A hidden copy of the words gives it that
- * size, since a textarea has none of its own.
+ * then as tall, up to five lines. Enter or the arrow sends it. A hidden copy of
+ * the words gives it that size, since a textarea has none of its own.
  */
 function NoteDraft({
   viewer,
@@ -283,8 +283,9 @@ function NoteDraft({
   onSend: (body: string) => void;
 }) {
   const [draft, setDraft] = useState("");
+  const ready = normalizeNoteBody(draft) !== null;
   const send = () => {
-    if (normalizeNoteBody(draft) === null) return;
+    if (!ready) return;
     onSend(draft);
     setDraft("");
   };
@@ -304,9 +305,9 @@ function NoteDraft({
       />
       <div
         data-room-draft=""
-        className="pointer-events-auto flex min-h-9 min-w-0 items-end rounded-[var(--radius-card)] rounded-bl-[var(--radius-cell)] border border-white/15 bg-[rgba(13,13,13,0.8)] px-[11px] text-[13px] leading-5 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]"
+        className="pointer-events-auto flex min-h-9 min-w-0 items-end gap-2 rounded-[var(--radius-card)] rounded-bl-[var(--radius-cell)] border border-white/15 bg-[rgba(13,13,13,0.8)] pr-[3px] pl-[11px] text-[13px] leading-5 transition-[border-color,box-shadow] duration-[var(--duration-hover)] focus-within:border-[var(--field-ring)] focus-within:shadow-[var(--focus-ring-field)]"
       >
-        <span className="relative my-[7px] block max-h-[100px] min-w-0 overflow-hidden">
+        <span className="relative my-[7px] mr-2 block max-h-[100px] min-w-0 overflow-hidden">
           <span
             aria-hidden="true"
             className="invisible block pr-0.5 break-words whitespace-pre-wrap"
@@ -342,6 +343,9 @@ function NoteDraft({
             className="absolute inset-0 size-full resize-none bg-transparent break-words whitespace-pre-wrap text-white outline-none placeholder:text-[var(--on-dark)]"
           />
         </span>
+        {ready && (
+          <SendButton label={NOTE_CHAT_COPY.send} className="mb-[3px]" />
+        )}
       </div>
     </form>
   );

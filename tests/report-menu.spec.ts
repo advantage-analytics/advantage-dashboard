@@ -20,7 +20,7 @@ test.beforeAll(async () => {
       "@/components/dashboard/matches/match-data-provider$": mocks,
       [`${DETAIL}match-report-context$`]: mocks,
       [`${DETAIL}use-match-sides$`]: mocks,
-      // Fetched only once their row is chosen, and none is here.
+      // Fetched only once their row is chosen; only Edit match is here.
       "@/components/dashboard/matches/match-actions/edit-match-dialog$": mocks,
       "@/components/dashboard/matches/match-actions/delete-match-dialog$":
         mocks,
@@ -66,6 +66,17 @@ test("a match nobody has counted is counted before the menu opens", async ({
 }) => {
   await page.goto(harness.origin);
   await expect.poll(() => page.evaluate(asked)).toEqual(["m-1"]);
+});
+
+test("an edit makes the menu count again, since a score changes the games", async ({
+  page,
+}) => {
+  await openMenu(page, "?stored=5&now=15");
+  await expect(rows(page).first()).toHaveText(/15 to check/);
+  await rows(page).nth(1).click();
+  await page.getByRole("button", { name: "Save the edit" }).click();
+  await page.getByRole("button", { name: "More" }).click();
+  await expect.poll(() => page.evaluate(asked)).toEqual(["m-1", "m-1"]);
 });
 
 test("a verified match offers no checking, and says the score is locked", async ({

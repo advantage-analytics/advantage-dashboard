@@ -378,3 +378,15 @@ export function showsVerificationPending({
   }
   return true;
 }
+
+/**
+ * What makes a `program_requests` row this reader's unanswered report on this
+ * match. One definition for the flags `getFlaggedPoints` fills and the second
+ * report `reportMatchIssue` refuses.
+ */
+export const openIssueReports = (matchId: string, email: string) => ({
+  kind: "match_issue",
+  match_id: matchId,
+  email: email.trim().toLowerCase(),
+  status: "open",
+});

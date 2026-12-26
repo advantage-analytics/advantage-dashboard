@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 
 import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
+import { glides } from "./fixtures/glides";
 
 /**
  * The "This point" card (Cj 2026-12-25): a point with its notes as a chat, and
@@ -47,13 +48,15 @@ const card = (page: Page) =>
   page.getByRole("region", { name: /^(This (point|playlist)|All points)$/ });
 const cover = (page: Page) => card(page).locator("[data-cover]");
 const field = (page: Page) => card(page).locator("[data-note-field] textarea");
-const send = (page: Page) => card(page).getByRole("button", { name: "Send" });
+const send = (page: Page) =>
+  card(page).getByRole("button", { name: "Send note" });
 const notes = (page: Page) => card(page).locator("[data-note]");
 const play = (page: Page) =>
   card(page).getByRole("button", { name: "Play the first point" });
 const idea = (page: Page) => card(page).locator("[data-main-idea]");
 const ideaField = (page: Page) =>
   idea(page).getByRole("textbox", { name: "Main idea" });
+const saveIdea = (page: Page) => action(page, "Save the main idea");
 const action = (page: Page, name: string) =>
   idea(page).getByRole("button", { name, exact: true });
 
@@ -118,12 +121,13 @@ test.describe("a point", () => {
     await expectFieldAtFoot(page);
   });
 
-  test("Enter sends at once, Shift+Enter breaks the line, with no Send button", async ({
+  test("Enter sends at once, Shift+Enter breaks the line, and the arrow sends too", async ({
     page,
   }) => {
     await open(page);
-    await field(page).fill("Shoulders turned");
     await expect(send(page)).toHaveCount(0);
+    await field(page).fill("Shoulders turned");
+    await expect(send(page)).toBeVisible();
     await field(page).press("Shift+Enter");
     await field(page).pressSequentially("early.");
     await field(page).press("Enter");
@@ -132,6 +136,11 @@ test.describe("a point", () => {
     expect(await page.evaluate(() => window.__notesSent)).toEqual([
       "Shoulders turned\nearly.",
     ]);
+    await field(page).fill("Again.");
+    await send(page).click();
+    await expect(field(page)).toHaveValue("");
+    await expect(field(page)).toBeFocused();
+    expect(await page.evaluate(() => window.__notesSent.at(-1))).toBe("Again.");
     await expect(notes(page).last()).toContainText("Sent");
   });
 
@@ -392,11 +401,7 @@ test.describe("a playlist's cover", () => {
     await idea(page).click({ position: { x: 200, y: 140 } });
     await expect(ideaField(page)).toBeFocused();
     await expect(action(page, "Delete the main idea")).toHaveCount(0);
-    await expect(action(page, "Save")).toBeDisabled();
-    await action(page, "Cancel").click();
-    await expect(idea(page)).toHaveAttribute("data-main-idea", "empty");
-
-    await ideaField(page).click();
+    await expect(idea(page).getByRole("button")).toHaveCount(0);
     await ideaField(page).press("Shift+Enter");
     await ideaField(page).fill("Every approach\nbehind a deep ball.");
     await ideaField(page).press("Enter");
@@ -417,14 +422,43 @@ test.describe("a playlist's cover", () => {
     const height = async () => (await ideaField(page).boundingBox())!.height;
     const one = await height();
     const card = (await cover(page).boundingBox())!.height;
-    expect(one).toBeLessThan(42);
+    // To the pixel a point's note field, which is 40px with its border.
+    expect(one).toBe(40);
     await ideaField(page).fill("One\nTwo\nThree");
     expect(await height()).toBeGreaterThan(one * 1.8);
     await ideaField(page).fill("A line of it.\n".repeat(30));
     expect((await cover(page).boundingBox())!.height).toBeCloseTo(card, 1);
-    const box = (await idea(page).boundingBox())!;
-    const save = (await action(page, "Save").boundingBox())!;
-    expect(save.y + save.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
+    await expect(async () => {
+      const box = (await idea(page).boundingBox())!;
+      const save = (await saveIdea(page).boundingBox())!;
+      expect(save.y + save.height).toBeLessThanOrEqual(
+        box.y + box.height + 0.5,
+      );
+    }).toPass({ timeout: 2000 });
+  });
+
+  test("the field is a point's note field: it stands still, and glides for a refusal", async ({
+    page,
+  }) => {
+    await open(page, "?pl=pl-blank&opened=1");
+    const still = await glides(ideaField(page), async () => {
+      await ideaField(page).click();
+      await ideaField(page).fill("Half a thought");
+    });
+    expect(still.to).toBe(still.from);
+    expect(still.between).toEqual([]);
+
+    await saveIdea(page).click();
+    await settle(page, "refuse");
+    await expect(idea(page).getByRole("alert")).toBeVisible();
+    const clear = async () => {
+      await ideaField(page).fill("");
+      await ideaField(page).blur();
+    };
+    const down = await glides(ideaField(page), clear);
+    expect(down.from).toBeLessThan(still.from);
+    expect(down.to).toBeCloseTo(still.from, 0);
+    expect(down.between.length).toBeGreaterThan(1);
   });
 
   test("leaving the empty field leaves the question; words stay", async ({
@@ -438,7 +472,9 @@ test.describe("a playlist's cover", () => {
     await ideaField(page).fill("Half a thought");
     await ideaField(page).blur();
     await expect(ideaField(page)).toHaveValue("Half a thought");
-    await expect(action(page, "Save")).toBeEnabled();
+    await expect(saveIdea(page)).toBeVisible();
+    await ideaField(page).press("Escape");
+    await expect(ideaField(page)).toHaveValue("Half a thought");
   });
 
   test("words not saved are there when the cover comes back", async ({
@@ -455,13 +491,14 @@ test.describe("a playlist's cover", () => {
     await expect(ideaField(page)).toHaveValue("Half a thought");
 
     // Refused while the cover was away: the words come back, and say so.
-    await action(page, "Save").click();
+    await saveIdea(page).click();
     await play(point);
     await settle(page, "refuse");
     await play(null);
     await expect(ideaField(page)).toHaveValue("Half a thought");
     await expect(idea(page).getByRole("alert")).toContainText("didn’t save");
-    await action(page, "Cancel").click();
+    await ideaField(page).fill("");
+    await ideaField(page).blur();
     await play(point);
     await play(null);
     await expect(ideaField(page)).toHaveValue("");

@@ -16,7 +16,7 @@ import { usePlaylistNotes } from "@/components/dashboard/matches/playlist-notes-
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 
-import { isSubmitKey } from "./note-chat";
+import { isSubmitKey, SendButton } from "./note-chat";
 
 export const MAIN_IDEA_COPY = {
   field: "Main idea",
@@ -27,6 +27,7 @@ export const MAIN_IDEA_COPY = {
   deleteLabel: "Delete the main idea",
   cancel: "Cancel",
   save: "Save",
+  saveLabel: "Save the main idea",
   saved: "Saved",
   failed: "That didn’t save. Try again.",
   none: "Your coach hasn’t added a main idea yet.",
@@ -46,14 +47,18 @@ export interface UnsavedIdea {
   failed: boolean;
 }
 
-/** The empty field stands as tall as a point's note field, 40px. */
-const FRESH = "px-3 py-[9px]";
+/**
+ * The empty field's words stand where a point's note field has them: 40px
+ * tall, and 13px in, its padding and its border.
+ */
+const FRESH = "py-2.5 pr-[45px] pl-[13px] leading-5";
 
 /**
  * A cover's main idea: one text for the whole playlist (`match_playlists.note`)
  * or the whole match (`match_main_ideas`), on the card itself under the picture
- * and name of who wrote it last. For staff an empty one is one line at the
- * card's foot, where a point's note field is, growing up with what they write;
+ * and name of who wrote it last. For staff an empty one is a point's note
+ * field, in its place at the card's foot: it grows up with what they write, and
+ * Enter or the arrow saves it;
  * Edit draws the field around the written words, which keep their places.
  * Everyone else reads it.
  *
@@ -98,6 +103,7 @@ export function MainIdea({
   // Nothing written yet: a line that grows, not a field the size of the card.
   const fresh = writable && note === null;
   const ready = draft !== null && draft.trim() !== "";
+  const underOpen = fresh ? failed : editing;
 
   function edit(words: string, refused = false) {
     // The field is there before the caret is put in it. A frame later the
@@ -240,7 +246,7 @@ export function MainIdea({
           className={cn(
             "relative rounded-[var(--radius-element)] transition-shadow duration-[var(--duration-hover)] ease-[var(--ease-primary)]",
             fresh ? "flex min-h-0 flex-col" : "flex-1",
-            signed ? "ml-[34px]" : !writable && "-ml-2.5",
+            signed ? "ml-[34px]" : !fresh && "-ml-2.5",
             editing
               ? "shadow-[var(--focus-ring-field)]"
               : writable && "shadow-[inset_0_0_0_1px_var(--border-field)]",
@@ -296,7 +302,9 @@ export function MainIdea({
                         if (ready) void write(draft);
                       } else if (e.key === "Escape") {
                         e.preventDefault();
-                        stop();
+                        // As a point's note: let go of, and the words stay.
+                        if (fresh) e.currentTarget.blur();
+                        else stop();
                       }
                     }}
                     className={cn(
@@ -324,44 +332,72 @@ export function MainIdea({
               )}
             </div>
           </div>
+          {fresh && ready && (
+            <SendButton
+              label={MAIN_IDEA_COPY.saveLabel}
+              className="absolute right-1.5 bottom-1.5"
+              onClick={() => void write(draft)}
+            />
+          )}
         </div>
 
-        {editing && (
+        {/* What stands under the field: the actions of words already written,
+            or that new ones did not save. It opens and shuts in place, so the
+            field glides rather than jumps. */}
+        {onSave && (
           <div
-            className={cn(
-              "note-word-in mt-2 flex min-h-7 shrink-0 items-center gap-4",
-              signed && "ml-[34px]",
-            )}
+            data-main-idea-actions=""
+            data-open={underOpen || undefined}
+            inert={!underOpen}
+            aria-hidden={underOpen ? undefined : true}
+            className="inline-reveal shrink-0"
           >
-            {note !== null && (
-              <button
-                type="button"
-                aria-label={MAIN_IDEA_COPY.deleteLabel}
-                onClick={() => void write("")}
-                className={QUIET_ACTION}
+            <div className="min-h-0 overflow-clip [overflow-clip-margin:4px]">
+              <div
+                className={cn(
+                  "flex items-center gap-4 pt-2",
+                  signed && "ml-[34px]",
+                )}
               >
-                {MAIN_IDEA_COPY.delete}
-              </button>
-            )}
-            <span
-              role="alert"
-              className="min-w-0 flex-1 text-right text-[11px] text-[var(--danger-text)]"
-            >
-              {failed ? MAIN_IDEA_COPY.failed : null}
-            </span>
-            <button type="button" onClick={stop} className={QUIET_ACTION}>
-              {MAIN_IDEA_COPY.cancel}
-            </button>
-            <button
-              type="button"
-              disabled={!ready}
-              onClick={() => {
-                if (draft !== null) void write(draft);
-              }}
-              className={cn(advButton("primary", "sm"), "h-7")}
-            >
-              {MAIN_IDEA_COPY.save}
-            </button>
+                {note !== null && (
+                  <button
+                    type="button"
+                    aria-label={MAIN_IDEA_COPY.deleteLabel}
+                    onClick={() => void write("")}
+                    className={QUIET_ACTION}
+                  >
+                    {MAIN_IDEA_COPY.delete}
+                  </button>
+                )}
+                <span
+                  role="alert"
+                  className="min-w-0 flex-1 text-right text-[11px] text-[var(--danger-text)]"
+                >
+                  {failed ? MAIN_IDEA_COPY.failed : null}
+                </span>
+                {!fresh && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={stop}
+                      className={QUIET_ACTION}
+                    >
+                      {MAIN_IDEA_COPY.cancel}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!ready}
+                      onClick={() => {
+                        if (draft !== null) void write(draft);
+                      }}
+                      className={cn(advButton("primary", "sm"), "h-7")}
+                    >
+                      {MAIN_IDEA_COPY.save}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>

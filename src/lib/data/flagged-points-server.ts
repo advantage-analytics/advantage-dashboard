@@ -1,5 +1,6 @@
 import "server-only";
 
+import { openIssueReports } from "@/lib/data/match-verification";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -19,10 +20,7 @@ export async function getFlaggedPoints(
   const { data, error } = await createAdminClient()
     .from("program_requests")
     .select("point_id")
-    .eq("kind", "match_issue")
-    .eq("match_id", matchId)
-    .eq("email", email.trim().toLowerCase())
-    .eq("status", "open")
+    .match(openIssueReports(matchId, email))
     .not("point_id", "is", null)
     .returns<{ point_id: string }[]>();
   if (error) {

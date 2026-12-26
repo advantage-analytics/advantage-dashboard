@@ -46,9 +46,10 @@ export async function loadVendorCalls(matchId: string): Promise<VendorBalls> {
 }
 
 /**
- * How much of a match is left to check, for one published before the site
- * counted (`matches.to_check` null): counted once, on its first open by
- * somebody who may check it, and kept for the report and the Matches list.
+ * How much of a match is left to check, counted from its points as they are
+ * now, for somebody who may check it: the report's ⋯ menu asks as it opens. A
+ * match nobody has counted (`matches.to_check` null) also keeps the number,
+ * for the report and the Matches list.
  */
 export async function countLeftToCheck(
   matchId: string,

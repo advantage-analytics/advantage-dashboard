@@ -96,42 +96,18 @@ export function MatchReportMoreMenu({
   if (meta.readOnly) return null;
   // Nothing this viewer may do: no menu.
   if (!meta.canManage && !meta.canClean && !meta.verifyOffer) return null;
-  return (
-    <MoreMenu
-      matchId={meta.matchId}
-      canManage={meta.canManage}
-      canClean={meta.canClean}
-      canCompare={meta.canCompare}
-      checkLeft={state.checkLeft}
-      setCheckLeft={actions.setCheckLeft}
-      countLeft={countLeft}
-      verifyOffer={meta.verifyOffer}
-      openCleaning={actions.openCleaning}
-    />
-  );
+  return <MoreMenu countLeft={countLeft} />;
 }
 
 function MoreMenu({
-  matchId,
-  canManage,
-  canClean,
-  canCompare,
-  checkLeft,
-  setCheckLeft,
   countLeft,
-  verifyOffer,
-  openCleaning,
 }: {
-  matchId: string;
-  canManage: boolean;
-  canClean: boolean;
-  canCompare: boolean;
-  checkLeft: number | null;
-  setCheckLeft: (left: number | null) => void;
   countLeft?: (matchId: string) => Promise<number | null>;
-  verifyOffer: { seconds: number; plan: string } | null;
-  openCleaning: () => void;
 }) {
+  const { meta, actions, state } = useMatchReport();
+  const { matchId, canManage, canClean, canCompare, verifyOffer } = meta;
+  const { openCleaning, setCheckLeft } = actions;
+  const { checkLeft } = state;
   const router = useRouter();
   const [verifyOpen, setVerifyOpen] = useState(false);
   const sides = useMatchSides();
@@ -195,28 +171,20 @@ function MoreMenu({
               </button>
             }
           >
-            {canClean && !verified && (
+            {/* On a match Verified by Advantage the points are locked: the row
+                is only an analyst's compare. */}
+            {(verified ? canCompare : canClean) && (
               <FloatMenuItem
-                label={left === 0 ? "Edit points" : "Check match"}
-                meta={checkLeft ? toCheckWords(checkLeft) : undefined}
-                icon={
-                  <UserRoundCheck
-                    className={MENU_ROW_ICON}
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
+                label={
+                  verified
+                    ? "Compare with the analyst"
+                    : left === 0
+                      ? "Edit points"
+                      : "Check match"
                 }
-                onSelect={() => {
-                  setOpen(false);
-                  openCleaning();
-                }}
-              />
-            )}
-
-            {/* An analyst's own tool, on a match whose points are locked. */}
-            {canCompare && verified && (
-              <FloatMenuItem
-                label="Compare with the analyst"
+                meta={
+                  !verified && checkLeft ? toCheckWords(checkLeft) : undefined
+                }
                 icon={
                   <UserRoundCheck
                     className={MENU_ROW_ICON}
@@ -298,7 +266,12 @@ function MoreMenu({
         <EditMatchDialog
           matchId={matchId}
           open={editOpen}
-          onOpenChange={setEditOpen}
+          onOpenChange={(next) => {
+            setEditOpen(next);
+            // A new score or scoring changes which games add up, so the menu
+            // counts again when it is next opened.
+            if (!next) setCheckLeft(null);
+          }}
         />
       )}
       {verifyOpen && verifyOffer && (

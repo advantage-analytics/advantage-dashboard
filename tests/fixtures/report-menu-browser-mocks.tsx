@@ -36,3 +36,9 @@ export const useMatchSides = () => ({
   you: { name: "Ana" },
   opp: { name: "Bo" },
 });
+
+export const EditMatchDialog = ({
+  onOpenChange,
+}: {
+  onOpenChange: (open: boolean) => void;
+}) => <button onClick={() => onOpenChange(false)}>Save the edit</button>;

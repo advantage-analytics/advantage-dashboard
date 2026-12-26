@@ -1,6 +1,7 @@
 import { Flag, UserRoundCheck } from "lucide-react";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { AnalysisProgressTrack } from "./analysis-progress-track";
+import { toCheckWords } from "@/components/dashboard/matches/match-detail/to-check-words";
 import { StepMark } from "@/components/dashboard/shared/vertical-steps";
 import {
   sinceLabel,
@@ -142,7 +143,9 @@ export function RowCheck({
         />
       }
     >
-      {check.checked ? cleanedLabel(check.by) : `${check.toCheck} to check`}
+      {check.checked
+        ? cleanedLabel(check.by)
+        : toCheckWords(check.toCheck ?? 0)}
     </RowLine>
   );
 }
