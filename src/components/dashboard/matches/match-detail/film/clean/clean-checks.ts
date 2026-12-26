@@ -16,6 +16,7 @@
 import { MARK_LABEL } from "@/lib/services/labels/marks-copy";
 import {
   deriveEnding,
+  landedElsewhere,
   type DerivedEnding,
 } from "@/lib/services/labels/ending-derived";
 import {
@@ -84,6 +85,23 @@ function beyond(shot: LabelShot): number | null {
   );
 }
 
+/**
+ * Whether a person has said this ball was in: called it, or placed its
+ * landing inside the court. The analysis often had it in already, so a
+ * placing changes no call; asking "out?" after it asks what they just said.
+ */
+function saidIn(shot: LabelShot): boolean {
+  if (shot.resultCalled) return true;
+  if (shot.result !== "in") return false;
+  const by = beyond(shot);
+  if (by === null || by > 0) return false;
+  if (shot.status === "added") return true;
+  return (
+    shot.seed !== null &&
+    landedElsewhere(shot, { x: shot.seed.landing_x, y: shot.seed.landing_y })
+  );
+}
+
 type EndedPoint = Pick<LabelPoint, "shots" | "ending" | "winner">;
 
 // The rule for a point nobody saw is shared with the label console.
@@ -122,7 +140,7 @@ export function endingCheck(
   const serve = live[at];
   if (serve && asked("double_fault")) {
     const after = live.length - 1 - at;
-    const open = !missed(serve.result) && !serve.resultCalled;
+    const open = !missed(serve.result) && !saidIn(serve);
     const call = calls[serve.id];
     const straightOff =
       after === 1 && last.result === "in" && last.hitter === point.winner;
@@ -150,7 +168,7 @@ export function endingCheck(
   }
 
   if (isServeStroke(last.stroke)) return null;
-  if (last.result === "in" && !last.resultCalled && asked("last_ball")) {
+  if (last.result === "in" && !saidIn(last) && asked("last_ball")) {
     const call = calls[last.id];
     const by = beyond(last);
     const wellOut = by !== null && by >= WELL_OUT_M;

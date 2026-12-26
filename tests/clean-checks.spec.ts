@@ -120,6 +120,70 @@ test("a last ball first called out, or that landed well out", () => {
   expect(kind(called, { s3: "out" })).toBeNull();
 });
 
+test.describe("a ball placed inside the court answers for itself", () => {
+  /** Hit from the near end, so where it lands says in or out. */
+  const from = (p: LabelPoint, id: string, contactY: number): LabelPoint => ({
+    ...p,
+    shots: p.shots.map((s) =>
+      s.id === id ? { ...s, contactX: 1, contactY } : s,
+    ),
+  });
+  const place = (p: LabelPoint, id: string, x: number, y: number) =>
+    placeShotRows([p], id, "landing", { x, y })[0];
+
+  test("a second serve placed in is no double fault", () => {
+    const served: Spec[] = [
+      SERVES[0],
+      ["Second Serve", false, "In", 17],
+      ["Backhand", true, "In", 4],
+    ];
+    const winner = from(point(served), "s2", 0);
+    expect(kind(winner)).toBe("double_fault");
+    expect(kind(place(winner, "s2", -2.5, 16.5))).toBeNull();
+    // Put back where the analysis had it, it says nothing again.
+    const back = place(place(winner, "s2", -2.5, 16.5), "s2", 0, 17);
+    expect(kind(back)).toBe("double_fault");
+    // Placed long, it is the fault it says.
+    expect(place(winner, "s2", -2.5, 20).shots[1].result).toBe("out");
+  });
+
+  test("a last ball placed in is not asked about", () => {
+    const rally = from(
+      point([
+        ["First Serve", true, "In", 17],
+        ["Backhand", false, "In", 4],
+        ["Forehand", true, "In", 20],
+      ]),
+      "s3",
+      1,
+    );
+    expect(kind(rally, { s3: "out" })).toBe("last_ball");
+    expect(kind(place(rally, "s3", 2, 19), { s3: "out" })).toBeNull();
+  });
+
+  test("a last ball with no hit position is in where it is placed in", () => {
+    const rally = point(
+      [
+        ["First Serve", true, "In"],
+        ["Backhand", false, "In"],
+        ["Forehand", true, ""],
+      ],
+      { ending: null },
+      false,
+    );
+    expect(kind(rally)).toBe("last_shot");
+    const placed = place(rally, "s3", 2, 19);
+    expect(placed.shots[2]).toMatchObject({ result: "in", resultCalled: true });
+    expect(placed.winner).toBe("p1");
+    expect(kind(placed)).toBeNull();
+    // Past the line it is still a question, as it was.
+    expect(place(rally, "s3", 7, 19).shots[2].result).toBeNull();
+    // On its own hitter's side it never crossed.
+    const near = from(rally, "s1", 0);
+    expect(place(near, "s3", 2, 5).shots[2].result).toBeNull();
+  });
+});
+
 test("a ball missed by the player given the point", () => {
   const rally: Spec[] = [
     ["First Serve", true, "In"],
