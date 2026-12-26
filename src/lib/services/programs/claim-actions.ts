@@ -14,6 +14,7 @@ import {
 } from "@/lib/services/email";
 import { programDisplayName } from "@/lib/data/programs-server";
 import { checkClaimEmail } from "./domain-match";
+import { tooLong } from "./form-limits";
 import { toClaimRole, type ClaimRoleValue } from "./claim-roles";
 import { nextClaimStatus, reviewReason, type ClaimStatus } from "./claim-state";
 import { getProgramOwner } from "./program-owner";
@@ -128,6 +129,9 @@ export async function startClaim(input: {
   role: string;
   email: string;
 }): Promise<StartClaimOutcome> {
+  const long = tooLong(input);
+  if (long) return { ok: false, error: long };
+
   const fullName = input.fullName.trim();
   const email = input.email.trim().toLowerCase();
 
@@ -460,6 +464,9 @@ export async function resendClaim(input: {
   programKey: string;
   email: string;
 }): Promise<ActionOutcome> {
+  const long = tooLong(input);
+  if (long) return { ok: false, error: long };
+
   const email = input.email.trim().toLowerCase();
   if (!email) return { ok: false, error: "Add an email address." };
   if (!input.programKey)
@@ -1283,6 +1290,9 @@ export async function requestInvite(input: {
   /** One of `CLAIM_ROLES`, or absent. Anything else files as "no role". */
   role?: string;
 }): Promise<ActionOutcome> {
+  const long = tooLong(input);
+  if (long) return { ok: false, error: long };
+
   const email = input.email.trim();
   if (!email)
     return { ok: false, error: "Add an email address so they can reply." };
@@ -1446,6 +1456,9 @@ export async function raiseObjection(input: {
   email: string;
   note?: string;
 }): Promise<ActionOutcome> {
+  const long = tooLong(input);
+  if (long) return { ok: false, error: long };
+
   const email = input.email.trim();
   if (!email)
     return { ok: false, error: "Add an email address so we can follow up." };
@@ -1553,6 +1566,9 @@ export async function submitUnlistedProgram(input: {
   /** One of `CLAIM_ROLES`, or absent. Anything else files as "no role". */
   role?: string;
 }): Promise<ActionOutcome> {
+  const long = tooLong(input);
+  if (long) return { ok: false, error: long };
+
   const school = input.school.trim();
   const email = input.email.trim();
   const name = input.name?.trim();
