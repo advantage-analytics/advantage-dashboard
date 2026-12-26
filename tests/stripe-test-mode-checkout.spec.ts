@@ -1,4 +1,5 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import Stripe from "stripe";
 
@@ -52,8 +53,11 @@ function testModeKeys(secret: string, publishable: string): boolean {
   return /^(sk|rk)_test_/.test(secret) && /^pk_test_/.test(publishable);
 }
 
+// A new made-up buyer each run. The app creates the Stripe customer under an
+// idempotency key on the user id, so a fixed id would have Stripe replay the
+// customer the last run deleted.
 const BUYER = {
-  id: "00000000-0000-4000-8000-0000005741be",
+  id: randomUUID(),
   email: "stripe-test-mode@example.com",
 };
 
@@ -199,17 +203,63 @@ test.describe("Checkout on Stripe test mode — browser (needs test keys)", () =
     return frame;
   }
 
+  const pay = (page: Page) => page.getByRole("button", { name: /^Pay \$/ });
+
+  /**
+   * The form's second Stripe frame: who is paying and where, which Stripe
+   * Tax needs before it lets the payment through. A made-up buyer at a
+   * public office address.
+   */
+  async function typeBillingAddress(page: Page) {
+    // Either the empty form, or the address Stripe kept on the customer from
+    // an earlier checkout in this run, shown with a "Change" button.
+    const saved = async () => {
+      for (const frame of page.frames()) {
+        if ((await frame.getByText("510 Townsend St").count()) > 0) return true;
+      }
+      return false;
+    };
+    const empty = async () => {
+      for (const frame of page.frames()) {
+        if ((await frame.getByLabel("Full name").count()) > 0) return true;
+      }
+      return false;
+    };
+    await expect
+      .poll(async () => (await saved()) || (await empty()), { timeout: 60_000 })
+      .toBe(true);
+    if (await saved()) return;
+    for (const frame of page.frames()) {
+      if ((await frame.getByLabel("Full name").count()) === 0) continue;
+      await frame.getByLabel("Full name").fill("Riley Journey");
+      await frame.getByLabel("Country or region").selectOption("US");
+      // Stripe shows one "Address" search box until it is asked to check
+      // the form, and only then the separate fields. Pressing Pay with the
+      // address empty is what opens them; nothing is charged.
+      const city = frame.getByLabel("City");
+      if (!(await city.isVisible().catch(() => false))) {
+        await pay(page).click();
+        await expect(city).toBeVisible({ timeout: 30_000 });
+      }
+      const line1 = frame.getByLabel(/^Address( line 1)?$/);
+      await line1.fill("510 Townsend St");
+      // Close the address suggestions without taking one.
+      await line1.press("Escape");
+      await frame.getByLabel("City").fill("San Francisco");
+      await frame.getByRole("combobox", { name: "State" }).selectOption("CA");
+      await frame.getByLabel("ZIP code").fill("94103");
+      return;
+    }
+  }
+
   async function typeCard(page: Page, number: string) {
     const frame = await paymentFrame(page);
     await frame.locator('[name="number"]').fill(number);
     await frame.locator('[name="expiry"]').fill("12 / 34");
     await frame.locator('[name="cvc"]').fill("123");
-    // Asked for in some countries only.
-    const postal = frame.locator('[name="postalCode"]');
-    if (await postal.isVisible().catch(() => false)) await postal.fill("10001");
+    await typeBillingAddress(page);
   }
 
-  const pay = (page: Page) => page.getByRole("button", { name: /^Pay \$/ });
   const state = async (page: Page) =>
     JSON.parse((await page.getByTestId("state").textContent())!) as {
       open: boolean;
