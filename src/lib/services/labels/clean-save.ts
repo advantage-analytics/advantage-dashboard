@@ -30,6 +30,7 @@ import {
 import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 
+import { readFormatAdScoring } from "./ad-scoring";
 import {
   buildAppliedRows,
   pointInsertRow,
@@ -160,8 +161,12 @@ export interface CleanSaveInput {
   adScoringBefore?: boolean;
   bestOf: number;
   start: LabelStartScore | null;
-  /** An id for a point or shot the cleaning made. */
-  newId: () => string;
+  /**
+   * An id for a point or shot the cleaning made, given the one the browser
+   * knows it by. A save that keeps that one (`browserId`) leaves the open list
+   * and the match with the same ids, so the next save finds it again.
+   */
+  newId: (browserId: string) => string;
 }
 
 export interface CleanSavePlan {
@@ -264,7 +269,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   const pointId = (labelPointId: string) => {
     if (storedPoint.has(labelPointId)) return labelPointId;
     let id = idOf.get(labelPointId);
-    if (!id) idOf.set(labelPointId, (id = newId()));
+    if (!id) idOf.set(labelPointId, (id = newId(labelPointId)));
     return id;
   };
 
@@ -367,16 +372,14 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   }
 
   const deletePoints: string[] = [];
+  const notSaved = (place: string) =>
+    `${place} isn't saved. Choose how it ended.`;
   for (const id of was.points.keys()) {
     if (now.points.has(id) || !storedPoint.has(id)) continue;
     if (removable(afterRow.get(id))) deletePoints.push(id);
     else {
       const row = afterRow.get(id)!;
-      problem(
-        row.id,
-        (place) =>
-          `${place} can't be saved yet: it needs a server, a winner and an ending.`,
-      );
+      problem(row.id, notSaved);
     }
   }
   // A point the cleaning made (added, or split off) that cannot be written
@@ -387,10 +390,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       !now.points.has(row.id) &&
       !removable(row)
     ) {
-      problem(
-        row.id,
-        (place) => `${place} has no winner yet. Call its last shot, then save.`,
-      );
+      problem(row.id, notSaved);
     }
   }
   const deleting = new Set(deletePoints);
@@ -401,7 +401,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
     const stored = storedShot.get(id);
     const home = pointId(shot.pointId);
     if (!stored) {
-      insertShots.push({ id: newId(), point_id: home, ...shot.row });
+      insertShots.push({ id: newId(id), point_id: home, ...shot.row });
       if (storedPoint.has(home)) touched.add(home);
       continue;
     }
@@ -610,6 +610,124 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   };
 }
 
+/**
+ * The rows with the points that cannot be saved yet put back as they are
+ * stored, so the rest can be. A point that shares a shot with one of those
+ * (the two halves of a split, say) goes back with it: saved alone it would
+ * drop the shots the other one holds. They stay in the browser as edited.
+ */
+export function holdBackRows(
+  before: readonly LabelPoint[],
+  after: readonly LabelPoint[],
+  unfinished: readonly string[],
+): { rows: LabelPoint[]; held: string[] } {
+  const held = new Set(unfinished);
+  const homes = new Map<string, Set<string>>();
+  for (const row of [...before, ...after]) {
+    for (const shot of row.shots) {
+      let home = homes.get(shot.id);
+      if (!home) homes.set(shot.id, (home = new Set()));
+      home.add(row.id);
+    }
+  }
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const home of homes.values()) {
+      if (home.size < 2 || ![...home].some((id) => held.has(id))) continue;
+      for (const id of home) {
+        if (held.has(id)) continue;
+        held.add(id);
+        grew = true;
+      }
+    }
+  }
+  const rows: LabelPoint[] = after.filter((row) => !held.has(row.id));
+  // Each stored one goes back after the stored point it followed.
+  before.forEach((row, i) => {
+    if (!held.has(row.id)) return;
+    let at = 0;
+    for (let k = i - 1; k >= 0; k -= 1) {
+      const found = rows.findIndex((r) => r.id === before[k].id);
+      if (found >= 0) {
+        at = found + 1;
+        break;
+      }
+    }
+    rows.splice(at, 0, row);
+  });
+  return { rows, held: [...held] };
+}
+
+/** Points that wait on one another: a few rounds find them all. */
+const HOLD_ROUNDS = 4;
+
+/**
+ * The plan for a check that saves as it goes: one unfinished point does not
+ * keep the rest from being saved. `held` is those points and what is missing,
+ * `putBack` every point that stays as it was stored for them (`holdBackRows`);
+ * a plan that still has problems is one holding them back did not help.
+ */
+export function planHolding(
+  before: readonly LabelPoint[],
+  edited: LabelPoint[],
+  planOf: (after: LabelPoint[]) => CleanSavePlan,
+): {
+  rows: LabelPoint[];
+  plan: CleanSavePlan;
+  held: Map<string, string>;
+  putBack: string[];
+} {
+  const held = new Map<string, string>();
+  let putBack: string[] = [];
+  let rows = edited;
+  let plan = planOf(rows);
+  for (let i = 0; i < HOLD_ROUNDS && plan.problems.length > 0; i += 1) {
+    plan.problemPointIds.forEach((id, k) => held.set(id, plan.problems[k]));
+    ({ rows, held: putBack } = holdBackRows(before, edited, [...held.keys()]));
+    plan = planOf(rows);
+  }
+  return { rows, plan, held, putBack };
+}
+
+/**
+ * Whether a save nobody heard back from is what is stored now: the same rows
+ * saved over themselves write nothing. The unfinished points it held back are
+ * held back again, as they were when it was made (`before`, the ones it
+ * changed): stored any other way, somebody else has been at them.
+ */
+export function saveLanded({
+  stored,
+  sent,
+  before,
+  format,
+  adScoring,
+  planOf,
+}: {
+  stored: readonly LabelPoint[];
+  sent: LabelPoint[];
+  before?: readonly LabelPoint[];
+  /** The match's format now. */
+  format: unknown;
+  /** The scoring that save was counted with. */
+  adScoring: boolean;
+  /** The plan that takes `stored` to these rows. */
+  planOf: (after: LabelPoint[]) => CleanSavePlan;
+}): boolean {
+  // Counted another way since: the scoring was changed elsewhere. Only the
+  // record's own word counts: read off the points, it moves with this save.
+  if ((readFormatAdScoring(format) ?? adScoring) !== adScoring) return false;
+  let began = stored;
+  if (before) {
+    const was = new Map([...sent, ...before].map((row) => [row.id, row]));
+    const here = new Set(stored.map((row) => row.id));
+    began = [
+      ...stored.map((row) => was.get(row.id) ?? row),
+      ...before.filter((row) => !here.has(row.id)),
+    ];
+  }
+  return isEmptyPlan(planHolding(began, sent, planOf).plan);
+}
+
 /** Nothing to write: no fact moved and no point was newly checked. */
 export function isEmptyPlan(plan: CleanSavePlan): boolean {
   return (
@@ -636,6 +754,8 @@ export type CleanSaveResult =
        * that call takes most of a minute and nobody should wait on it.
        */
       summaryDue: boolean;
+      /** `readPointsVersion` right after the write; null when unreadable. */
+      version?: number | null;
       /** How long each step took, in milliseconds, for the log. */
       ms?: Record<string, number>;
     }
@@ -652,6 +772,17 @@ async function must(
 /** Said when the match moved under a save: nothing was written. */
 export const MATCH_CHANGED =
   "This match's points changed since you started checking. Reload the page and check it again.";
+
+/** The match's rows and what hangs off its points, as stored. */
+export interface HeldRows {
+  points: Row[];
+  shots: Row[];
+  bookmarks: Row[];
+  playlistItems?: Row[];
+  errorTags?: Row[];
+  notes?: Row[];
+  tagLinks?: Row[];
+}
 
 /** The match as a save or an undo read it, for the write to check it still is. */
 export interface MatchRead {
@@ -676,6 +807,163 @@ export async function readPointsVersion(
     .maybeSingle<{ version: number }>();
   if (error) throw new Error(`Could not read the match: ${error.message}`);
   return data?.version ?? null;
+}
+
+/**
+ * The match's cleaning backups by name, oldest first; null when they cannot be
+ * read.
+ */
+async function cleanBackupKeys(
+  db: AdminClient,
+  matchId: string,
+): Promise<string[] | null> {
+  const { data, error } = await db
+    .from("processing_jobs")
+    .select("label_backup_keys")
+    .eq("match_id", matchId);
+  if (error) return null;
+  return (
+    ((data ?? []) as { label_backup_keys: string[] | null }[])
+      .flatMap((job) => job.label_backup_keys ?? [])
+      .filter(
+        (key) =>
+          isCleanBackup(key) && key.startsWith(`label-backups/${matchId}/`),
+      )
+      // The stamp is the key's last segment, so the newest sorts last.
+      .sort()
+  );
+}
+
+/** The newest of them: a check's own, when its first save got no answer. */
+export async function newestCheckBackup(
+  db: AdminClient,
+  matchId: string,
+): Promise<string | null> {
+  return (await cleanBackupKeys(db, matchId))?.at(-1) ?? null;
+}
+
+/**
+ * The backup an open check began with, for a later save of the same check to
+ * keep: Undo then takes back everything since it was opened, not the last few
+ * seconds. Null where it is not the newest (something else was saved since)
+ * or cannot be read, and the save makes its own.
+ */
+async function openBackup(
+  db: AdminClient,
+  matchId: string,
+  key: string | null | undefined,
+): Promise<LabelApplyBackup | null> {
+  if (!key) return null;
+  const keys = await cleanBackupKeys(db, matchId);
+  if (keys?.at(-1) !== key) return null;
+  try {
+    const backup = await readStoredBackup(db, key);
+    return backup.matchId === matchId ? backup : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What hangs off a point and goes with it (all cascade), by table. */
+const HANGS_ON = [
+  ["point_bookmarks", "bookmarks", "user_id,point_id"],
+  ["match_playlist_items", "playlistItems", "playlist_id,point_id"],
+  ["point_error_tags", "errorTags", "point_id"],
+  ["point_notes", "notes", "id"],
+  ["point_tag_links", "tagLinks", "point_id,tag_id"],
+] as const;
+
+/**
+ * The open check's backup, with what hangs off the points this save removes
+ * as it is now: what was put on them since the check began is added, and what
+ * its owner took off since is not brought back. Also the scoring as it was
+ * before the check changed it. Null when it already holds all of it.
+ */
+export function withLosses(
+  backup: LabelApplyBackup,
+  published: HeldRows,
+  deletePoints: readonly string[],
+  formatRead: Row | null | undefined,
+): LabelApplyBackup | null {
+  // One the check itself added is not in the backup, and never comes back.
+  const known = new Set(backup.points.map((p) => p.id as string));
+  const going = new Set(deletePoints.filter((id) => known.has(id)));
+  const goes = (row: Row) => going.has(row.point_id as string);
+  const said = (rows: readonly Row[]) =>
+    rows
+      .map((row) => JSON.stringify(row))
+      .sort()
+      .join();
+  let next: LabelApplyBackup | null = null;
+  for (const [, field] of HANGS_ON) {
+    const had = (backup[field] ?? []) as Row[];
+    const now = ((published[field] ?? []) as Row[]).filter(goes);
+    if (said(had.filter(goes)) === said(now)) continue;
+    next = {
+      ...(next ?? backup),
+      [field]: [...had.filter((row) => !goes(row)), ...now],
+    };
+  }
+  if (formatRead !== undefined && backup.format === undefined) {
+    next = { ...(next ?? backup), format: formatRead };
+  }
+  return next;
+}
+
+/** Put back what hung off `points`, from a backup. Best effort. */
+async function returnHangings(
+  db: AdminClient,
+  matchId: string,
+  backup: LabelApplyBackup,
+  returns: (pointId: string) => boolean,
+) {
+  for (const [table, field, onConflict] of HANGS_ON) {
+    const rows = ((backup[field] ?? []) as Row[]).filter((row) =>
+      returns(row.point_id as string),
+    );
+    const lost = await putBackRows(db, table, rows, onConflict);
+    if (lost) {
+      console.error(`[clean:save] ${table} not restored`, {
+        matchId,
+        error: lost,
+      });
+    }
+  }
+}
+
+/**
+ * A point an earlier save of this check removed and the checker brought back:
+ * the row it was, with what a label row never carries (a serve's speed, its
+ * own flags), and what this save says of it laid over.
+ */
+function revivedPoint(was: Row, row: Row): Row {
+  const next: Row = { ...was, point_number: row.point_number };
+  let edited = false;
+  for (const column of POINT_COLUMNS) {
+    if (same(was[column], row[column])) continue;
+    next[column] = row[column] ?? null;
+    if (OWN_COLUMNS.includes(column)) edited = true;
+  }
+  const flags = flagsOf(row).filter(
+    (flag) => flag !== SELF_EDITED_FLAG || edited,
+  );
+  next.flags = [
+    ...flagsOf(was).filter((flag) => flag !== SELF_CLEANED_FLAG),
+    ...flags.filter((flag) => !flagsOf(was).includes(flag)),
+    ...(flags.includes(SELF_CLEANED_FLAG) &&
+    flagsOf(was).includes(SELF_CLEANED_FLAG)
+      ? [SELF_CLEANED_FLAG]
+      : []),
+  ];
+  return next;
+}
+
+function revivedShot(was: Row, row: Row): Row {
+  const next: Row = { ...was, point_id: row.point_id };
+  for (const column of SHOT_COLUMNS) {
+    if (!same(was[column], row[column])) next[column] = row[column] ?? null;
+  }
+  return next;
 }
 
 async function readFormat(
@@ -728,7 +1016,7 @@ async function writeRows(
     /** The match's format from now on; left out, it stays. */
     format?: Row | null;
   },
-): Promise<"saved" | "changed"> {
+): Promise<{ outcome: "saved" | "changed"; version: number | null }> {
   const { data, error } = await db.rpc("save_match_check", {
     p_match_id: matchId,
     p_save: {
@@ -744,11 +1032,14 @@ async function writeRows(
     },
   });
   if (error) throw new Error(error.message);
-  const outcome = (data as { outcome?: string } | null)?.outcome;
+  const { outcome, version } = (data ?? {}) as {
+    outcome?: string;
+    version?: number | string | null;
+  };
   if (outcome !== "saved" && outcome !== "changed") {
     throw new Error("the database gave no answer");
   }
-  return outcome;
+  return { outcome, version: version == null ? null : Number(version) };
 }
 
 /**
@@ -760,15 +1051,11 @@ export async function writeCleanSave(params: {
   db: AdminClient;
   matchId: string;
   plan: CleanSavePlan;
-  published: {
-    points: Row[];
-    shots: Row[];
-    bookmarks: Row[];
-    playlistItems?: Row[];
-    errorTags?: Row[];
-    notes?: Row[];
-    tagLinks?: Row[];
-  };
+  published: HeldRows;
+  /** The backup this check began with (`CleanSaveResult.backupKey`). */
+  opened?: string | null;
+  /** An earlier save may have stopped before the stats: rebuild them anyway. */
+  rebuild?: boolean;
   /** The match as the plan was made on it. */
   read: MatchRead;
   /**
@@ -831,28 +1118,76 @@ export async function writeCleanSave(params: {
     ms[step] = now - mark;
     mark = now;
   };
-  // Both before anything is written. Together: a key whose upload fails
-  // names nothing, exactly as when it was noted first.
-  const [, backupKey] = await Promise.all([
-    recordBackupKey(db, jobId, backupObjectKey(backup)),
-    storeBackup(db, backup),
-  ]);
+  const open = await openBackup(db, matchId, params.opened);
+  let backupKey: string;
+  if (open) {
+    backupKey = params.opened!;
+    const fuller = withLosses(
+      open,
+      published,
+      plan.deletePoints,
+      format ? read.format : undefined,
+    );
+    if (fuller) {
+      const { error } = await db.storage
+        .from(RESULTS_BUCKET)
+        .upload(backupKey, JSON.stringify(fuller), {
+          contentType: "application/json",
+          upsert: true,
+        });
+      if (error) {
+        throw new Error(`Could not store the backup: ${error.message}`);
+      }
+    }
+  } else {
+    // Both before anything is written. Together: a key whose upload fails
+    // names nothing, exactly as when it was noted first.
+    [, backupKey] = await Promise.all([
+      recordBackupKey(db, jobId, backupObjectKey(backup)),
+      storeBackup(db, backup),
+    ]);
+  }
 
   lap("backup");
   // A save that wrote nothing leaves a backup of no save: an undo must not
-  // find it.
-  const dropBackup = () => db.storage.from(RESULTS_BUCKET).remove([backupKey]);
+  // find it. The one the check began with is an earlier save's, and stays.
+  const dropBackup = async () => {
+    if (!open) await db.storage.from(RESULTS_BUCKET).remove([backupKey]);
+  };
+  const wasPoint = new Map(open?.points.map((p) => [p.id as string, p]));
+  const wasShot = new Map(open?.shots.map((s) => [s.id as string, s]));
+  const fresh = (was: Map<string, Row>) => (row: Row) =>
+    !was.has(row.id as string);
+  const back = (
+    was: Map<string, Row>,
+    rows: readonly Row[],
+    revive: (was: Row, row: Row) => Row,
+  ) =>
+    rows.flatMap((row) => {
+      const old = was.get(row.id as string);
+      return old ? [revive(old, row)] : [];
+    });
+  let version: number | null;
   try {
-    const outcome = await writeRows(db, matchId, read, {
-      newPoints: plan.insertPoints,
-      points: patched("points", published.points, plan.updatePoints),
-      newShots: plan.insertShots,
-      shots: patched("shots", published.shots, plan.updateShots),
+    const wrote = await writeRows(db, matchId, read, {
+      newPoints: plan.insertPoints.filter(fresh(wasPoint)),
+      // Whole rows, as the updated ones are: a batch is written with the
+      // columns its first row names.
+      points: [
+        ...patched("points", published.points, plan.updatePoints),
+        ...back(wasPoint, plan.insertPoints, revivedPoint),
+      ],
+      newShots: plan.insertShots.filter(fresh(wasShot)),
+      shots: [
+        ...patched("shots", published.shots, plan.updateShots),
+        ...back(wasShot, plan.insertShots, revivedShot),
+      ],
       deletePoints: plan.deletePoints,
       deleteShots: plan.deleteShots,
       format,
     });
-    if (outcome === "changed") {
+    version = wrote.version;
+    if (wrote.outcome === "changed") {
       await dropBackup();
       return { ok: false, error: MATCH_CHANGED };
     }
@@ -864,16 +1199,31 @@ export async function writeCleanSave(params: {
     };
   }
 
+  // Said by the save itself (20261226120000). A database without that says
+  // nothing, and a write in the moment before this read goes unseen.
+  version ??= await readPointsVersion(db, matchId).catch(() => null);
   lap("write");
+  if (open) {
+    const revived = new Set(
+      plan.insertPoints
+        .map((p) => p.id as string)
+        .filter((p) => wasPoint.has(p)),
+    );
+    if (revived.size > 0) {
+      await returnHangings(db, matchId, open, (id) => revived.has(id));
+    }
+  }
   const saved = {
     ok: true as const,
     changed: plan.changed,
     cleaned: plan.cleaned,
     backupKey,
+    version,
     ms,
   };
   // Checks alone move no statistic: nothing to rebuild, no new summary.
-  if (!plan.moved) return { ...saved, statsRebuilt: true, summaryDue: false };
+  if (!plan.moved && !params.rebuild)
+    return { ...saved, statsRebuilt: true, summaryDue: false };
   try {
     await recomputeStats(db, matchId);
     lap("stats");
@@ -884,13 +1234,19 @@ export async function writeCleanSave(params: {
 }
 
 export type CleanUndoResult =
-  { ok: true; summaryDue: boolean } | { ok: false; error: string };
+  | {
+      ok: true;
+      summaryDue: boolean;
+      /** When the check it took back began. */
+      since: string;
+    }
+  | { ok: false; error: string };
 
 /** A cleaning's backups are the ones no label session made. */
 const isCleanBackup = (key: string) => key.includes("/none/");
 
 /**
- * Undo the last save: the match as its newest cleaning backup holds it, put
+ * Undo the last check: the match as its newest cleaning backup holds it, put
  * back in one transaction. Points and shots the save made go, the ones it
  * removed come back, and every row it changed reads as it did. The backup is
  * then removed, so the next undo reaches the save before it.
@@ -903,23 +1259,12 @@ export async function undoCleanSave(params: {
   // First, so a change that lands during the reads is caught by the write.
   const version = await readPointsVersion(db, matchId);
   // The backups' names and the match as it stands, together.
-  const [{ data: jobs, error }, now, format] = await Promise.all([
-    db
-      .from("processing_jobs")
-      .select("label_backup_keys")
-      .eq("match_id", matchId),
+  const [keys, now, format] = await Promise.all([
+    cleanBackupKeys(db, matchId),
     readPublished(db, matchId),
     readFormat(db, matchId),
   ]);
-  if (error) return { ok: false, error: "Could not read the match's backups." };
-  const keys = ((jobs ?? []) as { label_backup_keys: string[] | null }[])
-    .flatMap((job) => job.label_backup_keys ?? [])
-    .filter(
-      (key) =>
-        isCleanBackup(key) && key.startsWith(`label-backups/${matchId}/`),
-    )
-    // The stamp is the key's last segment, so the newest sorts last.
-    .sort();
+  if (!keys) return { ok: false, error: "Could not read the match's backups." };
   let backup: LabelApplyBackup | null = null;
   let used: string | null = null;
   for (const key of keys.reverse()) {
@@ -959,7 +1304,7 @@ export async function undoCleanSave(params: {
   const keptPoints = new Set(backup.points.map((p) => p.id as string));
   const keptShots = new Set(backup.shots.map((s) => s.id as string));
   try {
-    const outcome = await writeRows(
+    const { outcome } = await writeRows(
       db,
       matchId,
       { version, format },
@@ -994,27 +1339,7 @@ export async function undoCleanSave(params: {
   // somebody took off a point that was there all along stays off. Best
   // effort: the points are already back.
   const stood = new Set(now.points.map((p) => p.id as string));
-  const returned = (rows: readonly Row[]) =>
-    rows.filter((row) => !stood.has(row.point_id as string));
-  for (const [table, every, onConflict] of [
-    ["point_bookmarks", backup.bookmarks, "user_id,point_id"],
-    [
-      "match_playlist_items",
-      backup.playlistItems ?? [],
-      "playlist_id,point_id",
-    ],
-    ["point_error_tags", backup.errorTags ?? [], "point_id"],
-    ["point_notes", backup.notes ?? [], "id"],
-    ["point_tag_links", backup.tagLinks ?? [], "point_id,tag_id"],
-  ] as const) {
-    const lost = await putBackRows(db, table, returned(every), onConflict);
-    if (lost) {
-      console.error(`[clean:undo] ${table} not restored`, {
-        matchId,
-        error: lost,
-      });
-    }
-  }
+  await returnHangings(db, matchId, backup, (id) => !stood.has(id));
   // The spent backup goes while the statistics are rebuilt.
   const [, rebuilt] = await Promise.all([
     db.storage.from(RESULTS_BUCKET).remove([used]),
@@ -1023,5 +1348,5 @@ export async function undoCleanSave(params: {
       () => false,
     ),
   ]);
-  return { ok: true, summaryDue: rebuilt };
+  return { ok: true, summaryDue: rebuilt, since: backup.createdAt };
 }

@@ -575,7 +575,7 @@ function MoreMenu({
       />
       {onUndoSave ? (
         <FilmDarkMenuItem
-          label={sure ? "Yes, undo last save" : "Undo last save"}
+          label={sure ? "Yes, undo last check" : "Undo last check"}
           description={
             sure ? "This can't be taken back" : "The match as it was before it"
           }

@@ -474,7 +474,7 @@ test("a point left without a winner refuses the save, it is never deleted", () =
   expect(p.deletePoints).toEqual([]);
   // Named by where the list shows it, never by a number it does not print.
   expect(p.problems[0]).toMatch(
-    /^The point at \S+ in Set \d+, Game \d+ can't be saved yet/,
+    /^The point at \S+ in Set \d+, Game \d+ isn't saved\. Choose how it ended\./,
   );
   expect(p.problems[0]).not.toMatch(/Point \d/);
   expect(p.problemPointIds).toEqual(["p3"]);
@@ -484,7 +484,7 @@ test("an added point is saved once it has a winner, and refuses the save before"
   const unfinished = plan((r) =>
     rows(insertPointRows(r, "p2", "after", "made", "made-serve")),
   );
-  expect(unfinished.problems[0]).toContain("has no winner yet");
+  expect(unfinished.problems[0]).toContain("Choose how it ended");
   // Its serve called in and unreturned: an ace, the server's point.
   const done = plan((r) => {
     const added = rows(insertPointRows(r, "p2", "after", "made", "made-serve"));

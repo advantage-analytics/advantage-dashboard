@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { sideNames } from "@/components/admin/labels/label-format";
 import { useWorkBeat } from "@/components/admin/labels/use-work-beat";
@@ -19,6 +20,8 @@ import { CLEAN_LIST_WIDTH } from "./clean-point-list";
 import { CleanRail, cleanPermissions } from "./clean-rail";
 import { useCleanRequest } from "./clean-request-context";
 import { enteredMatchScore } from "../entered-score";
+import { AfterLeftSave } from "./left-save";
+import { useCleanAutosave } from "./use-clean-autosave";
 import { useCleanSession } from "./use-clean-session";
 
 /** The parts the room draws Check match with, handed down with the session. */
@@ -41,16 +44,17 @@ const CLEAN_UI: CleanUi = {
  * Clean match (prototype): the cleaner's edits are held here, above the
  * room, so they outlive it for this visit, and applied only while the room
  * is cleaning, so the stops, the board and the court follow them there and
- * the report around it never sees them. Nothing is saved until Done.
+ * the report around it never sees them until they are saved, which happens by
+ * itself as the checking goes (`useCleanAutosave`).
  *
  * The session is a hook's, called here and passed DOWN, so the room reads
  * this render's rows: a session reported up from below would arrive a commit
  * late, and the room's own picks (the shot just added) would not find their
  * shot in it.
  */
-export function FilmRoomWithClean(props: FilmRoomProps) {
+function CheckedFilmRoom(props: FilmRoomProps) {
   const { match, points } = useMatchData();
-  const { loadCalls, recordMinute, reportLeft } = useCleanRequest();
+  const { loadCalls, recordMinute, reportLeft, save } = useCleanRequest();
   const verified = Boolean(match.verification);
   // The vendor's own ball calls: cleaning's checks on how a point ended ask
   // for them. Read as the tab opens, since the page's bar says how much is
@@ -127,13 +131,36 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
     match.id,
     cleaning && session.compare === null ? recordMinute : null,
   );
+  // The report, the list and the next check read the saved points.
+  const router = useRouter();
+  const readAgain = useCallback(() => router.refresh(), [router]);
+  const saving = useCleanAutosave({
+    clean: session,
+    matchId: match.id,
+    save,
+    cleaning,
+    // Until the ball calls are in, nothing left may only be nothing found.
+    left: counted ? (guide?.left ?? null) : null,
+    onAway: readAgain,
+  });
   const kit: CleanKit = {
     session,
     ui: CLEAN_UI,
     guide,
     counted,
+    saving,
     onRoomOpen: setRoomIsOpen,
     onCleaning: setCleaning,
   };
   return <FilmRoom {...props} cleanKit={kit} />;
+}
+
+/** The room, once the last visit's save is in (`AfterLeftSave`). */
+export function FilmRoomWithClean({ pending, ...props }: FilmRoomProps) {
+  const { match } = useMatchData();
+  return (
+    <AfterLeftSave matchId={match.id} pending={pending}>
+      <CheckedFilmRoom {...props} />
+    </AfterLeftSave>
+  );
 }

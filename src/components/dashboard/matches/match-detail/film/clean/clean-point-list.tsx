@@ -281,7 +281,7 @@ export function useCleanTools({
   onCompare?: () => void;
   /** The cleaning as a file. */
   onExport: () => void;
-  /** Take back the last save; absent with none to take back. */
+  /** Take back the last check; absent with none to take back. */
   onUndoSave?: () => void;
   ballEnds?: ReadonlyMap<string, { x: number; y: number }>;
   /** Compare mode's strip, or the last refusal, under the header. */
@@ -1023,7 +1023,7 @@ function SessionMenu({
   onUndoSave?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  // Undo last save asks once more, in the menu itself: the room is a
+  // Undo last check asks once more, in the menu itself: the room is a
   // fullscreen element, where a browser dialog does not show (Safari).
   const [sure, setSure] = useState(false);
   const pick = (run: () => void) => () => {
@@ -1109,7 +1109,7 @@ function SessionMenu({
         <>
           <FilmDarkMenuDivider />
           <FilmDarkMenuItem
-            label={sure ? "Yes, undo last save" : "Undo last save"}
+            label={sure ? "Yes, undo last check" : "Undo last check"}
             description={
               sure
                 ? "This can't be taken back"
@@ -1127,7 +1127,7 @@ function SessionMenu({
         </>
       ) : null}
       <FilmDarkMenuNote>
-        Save progress keeps your fixes and updates the stats.
+        Your fixes save as you go and update the stats.
       </FilmDarkMenuNote>
     </FilmDarkMenu>
   );

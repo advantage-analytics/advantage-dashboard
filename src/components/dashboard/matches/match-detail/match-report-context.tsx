@@ -40,6 +40,7 @@ import {
 } from "@/components/dashboard/matches/match-detail/report-view";
 import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-playlists-context";
 import { useOptionalToast } from "@/components/dashboard/toast/toast-provider";
+import type { SummaryState } from "@/lib/data/summary-state";
 import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 import type { SavedViewRow } from "@/lib/data/saved-views-server";
 import type { BandSettings } from "@/lib/data/viz-bands";
@@ -156,10 +157,21 @@ export interface MatchReportActions {
   expandInsight(): void;
 }
 
+/** The two server actions behind the summary card's Update summary. */
+export interface UpdateSummary {
+  write: (matchId: string) => Promise<{ ok: boolean }>;
+  /** One asked for elsewhere (Finish) is still being written. */
+  isWriting: (matchId: string) => Promise<boolean>;
+}
+
 export interface MatchReportMeta {
   matchId: string;
   /** The viewer's insight, already `sides.pick`ed in `page.tsx`. */
   summary: string | null;
+  /** Whether it still says what the statistics do (`summaryStateOf`). */
+  summaryState: SummaryState;
+  /** Writes it again, for whoever may check the match; null for others. */
+  updateSummary: UpdateSummary | null;
   /** `sourceProvider === "splitstep"`. */
   isDerived: boolean;
   /** Both `match_stats` rows present. */
@@ -336,6 +348,8 @@ export function useOptionalMatchReport(): MatchReportContextValue | null {
 export interface MatchReportProviderProps extends Omit<
   MatchReportMeta,
   | "readOnly"
+  | "summaryState"
+  | "updateSummary"
   | "sample"
   | "playbackEndpoint"
   | "verificationEndpoint"
@@ -368,6 +382,10 @@ export interface MatchReportProviderProps extends Omit<
   saveCleanMatch?: SaveCleanMatch;
   /** Takes back the last saved cleaning (admins). */
   undoCleanMatch?: UndoCleanMatch;
+  /** See `MatchReportMeta.summaryState`. Defaults to `"current"`. */
+  summaryState?: SummaryState;
+  /** The summary's own actions, for whoever may check the match. */
+  updateSummary?: UpdateSummary;
   /** Counts a minute spent checking the match. */
   recordCheckMinute?: RecordCheckMinute;
   /** See `MatchReportMeta.views`. Defaults to every view. */
@@ -434,6 +452,8 @@ export function MatchReportProvider({
   saveCleanMatch,
   undoCleanMatch,
   recordCheckMinute,
+  summaryState = "current",
+  updateSummary,
   unit,
   readOnly = false,
   sample = false,
@@ -709,6 +729,8 @@ export function MatchReportProvider({
     () => ({
       matchId,
       summary,
+      summaryState,
+      updateSummary: updateSummary ?? null,
       isDerived,
       statsPublished,
       statsUnavailable,
@@ -735,6 +757,8 @@ export function MatchReportProvider({
     [
       matchId,
       summary,
+      summaryState,
+      updateSummary,
       isDerived,
       statsPublished,
       statsUnavailable,

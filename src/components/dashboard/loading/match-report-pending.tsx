@@ -33,7 +33,7 @@ import {
   PLAYLIST_ROW,
   PLAYLIST_ROWS_COPY,
 } from "@/components/dashboard/matches/match-detail/report-playlist-rows";
-import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
+import { InsightFoot } from "@/components/dashboard/matches/match-detail/insight-mark";
 import {
   INSIGHT_SURFACE,
   InsightEmpty,
@@ -823,21 +823,14 @@ export function InsightPending({
             <PendingBar className="h-2.5 w-[58%]" />
           </div>
         </div>
-        <div
-          className={cn(
-            "mt-1 flex items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5",
-            !toggle && "h-6",
-          )}
-        >
-          <InsightMark />
-          <span className="text-micro">Advantage Intelligence</span>
+        <InsightFoot>
           {toggle && (
             <>
               <div className="flex-1" />
-              <PendingBar className="-my-1 size-6 rounded-[var(--radius-element)]" />
+              <PendingBar className="-mr-[5px] size-6 rounded-[var(--radius-element)]" />
             </>
           )}
-        </div>
+        </InsightFoot>
       </div>
     </section>
   );

@@ -5,6 +5,7 @@ import type { cleanCallOf } from "./clean-edits";
 import type { CleanGuide, cleanGuide, nextAfterCheck } from "./clean-flags";
 import type { CleanPageBar } from "./clean-page-bar";
 import type { CleanRail, cleanPermissions } from "./clean-rail";
+import type { CleanAutosave } from "./use-clean-autosave";
 import type { CleanSession } from "./use-clean-session";
 
 /**
@@ -46,6 +47,8 @@ export interface CleanKit {
   guide: CleanGuide | null;
   /** The ball calls are in, or will not come: `guide` counts everything. */
   counted: boolean;
+  /** Checking saves as it goes: where that is, and how to stop checking. */
+  saving: CleanAutosave;
   /**
    * The room opened or closed: on a verified match, whose page counts
    * nothing, the vendor's ball calls are fetched the first time it opens.

@@ -137,7 +137,7 @@ test("work kept in a browser stands only on the points it was made on", () => {
 
 test("the room sends the key its rows began from, not the page's latest points", () => {
   const tab = readFileSync(
-    "src/components/dashboard/matches/match-detail/film/film-tab.tsx",
+    "src/components/dashboard/matches/match-detail/film/clean/use-clean-autosave.ts",
     "utf8",
   );
   expect(tab).toContain("sourceKey: clean.beganFrom.exact");

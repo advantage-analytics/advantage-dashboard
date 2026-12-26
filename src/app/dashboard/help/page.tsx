@@ -811,10 +811,12 @@ export default function HelpCenterPage() {
                 <p className={proseClass}>
                   The list shows the points worth a look, each with the video
                   beside it. Answer the question on a point, or correct who won,
-                  how it ended or where the ball landed. Save progress keeps
-                  your fixes and updates the statistics, and you can carry on
-                  later. Undo takes back the last save. The number to check is
-                  where to start, not a promise that every other point is right.
+                  how it ended or where the ball landed. Your fixes save as you
+                  go and update the statistics, and you can leave whenever you
+                  want and carry on later. Finish writes a new summary from
+                  them. Undo takes back everything since you opened the check.
+                  The number to check is where to start, not a promise that
+                  every other point is right.
                 </p>
               </div>
 
