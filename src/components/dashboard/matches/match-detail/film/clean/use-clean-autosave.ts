@@ -9,11 +9,14 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { packRows } from "@/lib/services/labels/clean-save-wire";
+import {
+  packRows,
+  type WirePoint,
+} from "@/lib/services/labels/clean-save-wire";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
 import type { SaveCleanMatch } from "./clean-request-context";
-import { dropCleaning } from "./clean-store";
+import { saveAfterLeaving } from "./left-save";
 import type { CleanSession, Unanswered } from "./use-clean-session";
 
 /**
@@ -56,6 +59,16 @@ type Outcome =
 /** What the checker did, not what the list filled in as it opened. */
 const edited = (clean: CleanSession) =>
   clean.unsaved && (clean.canUndo || clean.canRedo);
+
+/** What an unanswered save's points were before it, where it changed them. */
+function packBefore({ rows, from }: Unanswered): WirePoint[] {
+  const sent = new Map(
+    packRows(rows).map((row) => [row.id, JSON.stringify(row)]),
+  );
+  return packRows(from).filter(
+    (row) => sent.get(row.id) !== JSON.stringify(row),
+  );
+}
 
 export type CleanAutosave = ReturnType<typeof useCleanAutosave>;
 
@@ -100,7 +113,7 @@ export function useCleanAutosave({
 
   const send = useCallback(
     async (asked: boolean): Promise<Outcome> => {
-      const { clean, save, left, away } = now.current;
+      const { clean, save, left, away, cleaning } = now.current;
       if (!clean || !save) return { ok: false };
       // Another one took these edits while this waited its turn.
       if (!asked && !edited(clean)) {
@@ -118,20 +131,29 @@ export function useCleanAutosave({
         }
         return { ok: false };
       };
-      if (!navigator.onLine) return fail({ kind: "offline" });
+      const tell = (unanswered: Unanswered | null) => {
+        moveOn({ unanswered });
+        clean.sending(unanswered);
+      };
+      if (!navigator.onLine) {
+        // Kept as one still to go, so the next visit sends it.
+        if (!clean.unanswered) {
+          const { rows, adScoring, stored: from } = clean;
+          tell({ rows, adScoring, from, again: false });
+        }
+        return fail({ kind: "offline" });
+      }
       // One with no answer goes again as it was: newer edits sent in its
       // place would leave nothing to tell it by, had it landed.
       const before = clean.unanswered;
       const { rows, adScoring } = before?.again ? before : clean;
       const newest = rows === clean.rows && adScoring === clean.adScoring;
-      const leaving = (asked || away) && newest;
+      const from = before?.again ? before.from : clean.stored;
+      // Back at it since it was left: only Finish writes the summary.
+      const leaving = (asked || (away && !cleaning)) && newest;
       tried.current = rows;
       firstEdit.current = null;
-      const tell = (unanswered: Unanswered | null) => {
-        moveOn({ unanswered });
-        clean.sending(unanswered);
-      };
-      tell({ rows, adScoring, again: true });
+      tell({ rows, adScoring, from, again: true });
       const result = await save({
         matchId,
         sourceIds: [...clean.sourceIds],
@@ -144,7 +166,10 @@ export function useCleanAutosave({
         going: {
           opened: clean.opened,
           leaving,
-          ...(before && { unanswered: packRows(before.rows) }),
+          ...(before && {
+            unanswered: packRows(before.rows),
+            before: packBefore(before),
+          }),
         },
       }).catch(() => null);
       // No answer, or saved and not read back: the same one asks again.
@@ -153,7 +178,7 @@ export function useCleanAutosave({
       }
       if (!result.ok) {
         if (result.code) tell(null);
-        else tell({ rows, adScoring, again: false });
+        else tell({ rows, adScoring, from, again: false });
         if (result.code === "changed") return fail({ kind: "changed" });
         if (result.code === "refused") {
           return fail({ kind: "refused", error: result.error });
@@ -175,16 +200,24 @@ export function useCleanAutosave({
           latest.rows !== rows ||
           latest.adScoring !== adScoring,
       });
-      if (gone.current && !now.current.clean?.unsaved) {
-        // All in the match now, and no list left to say so to its copy.
-        void dropCleaning(matchId);
-      }
       // Before anything else runs: the next save stands on this one.
       flushSync(() => {
         setTries(0);
         setTrouble(held ? { kind: "held", ...held } : null);
-        clean.savedAs(rows, adScoring, next);
+        clean.savedAs(
+          rows,
+          adScoring,
+          next,
+          // Left for good with nothing more to save: no copy to come back to.
+          gone.current &&
+            now.current.clean?.unsaved === false &&
+            (away || left === 0),
+        );
       });
+      // Sent from the report, which shows the match as it was.
+      if (!gone.current && !now.current.cleaning && !now.current.away) {
+        now.current.onAway();
+      }
       return { ok: true, held: held?.pointId ?? null, rows, adScoring };
     },
     [matchId, moveOn],
@@ -222,7 +255,9 @@ export function useCleanAutosave({
   const rows = clean?.rows;
   const stored = clean?.beganFrom.exact;
   const stopped = trouble?.kind === "changed";
-  const on = (cleaning || away) && pending && !stopped;
+  // One brought back from this browser goes by itself, opened or not.
+  const on =
+    (cleaning || away || clean?.restored === true) && pending && !stopped;
   const waits = trouble?.kind === "offline" || trouble?.kind === "retrying";
   useEffect(() => {
     if (!on) return;
@@ -320,11 +355,16 @@ export function useCleanAutosave({
     gone.current = false;
     return () => {
       gone.current = true;
-      const { clean, cleaning, left } = now.current;
-      if (!clean || clean.compare || !cleaning) return;
-      if (edited(clean) || (clean.savedSoFar && left === 0)) void drain();
+      const { clean, cleaning, away, left } = now.current;
+      if (!clean || clean.compare) return;
+      const owed =
+        ((cleaning || away || clean.restored) && edited(clean)) ||
+        (cleaning && clean.savedSoFar && left === 0);
+      const last = owed ? drain() : running.current;
+      // Coming straight back waits for it (`AfterLeftSave`).
+      if (last) saveAfterLeaving(matchId, last);
     };
-  }, [drain]);
+  }, [drain, matchId]);
   // Compare starts the list over from the analyst's match, and leaving it
   // starts again from the page's points, which must be the saved ones.
   const comparing = clean?.compare != null;

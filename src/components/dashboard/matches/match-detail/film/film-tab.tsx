@@ -117,6 +117,7 @@ import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider"
 import { PhoneFilmPlayer } from "./phone-film-player";
 import { useCleanRequest } from "./clean/clean-request-context";
 import type { CleanKit } from "./clean/clean-kit";
+import { AfterLeftSave } from "./clean/left-save";
 import { isNotAPoint } from "./clean/not-a-point";
 import { FilmFramePending } from "@/components/dashboard/loading/film-frame-pending";
 
@@ -247,32 +248,44 @@ export function FilmTab({
   const playlistReopens = report?.state.playlistReopens ?? 0;
   const allPointsOpens = report?.state.allPointsOpens ?? 0;
   // Only a viewer who may check this match loads the cleaning model.
-  const Room = useCleanRequest().canClean ? FilmRoomWithClean : FilmRoom;
+  const { canClean } = useCleanRequest();
+  const { match } = useMatchData();
+  const Room = canClean ? FilmRoomWithClean : FilmRoom;
+  const waiting = pending ?? <FilmFramePending />;
 
   // The filters drawer's open state lives with the room, so a switch to
   // another view (which unmounts this tab) always leaves it shut.
   if (video) {
+    const room = (
+      <Room
+        video={video}
+        unit={unit}
+        playbackEndpoint={playbackEndpoint}
+        sharedLink={readOnlyProp}
+        sharedNotes={sharedNotes}
+        openPlaylist={openPlaylist}
+        leavePlaylist={leavePlaylist}
+        playlistReopens={playlistReopens}
+        allPointsOpens={allPointsOpens}
+        layout={layout}
+        poster={poster}
+        onPlayed={onPlayed}
+      />
+    );
     return (
       <FilmReadOnlyContext value={readOnly}>
         <FilterRailProvider>
           {/* Only a checker's room is lazy; the boundary costs the rest
               nothing. */}
-          <Suspense fallback={pending ?? <FilmFramePending />}>
+          <Suspense fallback={waiting}>
             <PlaylistRemovalProvider playlist={openPlaylist}>
-              <Room
-                video={video}
-                unit={unit}
-                playbackEndpoint={playbackEndpoint}
-                sharedLink={readOnlyProp}
-                sharedNotes={sharedNotes}
-                openPlaylist={openPlaylist}
-                leavePlaylist={leavePlaylist}
-                playlistReopens={playlistReopens}
-                allPointsOpens={allPointsOpens}
-                layout={layout}
-                poster={poster}
-                onPlayed={onPlayed}
-              />
+              {canClean ? (
+                <AfterLeftSave matchId={match.id} pending={waiting}>
+                  {room}
+                </AfterLeftSave>
+              ) : (
+                room
+              )}
             </PlaylistRemovalProvider>
           </Suspense>
         </FilterRailProvider>

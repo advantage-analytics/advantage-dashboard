@@ -662,23 +662,60 @@ const HOLD_ROUNDS = 4;
 
 /**
  * The plan for a check that saves as it goes: one unfinished point does not
- * keep the rest from being saved. `held` is those points and what is missing;
+ * keep the rest from being saved. `held` is those points and what is missing,
+ * `putBack` every point that stays as it was stored for them (`holdBackRows`);
  * a plan that still has problems is one holding them back did not help.
  */
 export function planHolding(
   before: readonly LabelPoint[],
   edited: LabelPoint[],
   planOf: (after: LabelPoint[]) => CleanSavePlan,
-): { rows: LabelPoint[]; plan: CleanSavePlan; held: Map<string, string> } {
+): {
+  rows: LabelPoint[];
+  plan: CleanSavePlan;
+  held: Map<string, string>;
+  putBack: string[];
+} {
   const held = new Map<string, string>();
+  let putBack: string[] = [];
   let rows = edited;
   let plan = planOf(rows);
   for (let i = 0; i < HOLD_ROUNDS && plan.problems.length > 0; i += 1) {
     plan.problemPointIds.forEach((id, k) => held.set(id, plan.problems[k]));
-    rows = holdBackRows(before, edited, [...held.keys()]).rows;
+    ({ rows, held: putBack } = holdBackRows(before, edited, [...held.keys()]));
     plan = planOf(rows);
   }
-  return { rows, plan, held };
+  return { rows, plan, held, putBack };
+}
+
+/**
+ * Whether a save nobody heard back from is what is stored now: the same rows
+ * saved over themselves write nothing. The unfinished points it held back are
+ * held back again, as they were when it was made (`before`, the ones it
+ * changed): stored any other way, somebody else has been at them.
+ */
+export function saveLanded({
+  stored,
+  sent,
+  before,
+  planOf,
+}: {
+  stored: readonly LabelPoint[];
+  sent: LabelPoint[];
+  before?: readonly LabelPoint[];
+  /** The plan that takes `stored` to these rows. */
+  planOf: (after: LabelPoint[]) => CleanSavePlan;
+}): boolean {
+  let began = stored;
+  if (before) {
+    const was = new Map([...sent, ...before].map((row) => [row.id, row]));
+    const here = new Set(stored.map((row) => row.id));
+    began = [
+      ...stored.map((row) => was.get(row.id) ?? row),
+      ...before.filter((row) => !here.has(row.id)),
+    ];
+  }
+  return isEmptyPlan(planHolding(began, sent, planOf).plan);
 }
 
 /** Nothing to write: no fact moved and no point was newly checked. */
@@ -969,7 +1006,7 @@ async function writeRows(
     /** The match's format from now on; left out, it stays. */
     format?: Row | null;
   },
-): Promise<"saved" | "changed"> {
+): Promise<{ outcome: "saved" | "changed"; version: number | null }> {
   const { data, error } = await db.rpc("save_match_check", {
     p_match_id: matchId,
     p_save: {
@@ -985,11 +1022,14 @@ async function writeRows(
     },
   });
   if (error) throw new Error(error.message);
-  const outcome = (data as { outcome?: string } | null)?.outcome;
+  const { outcome, version } = (data ?? {}) as {
+    outcome?: string;
+    version?: number | string | null;
+  };
   if (outcome !== "saved" && outcome !== "changed") {
     throw new Error("the database gave no answer");
   }
-  return outcome;
+  return { outcome, version: version == null ? null : Number(version) };
 }
 
 /**
@@ -1115,8 +1155,9 @@ export async function writeCleanSave(params: {
       const old = was.get(row.id as string);
       return old ? [revive(old, row)] : [];
     });
+  let version: number | null;
   try {
-    const outcome = await writeRows(db, matchId, read, {
+    const wrote = await writeRows(db, matchId, read, {
       newPoints: plan.insertPoints.filter(fresh(wasPoint)),
       // Whole rows, as the updated ones are: a batch is written with the
       // columns its first row names.
@@ -1133,7 +1174,8 @@ export async function writeCleanSave(params: {
       deleteShots: plan.deleteShots,
       format,
     });
-    if (outcome === "changed") {
+    version = wrote.version;
+    if (wrote.outcome === "changed") {
       await dropBackup();
       return { ok: false, error: MATCH_CHANGED };
     }
@@ -1145,9 +1187,9 @@ export async function writeCleanSave(params: {
     };
   }
 
-  // The match as this save left it, read before the slow part: whoever saves
-  // next has to read all of it after this one, so theirs is a later version.
-  const version = await readPointsVersion(db, matchId).catch(() => null);
+  // Said by the save itself (20261226120000). A database without that says
+  // nothing, and a write in the moment before this read goes unseen.
+  version ??= await readPointsVersion(db, matchId).catch(() => null);
   lap("write");
   if (open) {
     const revived = new Set(
@@ -1249,7 +1291,7 @@ export async function undoCleanSave(params: {
   const keptPoints = new Set(backup.points.map((p) => p.id as string));
   const keptShots = new Set(backup.shots.map((s) => s.id as string));
   try {
-    const outcome = await writeRows(
+    const { outcome } = await writeRows(
       db,
       matchId,
       { version, format },

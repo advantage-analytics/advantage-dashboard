@@ -19,6 +19,7 @@ import {
   planCleanSave,
   planHolding,
   readPointsVersion,
+  saveLanded,
   undoCleanSave,
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
@@ -92,6 +93,8 @@ export interface CheckSaved {
   opened: string | null;
   /** Points left as they are stored: they are not finished. */
   held: { pointId: string; error: string }[];
+  /** Those, and the ones tied to them that stayed as they were too. */
+  putBack: string[];
 }
 
 export interface SaveCleanMatchInput {
@@ -124,6 +127,12 @@ export interface SaveCleanMatchInput {
      * save landed, and the match has not changed anywhere else.
      */
     unanswered?: WirePoint[];
+    /**
+     * Those points as they were stored before that save, where it changed
+     * them. One it left unfinished must still be this, or somebody else has
+     * changed it since.
+     */
+    before?: WirePoint[];
   };
 }
 
@@ -262,12 +271,15 @@ export async function saveCleanMatch(
       const stored = loaded.filter((point) => known.has(point.id));
       const storedAd = countedAsAdScoring(match.format, stored);
       const storedRows = toLabelPoints(stored);
-      // The same rows saved over themselves write nothing. The unfinished
-      // points that save held back are held back here too.
       const landed =
         sent !== undefined &&
-        isEmptyPlan(
-          planHolding(storedRows, sent, (after) =>
+        // A point neither knew of: somebody else's.
+        loaded.every((point) => known.has(point.id) || point.letReplayed) &&
+        saveLanded({
+          stored: storedRows,
+          sent,
+          before: going?.before && unpackRows(going.before),
+          planOf: (after) =>
             planCleanSave({
               matchId,
               published,
@@ -278,8 +290,7 @@ export async function saveCleanMatch(
               start,
               newId: (id) => id,
             }),
-          ).plan,
-        );
+        });
       if (!landed || !going) {
         return { ok: false, error: MATCH_CHANGED, code: "changed" };
       }
@@ -315,12 +326,14 @@ export async function saveCleanMatch(
       rows: cleaned,
       plan,
       held,
+      putBack,
     } = going
       ? planHolding(before, edited, planOf)
       : {
           rows: edited,
           plan: planOf(edited),
           held: new Map<string, string>(),
+          putBack: [],
         };
     // "Cleaned" is the server's to say: the browser's word that nothing is
     // left to check is only what makes it worth working out here.
@@ -392,6 +405,7 @@ export async function saveCleanMatch(
             keys: sourceKeysOf(source, adBefore),
             opened: going.opened,
             held: notFinished,
+            putBack,
           },
         }),
       };
@@ -451,7 +465,7 @@ export async function saveCleanMatch(
       changed: saved.changed,
       statsRebuilt: saved.statsRebuilt,
       ...(now && {
-        next: { ...now, opened: saved.backupKey, held: notFinished },
+        next: { ...now, opened: saved.backupKey, held: notFinished, putBack },
       }),
     };
   } catch (err) {

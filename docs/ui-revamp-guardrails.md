@@ -290,8 +290,16 @@ be. Doubles teams and existing users depend on it.
 > (20261218072419), which checks every row belongs to the match: all of it
 > lands or none; and "Undo last save" restores the backup, with the notes and
 > tags of a point the save had removed.
-> It never writes `matches.score` and never marks a match verified. The only
-> `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
+> **Since December 2026 it saves by itself** (the owner's decision), a moment
+> after each edit, for a personal match's own player as well as an admin. The
+> fences above hold for every save. A whole check shares one backup, so Undo
+> takes back everything since it was opened; a point that is not finished is
+> left as stored and the rest is saved; and a check that finds the match
+> changed by anyone else stops rather than write over it. The summary is not
+> asked for at each save: `matches.insights.outdated` marks it as behind
+> (`check-summary.ts`), and Finish, or Update summary on the report, writes it.
+> It never writes `matches.score` and never marks a match verified. Besides that
+> mark, the only `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
 > `cleaned_at` (20261218234747, client writes blocked by trigger) and, since
 > 2026-12-21, `to_check` (20261221160000, the same trigger pattern): how much
 > is left to check, recounted at each save and undo and by

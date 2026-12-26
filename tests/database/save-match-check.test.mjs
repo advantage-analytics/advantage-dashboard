@@ -8,6 +8,7 @@ import {
   P1,
   P2,
   S1,
+  answer,
   id,
   point,
   save,
@@ -53,6 +54,19 @@ test("a save writes the points, the shots, the removals and the scoring", () =>
     assert.deepEqual((await one(db, "select score from matches")).score, {
       player1: [6],
     });
+  }));
+
+test("a save says which version it left", () =>
+  withDb(async (db) => {
+    const seen = await version(db);
+    const said = await answer(db, {
+      version: seen,
+      format_read: NO_AD,
+      points: [point(P1, 1, false)],
+      delete_points: [P2],
+    });
+    assert.equal(Number(said.version), await version(db));
+    assert.ok(Number(said.version) > seen);
   }));
 
 test("a save made before another change is refused and writes nothing", () =>

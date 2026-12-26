@@ -7,6 +7,7 @@ import type {
   SaveCleanMatchResult,
 } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
 import { CleanBar } from "@/components/dashboard/matches/match-detail/film/clean/clean-bar";
+import { AfterLeftSave } from "@/components/dashboard/matches/match-detail/film/clean/left-save";
 import { sourceKeysOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
 import {
   useCleanAutosave,
@@ -26,6 +27,8 @@ import type { MatchPoint } from "@/lib/data/match-points-server";
  */
 interface Served {
   points: MatchPoint[];
+  /** Ad scoring, as the match's format says. */
+  ad?: boolean;
 }
 type Mode = "ok" | "down" | "lost" | "hold" | "unread";
 
@@ -51,15 +54,18 @@ async function save(input: SaveCleanMatchInput): Promise<SaveCleanMatchResult> {
   }));
   await new Promise((done) => setTimeout(done, takes));
   if (mode === "down") throw new Error("down");
-  const now = stored().points;
+  const { points: now, ad = false } = stored();
   const landed =
     input.going?.unanswered !== undefined &&
     localStorage.getItem("wrote") === JSON.stringify(input.going.unanswered);
-  if (input.sourceKey !== sourceKeysOf(now, false).exact && !landed) {
+  if (input.sourceKey !== sourceKeysOf(now, ad).exact && !landed) {
     return { ok: false, error: "moved", code: "changed" };
   }
   localStorage.setItem("wrote", JSON.stringify(input.rows));
-  localStorage.setItem("served", JSON.stringify({ points: made }));
+  localStorage.setItem(
+    "served",
+    JSON.stringify({ points: made, ad: input.adScoring }),
+  );
   if (mode === "lost") throw new Error("no answer");
   if (mode === "unread") return { ok: true, changed: 1, statsRebuilt: true };
   return {
@@ -68,21 +74,67 @@ async function save(input: SaveCleanMatchInput): Promise<SaveCleanMatchResult> {
     statsRebuilt: true,
     next: {
       sourceIds: made.map((p) => p.id),
-      keys: sourceKeysOf(made, false),
+      keys: sourceKeysOf(made, input.adScoring),
       opened: input.going?.opened ?? `backup-${sent.length}`,
       held:
         mode === "hold"
           ? [{ pointId: "p2", error: "Point p2 isn't saved." }]
           : [],
+      putBack: mode === "hold" ? ["p2"] : [],
     },
   };
 }
 
-function Room() {
-  const [served, setServed] = useState(stored);
-  const [cleaning, setCleaning] = useState(true);
-  const refresh = useCallback(() => setServed(stored()), []);
-  const now = useCleanSession(served.points, false, "m-auto");
+/** The match page: read when it is come to, and again on a refresh. */
+function Page() {
+  const [visit, setVisit] = useState<{
+    served: Served;
+    checking: boolean;
+  } | null>(() => ({ served: stored(), checking: true }));
+  const refresh = useCallback(
+    () => setVisit((v) => v && { ...v, served: stored() }),
+    [],
+  );
+  useLayoutEffect(() => {
+    Object.assign(window, {
+      __refresh: refresh,
+      __unmount: () => flushSync(() => setVisit(null)),
+      /** Back on the page, the check opened again (`checking`) or not. */
+      __back: (how: string) =>
+        flushSync(() =>
+          setVisit({ served: stored(), checking: how === "checking" }),
+        ),
+      /** A bookmark: the same points, in a new list. */
+      __bookmark: () =>
+        flushSync(() =>
+          setVisit(
+            (v) =>
+              v && {
+                ...v,
+                served: { ...v.served, points: [...v.served.points] },
+              },
+          ),
+        ),
+    });
+  }, [refresh]);
+  return visit ? (
+    <AfterLeftSave matchId="m-auto" pending={<p>Reading the match</p>}>
+      <Room {...visit} refresh={refresh} />
+    </AfterLeftSave>
+  ) : null;
+}
+
+function Room({
+  served,
+  checking,
+  refresh,
+}: {
+  served: Served;
+  checking: boolean;
+  refresh: () => void;
+}) {
+  const [cleaning, setCleaning] = useState(checking);
+  const now = useCleanSession(served.points, served.ad ?? false, "m-auto");
   const left = now.total - now.checked;
   const auto = useCleanAutosave({
     clean: now,
@@ -127,7 +179,7 @@ function Room() {
 }
 
 const root = createRoot(document.getElementById("root")!);
-root.render(<Room />);
+root.render(<Page />);
 
 Object.assign(window, {
   __check: (id: string) => flushSync(() => session.setChecked(id, true)),
@@ -155,6 +207,7 @@ Object.assign(window, {
     checked: session.checked,
     canUndo: session.canUndo,
     unsaved: session.unsaved,
+    adScoring: session.adScoring,
     opened: session.opened,
     ended,
   }),
@@ -163,5 +216,5 @@ Object.assign(window, {
     points[0] = { ...points[0], resultType: "Winner" };
     localStorage.setItem("served", JSON.stringify({ points }));
   },
-  __unmount: () => root.unmount(),
+  __scoring: () => flushSync(() => session.setAdScoring(true, null)),
 });

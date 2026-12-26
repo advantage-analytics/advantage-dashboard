@@ -25,6 +25,8 @@ const LIGHT_CLEAN_MODULES = [
   "clean-request-context",
   "clean-kit",
   "clean-store",
+  // One small gate, asked before the checker's chunk is.
+  "left-save",
   "not-a-point",
   "film-tab-clean",
 ];

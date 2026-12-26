@@ -21,6 +21,7 @@ import {
   MATCH_CHANGED,
   planCleanSave,
   planHolding,
+  saveLanded,
   undoCleanSave,
   withLosses,
   writeCleanSave,
@@ -613,7 +614,7 @@ function filedPlan() {
     adScoring: false,
     bestOf: 3,
   });
-  const plan = (after: LabelPoint[]) =>
+  const plan = (after: LabelPoint[], stored = before) =>
     planCleanSave({
       matchId: MATCH,
       published: {
@@ -630,7 +631,7 @@ function filedPlan() {
           })),
         ),
       },
-      before,
+      before: stored,
       after,
       adScoring: false,
       bestOf: 3,
@@ -708,4 +709,24 @@ test("a removed point's backup holds what was on it then, not what its owner too
     withLosses(backup, published, ["a", "added"], undefined)?.notes,
   ).toEqual([note("other", "b"), note("new", "a")]);
   expect(withLosses(backup, published, [], undefined)).toBeNull();
+});
+
+test("a lost save is known by its rows, unless its unfinished point has moved since", () => {
+  const { before, plan } = filedPlan();
+  const sent = before.map((p) =>
+    p.id === id(105) ? { ...p, winner: null, ending: null } : p,
+  );
+  const landed = (stored: LabelPoint[]) =>
+    saveLanded({
+      stored,
+      sent,
+      before: [before[4]],
+      planOf: (after) => plan(after, stored),
+    });
+  expect(landed(before)).toBe(true);
+  // Somebody else put the unfinished one right.
+  const theirs = before.map((p) =>
+    p.id === id(105) ? { ...p, winner: "p2" as const } : p,
+  );
+  expect(landed(theirs)).toBe(false);
 });

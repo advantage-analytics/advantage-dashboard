@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import type { SaveCleanMatchInput } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
@@ -17,6 +19,13 @@ let close: () => Promise<void>;
 test.beforeAll(async () => {
   ({ origin, close } = await startStyledHarness(
     "tests/fixtures/clean-autosave-harness.tsx",
+    {
+      alias: {
+        "next/navigation": resolve(
+          "tests/fixtures/clean-autosave-navigation-mock.ts",
+        ),
+      },
+    },
   ));
 });
 test.afterAll(async () => {
@@ -57,6 +66,7 @@ type State = {
   checked: number;
   canUndo: boolean;
   unsaved: boolean;
+  adScoring: boolean;
   opened: string | null;
   ended: unknown;
 };
@@ -171,6 +181,10 @@ test("a save that landed but was never answered is not taken for someone else's"
   const [first, again, newer] = await sent(page);
   expect(again.rows).toEqual(first.rows);
   expect(again.going!.unanswered).toEqual(first.rows);
+  // And what it changed, as it was before.
+  expect(again.going!.before!.map((p) => [p.id, p.checkedAt])).toEqual([
+    ["p1", null],
+  ]);
   expect(newer.going!.unanswered).toBeUndefined();
   expect(await inMatch(page)).toEqual(["p1", "p2"]);
 });
@@ -390,4 +404,101 @@ test("an edit made while a save is on its way goes too when the page is left", a
   await expect.poll(async () => (await sent(page)).length).toBe(2);
   await page.clock.runFor(1100);
   await expect.poll(() => inMatch(page)).toEqual(["p1", "p2"]);
+});
+
+test("back at it after leaving offline: only Finish asks for the summary", async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  await context.setOffline(true);
+  await check(page, "p1");
+  await page.getByRole("button", { name: "Finish later" }).click();
+  await page.getByRole("button", { name: "Keep checking" }).click();
+  await context.setOffline(false);
+  await check(page, "p2");
+  await check(page, "p3");
+  await pause(page, 4100);
+  await status(page, "saved");
+  expect(await inMatch(page)).toEqual(["p1", "p2", "p3"]);
+  expect((await sent(page)).map((s) => s.going!.leaving)).not.toContain(true);
+});
+
+test("straight back while the last save is going: it is waited for", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__takes", "1000");
+  await check(page, "p1");
+  await page.clock.runFor(2100);
+  await check(page, "p2");
+  await call(page, "__unmount");
+  await call(page, "__back", "checking");
+  await expect(page.getByText("Reading the match")).toBeVisible();
+  await page.clock.runFor(1100);
+  await page.clock.runFor(1100);
+  await expect(page.getByText("1 to check")).toBeVisible();
+  await page.clock.runFor(300);
+  expect(await state(page)).toMatchObject({
+    canUndo: true,
+    unsaved: false,
+    opened: "backup-1",
+  });
+  await call(page, "__takes", "50");
+  await check(page, "p3");
+  await pause(page);
+  await status(page, "saved");
+  expect(await inMatch(page)).toEqual(["p1", "p2", "p3"]);
+});
+
+test("an unfinished point is still there after the page is left", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__mode", "hold");
+  await check(page, "p1");
+  await page.clock.runFor(300);
+  await call(page, "__unmount");
+  await page.clock.runFor(300);
+  await expect.poll(() => inMatch(page)).toEqual(["p1"]);
+  await call(page, "__back", "checking");
+  await expect(page.getByText("2 to check")).toBeVisible();
+  await page.clock.runFor(300);
+  await expect
+    .poll(() => state(page))
+    .toMatchObject({ canUndo: true, unsaved: true, opened: "backup-1" });
+});
+
+test("left for good offline: the next visit sends it, opened or not", async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  await context.setOffline(true);
+  await check(page, "p1");
+  await page.getByRole("button", { name: "Finish later" }).click();
+  await call(page, "__unmount");
+  await page.clock.runFor(300);
+  expect(await sent(page)).toHaveLength(0);
+  await context.setOffline(false);
+  await call(page, "__back", "");
+  await expect(
+    page.getByRole("button", { name: "Keep checking" }),
+  ).toBeVisible();
+  await page.clock.runFor(300);
+  await pause(page);
+  await expect.poll(() => inMatch(page)).toEqual(["p1"]);
+  expect((await sent(page)).map((s) => s.going!.leaving)).toEqual([false]);
+});
+
+test("a bookmark after a saved change of scoring leaves the scoring alone", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__scoring");
+  await pause(page);
+  await status(page, "saved");
+  await call(page, "__bookmark");
+  await page.clock.runFor(300);
+  expect(await state(page)).toMatchObject({ adScoring: true, unsaved: false });
 });
