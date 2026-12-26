@@ -5,6 +5,7 @@ import { usePublishHeaderSlot } from "@/components/dashboard/header-slot";
 import { MatchReportPendingFrame } from "@/components/dashboard/loading/match-report-pending";
 import {
   PendingBar,
+  PendingFrame,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
 import { ADMIN_REPORT_BOX } from "@/components/admin/matches/admin-report-box";
@@ -13,6 +14,7 @@ import {
   parseReportView,
   type ReportView,
 } from "@/components/dashboard/matches/match-detail/report-view";
+import type { AdminReportHint } from "@/lib/data/admin-matches-server";
 
 /** The names' place in the header; "Matches" beside it works already. */
 const NAMES_PENDING = (
@@ -24,13 +26,20 @@ const NAMES_PENDING = (
 /**
  * The player's report pending, as the dashboard report's own skeleton draws it
  * (`MatchReportPendingFrame`), with the admin's two actions beside the title
- * and read-only rail foot. The route's skeleton below and the page's own
- * Suspense fallback both draw it, so one never swaps for something else.
+ * and read-only rail foot. The page's skeleton below and the Suspense fallback
+ * inside it both draw it, so one never swaps for something else.
  */
-export function AdminMatchReportPending({ view }: { view: ReportView }) {
+export function AdminMatchReportPending({
+  view,
+  hint,
+}: {
+  view: ReportView;
+  hint: AdminReportHint;
+}) {
   return (
     <MatchReportPendingFrame
       view={view}
+      {...hint}
       readOnly={{
         footer: <ReadOnlyRailNote />,
         actions: (
@@ -45,20 +54,41 @@ export function AdminMatchReportPending({ view }: { view: ReportView }) {
 }
 
 /**
- * `/admin/matches/[matchId]` while it loads (`[matchId]/loading.tsx`): the
- * page's bounded box and the report pending. The header keeps its way back
- * and gets a bar for the players.
+ * `/admin/matches/[matchId]` while its match loads: the page's bounded box and
+ * the report pending. The header keeps its way back and gets a bar for the
+ * players.
  *
  * It draws the report. A match still analysing lands on its analysis steps
- * instead, which nothing in the URL can predict.
+ * instead, which the hint does not look up.
  */
-export function AdminMatchReportPageSkeleton() {
+export function AdminMatchReportPageSkeleton({
+  hint,
+}: {
+  hint: AdminReportHint;
+}) {
   const search = useSearchParams();
   usePublishHeaderSlot(NAMES_PENDING);
 
   return (
     <div className={ADMIN_REPORT_BOX}>
-      <AdminMatchReportPending view={parseReportView(search.get("tab"))} />
+      <AdminMatchReportPending
+        view={parseReportView(search.get("tab"))}
+        hint={hint}
+      />
+    </div>
+  );
+}
+
+/**
+ * The route's own wait (`[matchId]/loading.tsx`), which is only the hint's
+ * read: the box's white ground and no shapes, as the dashboard's
+ * `(detail)/loading.tsx` has, since a guess here would then be swapped.
+ */
+export function AdminMatchReportGround() {
+  usePublishHeaderSlot(NAMES_PENDING);
+  return (
+    <div className={ADMIN_REPORT_BOX}>
+      <PendingFrame label="match">{null}</PendingFrame>
     </div>
   );
 }

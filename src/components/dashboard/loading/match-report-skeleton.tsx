@@ -8,7 +8,7 @@ import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { mayManageMatch } from "@/lib/matches/manage-match";
 import type { MatchReportHint } from "@/lib/data/match-page-hint-server";
 import { filmPaneShape } from "./film-pane-shape";
-import { MatchReportPending } from "./match-report-pending";
+import { IMPORTED_FACTS, MatchReportPending } from "./match-report-pending";
 
 /**
  * The report's route skeleton: `[matchId]/layout.tsx`'s `<Suspense>` fallback
@@ -65,7 +65,10 @@ export function MatchReportSkeleton({
   return (
     <MatchReportPending
       view={view}
-      facts={seen?.facts}
+      facts={
+        seen?.facts ??
+        (match.sourceProvider === "swing-vision" ? IMPORTED_FACTS : undefined)
+      }
       film={film}
       noFilm={hint.hasVideo ? null : { source: match.sourceProvider }}
       playlists={hint.hasVideo ? playlists : null}

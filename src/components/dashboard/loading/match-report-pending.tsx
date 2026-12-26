@@ -213,21 +213,48 @@ function PlaylistRowsPending({ count, manages, open }: PlaylistsShape) {
 
 const DEFAULT_FACTS: readonly FactShape[] = [
   { kind: "points", width: 112 },
-  { kind: "date", width: 64 },
+  { kind: "date", width: 71 },
   { kind: "event", width: 128 },
+  { kind: "court", width: 100 },
 ];
+/** A match from a file says so last; "Imported" is known before the match. */
+export const IMPORTED_FACTS: readonly FactShape[] = [
+  ...DEFAULT_FACTS,
+  { kind: "status", width: 48 },
+];
+/** The sample match never changes, so its line and its key are its own. */
+const SAMPLE_FACTS: readonly FactShape[] = [
+  { kind: "points", width: 110 },
+  { kind: "date", width: 72 },
+  { kind: "event", width: 134 },
+  { kind: "court", width: 103 },
+];
+const SAMPLE_NAMES = {
+  chips: ["w-[57px]", "w-[46px]"],
+  won: ["w-[55px]", "w-[45px]"],
+} as const;
+/** "You" and an opponent's surname, whose length is not known yet. */
+const DEFAULT_NAMES = {
+  chips: ["w-[45px]", "w-[78px]"],
+  won: ["w-[45px]", "w-[74px]"],
+} as const;
 
+/** Gives way on a narrow row as `report-facts.tsx`'s own line does. */
 function FactsPending({ facts }: { facts: readonly FactShape[] }) {
   return (
     <div
       aria-hidden="true"
-      className="mt-[9px] flex min-h-[18px] flex-wrap items-center gap-x-3.5 gap-y-1"
+      className="mt-[9px] flex min-h-[18px] min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1"
     >
       {facts.map(({ kind, width }) => (
         <span
           key={kind}
           data-fact={kind}
-          className="flex h-[18px] max-w-full items-center gap-1.5"
+          className={cn(
+            "text-micro flex h-[1.4em] items-center gap-1.5",
+            kind === "event" ? "max-w-max min-w-0 flex-[1_1_64px]" : "shrink-0",
+            kind === "points" && "@max-[680px]/title:hidden",
+          )}
         >
           {kind === "status" ? (
             <PendingBar className="size-[13px] shrink-0 rounded-full" />
@@ -247,18 +274,18 @@ function FactsPending({ facts }: { facts: readonly FactShape[] }) {
  * The real `<h1>` — the view's name is known before the match is — over the
  * facts line: each fact's own icon beside a bar for its words. A match opened
  * before draws the facts it had, at their widths; a first visit draws the
- * three nearly every match has. A check mark is a claim about the match, so
+ * four most matches have. A check mark is a claim about the match, so
  * its fact is bars alone. The actions are 32px squares, as many as the page
  * will draw: Ask, and the more menu for who may do something with the match.
  */
 function TitleRowPending({
   view,
-  facts = DEFAULT_FACTS,
   actionCount = 1,
   actions = Array.from({ length: actionCount }, (_, i) => (
     <PendingBar key={i} className="size-8 rounded-[var(--radius-element)]" />
   )),
   sample = false,
+  facts = sample ? SAMPLE_FACTS : DEFAULT_FACTS,
 }: {
   view: ReportView;
   facts?: readonly FactShape[];
@@ -901,10 +928,14 @@ function WallCardPending() {
  */
 export function VisualizationsPanePending({
   saved = true,
+  sample = false,
 }: {
   /** Off on a read-only report, whose wall has no Default | Saved switch. */
   saved?: boolean;
+  /** The sample match, whose players' names are known. */
+  sample?: boolean;
 }) {
+  const names = sample ? SAMPLE_NAMES : DEFAULT_NAMES;
   return (
     <PendingRegion
       label="visualizations"
@@ -919,28 +950,27 @@ export function VisualizationsPanePending({
               <span className="mx-2 h-4 w-px bg-[var(--border-medium)]" />
             </>
           )}
-          <PendingBar className="h-[26px] w-[45px] rounded-full" />
-          <PendingBar className="h-[26px] w-[78px] rounded-full" />
+          {names.chips.map((width) => (
+            <PendingBar
+              key={width}
+              className={cn("h-[26px]", width, "rounded-full")}
+            />
+          ))}
         </div>
         <div className="flex-1" />
         {/* The marks' key: two players' wins, Out, Ace and the two strokes. */}
         <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[6px]">
-          {[
-            "w-[45px]",
-            "w-[74px]",
-            "w-[18px]",
-            "w-[23px]",
-            "w-[49px]",
-            "w-[51px]",
-          ].map((width) => (
-            <span
-              key={width}
-              className="flex h-[1.5em] items-center gap-1.5 text-[11px]"
-            >
-              <PendingBar className="size-2 rounded-full" />
-              <PendingBar className={cn("h-2", width)} />
-            </span>
-          ))}
+          {[...names.won, "w-[18px]", "w-[23px]", "w-[49px]", "w-[51px]"].map(
+            (width) => (
+              <span
+                key={width}
+                className="flex h-[1.5em] items-center gap-1.5 text-[11px]"
+              >
+                <PendingBar className="size-2 rounded-full" />
+                <PendingBar className={cn("h-2", width)} />
+              </span>
+            ),
+          )}
         </div>
       </div>
       <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
@@ -1225,7 +1255,10 @@ export function MatchReportPendingFrame({
             flight={flight}
           />
         ) : view === "shots" ? (
-          <VisualizationsPanePending saved={saved ?? !readOnly} />
+          <VisualizationsPanePending
+            saved={saved ?? !readOnly}
+            sample={sample}
+          />
         ) : noFilm ? (
           <NoFilmPending {...noFilm} />
         ) : (

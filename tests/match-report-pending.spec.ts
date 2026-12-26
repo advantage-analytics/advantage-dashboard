@@ -131,8 +131,13 @@ test("film: a 16:9 frame in the skeleton token, never the player's dark ground",
 const kindsIn = (html: string) =>
   [...html.matchAll(/data-fact="(\w+)"/g)].map(([, kind]) => kind);
 
-test("the facts line: three nearly every match has, or the ones this match had", () => {
-  expect(kindsIn(render("statistics"))).toEqual(["points", "date", "event"]);
+test("the facts line: the four most matches have, or the ones this match had", () => {
+  expect(kindsIn(render("statistics"))).toEqual([
+    "points",
+    "date",
+    "event",
+    "court",
+  ]);
 
   const html = renderToStaticMarkup(
     React.createElement(MatchReportPending, {

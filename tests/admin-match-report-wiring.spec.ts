@@ -66,11 +66,25 @@ test.describe("admin match report wiring", () => {
     // on a busy load: a generic Statistics one there flashed the wrong tab.
     const fallback = (file: string) =>
       read(file).match(/<Suspense\s+fallback=\{([\s\S]*?)\/>\s*\}/)?.[1] ?? "";
-    expect(fallback("src/app/admin/matches/[matchId]/page.tsx")).toMatch(
-      /<AdminMatchReportPending\s+view=\{parseReportView\(tab, "statistics", views\)\}/,
+    expect(page).toMatch(
+      /fallback=\{\s+<AdminMatchReportPending\s+view=\{parseReportView\(tab, "statistics", views\)\}\s+hint=\{hint\}/,
     );
     expect(fallback("src/app/m/[token]/page.tsx")).toMatch(
       /view=\{parseReportView\(tab, defaultView, views\)\}/,
+    );
+  });
+
+  test("its placeholder knows the match before the match is loaded", () => {
+    // Unjudged errors make How points ended a line shorter, which moved the
+    // cards under it on every load.
+    expect(page).toMatch(
+      /<Suspense fallback=\{<AdminMatchReportPageSkeleton hint=\{hint\} \/>\}>/,
+    );
+    const loader = read("src/lib/data/admin-matches-server.ts");
+    // One read behind both, and the gate stands before it.
+    expect(loader.match(/await adminReportRow\(matchId\)/g)).toHaveLength(2);
+    expect(loader).toMatch(
+      /function adminReportRow\([^)]*\) \{\s+await requireAdminOrNotFound\(\);/,
     );
   });
 

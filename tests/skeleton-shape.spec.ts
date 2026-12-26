@@ -359,6 +359,27 @@ for (const [name, view] of Object.entries(VIEWS)) {
   });
 }
 
+test("in every window the line under the title is as tall as the page's", async ({
+  page,
+}) => {
+  const heights = async (query: string, state: string) => {
+    await open(page, { ...VIEWS.statistics, query }, state);
+    const found: string[] = [];
+    // Two lines or one turns on a few pixels, so not where that is decided:
+    // the harness has no Inter, and the bars are Inter's widths.
+    for (let width = 900; width <= 1300; width += 20) {
+      await page.setViewportSize({ width, height: 800 });
+      const line = page.locator("h1").locator("xpath=following::div[1]");
+      found.push(`${width}: ${Math.round((await line.boundingBox())!.height)}`);
+    }
+    return found;
+  };
+  for (const query of ["", "video=0", "sample=1"])
+    expect(await heights(query, "route"), query || "a first visit").toEqual(
+      await heights(query, "loaded"),
+    );
+});
+
 test("the points list is one the strips are measured on", async ({ page }) => {
   const view = VIEWS["video, for who may check it"];
   await open(page, view, "loaded");

@@ -229,6 +229,9 @@ export default async function SharedMatchPage({
         fallback={
           <MatchReportPending
             view={parseReportView(tab, defaultView, views)}
+            summary={Boolean(summary)}
+            judged={match.errorSplitJudged}
+            flight={isDerived}
             saved={false}
           />
         }
