@@ -248,7 +248,9 @@ export function FileStep() {
         warnings={isProcessingProvider ? videoWarnings : []}
         notes={isProcessingProvider ? videoNotes : []}
         notices={isProcessingProvider ? videoNotices : []}
-        busy={isProbing || isUploading || parsingState.isParsing}
+        busy={
+          isProbing || view.movingOn || isUploading || parsingState.isParsing
+        }
         error={uploadError}
         parsingState={parsingState}
         formData={formData}

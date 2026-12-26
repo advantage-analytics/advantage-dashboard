@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
-  AUTO_ADVANCE_MS,
+  HOLD_AT_MOST_MS,
+  MIN_CHECK_MS,
   afterVideoPick,
   type PickedVideoFacts,
 } from "@/components/dashboard/matches/new-match-wizard/auto-advance";
@@ -73,44 +74,46 @@ test.describe("in the browser", () => {
         ](arg),
       [name, patch] as const,
     );
-  const past = AUTO_ADVANCE_MS + 400;
+  const past = MIN_CHECK_MS + 400;
   const title = (page: Page) => page.locator("h1");
+  /** Every word the step has shown, in order. */
+  const shown = (page: Page) =>
+    page.evaluate(() => (window as unknown as { shown: string[] }).shown);
 
-  test("moves on after a pause, once, with focus on the new title", async ({
+  test("goes from checking to the next step, with the row never drawn", async ({
     page,
   }) => {
+    await call(page, "setWizard", { isProbing: true });
     await call(page, "pick");
-    await page.waitForTimeout(AUTO_ADVANCE_MS / 2);
-    await expect(title(page)).toHaveText("file");
     await expect(title(page)).toHaveText("trim");
     await expect(title(page)).toBeFocused();
+    expect(await shown(page)).toEqual(["empty", "checking", "trim"]);
 
-    // Back: the same pick never pushes forward again.
+    // Back: the same pick shows its row and never pushes forward again.
     await call(page, "setWizard", { step: "file" });
     await page.waitForTimeout(past);
-    await expect(title(page)).toHaveText("file");
+    await expect(title(page)).toHaveText("row");
 
     // A replacement is a new pick.
+    await call(page, "setWizard", { isProbing: true });
     await call(page, "pick");
     await expect(title(page)).toHaveText("trim");
   });
 
-  test("a press, a key or an open dialog keeps the reader here", async ({
+  test("an instant check is on screen long enough to read", async ({
     page,
   }) => {
+    await call(page, "setWizard", { isProbing: true });
     await call(page, "pick");
-    await page.getByRole("button", { name: "Replace" }).click();
-    await page.waitForTimeout(past);
-    await expect(title(page)).toHaveText("file");
+    await page.waitForTimeout(MIN_CHECK_MS / 3);
+    await expect(title(page)).toHaveText("checking");
+    await expect(title(page)).toHaveText("trim");
+  });
 
-    await call(page, "pick");
-    await page.keyboard.press("Tab");
-    await page.waitForTimeout(past);
-    await expect(title(page)).toHaveText("file");
-
+  test("an open dialog keeps the reader here", async ({ page }) => {
     await call(page, "pick", { dialog: true });
     await page.waitForTimeout(past);
-    await expect(title(page)).toHaveText("file");
+    await expect(title(page)).toHaveText("row");
   });
 
   test("a caution holds for good; a slow hours reading only waits", async ({
@@ -119,12 +122,24 @@ test.describe("in the browser", () => {
     await call(page, "pick", { videoWarnings: ["Recorded at 25 fps."] });
     await call(page, "setWizard", { videoWarnings: [] });
     await page.waitForTimeout(past);
-    await expect(title(page)).toHaveText("file");
+    await expect(title(page)).toHaveText("row");
 
     await call(page, "pick", { remainingQuotaSeconds: undefined });
     await page.waitForTimeout(past);
-    await expect(title(page)).toHaveText("file");
+    await expect(title(page)).toHaveText("checking");
     await call(page, "setWizard", { remainingQuotaSeconds: 36_000 });
     await expect(title(page)).toHaveText("trim");
+  });
+
+  test("a reading that never comes gives the row back", async ({ page }) => {
+    await page.clock.install();
+    await page.reload();
+    await call(page, "pick", { remainingQuotaSeconds: undefined });
+    await expect(title(page)).toHaveText("checking");
+    await page.clock.runFor(HOLD_AT_MOST_MS + 100);
+    await expect(title(page)).toHaveText("row");
+    await call(page, "setWizard", { remainingQuotaSeconds: 36_000 });
+    await page.clock.runFor(HOLD_AT_MOST_MS);
+    await expect(title(page)).toHaveText("row");
   });
 });

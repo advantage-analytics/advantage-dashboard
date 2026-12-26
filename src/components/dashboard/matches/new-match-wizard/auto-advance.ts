@@ -1,7 +1,12 @@
 import type { FileStepHoursNote } from "@/lib/billing/checkout-view";
 
-/** How long the checked video stays on screen before the step moves on. */
-export const AUTO_ADVANCE_MS = 1000;
+/**
+ * "Checking the video…" shows at least this long before the step moves on: a
+ * small file is read in a blink, and the words would only flicker.
+ */
+export const MIN_CHECK_MS = 600;
+/** A reading that has not come by now is not waited for: the row shows. */
+export const HOLD_AT_MOST_MS = 4000;
 
 /** What the file step knows about the video just picked. */
 export interface PickedVideoFacts {

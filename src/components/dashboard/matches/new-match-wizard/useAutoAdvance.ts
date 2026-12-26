@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef } from "react";
-import { AUTO_ADVANCE_MS, afterVideoPick } from "./auto-advance";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { HOLD_AT_MOST_MS, MIN_CHECK_MS, afterVideoPick } from "./auto-advance";
 import type { UseUploadMatchWizardReturn } from "./useUploadMatchWizard";
 import type { WizardGates } from "./useWizardGates";
 import { OPEN_DIALOG } from "./useWizardKeys";
@@ -11,16 +11,21 @@ import { wizardHoursNote } from "./wizard-view";
  * Moves the file step on once a picked video passes with nothing to read
  * (`afterVideoPick`), through the same handler Continue runs.
  *
- * Once per pick: coming back to the step, or a press or key while the checked
- * video is showing, leaves the reader where they are. A resumed draft holds
- * no pick, so it never moves.
+ * Returns whether the step is about to move. While it is, the drop zone keeps
+ * saying "Checking the video…": the checked file's row never comes up only to
+ * be swept away.
+ *
+ * Once per pick: coming back to the step shows the row and stays. A resumed
+ * draft holds no pick, so it never moves.
  */
 export function useAutoAdvance(
   wizard: UseUploadMatchWizardReturn,
   gates: Pick<WizardGates, "continueDisabled" | "rosterLoading">,
-): void {
+): boolean {
   const { step, videoPick, isProbing, uploadedFile } = wizard;
-  const settledPick = useRef(0);
+  /** The last pick this has finished with, moved on or not. */
+  const [settledPick, setSettledPick] = useState(0);
+  const checkingSince = useRef(0);
 
   const picked =
     wizard.isProcessingProvider &&
@@ -41,9 +46,23 @@ export function useAutoAdvance(
         })
       : null;
 
-  const advance = useEffectEvent(() => {
-    settledPick.current = videoPick;
-    if (document.querySelector(OPEN_DIALOG)) return;
+  // Moved on by hand, or something here needs reading: final for this pick.
+  if (
+    settledPick !== videoPick &&
+    ((picked && step !== "file") || next === "stay")
+  ) {
+    setSettledPick(videoPick);
+  }
+  const moving =
+    settledPick !== videoPick && (next === "advance" || next === "wait");
+
+  useEffect(() => {
+    if (isProbing) checkingSince.current = performance.now();
+  }, [isProbing]);
+
+  const settle = useEffectEvent(() => {
+    setSettledPick(videoPick);
+    if (next !== "advance" || document.querySelector(OPEN_DIALOG)) return;
     wizard.handleFileContinue();
     // The drop zone that held focus is gone. The new title takes it, so a
     // screen reader hears where it landed.
@@ -55,26 +74,12 @@ export function useAutoAdvance(
   });
 
   useEffect(() => {
-    if (!videoPick || settledPick.current === videoPick) return;
-    // Moved on by hand, or something here needs reading.
-    if ((picked && step !== "file") || next === "stay") {
-      settledPick.current = videoPick;
-      return;
-    }
-    if (next === null) return;
+    if (!moving) return;
+    const until = next === "advance" ? MIN_CHECK_MS : HOLD_AT_MOST_MS;
+    const shown = performance.now() - checkingSince.current;
+    const timer = setTimeout(settle, Math.max(0, until - shown));
+    return () => clearTimeout(timer);
+  }, [moving, next, videoPick]);
 
-    const settle = () => {
-      settledPick.current = videoPick;
-      clearTimeout(timer);
-    };
-    const timer =
-      next === "advance" ? setTimeout(advance, AUTO_ADVANCE_MS) : undefined;
-    window.addEventListener("pointerdown", settle, true);
-    window.addEventListener("keydown", settle, true);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("pointerdown", settle, true);
-      window.removeEventListener("keydown", settle, true);
-    };
-  }, [videoPick, picked, step, next]);
+  return moving;
 }

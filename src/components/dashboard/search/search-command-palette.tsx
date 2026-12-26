@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Search,
@@ -557,23 +564,23 @@ export function SearchCommandPalette({
     return () => clearTimeout(timer);
   }, [query, mode]);
 
-  // Reset on open/close. The scope toggle resets too: widening is a thing you
-  // do to one search, not a setting. `isLoading` resets as well — a fetch
+  // Reset on open, before the first paint. Not on close: the palette is still
+  // fading out then, and clearing it emptied the field and swapped the rows
+  // while they were in view. The scope toggle resets too: widening is a thing
+  // you do to one search, not a setting. `isLoading` resets as well — a fetch
   // abandoned mid-flight by a close used to leave the skeleton up forever.
-  useEffect(() => {
-    if (open) {
-      setRecentSearches(loadRecent());
-    } else {
-      setQuery("");
-      setDebouncedQuery("");
-      setMode(null);
-      setAllWorkspaces(false);
-      setResults(null);
-      setIsLoading(false);
-      setHighlightIndex(0);
-      mineRef.current = null;
-      rosterRef.current = null;
-    }
+  useLayoutEffect(() => {
+    if (!open) return;
+    setRecentSearches(loadRecent());
+    setQuery("");
+    setDebouncedQuery("");
+    setMode(null);
+    setAllWorkspaces(false);
+    setResults(null);
+    setIsLoading(false);
+    setHighlightIndex(0);
+    mineRef.current = null;
+    rosterRef.current = null;
   }, [open]);
 
   // Fetch results

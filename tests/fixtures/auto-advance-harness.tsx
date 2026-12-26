@@ -40,16 +40,28 @@ function App() {
     ...state,
     handleFileContinue: () => setState((s) => ({ ...s, step: "trim" })),
   };
-  useAutoAdvance(wizard as never, {
+  const moving = useAutoAdvance(wizard as never, {
     continueDisabled: false,
     rosterLoading: false,
   });
+  // What the file step would draw (`busy` in `UploadWizardSteps`).
+  const word =
+    state.step !== "file"
+      ? String(state.step)
+      : state.isProbing || moving
+        ? "checking"
+        : state.videoPick
+          ? "row"
+          : "empty";
+  React.useLayoutEffect(() => {
+    const log = ((window as unknown as { shown?: string[] }).shown ??= []);
+    if (log.at(-1) !== word) log.push(word);
+  }, [word]);
   return (
     <>
       <h1 tabIndex={-1} data-wizard-title="">
-        {String(state.step)}
+        {word}
       </h1>
-      <button>Replace</button>
       {state.dialog ? <div role="dialog" data-state="open" /> : null}
     </>
   );
