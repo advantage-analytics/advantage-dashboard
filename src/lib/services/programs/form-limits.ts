@@ -19,13 +19,19 @@ const LIMITS = {
 
 type Field = keyof typeof LIMITS;
 
-/** What to say of the first answer that is too long; null when none is. */
+/** What to say of the first answer that is too long, or not text; or null. */
 export function tooLong(
   answers: Partial<Record<Field, string | null>>,
 ): string | null {
   for (const field of Object.keys(LIMITS) as Field[]) {
     const { max, name } = LIMITS[field];
-    if ((answers[field]?.length ?? 0) > max) {
+    const answer: unknown = answers[field];
+    if (answer === undefined || answer === null) continue;
+    // A form only sends text; whatever else comes has no length to go by.
+    if (typeof answer !== "string") {
+      return `Check the ${name} and try again.`;
+    }
+    if (answer.length > max) {
       return `That ${name} is too long. Keep it to ${max} characters.`;
     }
   }

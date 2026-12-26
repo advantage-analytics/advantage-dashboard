@@ -271,7 +271,7 @@ be. Doubles teams and existing users depend on it.
 
 > **A user-approved exception, added 2026-12-18: Clean match
 > (`saveCleanMatch` / `undoCleanMatch`, `clean-save-actions.ts`).** An admin
-> corrects an analysed match in the film room and Done writes the changed
+> corrects an analysed match in the film room and each save writes the changed
 > columns of its `points` and `shots` (on a match an earlier check edited,
 > also the set and game scores and the set and match point marks of every
 > point, counted again from the rows), then rebuilds the statistics
@@ -288,12 +288,13 @@ be. Doubles teams and existing users depend on it.
 > role only, which refuses a match that changed since the save read it, writes
 > `matches.format` when the scoring changed, and calls `write_match_rows`
 > (20261218072419), which checks every row belongs to the match: all of it
-> lands or none; and "Undo last save" restores the backup, with the notes and
+> lands or none; and "Undo last check" restores the backup, with the notes and
 > tags of a point the save had removed.
-> **Since December 2026 it saves by itself** (the owner's decision), a moment
-> after each edit, for a personal match's own player as well as an admin. The
-> fences above hold for every save. A whole check shares one backup, so Undo
-> takes back everything since it was opened; a point that is not finished is
+> **Since December 2026 it saves by itself** (the owner's decision), for a
+> personal match's own player as well as an admin: a minute after the last
+> edit, every five minutes if they go on, and at once when they stop or look
+> away. The fences above hold for every save. A whole check shares one backup, so Undo
+> takes back everything since it was opened, or since anyone else last saved; a point that is not finished is
 > left as stored and the rest is saved; and a check that finds the match
 > changed by anyone else stops rather than write over it. The summary is not
 > asked for at each save: `matches.insights.outdated` marks it as behind

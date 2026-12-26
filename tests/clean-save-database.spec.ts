@@ -26,7 +26,7 @@ import {
   withLosses,
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
-import { repeats } from "@/lib/services/labels/clean-save-wire";
+import { repeats, tooMany } from "@/lib/services/labels/clean-save-wire";
 import type { LabelPoint } from "@/lib/services/labels/session";
 import type { AdminClient } from "@/lib/supabase/admin";
 
@@ -742,4 +742,17 @@ test("a lost save is known by its rows, unless its unfinished point has moved si
 test("a point named twice in a save is seen, and one named once is not", () => {
   expect(repeats([id(101), id(102)])).toBe(false);
   expect(repeats([id(101), id(102), id(101)])).toBe(true);
+});
+
+test("more than any match has is turned away; the longest one is not", () => {
+  const row = (n: number, shots: number) =>
+    ({ id: `p${n}`, shots: Array(shots).fill({}) }) as unknown as Parameters<
+      typeof tooMany
+    >[0][number];
+  const rows = (n: number, shots: number) =>
+    Array.from({ length: n }, (_, i) => row(i, shots));
+  expect(tooMany(rows(300, 8))).toBe(false);
+  expect(tooMany(rows(1001, 1))).toBe(true);
+  expect(tooMany([row(1, 6001)])).toBe(true);
+  expect(tooMany([row(1, 1), row(1, 1)])).toBe(true);
 });

@@ -274,7 +274,7 @@ export interface CleanSession {
    * The cleaning was saved: when the match's points arrive again, as saved,
    * the session starts over from them.
    */
-  saved(): void;
+  saved(undone?: boolean): void;
   canUndo: boolean;
   canRedo: boolean;
   undo(): void;
@@ -1951,6 +1951,11 @@ export function useCleanSession(
   }, [heldPoints, pagePoints]);
   const [looked, setLooked] = useState<string | null>(null);
   const untouchedRef = useRef(true);
+  /** What the browser's copy gave this page, while nothing is done to it. */
+  const asRead = useRef<{
+    history: History;
+    startScore: LabelStartScore | null;
+  } | null>(null);
   useEffect(() => {
     untouchedRef.current =
       history.past.length === 0 && truth === null && startScore === null;
@@ -2000,11 +2005,13 @@ export function useCleanSession(
         );
         const from = moved ? toLabelPoints(pagePoints) : again(kept.seeded);
         setStart(startOf(from, kept.truth, kept.calls));
-        setHistory({
+        const read: History = {
           past: steps.past.map(step),
           now: step(steps.now),
           future: steps.future.map(step),
-        });
+        };
+        asRead.current = { history: read, startScore: kept.startScore };
+        setHistory(read);
         setStartScore(kept.startScore);
         setBase({
           ...openingBase(from),
@@ -2039,17 +2046,32 @@ export function useCleanSession(
     openingBase,
   ]);
   const gone = useRef(false);
+  /**
+   * The copy is every tab's, so a page writes or drops it only once it has
+   * changed something itself: one that only looked would put its older list,
+   * or nothing, over what another tab is still working on.
+   */
+  const mine = useRef(false);
   const keep = useCallback(
     (was: Base) => {
       if (keepAs === null || looked !== keepAs) return;
       // Left, and the match is open again: the copy is that page's now.
       if (writers.get(keepAs) !== gone) return;
-      if (
+      const empty =
         history.past.length === 0 &&
         history.future.length === 0 &&
         truth === null &&
-        startScore === null
+        startScore === null;
+      if (
+        !empty &&
+        (history !== asRead.current?.history ||
+          startScore !== asRead.current.startScore)
       ) {
+        mine.current = true;
+      }
+      if (!mine.current) return;
+      if (empty) {
+        mine.current = false;
         void dropCleaning(keepAs);
         return;
       }
@@ -2101,6 +2123,7 @@ export function useCleanSession(
     };
   }, []);
   const moveBase = useCallback((to: (was: Base) => Base) => {
+    mine.current = true;
     if (!gone.current) return setBase(to);
     last.current.base = to(last.current.base);
     last.current.keep(last.current.base);
@@ -2248,12 +2271,21 @@ export function useCleanSession(
   // Saved: the next points to arrive are the saved ones, and the cleaning
   // starts over from them (set during render, so no frame shows the old
   // edits over the new points).
-  const [savedFrom, setSavedFrom] = useState<readonly MatchPoint[] | null>(
-    null,
-  );
-  if (savedFrom !== null && savedFrom !== pagePoints) {
+  const [savedFrom, setSavedFrom] = useState<{
+    points: readonly MatchPoint[];
+    /** The edits as they were; null where none of them can go on. */
+    history: History | null;
+  } | null>(null);
+  // Back at it before those points came: the check goes on from its last save,
+  // with what was done since.
+  const goesOn =
+    savedFrom !== null &&
+    savedFrom.history !== null &&
+    savedFrom.history !== history &&
+    base.from !== null;
+  if (savedFrom !== null && savedFrom.points !== pagePoints) {
     setSavedFrom(null);
-    restart(startOf(toLabelPoints(pagePoints)));
+    if (!goesOn) restart(startOf(toLabelPoints(pagePoints)));
   } else if (
     // The match was changed somewhere else and the page read it again. With
     // nothing edited here, start from it; with edits, they keep the points
@@ -2304,7 +2336,11 @@ export function useCleanSession(
     () => sameRows(rows, base.rows) && adScoring === base.ad,
     [rows, adScoring, base],
   );
-  const saved = useCallback(() => setSavedFrom(pagePoints), [pagePoints]);
+  const saved = useCallback(
+    (undone = false) =>
+      setSavedFrom({ points: pagePoints, history: undone ? null : history }),
+    [pagePoints, history],
+  );
   const savedAs = useCallback(
     (sent: readonly LabelPoint[], ad: boolean, next: Stored, ended = false) => {
       if (ended) {
@@ -2336,7 +2372,7 @@ export function useCleanSession(
   );
   useLayoutEffect(() => {
     // Ended, and the page not read again yet: nothing of it is kept.
-    last.current = { keep, base, ended: savedFrom !== null };
+    last.current = { keep, base, ended: savedFrom !== null && !goesOn };
   });
   // Memoized: this hook renders on every playback tick.
   const changed = useMemo(() => {

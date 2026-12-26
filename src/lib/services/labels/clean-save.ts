@@ -1054,6 +1054,8 @@ export async function writeCleanSave(params: {
   published: HeldRows;
   /** The backup this check began with (`CleanSaveResult.backupKey`). */
   opened?: string | null;
+  /** An earlier save may have stopped before the stats: rebuild them anyway. */
+  rebuild?: boolean;
   /** The match as the plan was made on it. */
   read: MatchRead;
   /**
@@ -1220,7 +1222,8 @@ export async function writeCleanSave(params: {
     ms,
   };
   // Checks alone move no statistic: nothing to rebuild, no new summary.
-  if (!plan.moved) return { ...saved, statsRebuilt: true, summaryDue: false };
+  if (!plan.moved && !params.rebuild)
+    return { ...saved, statsRebuilt: true, summaryDue: false };
   try {
     await recomputeStats(db, matchId);
     lap("stats");

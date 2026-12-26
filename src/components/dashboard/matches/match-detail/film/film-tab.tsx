@@ -1815,7 +1815,7 @@ export function FilmRoom({
       setCleanSave({ busy: false, error: result.error });
       return;
     }
-    clean.saved();
+    clean.saved(true);
     router.refresh();
     setCleanSave({ busy: false, error: null });
   }, [undoSaveAction, clean, match.id, router]);

@@ -43,7 +43,7 @@ const PAUSE_MS = 60_000;
 const LONGEST_MS = 300_000;
 /**
  * Where a save is waited on: edits left behind, sent from the report, and an
- * edit made after a point was turned down, whose message stands until then.
+ * edit to a point that was turned down, whose message stands until then.
  */
 const SOON_MS = 2000;
 /** The first wait before trying again; it doubles, to `RETRY_MAX_MS`. */
@@ -53,7 +53,9 @@ const RETRY_MAX_MS = 60_000;
 const LEAVE_MS = 8000;
 
 export type SaveStatus =
-  | { kind: "none" | "saved" | "saving" | "offline" | "retrying" | "changed" }
+  | { kind: "none" | "saving" | "offline" | "retrying" | "changed" }
+  /** `statsBehind`: the points are in, and their stats could not be rebuilt. */
+  | { kind: "saved"; statsBehind?: boolean }
   /** In this browser, and not sent yet. */
   | { kind: "waiting" }
   | { kind: "refused"; error: string }
@@ -140,6 +142,7 @@ export function useCleanAutosave({
   /** The rows the last save was made of, whatever came of it. */
   const tried = useRef<readonly LabelPoint[] | null>(null);
   const statsBehind = useRef(false);
+  const [behind, setBehind] = useState(false);
   const firstEdit = useRef<number | null>(null);
 
   /** The session as a save leaves it, for the next one: at once, drawn or not. */
@@ -243,6 +246,7 @@ export function useCleanAutosave({
       // Before anything else runs: the next save stands on this one.
       flushSync(() => {
         setTries(0);
+        setBehind(statsBehind.current);
         setTrouble(held ? { kind: "held", ...held } : null);
         clean.savedAs(
           rows,
@@ -298,25 +302,48 @@ export function useCleanAutosave({
   const stopped = trouble?.kind === "changed";
   const on = (cleaning || away || leftBehind) && pending && !stopped;
   const waits = trouble?.kind === "offline" || trouble?.kind === "retrying";
-  const soon = !cleaning || trouble !== null;
   useEffect(() => {
     if (!on) return;
     // The same rows would only be turned down, or held back, again.
     if (!waits && tried.current === rows && trouble) return;
     firstEdit.current ??= Date.now();
+    const rowOf = (list: readonly LabelPoint[] | null | undefined) =>
+      trouble?.kind === "held"
+        ? list?.find((row) => row.id === trouble.pointId)
+        : undefined;
+    const soon =
+      !cleaning ||
+      (trouble !== null &&
+        // One point held back does not hurry the edits to the others.
+        (trouble.kind !== "held" || rowOf(rows) !== rowOf(tried.current)));
     const delay = waits
       ? Math.min(RETRY_MS * 2 ** Math.max(0, tries - 1), RETRY_MAX_MS)
-      : soon
-        ? SOON_MS
-        : Math.min(PAUSE_MS, firstEdit.current + LONGEST_MS - Date.now());
+      : document.visibilityState === "hidden"
+        ? // Made while the last save was going, and the checker has left since.
+          0
+        : soon
+          ? SOON_MS
+          : Math.min(PAUSE_MS, firstEdit.current + LONGEST_MS - Date.now());
     const timer = window.setTimeout(() => void run(), Math.max(0, delay));
     return () => window.clearTimeout(timer);
     // `stored`: an earlier save sent again leaves newer edits still to go.
-  }, [on, rows, clean?.adScoring, stored, waits, soon, tries, trouble, run]);
+  }, [
+    on,
+    rows,
+    clean?.adScoring,
+    stored,
+    waits,
+    cleaning,
+    tries,
+    trouble,
+    run,
+  ]);
   // Back online, or about to go: no reason to wait.
   useEffect(() => {
     if (!on) return;
     const atOnce = () => {
+      // As above: the same rows would only be turned down again.
+      if (!waits && trouble && tried.current === rows) return;
       if (!running.current) void run();
     };
     const hidden = () => {
@@ -328,7 +355,7 @@ export function useCleanAutosave({
       window.removeEventListener("online", atOnce);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [on, run]);
+  }, [on, run, waits, trouble, rows]);
 
   // Held for as long as anything here is unsaved, so another tab never sends
   // what this one is still working on.
@@ -439,6 +466,8 @@ export function useCleanAutosave({
       ? trouble
       : pending
         ? { kind: sending ? "saving" : "waiting" }
-        : { kind: savedSoFar ? "saved" : "none" };
+        : savedSoFar
+          ? { kind: "saved", statsBehind: behind }
+          : { kind: "none" };
   return { status, leave };
 }

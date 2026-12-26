@@ -1575,6 +1575,9 @@ export async function submitUnlistedProgram(input: {
 
   if (!school) return { ok: false, error: "Add the school name." };
   if (!email) return { ok: false, error: "Add an email address." };
+  if (input.team !== "mens" && input.team !== "womens") {
+    return { ok: false, error: "Choose a team." };
+  }
 
   // This used to console.log and return success while the form told the user
   // "we have {school}, we'll email you". Now it is a row somebody can act on.

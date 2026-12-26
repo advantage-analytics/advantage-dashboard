@@ -84,6 +84,22 @@ export function packAgainst(
 export const repeats = (ids: readonly string[]) =>
   new Set(ids).size !== ids.length;
 
+/**
+ * Five times the longest match there is (201 points, 1,229 shots; December
+ * 2026). A small request can name one row or shot any number of times, and
+ * each is a copy once unpacked.
+ */
+const MOST_ROWS = 1000;
+const MOST_SHOTS = 6000;
+
+/** No check sends this many rows or shots, or the same row twice. */
+export function tooMany(rows: readonly WirePoint[]): boolean {
+  if (rows.length > MOST_ROWS || repeats(rows.map((row) => row.id))) {
+    return true;
+  }
+  return rows.reduce((n, row) => n + row.shots.length, 0) > MOST_SHOTS;
+}
+
 export function unpackAgainst(
   { ids, rows }: WireAgainst,
   other: readonly WirePoint[],

@@ -44,6 +44,10 @@ async function setMark(
   if (!insights) return;
   const { outdated: _was, ...rest } = insights;
   const mark = change(summaryMarkOf(insights));
+  // Said already, as every save of a check after its first finds it.
+  if (!writtenAt && JSON.stringify(mark) === JSON.stringify(_was ?? null)) {
+    return;
+  }
   const { error } = await db
     .from("matches")
     .update({

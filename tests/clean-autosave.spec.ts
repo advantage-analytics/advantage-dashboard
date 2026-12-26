@@ -747,3 +747,94 @@ test("edits that never pause are saved five minutes after the first", async ({
   await status(page, "saved");
   expect(await inMatch(page)).toEqual(["p1"]);
 });
+
+test("with one point unfinished, the others are not saved any sooner", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__mode", "hold");
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "held");
+  await check(page, "p3");
+  await page.clock.runFor(30_000);
+  expect(await sent(page)).toHaveLength(1);
+  await pause(page, 31_000);
+  await expect.poll(async () => (await sent(page)).length).toBe(2);
+});
+
+/** The tab goes behind another, or the phone locks. */
+const hide = (page: Page) =>
+  page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+
+test("hidden while a save is going: the edit made since goes right after it", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__takes", "2000");
+  await check(page, "p1");
+  await page.clock.runFor(60_100);
+  await check(page, "p2");
+  await hide(page);
+  await page.clock.runFor(1500);
+  expect(await sent(page)).toHaveLength(1);
+  await page.clock.runFor(1000);
+  await expect.poll(async () => (await sent(page)).length).toBe(2);
+});
+
+test("hiding the tab does not ask again about a point already held back", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__mode", "hold");
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "held");
+  await hide(page);
+  await page.clock.runFor(500);
+  expect(await sent(page)).toHaveLength(1);
+});
+
+test("another tab that changed nothing leaves this one's copy alone", async ({
+  page,
+}) => {
+  await open(page);
+  const other = await page.context().newPage();
+  await other.clock.install();
+  await other.addInitScript(() => sessionStorage.setItem("report", "1"));
+  await other.goto(origin);
+  await expect(other.getByText("3 to check")).toBeVisible();
+  await copyRead(other);
+  await other.clock.runFor(300);
+  await check(page, "p1");
+  await page.clock.runFor(300);
+  await copyRead(page);
+  await call(other, "__unmount");
+  await copyRead(other);
+  await page.reload();
+  await expect(page.getByText("2 to check")).toBeVisible();
+});
+
+test("an edit made before the finished check is read again is kept", async ({
+  page,
+}) => {
+  await open(page);
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "saved");
+  await call(page, "__late");
+  await page.getByRole("button", { name: "Finish later" }).click();
+  await page.getByRole("button", { name: "Keep checking" }).click();
+  await check(page, "p2");
+  await call(page, "__arrive");
+  await expect(page.getByText("1 to check")).toBeVisible();
+  await pause(page);
+  await status(page, "saved");
+  await expect.poll(() => inMatch(page)).toEqual(["p1", "p2"]);
+});

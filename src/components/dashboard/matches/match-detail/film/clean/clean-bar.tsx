@@ -294,7 +294,7 @@ export function CleanBar({
           saving ||
           verified ||
           // True only once they are.
-          (words !== null && status.kind !== "saved")
+          (words !== null && (status.kind !== "saved" || status.statsBehind))
         }
       >
         <button

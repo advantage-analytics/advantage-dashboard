@@ -42,3 +42,12 @@ test("every form that works signed out asks before it does anything", () => {
     expect(asks, action).toBeLessThan(body.indexOf("await "));
   }
 });
+
+test("an answer that is not text is refused, whatever its length says", () => {
+  // The browser's types are not the server's: anything can be sent.
+  const sent = (team: unknown) => tooLong({ team } as { team: string });
+  expect(sent({ a: "x".repeat(1000) })).toMatch(/team/);
+  expect(sent(["x".repeat(1000)])).toMatch(/team/);
+  expect(sent(7)).toMatch(/team/);
+  expect(sent(null)).toBeNull();
+});

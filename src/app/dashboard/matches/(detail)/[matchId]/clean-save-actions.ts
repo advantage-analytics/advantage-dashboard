@@ -25,6 +25,7 @@ import {
 } from "@/lib/services/labels/clean-save";
 import {
   repeats,
+  tooMany,
   unpackAgainst,
   unpackRows,
   type WireAgainst,
@@ -35,6 +36,7 @@ import type {
   LabelStartScore,
 } from "@/lib/services/labels/session";
 import { withCorrectedScoring } from "@/lib/services/labels/ad-scoring";
+import { recomputeStats } from "@/lib/services/labels/apply-session";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { summaryStateOf } from "@/lib/data/summary-state";
@@ -188,6 +190,15 @@ export async function saveCleanMatch(
     repeats(input.sourceIds) ||
     repeats(input.going?.unanswered?.ids ?? [])
   ) {
+    return { ok: false, error: "Nothing to save." };
+  }
+  try {
+    // Before anything is unpacked or read.
+    const { unanswered, before } = input.going ?? {};
+    if ([input.rows, unanswered?.rows ?? [], before ?? []].some(tooMany)) {
+      return refused("This match is too long to save here.");
+    }
+  } catch {
     return { ok: false, error: "Nothing to save." };
   }
   const db = createAdminClient();
@@ -405,11 +416,19 @@ export async function saveCleanMatch(
       // say), but the cleaning may have just been finished by it.
       // One that leaves something to check takes the word back, like any
       // other save.
-      await Promise.all([record(), finishSummary(false)]);
+      // Sent again because it had no answer: it may have stopped with its
+      // points in and its stats not rebuilt.
+      const statsRebuilt =
+        !moved ||
+        (await recomputeStats(db, matchId).then(
+          () => true,
+          () => false,
+        ));
+      await Promise.all([record(), finishSummary(moved)]);
       return {
         ok: true,
         changed: 0,
-        statsRebuilt: true,
+        statsRebuilt,
         ...(going && {
           next: {
             sourceIds,
@@ -430,6 +449,8 @@ export async function saveCleanMatch(
       read: { version, format: match.format },
       format,
       opened: going?.opened,
+      // Moved, and by our own save (`saveLanded`): as above.
+      rebuild: moved,
     });
     // Cleaned once nothing is left to check; a save that leaves some (or
     // unticks what an earlier one finished) takes the word back.

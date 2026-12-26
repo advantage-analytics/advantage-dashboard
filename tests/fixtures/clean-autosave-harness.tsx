@@ -39,6 +39,9 @@ let status: SaveStatus;
 let mode: Mode = "ok";
 /** How long the server takes. */
 let takes = 50;
+/** The match, read again, comes when `__arrive` says so. */
+let late = false;
+let arrive: () => void = () => {};
 const sent: SaveCleanMatchInput[] = [];
 let ended: unknown = null;
 let leaveCheck: (closing?: boolean) => Promise<unknown> = async () => null;
@@ -99,10 +102,11 @@ function Page() {
     checking: sessionStorage.getItem("report") === null,
   }));
   const came = useRef(visit?.served ?? stored());
-  const refresh = useCallback(
-    () => setVisit((v) => v && { ...v, served: stored() }),
-    [],
-  );
+  const refresh = useCallback(() => {
+    const read = () => setVisit((v) => v && { ...v, served: stored() });
+    if (late) arrive = () => flushSync(read);
+    else read();
+  }, []);
   useLayoutEffect(() => {
     Object.assign(window, {
       __refresh: refresh,
@@ -204,6 +208,13 @@ Object.assign(window, {
   },
   __takes: (ms: string) => {
     takes = Number(ms);
+  },
+  __late: () => {
+    late = true;
+  },
+  __arrive: () => {
+    late = false;
+    arrive();
   },
   /** The room is closed, whatever its last save says. */
   __close: () => {
