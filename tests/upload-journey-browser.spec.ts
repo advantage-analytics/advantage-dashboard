@@ -1,8 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import ExcelJS from "exceljs";
-import { resolve } from "node:path";
 
-import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
+import { startUploadJourneyHarness } from "./fixtures/upload-journey-harness-server";
 import type { UploadActionCall } from "./fixtures/upload-journey-actions-mock";
 
 /**
@@ -12,9 +11,9 @@ import type { UploadActionCall } from "./fixtures/upload-journey-actions-mock";
  * for a video sent to Advantage Intelligence.
  *
  * The wizard's pieces are covered without a browser (`upload-*.spec.ts`) and
- * its trim step with one (`trim-step-navigation.spec.ts`). The only specs that
- * walked it end to end (`upload-score-regression.spec.ts`) need a dev server,
- * so CI skips them and nothing there clicked from the first step to the last.
+ * its trim step with one (`trim-step-navigation.spec.ts`).
+ * `upload-score-regression.spec.ts` shares this harness for the score grid's
+ * own rules; this file is the walk from the first step to the finish screen.
  *
  * This does, over `fixtures/upload-journey-harness.tsx`: the real
  * `UploadMatchFlow` with its server actions answered in the page
@@ -40,26 +39,7 @@ let origin: string;
 let close: () => Promise<void>;
 
 test.beforeAll(async () => {
-  ({ origin, close } = await startStyledHarness(
-    "tests/fixtures/upload-journey-harness.tsx",
-    {
-      alias: Object.fromEntries(
-        [
-          "@/lib/wizard/actions",
-          "@/lib/wizard/duplicate-match",
-          "@/lib/workspace/actions",
-          "@/lib/schedule/actions",
-          "@/components/dashboard/team/roster-actions",
-          "@/app/admin/uploads/new/target-actions",
-          // Imported by a relative path as well, which only a file path matches.
-          resolve("src/components/dashboard/team/roster-actions.ts"),
-        ].map((module) => [
-          module.startsWith("@/") ? `${module}$` : module,
-          resolve("tests/fixtures/upload-journey-actions-mock.ts"),
-        ]),
-      ),
-    },
-  ));
+  ({ origin, close } = await startUploadJourneyHarness());
 });
 test.afterAll(async () => {
   await close?.();
