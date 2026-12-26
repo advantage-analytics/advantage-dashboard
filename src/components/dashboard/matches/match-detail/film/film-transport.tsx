@@ -4,21 +4,14 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
-  Grid2x2,
   Minimize,
   MoreVertical,
   Pause,
   Play,
-  Repeat,
   RotateCcw,
   RotateCw,
   SkipBack,
   SkipForward,
-  StickyNote,
-  Timer,
-  TimerOff,
-  Volume2,
-  VolumeOff,
 } from "lucide-react";
 
 import { useState } from "react";
@@ -28,7 +21,15 @@ import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { cn } from "@/lib/utils";
 
 import { FilmDarkMenu, FilmDarkMenuItem } from "./film-dark-menu";
-import { RepeatOff } from "./film-glyphs";
+import {
+  CourtGlyph,
+  FILM_CONTROL_HOVER,
+  FILM_TIP_OFFSET,
+  LoopGlyph,
+  NotesGlyph,
+  SkipDeadGlyph,
+  SoundGlyph,
+} from "./film-glyphs";
 import { FilmTrack } from "./film-track";
 import type { TrackSegment } from "./film-timeline";
 import { useFilmReadOnly } from "./film-read-only";
@@ -40,9 +41,12 @@ export const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
  * On touch every control here takes `touch:hit-area` — a 44px tap area round
  * a glyph that keeps its size — and the rows spread out so neighbouring areas
  * do not overlap (chrome.md, "Touch"). A mouse sees none of it.
+ *
+ * The ink is solid and the icon is faded whole: see-through ink shows brighter
+ * wherever two of its lines cross.
  */
 const GLYPH =
-  "block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] transition-opacity duration-[var(--duration-hover)] hover:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area";
+  "block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-white focus-visible:shadow-[var(--focus-ring)] [&>svg]:opacity-90 focus-visible:outline-none touch:hit-area";
 
 /** The two 14px point chevrons in the title row. */
 const CHEVRON =
@@ -71,19 +75,28 @@ function Glyph({
   label: string;
   shortcut?: string;
   pressed?: boolean;
-  /** Colour overrides — the court glyph dims itself rather than resting. */
   className?: string;
   onClick: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <ChromeTooltip label={label} shortcut={shortcut} side="top">
+    <ChromeTooltip
+      label={label}
+      shortcut={shortcut}
+      side="top"
+      sideOffset={FILM_TIP_OFFSET}
+    >
       <button
         type="button"
         aria-label={label}
         aria-pressed={pressed}
         onClick={onClick}
-        className={cn(GLYPH, pressed && "text-white", className)}
+        className={cn(
+          GLYPH,
+          FILM_CONTROL_HOVER,
+          pressed && "[&>svg]:opacity-100",
+          className,
+        )}
       >
         {children}
       </button>
@@ -181,9 +194,8 @@ export interface FilmTransportProps {
  * off — the scrim under this block carries the contrast.
  *
  * Every toggle reads its state the same way here and in the tab's player
- * (`film-player.tsx`): the plain glyph when on, Lucide's slashed variant when
- * off — `TimerOff`, `VolumeOff`, and `RepeatOff` from `film-glyphs.tsx` for
- * the one the library lacks. Labels follow: "Loop this point — on/off",
+ * (`film-player.tsx`): the plain glyph when on, a slash drawn across it when
+ * off (`film-glyphs.tsx`). Labels follow: "Loop this point — on/off",
  * "Skip dead time — on/off", "Sound — on/off", "Show the court — on/off",
  * "Show notes — on/off".
  *
@@ -254,12 +266,17 @@ export function FilmTransport(p: FilmTransportProps) {
               Point {p.position.index} / {p.position.total}
             </span>
           )}
-          <ChromeTooltip label="Previous point" shortcut="←" side="top">
+          <ChromeTooltip
+            label="Previous point"
+            shortcut="←"
+            side="top"
+            sideOffset={FILM_TIP_OFFSET}
+          >
             <button
               type="button"
               aria-label="Previous point"
               onClick={stepBack}
-              className={CHEVRON}
+              className={cn(CHEVRON, FILM_CONTROL_HOVER)}
             >
               <ChevronLeft
                 className="h-3.5 w-3.5"
@@ -268,12 +285,17 @@ export function FilmTransport(p: FilmTransportProps) {
               />
             </button>
           </ChromeTooltip>
-          <ChromeTooltip label="Next point" shortcut="→" side="top">
+          <ChromeTooltip
+            label="Next point"
+            shortcut="→"
+            side="top"
+            sideOffset={FILM_TIP_OFFSET}
+          >
             <button
               type="button"
               aria-label="Next point"
               onClick={stepOn}
-              className={CHEVRON}
+              className={cn(CHEVRON, FILM_CONTROL_HOVER)}
             >
               <ChevronRight
                 className="h-3.5 w-3.5"
@@ -382,9 +404,10 @@ export function FilmTransport(p: FilmTransportProps) {
             onClick={toggleSaved}
           >
             <Bookmark
-              className="h-full w-full"
+              className="h-full w-full transition-[fill-opacity] duration-[var(--duration-hover)]"
               strokeWidth={1.6}
-              fill={p.saved ? "currentColor" : "none"}
+              fill="currentColor"
+              fillOpacity={p.saved ? 1 : 0}
               aria-hidden="true"
             />
           </Glyph>
@@ -398,25 +421,14 @@ export function FilmTransport(p: FilmTransportProps) {
           pressed={p.skippingDeadTime}
           onClick={p.onToggleSkipDeadTime}
         >
-          {p.skippingDeadTime ? (
-            <Timer
-              className="h-full w-full"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-          ) : (
-            <TimerOff
-              className="h-full w-full"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-          )}
+          <SkipDeadGlyph on={p.skippingDeadTime} />
         </Glyph>
 
         <ChromeTooltip
           label={`Playback speed, ${p.rate}×`}
           shortcut="< >"
           side="top"
+          sideOffset={FILM_TIP_OFFSET}
         >
           <button
             type="button"
@@ -425,7 +437,10 @@ export function FilmTransport(p: FilmTransportProps) {
             // optional direction, and a bare `onClick={p.onCycleRate}` would
             // hand it the click event.
             onClick={() => p.onCycleRate()}
-            className="mono cursor-pointer rounded-[2px] text-[11px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+            className={cn(
+              "mono cursor-pointer rounded-[2px] text-[11px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+              FILM_CONTROL_HOVER,
+            )}
           >
             {p.rate}×
           </button>
@@ -437,19 +452,7 @@ export function FilmTransport(p: FilmTransportProps) {
           pressed={p.looping}
           onClick={p.onToggleLoop}
         >
-          {p.looping ? (
-            <Repeat
-              className="h-full w-full"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-          ) : (
-            <RepeatOff
-              className="h-full w-full"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-          )}
+          <LoopGlyph on={p.looping} />
         </Glyph>
 
         <Glyph
@@ -458,56 +461,28 @@ export function FilmTransport(p: FilmTransportProps) {
           pressed={!p.muted}
           onClick={p.onToggleMute}
         >
-          {p.muted ? (
-            <VolumeOff
-              className="h-full w-full"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-          ) : (
-            <Volume2
-              className="h-full w-full"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-          )}
+          <SoundGlyph on={!p.muted} />
         </Glyph>
 
-        {/* A readout, not a surface: the court's own toggle. Off dims the
-            glyph to 45% — the state is in the label, and this is the one
-            control the frame colours rather than filling. */}
         {shown("court") && (
           <Glyph
             label={p.courtOn ? "Show the court — on" : "Show the court — off"}
             shortcut="C"
             pressed={p.courtOn}
-            className={p.courtOn ? "text-white" : "text-[var(--on-dark-muted)]"}
             onClick={p.onToggleCourt}
           >
-            <Grid2x2
-              className="h-full w-full"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
+            <CourtGlyph on={p.courtOn} />
           </Glyph>
         )}
 
-        {/* The note's own switch, beside the court's and coloured the same
-            way: on is white, off dims to --on-dark-muted. Remembered as the
-            court is (`film-room-prefs.ts`). */}
         {p.onToggleNotes && (
           <Glyph
             label={p.notesOn ? "Show notes — on" : "Show notes — off"}
             shortcut="N"
             pressed={Boolean(p.notesOn)}
-            className={p.notesOn ? "text-white" : "text-[var(--on-dark-muted)]"}
             onClick={p.onToggleNotes}
           >
-            <StickyNote
-              className="h-full w-full"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
+            <NotesGlyph on={Boolean(p.notesOn)} />
           </Glyph>
         )}
 
@@ -527,7 +502,12 @@ export function FilmTransport(p: FilmTransportProps) {
         {shown("more") && p.onCleanMatch ? (
           <MoreMenu onCleanMatch={p.onCleanMatch} onUndoSave={p.onUndoSave} />
         ) : shown("more") ? (
-          <ChromeTooltip label="More" detail="Not wired up yet" side="top">
+          <ChromeTooltip
+            label="More"
+            detail="Not wired up yet"
+            side="top"
+            sideOffset={FILM_TIP_OFFSET}
+          >
             <button
               type="button"
               aria-disabled="true"
@@ -573,7 +553,10 @@ function MoreMenu({
           type="button"
           aria-label="More"
           data-film-more=""
-          className="block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+          className={cn(
+            "block h-[15px] w-[15px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+            FILM_CONTROL_HOVER,
+          )}
         >
           <MoreVertical
             className="h-full w-full"

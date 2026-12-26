@@ -99,7 +99,7 @@ test("a game short of points, or with too many, is asked on the game", () => {
   ]);
   expect(guide.short).toBeNull();
   expect(guideWords(0, guide, NAMES)).toBe("2 games don’t add up");
-  expect(guideWords(3, guide, NAMES)).toBe("3 points, 2 games to check");
+  expect(guideWords(3, guide, NAMES)).toBe("5 to check");
 });
 
 test("neither ticking its points nor a dragged start quiets it", () => {

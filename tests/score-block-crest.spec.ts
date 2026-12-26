@@ -185,6 +185,21 @@ test.describe("ScoreBlock seat crests", () => {
     expectSeatsInOrder(personal, "You", "Sam Ortiz");
   });
 
+  test("a teammate wears the recording program's crest; nobody else does", () => {
+    const teamProgram = { name: "UCLA", crestUrl: "https://crests/ucla.png" };
+    const ucla = { ...teamProgram, shortCode: null };
+    const seats = (over: Partial<Seats>) =>
+      wizardSeatSchools({
+        scouting: false,
+        teamProgram,
+        opponentIsTeammate: true,
+        ...over,
+      });
+    expect(seats({})).toEqual({ player1: ucla, player2: ucla });
+    expect(seats({ opponentIsTeammate: false }).player2).toBeNull();
+    expect(seats({ scouting: true }).player2).toBeNull();
+  });
+
   test("wizardSeatSchools never lends seat one's school to seat two", () => {
     const seats = wizardSeatSchools({
       scouting: true,

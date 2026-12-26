@@ -104,7 +104,12 @@ export const getHomeFeed = cache(
       const scored = rows.filter(
         (row) => transformDbMatch(row, viewer.id) !== null,
       );
-      const enriched = enrichMatches(supabase, scored, viewer);
+      const enriched = enrichMatches(
+        supabase,
+        scored,
+        viewer,
+        isTeam ? active : null,
+      );
       return withVerificationPending(
         isTeam
           ? withRosterProfiles(supabase, active.id, enriched, scored)

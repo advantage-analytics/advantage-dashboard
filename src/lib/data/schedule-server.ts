@@ -10,7 +10,11 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
-import { showsVerificationPending } from "@/lib/data/match-verification";
+import {
+  cleanedByFor,
+  showsVerificationPending,
+} from "@/lib/data/match-verification";
+import { getAuthUser } from "@/lib/supabase/auth-user-server";
 import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import { isAnalysisReady, isWorking } from "@/lib/data/match-analysis";
 import {
@@ -43,7 +47,7 @@ const ENTRY_COLUMNS =
   "id, event_id, discipline, slot, position, draw, seed, player_user_ids, player_labels, opponent_labels, opponent_school, opponent_program_id, forfeit";
 
 const MATCH_COLUMNS =
-  "id, event_entry_id, round, date, score, result, player2_name, source_provider, duration";
+  "id, event_entry_id, round, date, score, result, player2_name, source_provider, duration, cleaned_at, cleaned_by, cleaned_by_name";
 
 const OUTCOME_COLUMNS =
   "id, entry_id, event_id, program_id, round, kind, side, actor_user_id, recorded_at";
@@ -95,6 +99,10 @@ interface DbEntryMatch {
   source_provider?: string | null;
   /** Milliseconds, as the matches list reads it. */
   duration?: number | null;
+  /** When its people's own check was saved. */
+  cleaned_at?: string | null;
+  cleaned_by?: string | null;
+  cleaned_by_name?: string | null;
 }
 
 interface DbEntryOutcome {
@@ -175,7 +183,7 @@ async function readSchedule(
   programId: string,
   eventId?: string,
 ): Promise<ProgramSchedule> {
-  const supabase = await createClient();
+  const [supabase, viewer] = await Promise.all([createClient(), getAuthUser()]);
   // The signed-in reader's own client, so "Verification pending" is asked
   // with their rights (`match_label_states`), never the service role's.
   return readScheduleWithClient(
@@ -184,6 +192,7 @@ async function readSchedule(
     eventId,
     loadMatchAnalysis,
     loadVerificationPending,
+    viewer?.id,
   );
 }
 
@@ -200,6 +209,8 @@ export async function readScheduleWithClient(
   eventId?: string,
   analysisLoader: AnalysisLoader = loadMatchAnalysis,
   pendingLoader?: VerificationPendingLoader,
+  /** Who is reading, so their own check says "you". */
+  viewerId?: string,
 ): Promise<ProgramSchedule> {
   let eventQuery = supabase
     .from("program_events")
@@ -310,6 +321,7 @@ export async function readScheduleWithClient(
         pending: pending.has(match.id),
         analysis,
       }),
+      checkedBy: cleanedByFor(match, viewerId),
     };
     const list = matchesByEntry.get(match.event_entry_id);
     if (list) list.push(entryMatch);

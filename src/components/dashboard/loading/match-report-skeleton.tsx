@@ -1,7 +1,9 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { parseReportView } from "@/components/dashboard/matches/match-detail/report-view";
+import { useRecalledFacts } from "@/components/dashboard/matches/match-detail/report-facts-memory";
+import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { MatchReportPending } from "./match-report-pending";
 
 /**
@@ -13,11 +15,16 @@ import { MatchReportPending } from "./match-report-pending";
  * under a "Video" title would be a promise the page then breaks. A `?cut=`
  * link draws the wall too: its lightbox opens over the wall once loaded.
  *
+ * A match opened before draws the facts line it had (`useRecalledFacts`).
+ *
  * Separate from `match-report-pending.tsx` so that module stays free of
  * `next/navigation` and renders anywhere (the offline spec, a harness).
  */
 export function MatchReportSkeleton() {
   const params = useSearchParams();
   const view = parseReportView(params.get("tab"));
-  return <MatchReportPending view={view} />;
+  const { matchId } = useParams<{ matchId: string }>();
+  const { active } = useWorkspace();
+  const facts = useRecalledFacts(active.id, matchId);
+  return <MatchReportPending view={view} facts={facts} />;
 }

@@ -34,8 +34,14 @@ export type PromptId = "first-match-feedback";
  */
 export type LabelSeenId = "label-tour" | "label-news";
 
+/**
+ * The What's new panel, and the hint and tour that open once by themselves on
+ * a match (`lib/onboarding/whats-new.ts`).
+ */
+export type FeatureSeenId = "whats-new" | "playlist-hint" | "check-match-tour";
+
 /** Anything whose seen-state is a `users` column: a tour, a hint or a prompt. */
-export type SeenId = TourId | HintId | PromptId | LabelSeenId;
+export type SeenId = TourId | HintId | PromptId | LabelSeenId | FeatureSeenId;
 
 /**
  * The `data-tour="<id>"` attribute values a report renders. Adding these
@@ -85,6 +91,9 @@ export const TOUR_COLUMN = {
   "first-match-feedback": "first_match_feedback_done_at",
   "label-tour": "label_tour_done_at",
   "label-news": "label_news_seen_at",
+  "whats-new": "whats_new_seen_at",
+  "playlist-hint": "playlist_hint_done_at",
+  "check-match-tour": "check_match_tour_done_at",
 } as const satisfies Record<SeenId, string>;
 
 export interface TourStep {

@@ -707,6 +707,16 @@ export function SettingsPreferencesPending() {
             />
           </>
         )}
+        {active.kind === "team" && active.role === "player" && (
+          <>
+            <GroupLabel>Your team</GroupLabel>
+            <CardRow
+              label="Email me when a coach shares a playlist"
+              description="One email per match, even if they share several at once."
+              control={<Toggle />}
+            />
+          </>
+        )}
         <Text className="mt-3.5 text-[11px] leading-[1.5]">
           Invitations, claim decisions, ownership changes and account security
           emails always send.

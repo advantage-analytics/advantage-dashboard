@@ -10,21 +10,29 @@
  * Sections, in order:
  *   - a dual: the opponent school's roster (this line's holders, then the
  *     rest), then Teammates;
- *   - otherwise: "People you've played", then Teammates — or Teammates first
- *     when Match type is Practice (`teammatesFirst()` in `teammates.ts`);
+ *   - otherwise: who this player has played, then Teammates — or Teammates first
+ *     when Match type is Practice (`teammatesFirst()` in `teammates.ts`) —
+ *     then, once something is typed or a school is set, who else the team
+ *     has played and scouted (`suggestOpponents`);
  *   - the New opponent row, while the typed term names nobody listed.
  */
 
 import type * as React from "react";
 import { Pencil } from "lucide-react";
 
+import { PopoverContent } from "@/components/ui/popover";
 import { StatePill } from "@/components/ui/state-pill";
 import { cn } from "@/lib/utils";
 import type { OpponentPlayed, OpponentRosterRow } from "@/lib/wizard/actions";
 
-import { OpponentMenuRow, OpponentNewRow } from "./OpponentMenuRow";
+import type { OpponentSuggestions } from "./known-opponents";
+import {
+  OPPONENT_MENU_WIDTH_CLS,
+  OpponentMenuRow,
+  OpponentNewRow,
+} from "./OpponentMenuRow";
 import { TeammatesMenuSection, type RosterMenuPlayer } from "./RosterMenu";
-import { floatMenuDividerCls, floatMenuLabelCls } from "./styles";
+import { floatMenuCls, floatMenuDividerCls, floatMenuLabelCls } from "./styles";
 
 /** "Aug 22" for a history row. */
 export function formatMonthDay(date: string): string {
@@ -47,12 +55,117 @@ function rosterMetaVsUs(p: OpponentRosterRow) {
   );
 }
 
+/** Over opponents only somebody else on the team has played. */
+export const TEAM_PLAYED_LABEL = "People your team has played";
+
+/**
+ * The menu under a name field, for both kinds of match. The field stays in
+ * charge of the keyboard: opening never takes its focus, a press on a row
+ * never blurs it (that would settle the half-typed name first), and focus
+ * arriving in the field is not a click away from the menu.
+ */
+export function NameMenu({
+  menuRef,
+  children,
+}: {
+  menuRef: React.Ref<HTMLDivElement>;
+  children: React.ReactNode;
+}) {
+  return (
+    <PopoverContent
+      ref={menuRef}
+      align="start"
+      sideOffset={6}
+      onOpenAutoFocus={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
+      onInteractOutside={(e) => {
+        const target = e.detail.originalEvent.target;
+        if (target instanceof Element && target.matches("[data-name-field]"))
+          e.preventDefault();
+      }}
+      className={cn(
+        floatMenuCls,
+        OPPONENT_MENU_WIDTH_CLS,
+        "max-h-[min(420px,var(--radix-popover-content-available-height))] overflow-y-auto *:shrink-0",
+      )}
+    >
+      {children}
+    </PopoverContent>
+  );
+}
+
+/** People played before, newest first; nothing when empty. */
+export function PlayedMenuSection({
+  label,
+  rows,
+  onPick,
+}: {
+  /** "People Spencer has played" — whose matches these are. */
+  label: string;
+  rows: readonly OpponentPlayed[];
+  onPick: (row: OpponentPlayed) => void;
+}) {
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <span className={floatMenuLabelCls} data-menu-section="played">
+        {label}
+      </span>
+      {rows.map((p) => (
+        <OpponentMenuRow
+          key={p.name}
+          name={p.name}
+          onPick={() => onPick(p)}
+          meta={
+            <>
+              {p.matches} {p.matches === 1 ? "match" : "matches"} · Last{" "}
+              {formatMonthDay(p.lastDate)}
+            </>
+          }
+        />
+      ))}
+    </>
+  );
+}
+
+/** The players a team has only film of, each with their school. */
+export function ScoutedMenuSection({
+  rows,
+  onPick,
+}: {
+  rows: readonly OpponentPlayed[];
+  onPick: (row: OpponentPlayed) => void;
+}) {
+  if (rows.length === 0) return null;
+  return (
+    <>
+      <span className={floatMenuLabelCls} data-menu-section="scouted">
+        Players you&apos;ve scouted
+      </span>
+      {rows.map((p) => (
+        <OpponentMenuRow
+          // One name at two schools is two people.
+          key={`${p.name}:${p.opponentProgram?.id ?? p.opponentSchool}`}
+          name={p.name}
+          onPick={() => onPick(p)}
+          meta={
+            p.opponentProgram?.shortCode ??
+            p.opponentProgram?.schoolName ??
+            p.opponentSchool
+          }
+        />
+      ))}
+    </>
+  );
+}
+
 export function OpponentMenuBody({
   inDual,
   lineSchool,
   lineSlot,
   rosterShown,
-  playedShown,
+  playedLabel,
+  shown,
   teammates,
   teammatesFirst,
   chosenTeammateId,
@@ -68,8 +181,10 @@ export function OpponentMenuBody({
   lineSlot: string | null;
   /** The dual opponent school's roster, already filtered by the term. */
   rosterShown: readonly OpponentRosterRow[];
-  /** "People you've played", filtered, capped and without any teammate. */
-  playedShown: readonly OpponentPlayed[];
+  /** "People you've played", or whose matches they are. */
+  playedLabel: string;
+  /** Who else to offer (`suggestOpponents`); unused in a dual. */
+  shown: OpponentSuggestions;
   /** The Teammates section, filtered by the term; null where it never shows. */
   teammates: { label: string; players: readonly RosterMenuPlayer[] } | null;
   teammatesFirst: boolean;
@@ -118,28 +233,13 @@ export function OpponentMenuBody({
       ))}
     </>
   ) : (
-    <>
-      {playedShown.length > 0 && (
-        <span className={floatMenuLabelCls} data-menu-section="played">
-          People you&apos;ve played
-        </span>
-      )}
-      {playedShown.map((p) => (
-        <OpponentMenuRow
-          key={p.name}
-          name={p.name}
-          onPick={() => onPickPlayed(p)}
-          meta={
-            <>
-              {p.matches} {p.matches === 1 ? "match" : "matches"} · Last{" "}
-              {formatMonthDay(p.lastDate)}
-            </>
-          }
-        />
-      ))}
-    </>
+    <PlayedMenuSection
+      label={playedLabel}
+      rows={shown.own}
+      onPick={onPickPlayed}
+    />
   );
-  const othersShown = inDual ? rosterShown.length > 0 : playedShown.length > 0;
+  const othersShown = inDual ? rosterShown.length > 0 : shown.own.length > 0;
 
   const matesShown = (teammates?.players.length ?? 0) > 0;
   const mates =
@@ -153,7 +253,10 @@ export function OpponentMenuBody({
     ) : null;
   const between =
     matesShown && othersShown ? <span className={floatMenuDividerCls} /> : null;
-  const anyShown = othersShown || matesShown;
+  // A dual names the other school's players, so its roster is the list there.
+  const teamShown = !inDual && shown.team.length > 0;
+  const filmShown = !inDual && shown.scouted.length > 0;
+  const anyShown = othersShown || matesShown || teamShown || filmShown;
 
   return (
     <>
@@ -168,6 +271,26 @@ export function OpponentMenuBody({
           {others}
           {between}
           {mates}
+        </>
+      )}
+      {teamShown && (
+        <>
+          {(othersShown || matesShown) && (
+            <span className={floatMenuDividerCls} />
+          )}
+          <PlayedMenuSection
+            label={TEAM_PLAYED_LABEL}
+            rows={shown.team}
+            onPick={onPickPlayed}
+          />
+        </>
+      )}
+      {filmShown && (
+        <>
+          {(othersShown || matesShown || teamShown) && (
+            <span className={floatMenuDividerCls} />
+          )}
+          <ScoutedMenuSection rows={shown.scouted} onPick={onPickPlayed} />
         </>
       )}
       {nameTerm && !exactKnown && (

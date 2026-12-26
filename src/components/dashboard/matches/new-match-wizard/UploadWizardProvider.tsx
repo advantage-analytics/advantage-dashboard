@@ -28,6 +28,7 @@ import {
   type DuplicateMatchCheck,
 } from "./useDuplicateMatch";
 import { useScoreCheck } from "./useScoreCheck";
+import { useAutoAdvance } from "./useAutoAdvance";
 import { useWizardGates, type WizardGates } from "./useWizardGates";
 import { useWizardKeys } from "./useWizardKeys";
 import { jumpToMissingField } from "./MissingFieldsPill";
@@ -60,6 +61,8 @@ export interface UploadWizardContextValue {
     description: string;
     continueLabel: string;
     subjectFirstName: string | null;
+    /** A checked video is about to move the file step on by itself. */
+    movingOn: boolean;
     scoreCheckVisible: boolean;
     /** The details step's "already uploaded this match" check. */
     duplicate: DuplicateMatchCheck;
@@ -223,11 +226,14 @@ export function UploadWizardProvider({
     date: wizard.formData.date,
     durationMs: wizard.formData.duration ?? 0,
   });
-  const gates = useWizardGates(
+  const stepGates = useWizardGates(
     wizard,
     scoreCheck.unanswered,
     duplicate.unanswered,
   );
+  const movingOn = useAutoAdvance(wizard, stepGates);
+  // Still the same check to the reader, so Continue stays asleep through it.
+  const gates = movingOn ? { ...stepGates, continueDisabled: true } : stepGates;
 
   const saveHandler =
     step === "provider"
@@ -306,6 +312,7 @@ export function UploadWizardProvider({
           ? verifySendLabel(wizard.verifyOffer)
           : null) ?? continueLabelFor(step, wizard.isCreating),
       subjectFirstName,
+      movingOn,
       scoreCheckVisible: scoreCheck.visible,
       oneSetSettled: scoreCheck.oneSetSettled,
       firstUpload,

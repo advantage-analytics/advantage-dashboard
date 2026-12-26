@@ -151,7 +151,7 @@ test.describe("Statistics", () => {
 });
 
 test("the points-to-check bar carries the wrong game, since it hides that note", () => {
-  const bar = (foldUnreconciled: boolean) => {
+  const bar = (foldUnreconciled: boolean, view = "statistics") => {
     const loader = createLoader({
       stubs: {
         "@/components/dashboard/matches/match-data-provider": {
@@ -160,6 +160,7 @@ test("the points-to-check bar carries the wrong game, since it hides that note",
         [`@/${DETAIL.slice(4)}match-report-context`]: {
           useMatchReport: () => ({
             meta: { canClean: true, foldUnreconciled },
+            state: { view, checkLeft: null },
             actions: {},
           }),
         },
@@ -185,6 +186,8 @@ test("the points-to-check bar carries the wrong game, since it hides that note",
   expect(bar(true)[0]).toContain("3 points.");
   expect(bar(true)[0]).toContain("Some points may sit in the wrong game.");
   expect(bar(false)[0]).toContain("Your stats are ready either way.");
+  // Video's points list ends in the number and the button already.
+  expect(bar(false, "film")).toEqual([]);
 });
 
 const phone = {

@@ -250,7 +250,10 @@ function renderTray(updatedAt: string): string {
         HintRunner: marker("HintRunner"),
       },
       "@/components/dashboard/workspace-provider": {
-        useWorkspace: () => ({ viewer: { id: "viewer-1" } }),
+        useWorkspace: () => ({
+          viewer: { id: "viewer-1" },
+          active: { kind: "personal", role: "owner" },
+        }),
       },
       "@/hooks/use-live-match-analysis": {
         useLiveMatchAnalysis: () => new Map(),

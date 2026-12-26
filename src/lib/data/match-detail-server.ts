@@ -18,6 +18,7 @@ import { matchContextCaption, scoreWinner } from "@/lib/data/match-utils";
 import { formatMatchDuration } from "@/lib/format/duration";
 import type { Match, SetScore } from "@/lib/data/types";
 import {
+  cleanedByFor,
   leftToCheck,
   showsVerificationPending,
   verificationFor,
@@ -997,15 +998,7 @@ async function readMatchDetail(
   match.verificationPending = verificationPending;
   match.toCheck = leftToCheck(dbRow);
   // "Cleaned by you" to the cleaner, their name to the match's other readers.
-  const viewerId = await options.viewerId;
-  match.cleanedBy = !dbRow.cleaned_at
-    ? null
-    : dbRow.cleaned_by
-      ? {
-          you: viewerId != null && dbRow.cleaned_by === viewerId,
-          name: dbRow.cleaned_by_name ?? null,
-        }
-      : { you: false, name: null };
+  match.cleanedBy = cleanedByFor(dbRow, await options.viewerId);
   // What "Cleaned" covers: a cleaning is finished when nothing is left to
   // check, which is rarely every point (`cleanedFlags`, read above).
   if (match.cleanedBy) {

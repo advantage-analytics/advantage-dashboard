@@ -29,6 +29,7 @@ function Flag() {
   return (
     <button
       id="flag"
+      data-sent={report.sent.has("p1") ? "" : undefined}
       type="button"
       onClick={() =>
         report.ask({
@@ -44,11 +45,23 @@ function Flag() {
   );
 }
 
+/** The report dialog saying the point went in. */
+function Send() {
+  const report = useOptionalPointReport();
+  return (
+    <button id="send" type="button" onClick={() => report?.markSent("p1")}>
+      Send
+    </button>
+  );
+}
+
+const ALREADY = new URLSearchParams(location.search).has("sent") ? ["p1"] : [];
+
 function Page() {
   const [title, setTitle] = useState(true);
   const [editing, setEditing] = useState(false);
   return (
-    <PointReportProvider>
+    <PointReportProvider initialSent={ALREADY}>
       {title ? <Fact name="title" /> : null}
       {editing ? <Fact name="edit" /> : null}
       <button
@@ -66,6 +79,7 @@ function Page() {
         Title fact
       </button>
       <Flag />
+      <Send />
       <p id="opened" />
     </PointReportProvider>
   );

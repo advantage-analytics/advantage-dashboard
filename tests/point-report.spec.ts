@@ -105,3 +105,17 @@ test("with no fact that may report there is no flag", async ({ page }) => {
   await expect(page.locator("#flag")).toHaveCount(0);
   await expect(page.locator("#no-flag")).toBeVisible();
 });
+
+test("a sent flag stays filled, and is filled again on coming back", async ({
+  page,
+}) => {
+  const flag = page.locator("#flag");
+  await page.goto(origin);
+  await expect(flag).toBeVisible();
+  await expect(flag).not.toHaveAttribute("data-sent");
+  await page.click("#send");
+  await expect(flag).toHaveAttribute("data-sent");
+
+  await page.goto(`${origin}/?sent=1`);
+  await expect(flag).toHaveAttribute("data-sent");
+});

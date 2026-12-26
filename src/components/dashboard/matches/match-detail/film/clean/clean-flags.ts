@@ -177,6 +177,8 @@ export interface CleanGuide {
   games: GameGuide;
   /** The bar's line; null when all is checked. */
   words: string | null;
+  /** How much is left, as one number (`cleaningLeft`); 0 when all is checked. */
+  left: number;
   /** Points and games to go to, in no order (`stepFlag` sorts them). */
   walk: readonly FlagStop[];
 }
@@ -237,10 +239,14 @@ export function cleanGuide(
       ? [stopAt(lastRow.id, scoreStopLabel(games.mismatch))]
       : []),
   ].sort((a, b) => a.pointNumber - b.pointNumber);
+  const points = pointsToCheck(stops);
+  const words = guideWords(points, games, names);
   return {
     stops,
     games,
-    words: guideWords(pointsToCheck(stops), games, names),
+    words,
+    // A line with nothing counted (a set one game short) is still one thing.
+    left: words === null ? 0 : Math.max(1, points + games.issues.length),
     walk: [
       ...stops,
       ...games.issues.map((g) => stopAt(g.pointId, g.sentence)),
@@ -311,15 +317,11 @@ export interface CleaningLeftInput {
  * How much is left to check, as one number: the points the list stops at,
  * plus the games that don't add up, plus one for a set that is a game short
  * with nothing else to point at. Zero exactly when `cleaningComplete`. This
- * is the "N to check" the report's flag and the Matches list show
+ * is the "N to check" the report and the Matches list show
  * (`matches.to_check`), so it falls to zero as the room's own line does.
  */
 export function cleaningLeft(input: CleaningLeftInput): number {
-  const guide = serverGuide(input);
-  if (guide.words === null) return 0;
-  const count = pointsToCheck(guide.stops) + guide.games.issues.length;
-  // A line with nothing counted (a set one game short): still one thing.
-  return Math.max(1, count);
+  return serverGuide(input).left;
 }
 
 /**

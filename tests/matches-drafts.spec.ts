@@ -709,3 +709,34 @@ test.describe("the subtitle describes the list", () => {
     await expect(subtitle(page)).toContainText("1 analyzed");
   });
 });
+
+test("an address changed while the list is open starts it again from that address", async ({
+  page,
+}) => {
+  await open(page, "?scope=team&result=Won");
+  await expect(row(page, "m-plain")).toHaveCount(0);
+  const go = (query: string) =>
+    page.evaluate((next) => {
+      window.history.pushState(null, "", next);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, query);
+
+  // A search result: its own cut replaces the one that was on.
+  await go("?q=Riley%20Chen");
+  await expect(row(page, "m-plain")).toHaveCount(1);
+  await expect(row(page, "m-scored")).toHaveCount(0);
+
+  // The support dialog opens over the list and leaves its cut alone, even
+  // one the reader has just changed.
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await expect.poll(() => page.url()).toContain("lifecycle=new");
+  await go("?q=Riley%20Chen&lifecycle=new&messages=open");
+  await expect(row(page, "m-plain")).toHaveCount(0);
+
+  // The menu's plain link, and then Back.
+  await go("?");
+  await expect(row(page, "m-plain")).toHaveCount(1);
+  await expect(row(page, "m-scored")).toHaveCount(1);
+  await page.goBack();
+  await expect(row(page, "m-plain")).toHaveCount(0);
+});

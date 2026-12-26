@@ -33,7 +33,8 @@ import { FilmEmptyState } from "./film-empty-state";
 import { FilmSkipDeadHint } from "./film-skip-dead-hint";
 import { FilmPlayer, type FilmPlayerHandle } from "./film-player";
 import { PointList } from "./point-list";
-import { roomParam } from "./film-room-prefs";
+import { useReadPointNotes } from "./use-read-point-notes";
+import { roomParam, writeCheckIntroSeen } from "./film-room-prefs";
 import { scoreColumns } from "./film-score";
 import {
   activeShotAt,
@@ -46,10 +47,7 @@ import {
   flaggedPointOf,
   type NotesThread,
 } from "./film-point-card";
-import {
-  isPlaylistNoteRequested,
-  usePlaylistNoteRequest,
-} from "./use-playlist-note-request";
+import { isCoverUp, useCoverRequest } from "./use-cover-request";
 import { usePointNotes } from "./use-point-notes";
 import { PointErrorTagsProvider } from "./point-error-tags";
 import { useOptionalPointReport } from "@/components/dashboard/matches/match-detail/point-report-context";
@@ -60,6 +58,7 @@ import {
   type PointFocus,
 } from "./film-timeline";
 import { usePublishFilmHead } from "@/components/dashboard/matches/match-detail/film-head-context";
+import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-playlists-context";
 import { useOptionalMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { playlistFilterStep } from "@/components/dashboard/matches/match-detail/report-view";
 import { usePendingFilmCut } from "@/components/dashboard/matches/match-detail/film-cut-context";
@@ -106,11 +105,14 @@ import {
 } from "@/lib/data/match-share-format";
 import type { FilmRoomEntry } from "./film-fullscreen";
 import {
+  allPointsOpeningOf,
   playlistOpeningOf,
-  staffAuthorsOf,
   staffRoleLabel,
-  type RoomNotes,
-} from "./film-room-note";
+} from "./film-room-opening";
+import type { RoomNotes } from "./film-room-notes";
+import { usePlaylistWrites } from "./add-to-playlist-menu";
+import { PlaylistRemovalProvider } from "./playlist-removal";
+import { usePlaylistNotes } from "@/components/dashboard/matches/playlist-notes-context";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { PhoneFilmPlayer } from "./phone-film-player";
 import { useCleanRequest } from "./clean/clean-request-context";
@@ -243,6 +245,8 @@ export function FilmTab({
   // (the harness, a bare mount) there is no playlist.
   const openPlaylist = report?.state.openPlaylist ?? null;
   const leavePlaylist = report?.actions.clearPlaylist;
+  const playlistReopens = report?.state.playlistReopens ?? 0;
+  const allPointsOpens = report?.state.allPointsOpens ?? 0;
   // Only a viewer who may check this match loads the cleaning model.
   const Room = useCleanRequest().canClean ? FilmRoomWithClean : FilmRoom;
 
@@ -255,18 +259,22 @@ export function FilmTab({
           {/* Only a checker's room is lazy; the boundary costs the rest
               nothing. */}
           <Suspense fallback={pending ?? <FilmFramePending />}>
-            <Room
-              video={video}
-              unit={unit}
-              playbackEndpoint={playbackEndpoint}
-              sharedLink={readOnlyProp}
-              sharedNotes={sharedNotes}
-              openPlaylist={openPlaylist}
-              leavePlaylist={leavePlaylist}
-              layout={layout}
-              poster={poster}
-              onPlayed={onPlayed}
-            />
+            <PlaylistRemovalProvider playlist={openPlaylist}>
+              <Room
+                video={video}
+                unit={unit}
+                playbackEndpoint={playbackEndpoint}
+                sharedLink={readOnlyProp}
+                sharedNotes={sharedNotes}
+                openPlaylist={openPlaylist}
+                leavePlaylist={leavePlaylist}
+                playlistReopens={playlistReopens}
+                allPointsOpens={allPointsOpens}
+                layout={layout}
+                poster={poster}
+                onPlayed={onPlayed}
+              />
+            </PlaylistRemovalProvider>
           </Suspense>
         </FilterRailProvider>
       </FilmReadOnlyContext>
@@ -289,6 +297,8 @@ export function FilmRoom({
   sharedNotes,
   openPlaylist,
   leavePlaylist,
+  playlistReopens,
+  allPointsOpens,
   layout,
   poster,
   onPlayed,
@@ -309,6 +319,10 @@ export function FilmRoom({
   openPlaylist: MatchPlaylist | null;
   /** `clearPlaylist`: back to All points. Absent with no report. */
   leavePlaylist?: () => void;
+  /** Moves when the open playlist is chosen again (`MatchReportState`). */
+  playlistReopens: number;
+  /** Presses of the rail's All points row (`allPointsOpens`). */
+  allPointsOpens: number;
   layout: "report" | "phone";
   poster: string | null;
   onPlayed?: (positionSec: number) => void;
@@ -438,10 +452,26 @@ export function FilmRoom({
   // (`usePlaylistFilterSwap` in `MatchReportProvider`); these reset when the
   // tab unmounts anyway, so the copy lives here.
   const playlistId = playlist?.id ?? null;
-  // The playlist just opened, waiting to be cued (below, once its list is
-  // clean and the film can seek).
-  const [cueFor, setCueFor] = useState<string | null>(null);
+  // The list just opened (a playlist, or null for All points), waiting to be
+  // cued (below, once it is clean and the film can seek).
+  const [cueFor, setCueFor] = useState<{ playlistId: string | null } | null>(
+    null,
+  );
   const shownPlaylistId = useRef(playlistId);
+  // The rail's All points row pressed: its cover comes up. Already on All
+  // points it starts clean too; coming out of a playlist, the effect below
+  // brings back what the playlist set aside (so this one runs before it, while
+  // the ref still names the playlist).
+  const seenAllPointsOpens = useRef(allPointsOpens);
+  useLayoutEffect(() => {
+    if (seenAllPointsOpens.current === allPointsOpens) return;
+    seenAllPointsOpens.current = allPointsOpens;
+    if (shownPlaylistId.current === null) {
+      setSavedOnly(false);
+      setPointSet(null);
+    }
+    setCueFor({ playlistId: null });
+  }, [allPointsOpens, setPointSet]);
   const keptLocal = useRef<{
     savedOnly: boolean;
     pointSet: readonly number[] | null;
@@ -455,7 +485,7 @@ export function FilmRoom({
       keptLocal.current ??= { savedOnly, pointSet, pointSetLabel };
       setSavedOnly(false);
       setPointSet(null);
-      setCueFor(playlistId);
+      setCueFor({ playlistId });
     } else if (step === "restore") {
       const kept = keptLocal.current;
       keptLocal.current = null;
@@ -466,12 +496,23 @@ export function FilmRoom({
     } else {
       setSavedOnly(false);
       setPointSet(null);
-      setCueFor(playlistId);
+      setCueFor({ playlistId });
     }
     // Only a change of playlist moves the layers; their own values are read
     // at that moment, not watched.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playlistId]);
+  // The open playlist's row pressed again: it starts over, as if just opened.
+  // Read against the count this mount began with, so coming back from another
+  // tab does not count as a press.
+  const seenReopens = useRef(playlistReopens);
+  useLayoutEffect(() => {
+    if (seenReopens.current === playlistReopens) return;
+    seenReopens.current = playlistReopens;
+    setSavedOnly(false);
+    setPointSet(null);
+    setCueFor({ playlistId });
+  }, [playlistReopens, playlistId, setPointSet]);
   // The pure input shape the list's rules take.
   const local = useMemo<FilmLocalFilters>(
     () => ({
@@ -513,11 +554,20 @@ export function FilmRoom({
     setSavedOnly(false);
     setPointSet(null);
   }, [clearFilters, setFilmRemainder, setPointSet]);
-  // The strip's "Playlist note": shows the note in the This point card again
-  // while a point plays (`use-playlist-note-request.ts`).
-  const noteAsk = usePlaylistNoteRequest();
-  const clearNoteAsk = noteAsk.clear;
-  const showPlaylistNote = noteAsk.showFor;
+  // The cover in the This point card (`use-cover-request.ts`).
+  const mainIdea = useOptionalMatchPlaylists()?.mainIdea;
+  const coverAsk = useCoverRequest();
+  const clearCoverAsk = coverAsk.clear;
+  const showCover = coverAsk.showFor;
+  // Opening Video shows All points' cover, unless this visit is on its way to
+  // a point: a point's link, an Ask point set or a statistic's cut.
+  const pendingCut = usePendingFilmCut();
+  const [headedForPoint, setHeadedForPoint] = useState(
+    () =>
+      pendingCut !== null ||
+      Boolean(searchParams?.get("point")) ||
+      parsePointSet(searchParams?.get(POINT_SET_PARAM) ?? null) !== null,
+  );
   // ONE object for both `PointList` mounts — this column and the room's
   // drawer — so the two can never show different cuts.
   const filmFilters = useMemo<FilmListFilters>(
@@ -560,7 +610,7 @@ export function FilmRoom({
   const filterRail = useFilterRailHost();
   const [currentTime, setCurrentTime] = useState(0);
   const [room, setRoom] = useState<
-    (FilmRoomEntry & { clean?: boolean }) | null
+    (FilmRoomEntry & { clean?: boolean; fromCover?: boolean }) | null
   >(null);
   // Clean match (prototype): the cleaner's edits, held here so they outlive
   // the room for this visit, and applied only while the room is cleaning — so
@@ -614,6 +664,7 @@ export function FilmRoom({
     (stop: { start: number; point: { id: string } }) => {
       playerRef.current?.seekTo(stop.start);
       playerRef.current?.play();
+      setHeadedForPoint(true);
       holdPoint(stop.point.id);
     },
     [holdPoint],
@@ -682,8 +733,11 @@ export function FilmRoom({
     (playing: boolean) => {
       setFilmPlaying(playing);
       reportPlaying(playing);
+      // However it was started, the film playing is a point playing: the
+      // playlist's cover gives way to it.
+      if (playing) clearCoverAsk();
     },
-    [reportPlaying],
+    [reportPlaying, clearCoverAsk],
   );
   const handlePlayRejected = useCallback(() => {
     setFilmPlaying(false);
@@ -755,7 +809,7 @@ export function FilmRoom({
     () => filmListPoints(sharedPoints, local, filterContext),
     [sharedPoints, local, filterContext],
   );
-  // The strip's "Add N to playlist…": the listed points' ids, kept stable
+  // The strip's "Add to playlist": the listed points' ids, kept stable
   // across playback renders so the memoised strip skips them.
   const filteredPointIds = useMemo(
     () => filteredPoints.map((p) => p.id),
@@ -829,7 +883,6 @@ export function FilmRoom({
    * a cut's you/opponent fields resolve through the filter context's
    * `youIsPlayer1` (`useMatchSides()`, guardrails §4).
    */
-  const pendingCut = usePendingFilmCut();
   const [landing, setLanding] = useState<{
     shared: MatchFilters;
     remainder: LandedFilmCut | null;
@@ -878,54 +931,6 @@ export function FilmRoom({
     landOnStop,
   ]);
 
-  /*
-   * Opening a playlist shows its note and waits on its first point (Cj,
-   * 2026-12-16), so the card never sits on a point the playlist does not
-   * hold. In two steps like the landing above: the open sets `cueFor`, and
-   * once the list is the playlist's alone (every layer the open cleared is
-   * clear, so `walkStops[0]` is its first point) and the film can seek, the
-   * film pauses on that point and the card is asked for the note over it.
-   * The note then gives way when another point plays or the viewer steps.
-   * A playlist with no points just shows the note (or its empty state).
-   */
-  const playlistPointIds = playlist?.pointIds;
-  useEffect(() => {
-    if (cueFor === null) return;
-    if (cueFor !== playlistId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setCueFor(null);
-      return;
-    }
-    const clean =
-      !hasActiveMatchFilters(shared) &&
-      remainder === null &&
-      !savedOnly &&
-      pointSet === null;
-    if (!clean) return;
-    const first = walkStops[0] ?? null;
-    if (first && !playlistPointIds?.includes(first.point.id)) return;
-    if (first) {
-      if (!playback.url) return;
-      followPlayback();
-      playerRef.current?.pause();
-      playerRef.current?.seekTo(first.start);
-    }
-    showPlaylistNote(cueFor, first?.point.id ?? null);
-    setCueFor(null);
-  }, [
-    cueFor,
-    playlistId,
-    shared,
-    remainder,
-    savedOnly,
-    pointSet,
-    walkStops,
-    playlistPointIds,
-    playback.url,
-    followPlayback,
-    showPlaylistNote,
-  ]);
-
   const columns = useMemo(() => scoreColumns(filmPoints), [filmPoints]);
 
   const active = useMemo(
@@ -959,6 +964,70 @@ export function FilmRoom({
     activePoint?.id ?? null,
   );
 
+  /*
+   * Opening a playlist, or All points from the rail, shows its cover and pauses
+   * the film (Cj, 2026-12-16). The selected point stays selected if the new
+   * list holds it; otherwise the film waits on the list's first point, so the
+   * card never sits on a point the list does not hold. In two steps like the
+   * landing above: the open sets `cueFor`, and the cover is asked for once the
+   * list is clean (so `walkStops[0]` is its first point) and the film can seek.
+   * The cover gives way when another point plays or the viewer steps. A
+   * playlist with no points just shows its cover.
+   */
+  const playlistPointIds = playlist?.pointIds;
+  useEffect(() => {
+    if (cueFor === null) return;
+    if (cueFor.playlistId !== playlistId) {
+      // All points was pressed and the URL still names the playlist it leaves.
+      if (cueFor.playlistId === null) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCueFor(null);
+      return;
+    }
+    // All points keeps the filters a playlist had set aside.
+    const clean =
+      playlistId === null ||
+      (!hasActiveMatchFilters(shared) &&
+        remainder === null &&
+        !savedOnly &&
+        pointSet === null);
+    if (!clean) return;
+    const first = walkStops[0] ?? null;
+    if (first && playlistPointIds && !playlistPointIds.includes(first.point.id))
+      return;
+    // From the player itself: the state's clock can be a tick behind it.
+    const time = playerRef.current?.snapshot().time ?? currentTime;
+    const playingId = activeStopAt(stops, time)?.stop.point.id ?? null;
+    const selectedId = displayedPointOf(pointFocus, playingId);
+    const kept = walkStops.find((s) => s.point.id === selectedId);
+    const cued = kept ?? first;
+    if (first) {
+      if (!playback.url) return;
+      playerRef.current?.pause();
+      if (!kept) followPlayback();
+      if (cued !== null && cued.point.id !== playingId)
+        playerRef.current?.seekTo(cued.start);
+    }
+    showCover(playlistId, cued?.point.id ?? null);
+    setHeadedForPoint(false);
+    setCueFor(null);
+  }, [
+    cueFor,
+    playlistId,
+    shared,
+    remainder,
+    savedOnly,
+    pointSet,
+    walkStops,
+    playlistPointIds,
+    playback.url,
+    followPlayback,
+    showCover,
+    stops,
+    pointFocus,
+    currentTime,
+  ]);
+
   // The rail scoreboard's live state reads the point under the head from here
   // — the same `activeStopAt` the list and This point read — so scrubbing
   // rewrites all three from one answer.
@@ -980,9 +1049,13 @@ export function FilmRoom({
   // Only the shell list and the room drawer keep follow-or-hold — and the
   // list's well is where this point's shots now live.
 
-  const handleSelectShot = useCallback((stop: ShotStop) => {
-    playerRef.current?.seekTo(stop.start);
-  }, []);
+  const handleSelectShot = useCallback(
+    (stop: ShotStop) => {
+      clearCoverAsk();
+      playerRef.current?.seekTo(stop.start);
+    },
+    [clearCoverAsk],
+  );
 
   /** The card's "Go to the first point": the applied cut's first stop, seeked
    * the way a list click seeks — not a step, whose cushion skips a point
@@ -990,31 +1063,31 @@ export function FilmRoom({
   const goToFirstPoint = useCallback(() => {
     const first = walkStops[0];
     if (!first) return;
-    clearNoteAsk();
+    clearCoverAsk();
     followPlayback();
     playerRef.current?.seekTo(first.start);
-  }, [walkStops, followPlayback, clearNoteAsk]);
+  }, [walkStops, followPlayback, clearCoverAsk]);
 
-  /** The playlist cover's Play: the cut's first point, seeked and playing. */
+  /** The cover's Play: the cut's first point, seeked and playing. */
   const playFirstPoint = useCallback(() => {
     const first = walkStops[0];
     if (!first) return;
-    clearNoteAsk();
+    clearCoverAsk();
     followPlayback();
     playerRef.current?.seekTo(first.start);
     playerRef.current?.play();
-  }, [walkStops, followPlayback, clearNoteAsk]);
+  }, [walkStops, followPlayback, clearCoverAsk]);
 
   /** The transport's own step, handed to anything else that walks points. */
   const handleStep = useCallback(
     (direction: -1 | 1) => {
       // Stepping means "take me on": a step re-follows first, then walks
-      // from the playing point — and leaves the playlist note.
-      clearNoteAsk();
+      // from the playing point — and leaves the cover.
+      clearCoverAsk();
       followPlayback();
       playerRef.current?.step(direction);
     },
-    [followPlayback, clearNoteAsk],
+    [followPlayback, clearCoverAsk],
   );
 
   // "Point n / N" over the applied cut — the prev/next walk.
@@ -1034,9 +1107,12 @@ export function FilmRoom({
   const handleSelect = useCallback(
     (point: MatchPoint) => {
       const stop = stops.find((s) => s.point.id === point.id);
-      if (stop) playerRef.current?.seekTo(stop.start);
+      if (!stop) return;
+      // The cover waits over the first point, whose row must open it too.
+      clearCoverAsk();
+      playerRef.current?.seekTo(stop.start);
     },
-    [stops],
+    [stops, clearCoverAsk],
   );
 
   /**
@@ -1109,15 +1185,6 @@ export function FilmRoom({
   const toggleSaved = readOnly ? undefined : handleToggleSaved;
 
   const activePointId = activePoint?.id ?? null;
-  const playlistNoteRequested = isPlaylistNoteRequested(
-    noteAsk.request,
-    openPlaylist?.id ?? null,
-    activePointId,
-  );
-  // The card is on the playlist's cover: before any point, or asked for over
-  // the cued first point. Fullscreen opened from here opens on the opening.
-  const coverUp =
-    openPlaylist !== null && (activePointId === null || playlistNoteRequested);
   const toggleSavedActive = useCallback(() => {
     if (activePointId) void handleToggleSaved(activePointId);
   }, [activePointId, handleToggleSaved]);
@@ -1132,46 +1199,101 @@ export function FilmRoom({
     enabled: !readOnly,
   });
   const annotate = !readOnly && pointNotes.inWorkspace;
-  const forActive = activePointId ? pointNotes.forPoint(activePointId) : null;
+  // The card is on a cover: before any point, or asked for over the cued first
+  // point. Fullscreen opened from here opens on the opening. All points has
+  // one for the match's own workspace, as its notes do.
+  const coverUp = isCoverUp({
+    request: coverAsk.request,
+    openPlaylistId: openPlaylist?.id ?? null,
+    activePointId,
+    allPoints:
+      !annotate || mainIdea === undefined
+        ? "none"
+        : headedForPoint
+          ? "asked"
+          : "open",
+  });
+  const {
+    status: noteStatus,
+    authors: noteAuthors,
+    viewerId: noteViewerId,
+    forPoint,
+    send: sendPointNote,
+    resend: resendNote,
+    remove: removeNote,
+    retry: retryNotes,
+  } = pointNotes;
+  const activeNotes = useMemo(
+    () => (activePointId ? forPoint(activePointId) : null),
+    [forPoint, activePointId],
+  );
   // A share link's staff notes, grouped once and read only
   // (`sharedNotesThread`).
   const linkNotes = useMemo(
     () => (sharedNotes ? sharedNotesByPoint(sharedNotes) : null),
     [sharedNotes],
   );
-  // Its own memo: the viewer's notes below change every render, and a
-  // link's thread must not, or the point card re-renders on every tick.
+  // Its own memo: a link's thread changes only with its point, not with the
+  // viewer's own notes below.
   const linkThread = useMemo(
     () => (linkNotes ? sharedNotesThread(linkNotes, activePointId) : undefined),
     [linkNotes, activePointId],
   );
+  // Who has seen what the viewer wrote: asked for once, after the notes.
+  const coverChat = usePlaylistNotes();
+  const loadReaders = coverChat?.loadReaders;
+  const pointReaders = coverChat?.pointReaders;
+  const coverPeople = coverChat?.people;
+  const coverRoles = coverChat?.roles;
+  const clearPointReaders = coverChat?.clearPointReaders;
+  const notesLoaded = annotate && noteStatus === "ready";
+  useEffect(() => {
+    if (notesLoaded) loadReaders?.();
+  }, [notesLoaded, loadReaders]);
+  const deletesAny = usePlaylistWrites() !== null;
+  const sendNote = useCallback(
+    (pointId: string, body: string) => {
+      clearPointReaders?.(pointId);
+      sendPointNote(pointId, body);
+    },
+    [clearPointReaders, sendPointNote],
+  );
   const cardNotes = useMemo<NotesThread | undefined>(() => {
     if (linkNotes) return linkThread;
-    if (!annotate || !activePointId || !forActive) return undefined;
+    if (!annotate || !activePointId || !activeNotes) return undefined;
     return {
-      status: pointNotes.status,
-      notes: forActive.notes,
-      authors: pointNotes.authors,
-      viewerId: pointNotes.viewerId,
-      onSend: (body) => pointNotes.send(activePointId, body),
-      onDelete: (noteId) => void pointNotes.remove(noteId),
-      onRetry: pointNotes.retry,
+      status: noteStatus,
+      notes: activeNotes,
+      authors: noteAuthors,
+      viewerId: noteViewerId,
+      onSend: (body) => sendNote(activePointId, body),
+      onResend: (note) => resendNote(note.id),
+      onDelete: (note) => void removeNote(note.id),
+      deletesAny,
+      readers: pointReaders?.get(activePointId),
+      onRetry: retryNotes,
     };
-  }, [linkNotes, linkThread, annotate, activePointId, forActive, pointNotes]);
-  // The playlist note's byline, before a point plays as well.
-  const noteAuthors = useMemo(
-    () =>
-      annotate
-        ? { authors: pointNotes.authors, viewerId: pointNotes.viewerId }
-        : undefined,
-    [annotate, pointNotes.authors, pointNotes.viewerId],
-  );
-
+  }, [
+    linkNotes,
+    linkThread,
+    annotate,
+    activePointId,
+    activeNotes,
+    noteStatus,
+    noteAuthors,
+    noteViewerId,
+    resendNote,
+    removeNote,
+    retryNotes,
+    sendNote,
+    deletesAny,
+    pointReaders,
+  ]);
   /*
-   * The fullscreen room's two overlays (T12): the open playlist's opening
-   * (O1a) and the playing point's latest staff note (D4). Both read what this
-   * tab already holds — the notes above with their authors' roles (read in
-   * the same breath as the names), and the open playlist.
+   * The fullscreen room's two overlays: the open playlist's opening (O1a) and
+   * the playing point's notes. Both read what this tab already holds — the
+   * notes above with their authors' roles (read in the same breath as the
+   * names), and the open playlist.
    */
   const workspaceViewer = useOptionalWorkspace()?.viewer ?? null;
   const viewerId = workspaceViewer?.id ?? pointNotes.viewerId;
@@ -1203,10 +1325,6 @@ export function FilmRoom({
         : null,
     [askReport, youArePlayer1, youName, oppName, filterContext],
   );
-  const staffAuthors = useMemo(
-    () => staffAuthorsOf(pointNotes.roles),
-    [pointNotes.roles],
-  );
   const roomNotes = useMemo<RoomNotes | undefined>(
     () =>
       annotate
@@ -1215,7 +1333,8 @@ export function FilmRoom({
             notes: pointNotes.notes,
             authors: pointNotes.authors,
             viewerId: pointNotes.viewerId,
-            staff: staffAuthors,
+            onSend: sendNote,
+            onResend: resendNote,
           }
         : undefined,
     [
@@ -1224,7 +1343,8 @@ export function FilmRoom({
       pointNotes.notes,
       pointNotes.authors,
       pointNotes.viewerId,
-      staffAuthors,
+      sendNote,
+      resendNote,
     ],
   );
   // The opening's byline, by the This point card's rule: the viewer's own
@@ -1232,15 +1352,21 @@ export function FilmRoom({
   // otherwise no byline rather than a guessed name. "· Coach" (or Staff,
   // Owner) follows when the author's role on the match is known.
   const playlistOpening = useMemo(() => {
-    const createdBy = openPlaylist?.createdBy ?? null;
-    const mine = createdBy !== null && createdBy === viewerId;
+    const writtenBy = openPlaylist
+      ? (openPlaylist.noteBy ?? openPlaylist.createdBy ?? null)
+      : (mainIdea?.writtenBy ?? null);
+    const mine = writtenBy !== null && writtenBy === viewerId;
     const known =
-      createdBy && annotate
-        ? (pointNotes.authors.get(createdBy) ?? null)
+      writtenBy && annotate
+        ? (coverPeople?.get(writtenBy) ??
+          pointNotes.authors.get(writtenBy) ??
+          null)
         : null;
     const role =
-      createdBy && annotate
-        ? staffRoleLabel(pointNotes.roles?.get(createdBy))
+      writtenBy && annotate
+        ? staffRoleLabel(
+            coverRoles?.get(writtenBy) ?? pointNotes.roles?.get(writtenBy),
+          )
         : null;
     const author =
       mine && workspaceViewer
@@ -1258,12 +1384,18 @@ export function FilmRoom({
               role,
             }
           : null;
-    return playlistOpeningOf(openPlaylist, author);
+    return openPlaylist
+      ? playlistOpeningOf(openPlaylist, author)
+      : allPointsOpeningOf(mainIdea?.body, points.length, author);
   }, [
     openPlaylist,
+    mainIdea,
+    points.length,
     viewerId,
     workspaceViewer,
     annotate,
+    coverPeople,
+    coverRoles,
     pointNotes.authors,
     pointNotes.roles,
   ]);
@@ -1282,6 +1414,11 @@ export function FilmRoom({
    * scroll the pane, and on any key with a modifier, which is the browser's.
    */
   const roomOpen = room !== null;
+  // The card has them, unless its cover is up. The room says so for itself: it
+  // has its own playhead (`film-room-notes.tsx`).
+  const notesOnScreen =
+    annotate && pointNotes.status === "ready" && !roomOpen && !coverUp;
+  useReadPointNotes(notesOnScreen ? activePointId : null);
   const [skipDeadAnswered, setSkipDeadAnswered] = useState(false);
   const markSkipDeadAnswered = useCallback(() => setSkipDeadAnswered(true), []);
   // ↑ ↓: the previous / next shot over the applied cut. A shot step is a step,
@@ -1491,9 +1628,9 @@ export function FilmRoom({
     // so it is not paused here. The room pauses it once it has the picture.
     const source = playerRef.current?.videoElement() ?? null;
     if (!source) playerRef.current?.pause();
-    setRoom({ ...snapshot, source });
+    setRoom({ ...snapshot, source, fromCover: coverUp });
     writeRoomParam(true);
-  }, [currentTime, writeRoomParam]);
+  }, [currentTime, coverUp, writeRoomParam]);
   useEffect(() => {
     enterRoomRef.current = enterRoom;
   }, [enterRoom]);
@@ -1522,8 +1659,8 @@ export function FilmRoom({
   );
 
   /**
-   * Door three (Clean match prototype): the title row's flag or the ⋯ menu's
-   * "Clean match" asked for the room in clean mode. It opens paused on the
+   * Door three (Clean match prototype): the first-check line or the ⋯ menu's
+   * "Check match" asked for the room in clean mode. It opens paused on the
    * point the viewer has open, else on the match's first, and the ask is
    * cleared so a later visit to Video does not open it again.
    */
@@ -1533,6 +1670,8 @@ export function FilmRoom({
   const openCheckOn = useCallback(
     (pointId: string | null) => {
       const stop = stops.find((s) => s.point.id === pointId) ?? stops[0];
+      // The first-check line has done its job, whichever door this was.
+      writeCheckIntroSeen();
       playerRef.current?.pause();
       setRoom({ time: stop?.start ?? 0, playing: false, clean: true });
       writeRoomParam(true);
@@ -1554,18 +1693,23 @@ export function FilmRoom({
     openCheckOn,
   ]);
   /**
-   * "Edit this point" on the card, before and after a match is all checked.
-   * Never on a match Verified by Advantage, where the card draws Flag in its
-   * place. As in the room, checking is of every point: the cut goes.
+   * The button under the points list, and "Edit this point" on the card,
+   * before and after a match is all checked. Never on a match Verified by
+   * Advantage, where the card draws Flag in its place. As in the room,
+   * checking is of every point: the cut goes.
    */
   const { clearAll: clearFilmFilters } = filmFilters;
-  const editPoint = useCallback(
-    (point: MatchPoint) => {
+  const checkFrom = useCallback(
+    (pointId: string | null) => {
       leavePlaylist?.();
       clearFilmFilters();
-      openCheckOn(point.id);
+      openCheckOn(pointId);
     },
     [leavePlaylist, clearFilmFilters, openCheckOn],
+  );
+  const editPoint = useCallback(
+    (point: MatchPoint) => checkFrom(point.id),
+    [checkFrom],
   );
 
   // The room hands the playhead back as its exit starts (so the report frame
@@ -1650,15 +1794,22 @@ export function FilmRoom({
   // a match with a saved cleaning and no edit waiting, which an undo would
   // drop.
   const undoSaveAction = cleanRequest.undoSave;
+  const cleanSource = clean?.source;
+  const hasSavedChecks = useMemo(
+    () =>
+      match.scoringCorrected === true ||
+      cleanSource?.some(
+        (point) => point.cleaned || point.cleanEdited || point.gameSettled,
+      ) === true,
+    [match.scoringCorrected, cleanSource],
+  );
   const canUndoSave =
     undoSaveAction !== null &&
     clean !== null &&
     !clean.unsaved &&
     clean.compare === null &&
-    (match.scoringCorrected === true ||
-      clean.source.some(
-        (point) => point.cleaned || point.cleanEdited || point.gameSettled,
-      ));
+    hasSavedChecks;
+  const checkStarted = hasSavedChecks || clean?.unsaved === true;
   const undoCleaning = useCallback(async () => {
     if (!undoSaveAction || !clean) return;
     setCleanSave({ busy: false, error: null, undoing: true });
@@ -1679,6 +1830,8 @@ export function FilmRoom({
       ? {
           session: clean,
           ui: cleanKit.ui,
+          guide: cleanKit.guide,
+          started: checkStarted,
           active: cleaning,
           onStart: startCleaning,
           onDone: finishCleaning,
@@ -1690,6 +1843,27 @@ export function FilmRoom({
           onUndoSave: canUndoSave ? () => void undoCleaning() : undefined,
         }
       : null;
+  // The list's foot: how much is left and the way in. One element while
+  // nothing it says has changed, so the list beside a playing film is not
+  // drawn again for it.
+  const CheckBar =
+    canClean && !match.verification && points.length > 0
+      ? cleanKit?.ui.PageBar
+      : undefined;
+  const checkLeft = cleanKit?.counted ? (cleanKit.guide?.left ?? null) : null;
+  const checkPointId = coverUp ? null : displayedPointId;
+  const checkBar = useMemo(
+    () =>
+      CheckBar && (
+        <CheckBar
+          left={checkLeft}
+          started={checkStarted}
+          pointOpen={checkPointId !== null}
+          onOpen={() => checkFrom(checkPointId)}
+        />
+      ),
+    [CheckBar, checkLeft, checkStarted, checkPointId, checkFrom],
+  );
   const originRect = useCallback(
     () => playerRef.current?.frameRect() ?? null,
     [],
@@ -1824,11 +1998,7 @@ export function FilmRoom({
           />
           <FilmPointCard
             point={activePoint}
-            position={position}
             matchId={match.id}
-            // The same step the transport takes, so the widget's stepper walks
-            // the applied cut rather than opening a second stepping path.
-            onStep={handleStep}
             onToggleSaved={readOnly ? undefined : toggleSavedActive}
             // The link is to the dashboard report, which a share-page or
             // sample reader cannot open.
@@ -1837,10 +2007,7 @@ export function FilmRoom({
             onGoToFirst={walkStops.length > 0 ? goToFirstPoint : undefined}
             onPlayFirst={walkStops.length > 0 ? playFirstPoint : undefined}
             notes={cardNotes}
-            // "– / 9" before a point plays, in a playlist only.
-            cutTotal={openPlaylist ? walkStops.length : undefined}
-            playlistNoteRequested={playlistNoteRequested}
-            noteAuthors={noteAuthors}
+            coverUp={coverUp}
           />
         </div>
 
@@ -1882,6 +2049,7 @@ export function FilmRoom({
               onFollow={followPlayback}
               nowPlaying={nowPlaying}
               letPoints={letPoints}
+              footer={checkBar}
             />
           </div>
         </div>
@@ -1926,8 +2094,16 @@ export function FilmRoom({
             onExit={exitRoom}
             onHandoff={handoff}
             originRect={originRect}
-            playlistOpening={playlistOpening}
-            coverUp={coverUp}
+            // All points' only when the room was opened from its cover: any
+            // other way in is on its way to a point.
+            playlistOpening={
+              openPlaylist || (room.fromCover && !cleaning)
+                ? playlistOpening
+                : null
+            }
+            coverPointId={
+              coverUp ? (activePointId ?? walkStops[0]?.point.id ?? null) : null
+            }
             roomNotes={roomNotes}
           />
         )}

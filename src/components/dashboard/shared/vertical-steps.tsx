@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode } from "react";
-import { Check, X } from "lucide-react";
+import { Check, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -10,11 +10,11 @@ import { cn } from "@/lib/utils";
  * `none`, for a list row that was never analysed at all.
  *
  * `stopped` is a step the player ended — an analysis cancelled while it waited
- * in the queue. The Failed chip's shape in grey: nothing went wrong, so it
- * must not borrow the danger red.
+ * in the queue. The ring of `none`: nothing went wrong, so it must not borrow
+ * the danger red, nor a cross, which is a lost match (`ResultMark`).
  *
  * `none` is not a step in a running job: a match with no analysis (manual
- * entry, cancelled, stats unavailable). A thin solid ring — nothing is coming.
+ * entry, stats unavailable). A thin solid ring — nothing is coming.
  *
  * `wait` is the queued step: it IS where the job is (dark label, like `now`),
  * but nothing is running, so it must not spin. It wears the dashed "waiting
@@ -216,29 +216,29 @@ export function StepMark({
         </span>
       );
     case "fail":
+      // The one glyph with no chip: at 9px inside one it is too small to read.
+      // Never a cross, which is a lost match. Raised 5%, since a triangle
+      // carries its weight low and looks sunk when centred by its box.
       return (
-        <span
-          className={`relative flex ${box} items-center justify-center rounded-full bg-[rgba(229,24,55,0.08)]`}
-        >
-          <X
-            className={`${glyph} text-[var(--danger)]`}
-            strokeWidth={2.25}
+        <span className={`relative flex ${box} items-center justify-center`}>
+          <TriangleAlert
+            className="size-full -translate-y-[5%] text-[var(--danger)]"
+            strokeWidth={1.5}
             aria-hidden="true"
           />
           <span className="sr-only">Failed:</span>
         </span>
       );
     case "stopped":
+    case "none":
+      // Solid, not dashed: nothing is coming. `later`'s box, one ink lighter.
       return (
         <span
-          className={`relative flex ${box} items-center justify-center rounded-full bg-[var(--ink-100)]`}
+          className={`relative flex ${box} rounded-full border-[1.5px] border-[var(--ink-200)]`}
         >
-          <X
-            className={`${glyph} text-[var(--ink-600)]`}
-            strokeWidth={2.25}
-            aria-hidden="true"
-          />
-          <span className="sr-only">Cancelled:</span>
+          <span className="sr-only">
+            {state === "stopped" ? "Cancelled:" : "Not analyzed:"}
+          </span>
         </span>
       );
     case "wait":
@@ -254,15 +254,6 @@ export function StepMark({
         <span className={`relative flex ${box}`}>
           <DashRing ink="var(--ink-300)" />
           <span className="sr-only">Not started:</span>
-        </span>
-      );
-    case "none":
-      // Solid, not dashed: nothing is coming. `later`'s box, one ink lighter.
-      return (
-        <span
-          className={`relative ${box} rounded-full border-[1.5px] border-[var(--ink-200)]`}
-        >
-          <span className="sr-only">Not analyzed:</span>
         </span>
       );
   }

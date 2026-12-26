@@ -7,15 +7,18 @@ import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
+import { toCheckWords } from "../../to-check-words";
 import { ChangedWord } from "./clean-shot-motion";
 
 /**
  * The bar under the room's list (Match Cleaning canvas, "Clean match,
  * distilled", 2026-12-16): one line and one button, in one place from start
- * to finish. Watching, how many points to check and Clean match; cleaning,
- * what is left and Done. Watching a match that is all checked, it stays: "All
- * checked" and a quiet Edit point, which opens Check match on the open point
- * (user, 2026-12-24). A match Verified by Advantage draws no bar.
+ * to finish. Watching, "15 to check" and Check match, or Keep checking once
+ * some of it is done; checking, what is left and Done. Watching a match that
+ * is all checked, it stays: "All checked" and a quiet Edit point, or Edit
+ * points with none open (user, 2026-12-25). A match Verified by Advantage
+ * draws no bar. The report's own points list ends in the same line and
+ * button (`CleanPageBar`).
  *
  * Done ends the cleaning. With something to save (`saves`) it reads Save
  * progress, or Finish cleaning once nothing is left to check, and saves
@@ -30,8 +33,38 @@ export const SAVED_WORDS = "Report updated";
 const SAVE_HINT =
   "Keeps your fixes and updates the stats. You can carry on later.";
 
+/** What the button that opens checking says, in the room and on the page. */
+export function checkLabel({
+  left,
+  started,
+  pointOpen,
+}: {
+  left: number;
+  started: boolean;
+  pointOpen: boolean;
+}): string {
+  if (left === 0) return pointOpen ? "Edit point" : "Edit points";
+  return started ? "Keep checking" : "Check match";
+}
+
+/** "All checked", with its green tick. */
+export function AllChecked() {
+  return (
+    <span className="inline-flex items-center gap-[7px]">
+      <Check
+        className="size-3.5 text-[var(--success)]"
+        strokeWidth={2.2}
+        aria-hidden="true"
+      />
+      All checked
+    </span>
+  );
+}
+
 export function CleanBar({
   words,
+  left,
+  started,
   cleaning,
   pointOpen,
   verified,
@@ -47,6 +80,10 @@ export function CleanBar({
 }: {
   /** What is left to do (`guideWords`); null when all is checked. */
   words: string | null;
+  /** The same as one number, 0 when all is checked (`CleanGuide.left`). */
+  left: number;
+  /** Some of the match has been checked, saved or not. */
+  started: boolean;
   cleaning: boolean;
   /** A point is open, so all checked the button edits that point. */
   pointOpen: boolean;
@@ -120,14 +157,7 @@ export function CleanBar({
         ) : cleaning && verified ? (
           <span className="truncate">Verified by Advantage</span>
         ) : words === null ? (
-          <span className="inline-flex items-center gap-[7px]">
-            <Check
-              className="size-3.5 text-[var(--success)]"
-              strokeWidth={2.2}
-              aria-hidden="true"
-            />
-            All checked
-          </span>
+          <AllChecked />
         ) : cleaning ? (
           <button
             type="button"
@@ -140,7 +170,7 @@ export function CleanBar({
           </button>
         ) : (
           <span className="truncate">
-            <ChangedWord word={words} />
+            <ChangedWord word={toCheckWords(left)} />
           </span>
         )}
       </span>
@@ -168,11 +198,7 @@ export function CleanBar({
           {saving
             ? "Saving…"
             : !cleaning
-              ? allChecked && pointOpen
-                ? "Edit point"
-                : saved && !allChecked
-                  ? "Keep checking"
-                  : "Check match"
+              ? checkLabel({ left, started, pointOpen })
               : saves
                 ? words === null
                   ? "Finish checking"

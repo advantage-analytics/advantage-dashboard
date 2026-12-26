@@ -1,16 +1,19 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import {
-  Eye,
-  EyeOff,
   Lock,
   ScatterChart,
   Table2,
   Video,
   type LucideIcon,
 } from "lucide-react";
+import { PlayersEyeMark } from "@/components/dashboard/matches/match-detail/players-eye-mark";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import {
+  NewsDot,
+  useMatchNews,
+} from "@/components/dashboard/matches/match-news-context";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import {
   ReportPlaylistRows,
@@ -126,6 +129,8 @@ export function MatchReportViewSwitcher({
 } = {}) {
   const { state, actions, meta } = useMatchReport();
   const nested = usePlaylistRowsShown();
+  const news = useMatchNews();
+  const videoNews = news.playlistIds.size > 0 || news.pointIds.size > 0;
   const staff = playerViews?.kind === "staff" ? playerViews : null;
   const locked = playerViews?.kind === "player" ? playerViews.locked : [];
 
@@ -133,34 +138,42 @@ export function MatchReportViewSwitcher({
   // at once and steps back with the reason if it is refused. A new render
   // from the server (the action revalidates the page) seeds them again.
   const [overrides, setOverrides] = useState(staff?.overrides ?? null);
+  // While a change is on its way it does not: that render may be older.
+  const [saving, startSaving] = useTransition();
   const [seeded, setSeeded] = useState(staff?.overrides ?? null);
   if (seeded !== (staff?.overrides ?? null)) {
     setSeeded(staff?.overrides ?? null);
-    setOverrides(staff?.overrides ?? null);
+    if (!saving) setOverrides(staff?.overrides ?? null);
   }
   const [notice, setNotice] = useState<string | null>(null);
-  const [saving, startSaving] = useTransition();
+  // Each change waits for the one before it, so an eye never has to.
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
 
   function toggle(view: PlayerInsightView) {
-    if (!staff || !overrides || saving) return;
-    const before = overrides;
+    if (!staff || !overrides) return;
+    const before = overrides[view];
     const next = overrideFor(
       staff.teamShows,
-      !playersSee(staff.teamShows, before[view]),
+      !playersSee(staff.teamShows, before),
     );
     setNotice(null);
-    setOverrides({ ...before, [view]: next });
+    setOverrides({ ...overrides, [view]: next });
     startSaving(async () => {
       // A rejected call inside a transition would reach the error boundary;
       // step the eye back with the reason instead.
-      const result = await staff
-        .onChange(staff.matchId, view, next)
+      const save = lastSave.current
+        .then(() => staff.onChange(staff.matchId, view, next))
         .catch((): PlayerViewChangeResult => ({
           ok: false,
           error: PLAYER_VIEW_COPY.failed,
         }));
+      lastSave.current = save;
+      const result = await save;
       if (!result.ok) {
-        setOverrides(before);
+        // Only this eye, and only if nobody has pressed it since.
+        setOverrides((now) =>
+          now && now[view] === next ? { ...now, [view]: before } : now,
+        );
         setNotice(result.error);
       }
     });
@@ -192,8 +205,17 @@ export function MatchReportViewSwitcher({
         role="tablist"
         aria-orientation="vertical"
         aria-label="Match report views"
-        className="flex flex-col gap-0.5"
+        className="relative flex flex-col gap-0.5"
       >
+        {/* What the "What players see" tour points at: the two rows with an
+            eye, Statistics and Visualizations, 40px each and 2px apart. */}
+        {staff && (
+          <span
+            role="none"
+            data-tour="player-views"
+            className="peer pointer-events-none absolute inset-x-0 top-0 h-[82px]"
+          />
+        )}
         {REPORT_VIEWS.filter(
           (view) =>
             meta.views.includes(view.value) || locked.includes(view.value),
@@ -210,8 +232,11 @@ export function MatchReportViewSwitcher({
               </span>
               {/* `text-left`: a button centres its label by default, and this
                 one fills the row. */}
-              <span className="min-w-0 flex-1 truncate text-left">
-                {view.label}
+              <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                <span className="truncate">{view.label}</span>
+                {/* Its rows are folded away on another tab, so the dot one of
+                    them carries is said here. */}
+                {view.value === "film" && !isActive && videoNews && <NewsDot />}
               </span>
             </>
           );
@@ -280,7 +305,8 @@ export function MatchReportViewSwitcher({
               key={view.value}
               role="none"
               data-player-view={field}
-              className="group/view relative flex"
+              // The eyes are in sight while the tour points at them.
+              className="group/view relative flex peer-data-[tour-active]:[&_[data-player-view-eye]]:opacity-100"
             >
               {tab}
               <PlayersEye
@@ -290,7 +316,6 @@ export function MatchReportViewSwitcher({
                 // The open row keeps its eye in sight, as an open playlist
                 // keeps its ⋯ (board 3); a hidden view always shows its own.
                 revealed={!shown || isActive}
-                disabled={saving}
                 onToggle={() => toggle(field)}
               />
             </div>
@@ -330,7 +355,6 @@ function PlayersEye({
   shown,
   byTeam,
   revealed,
-  disabled,
   onToggle,
 }: {
   label: string;
@@ -338,10 +362,8 @@ function PlayersEye({
   /** Hidden because the team hides it, not because of this match. */
   byTeam: boolean;
   revealed: boolean;
-  disabled: boolean;
   onToggle: () => void;
 }) {
-  const Icon = shown ? Eye : EyeOff;
   return (
     <span className="absolute top-1/2 right-[7px] -translate-y-1/2">
       <ChromeTooltip
@@ -359,18 +381,17 @@ function PlayersEye({
           role="switch"
           aria-checked={shown}
           aria-label={PLAYER_VIEW_COPY.eye(label)}
-          disabled={disabled}
           data-player-view-eye=""
           onClick={onToggle}
           className={cn(
-            "flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-[opacity,color,background-color] duration-[var(--duration-hover)] hover:bg-[var(--surface-card)] hover:text-[var(--ink-900)] disabled:cursor-default disabled:hover:bg-transparent touch:hit-area",
+            "flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-[opacity,color,background-color] duration-[var(--duration-hover)] hover:bg-[var(--surface-card)] hover:text-[var(--ink-900)] touch:hit-area",
             shown ? "text-[var(--ink-700)]" : "text-[var(--ink-400)]",
             revealed
               ? "opacity-100"
               : "opacity-0 group-focus-within/view:opacity-100 group-hover/view:opacity-100 touch:opacity-100",
           )}
         >
-          <Icon className="size-[15px]" strokeWidth={1.5} aria-hidden="true" />
+          <PlayersEyeMark open={shown} />
         </button>
       </ChromeTooltip>
     </span>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { markTourDone } from "@/app/dashboard/onboarding-actions";
 import {
+  cardIsOpen,
   findTarget,
   rememberSeen,
   seenThisSession,
@@ -61,8 +62,6 @@ export interface HintRunnerProps {
   resolved?: boolean;
 }
 
-const OPEN_DIALOG = '[role="dialog"]';
-
 export function HintRunner({
   hint,
   viewerId,
@@ -78,7 +77,7 @@ export function HintRunner({
     if (!when || anchor || finished || seenThisSession(hint, viewerId)) return;
     return watchDocument(() => {
       const element = findTarget(HINT_ANCHOR[hint]);
-      if (!element || document.querySelector(OPEN_DIALOG)) return false;
+      if (!element || cardIsOpen()) return false;
       setAnchor(element);
       return true;
     });

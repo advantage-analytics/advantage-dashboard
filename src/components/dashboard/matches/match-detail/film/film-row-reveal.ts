@@ -25,7 +25,7 @@ export const FILM_ROW_SLIDE_ON_REACH =
 
 /** The action's transition, and its own keyboard focus showing it. */
 export const FILM_ROW_ACTION_TRANSITION =
-  "transition-opacity duration-[var(--duration-hover)] focus-visible:opacity-100";
+  "transition-[opacity,background-color,color] duration-[var(--duration-hover)] focus-visible:opacity-100";
 
 /** The action, lit at rest. */
 export const FILM_ROW_ACTION_HELD = "opacity-100";
@@ -47,6 +47,13 @@ export const FILM_ROW_SLIDE_ON_REACH_TWO =
 /** The score of such a row, slid aside for good: its first action is lit at
  *  rest one place in, so the score rests clear of it. */
 export const FILM_ROW_SLIDE_HELD_TWO = "-translate-x-[52px]";
+
+/**
+ * With three at the edge there is no room beside the row's words for the score
+ * to slide into, so it steps out while the row is reached.
+ */
+export const FILM_ROW_SCORE_OUT_ON_REACH =
+  "transition-[transform,opacity] group-focus-within/row:opacity-0 group-hover/row:opacity-0 group-has-[[aria-expanded=true]]/row:opacity-0 touch:opacity-0";
 
 /** The second action: hidden until the row is reached, lit while its menu is open. */
 export const FILM_ROW_SECOND_ACTION =

@@ -26,11 +26,14 @@ import { cleanHints } from "@/components/dashboard/matches/match-detail/film/cle
 import { nextCall } from "@/components/dashboard/matches/match-detail/film/clean/next-call";
 import {
   callShotRows,
+  deleteShotRows,
   patchShotRows,
   placeShotRows,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import { readVendorCalls } from "@/lib/services/labels/vendor-calls";
 import { labelScores } from "@/lib/services/labels/score";
 import type { LabelPoint } from "@/lib/services/labels/session";
+import { isSuggestionKey } from "@/lib/services/labels/suggestions";
 
 import { pt } from "./fixtures/film-point";
 
@@ -435,5 +438,159 @@ test.describe("a guessed winner is settled by the last ball", () => {
       ),
     };
     expect(asks(turned)).toBe(true);
+  });
+});
+
+test.describe("a last shot with no ball behind it", () => {
+  const names = { p1: "Lee", p2: "Kim" };
+  const rally: Spec[] = [
+    ["First Serve", true, "In"],
+    ["Backhand", false, "In"],
+    ["Forehand", true, "Out"],
+    ["Backhand", false, "In"],
+  ];
+  const calls: VendorCalls = { s4: "untracked_in" };
+  const stops = (p: LabelPoint) =>
+    cleanGuide(
+      {
+        rows: [p],
+        scores: labelScores([p], true, null),
+        marks: roomMarks([p]),
+        adScoring: true,
+        startScore: null,
+        calls,
+      },
+      null,
+      names,
+      null,
+    ).stops.map((stop) => ("label" in stop ? stop.label : null));
+  const hintsOf = (p: LabelPoint, deleted: unknown[] = []) =>
+    cleanHints(p, roomMarks([p]), names, {
+      calls,
+      onPatchPoint: () => {},
+      onPatchShot: () => {},
+      operations: { onAskDeleteShot: (id: string) => deleted.push(id) },
+      onEndPointAt: () => {},
+      onCallShot: () => {},
+      onSettlePoint: () => {},
+    } as unknown as Parameters<typeof cleanHints>[3]);
+
+  test("is a point to check, asked under that shot", () => {
+    const p = point(rally, {}, false);
+    expect(endingCheck(p, calls)).toEqual({ kind: "extra_shot", shotId: "s4" });
+    expect(stops(p)).toContain("Extra shot at the end?");
+    expect(stops({ ...p, checkedAt: "now" })).toEqual([]);
+    // The one question: "Was this shot out?" would take the same shot away.
+    expect(hintsOf(p).map((h) => h.label)).toEqual(["Extra shot at the end?"]);
+  });
+
+  test("Yes takes the shot out and the ending is read off the one before", () => {
+    const p = point(rally, {}, false);
+    const deleted: string[] = [];
+    const hint = hintsOf(p, deleted)[0];
+    expect(answersOf(hint).map((a) => [a.words, a.letter])).toEqual([
+      ["Yes", "Y"],
+    ]);
+    hint.actions[0].run();
+    expect(deleted).toEqual(["s4"]);
+    const [after] = deleteShotRows([p], "s4");
+    expect(after).toMatchObject({ winner: "p2", ending: "error" });
+    expect(kind(after, calls)).toBeNull();
+    // The shot before had no ball either: not asked, or the rally goes too.
+    expect(kind(after, { ...calls, s3: "untracked_in" })).toBeNull();
+  });
+
+  test("No, or a call on the ball, settles it", () => {
+    const p = point(rally, {}, false);
+    const { dismissKey } = hintsOf(p)[0];
+    expect(isSuggestionKey(dismissKey)).toBe(true);
+    expect(kind({ ...p, dismissed: [dismissKey!] }, calls)).toBeNull();
+    const [called] = callShotRows([p], "s4", {
+      result: "in",
+      result_called: true,
+    });
+    expect(kind(called, calls)).toBeNull();
+  });
+
+  test("the file's own call on it is asked about once it is a real shot", () => {
+    const p = point(rally, {}, false);
+    const out: VendorCalls = { s4: "untracked_out" };
+    expect(kind(p, out)).toBe("extra_shot");
+    const { dismissKey } = hintsOf(p)[0];
+    expect(endingCheck({ ...p, dismissed: [dismissKey!] }, out)).toMatchObject({
+      kind: "last_ball",
+      shotId: "s4",
+      call: "out",
+    });
+    const net: VendorCalls = { s4: "untracked_net" };
+    expect(endingCheck({ ...p, dismissed: [dismissKey!] }, net)).toMatchObject({
+      kind: "last_ball",
+      call: "net",
+    });
+  });
+
+  test("never a serve, a tracked ball or one in mid-rally", () => {
+    const p = point(rally, {}, false);
+    expect(kind(p, {})).toBeNull();
+    expect(kind(p, { s2: "untracked_in" })).toBeNull();
+    const ace = point([["First Serve", true, "In"]]);
+    expect(kind(ace, { s1: "untracked_in" })).toBeNull();
+  });
+
+  test("is read off the results file as the analyst's console reads it", async () => {
+    const stroke = (time: number, over: Record<string, unknown> = {}) => ({
+      time,
+      in: false,
+      net_hit: false,
+      stroke_type: "groundstroke",
+      ...over,
+    });
+    const lost = { ball_fit_ok: false, bounce_source: "None" };
+    const file = [
+      stroke(1, { ...lost, stroke_type: "serve" }),
+      stroke(2, { ball_fit_ok: false, bounce_source: "detected" }),
+      stroke(3, lost),
+      stroke(4),
+    ];
+    const query = (data: unknown) => {
+      const q: Record<string, unknown> = {
+        then: (ok: (v: unknown) => unknown) => ok({ data, error: null }),
+      };
+      for (const name of [
+        "select",
+        "eq",
+        "not",
+        "order",
+        "limit",
+        "range",
+        "returns",
+        "maybeSingle",
+      ]) {
+        q[name] = () => q;
+      }
+      return q;
+    };
+    const db = {
+      from: (table: string) =>
+        query(
+          table === "shots"
+            ? file.map((s, i) => ({ id: `s${i + 1}`, video_time: s.time }))
+            : { results_object_key: "k", start_time_seconds: 0 },
+        ),
+      storage: {
+        from: () => ({
+          download: async () => ({
+            data: new Blob([JSON.stringify(file)]),
+            error: null,
+          }),
+        }),
+      },
+    } as unknown as Parameters<typeof readVendorCalls>[0];
+    expect(await readVendorCalls(db, "m")).toEqual({
+      s1: "out",
+      s2: "out",
+      s3: "untracked_out",
+      s4: "out",
+    });
   });
 });

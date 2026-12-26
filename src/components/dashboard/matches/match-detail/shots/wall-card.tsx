@@ -259,10 +259,10 @@ export function WallCard({
           // says why.
           <SplitBar summary={summary} cut={cut} playerLabel={playerLabel} />
         )}
-        {/* One line: spread to the card's edges, under the bar it keys. The
+        {/* Left aligned under the bar it keys, wrapping when narrow. The
             bar's own readout says what the split is; a screen reader is told
             here. */}
-        <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1">
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
           <span className="sr-only">{summary.keyLead}</span>
           {summary.segments.map((segment, i) => (
             <span

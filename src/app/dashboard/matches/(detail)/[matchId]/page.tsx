@@ -1,5 +1,9 @@
 import { recordCheckMinute } from "./check-minute-actions";
-import { loadCleanCompare, loadVendorCalls } from "./clean-compare-actions";
+import {
+  countLeftToCheck,
+  loadCleanCompare,
+  loadVendorCalls,
+} from "./clean-compare-actions";
 import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
 import {
   cleaningOffered,
@@ -20,6 +24,7 @@ import { getPreferences } from "@/lib/data/preferences-server";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canEditBandsFor } from "@/lib/workspace/types";
+import { mayManageMatch } from "@/lib/matches/manage-match";
 import { canTagErrors } from "@/lib/data/point-error-tags-logic";
 import {
   isStatsUnavailable,
@@ -54,15 +59,16 @@ import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-de
 import { railPlayerViewsFor } from "@/components/dashboard/matches/match-detail/report-player-views";
 import { setMatchPlayerView } from "./player-view-actions";
 import { PointReportProvider } from "@/components/dashboard/matches/match-detail/point-report-context";
+import { getFlaggedPoints } from "@/lib/data/flagged-points-server";
 import { CheckFirstNotice } from "@/components/dashboard/matches/match-detail/check-first-notice";
 import {
   MatchReportAskLink,
-  MatchReportCleanFlag,
   MatchReportTitle,
   MatchReportTitleActions,
   MatchReportTitleRow,
 } from "@/components/dashboard/matches/match-detail/report-title-row";
 import { MatchReportFacts } from "@/components/dashboard/matches/match-detail/report-facts";
+import { RememberReportFacts } from "@/components/dashboard/matches/match-detail/report-facts-memory";
 import { VerificationWatch } from "@/components/dashboard/matches/match-detail/verification-watch";
 import { MatchReportMoreMenu } from "@/components/dashboard/matches/match-detail/report-more-menu";
 import {
@@ -90,6 +96,8 @@ import {
   firstReportTourEligible,
   hasSeenAReport,
 } from "@/lib/onboarding/tours";
+import { isProgramStaff } from "@/lib/workspace/types";
+import { FeatureTours } from "@/components/dashboard/onboarding/feature-tours";
 import { TourRunner } from "@/components/dashboard/onboarding/tour-runner";
 import { checkAdmin } from "@/lib/services/programs/admin-guard";
 import { plansOnSale } from "@/lib/billing/plans";
@@ -360,6 +368,17 @@ export default async function MatchDetailPage({
   // `firstReportTourEligible`'s, below, from the same facts.
   const viewerId = workspace?.viewer.id ?? null;
   const isCreator = viewerId !== null && match.createdBy === viewerId;
+  // Edit and delete, on the viewer's role on the match's own team: the match
+  // can be open from another workspace.
+  const canManage = mayManageMatch(
+    viewerId,
+    {
+      createdBy: match.createdBy,
+      programId: match.programId,
+      scouting: match.isScouting,
+    },
+    workspace?.available.find((w) => w.id === match.programId)?.role,
+  );
   const firstReportTourCandidate =
     activeWorkspace?.kind === "personal" &&
     viewerId !== null &&
@@ -375,13 +394,17 @@ export default async function MatchDetailPage({
   // Saved views are the Visualizations view's alone, so a reader who is not
   // offered it is not sent them. The bands stay: the Video view's filters
   // bucket by them.
-  const [savedViews, bandSettings] =
+  const [savedViews, bandSettings, flaggedPoints] =
     !isAwaitingAnalysis && activeWorkspace
       ? await Promise.all([
           visualizationsOpen ? getSavedViews(activeWorkspace.id) : [],
           getBandSettings(activeWorkspace.id),
+          // Only a verified match has a flag on its points.
+          match.verification && workspace
+            ? getFlaggedPoints(matchId, workspace.viewer.email)
+            : [],
         ])
-      : [[], DEFAULT_BANDS];
+      : [[], DEFAULT_BANDS, []];
   // On the request's workspace context already — no read of its own.
   const firstReportTourDoneAt = workspace?.viewer.firstReportTourDoneAt ?? null;
   // The sample-report line's audience: a player who has never seen a report
@@ -436,7 +459,7 @@ export default async function MatchDetailPage({
       <AnalysisSteps
         analysis={analysis}
         canAct={canAct}
-        canDelete={isCreator}
+        canDelete={canManage}
         showSampleLink={workspaceKind === "personal" && neverSeenAReport}
         matchId={matchId}
         match={{
@@ -538,6 +561,7 @@ export default async function MatchDetailPage({
           workspaceName={workspaceName}
           bandSettings={bandSettings}
           canEditBands={canEditBands}
+          canManage={canManage}
           // Check match: an admin or the personal match's owner (`mayClean`), on an
           // analysed match with a video, and never while the match waits on
           // Advantage's review (`cleaningOffered`).
@@ -588,7 +612,7 @@ export default async function MatchDetailPage({
         >
           {/* Flag a point: the Video view's flag opens the Verified
               fact's report dialog on that point. */}
-          <PointReportProvider>
+          <PointReportProvider initialSent={flaggedPoints}>
             <MatchReportFrame>
               <MatchReportRail>
                 <MatchReportScoreboard />
@@ -598,9 +622,9 @@ export default async function MatchDetailPage({
               </MatchReportRail>
 
               <MatchReportPane>
-                {/* First check: one grey line above the title, in every view,
-                  for the owner who has never opened the Check room. It
-                  draws nothing for anyone else. */}
+                {/* First check: one grey line above the title, on every view
+                  but Video, for the owner who has never opened the Check
+                  room. It draws nothing for anyone else. */}
                 <CheckFirstNotice />
                 <MatchReportTitleRow>
                   {/* `min-w-0` (F1): a long facts line shrinks its block rather
@@ -608,14 +632,14 @@ export default async function MatchDetailPage({
                   <div className="min-w-0">
                     <MatchReportTitle />
                     <MatchReportFacts />
+                    <RememberReportFacts />
                     {/* Redraws the report from the reviewed data if Advantage
                       verifies the match while it is open. Renders nothing. */}
                     <VerificationWatch />
                   </div>
                   <MatchReportTitleActions>
-                    <MatchReportCleanFlag />
                     <MatchReportAskLink />
-                    <MatchReportMoreMenu />
+                    <MatchReportMoreMenu countLeft={countLeftToCheck} />
                   </MatchReportTitleActions>
                 </MatchReportTitleRow>
 
@@ -662,6 +686,30 @@ export default async function MatchDetailPage({
                   ? []
                   : (["shots"] as const)),
               ]}
+            />
+          )}
+          {/* What's new's tours, and the playlist hint. Neither opens by
+              itself on someone's first report, which has a tour of its own;
+              a "Show me" still does. */}
+          {viewerId && (
+            <FeatureTours
+              viewerId={viewerId}
+              team={workspaceKind === "team"}
+              hintDue={
+                !firstReportTour &&
+                Boolean(video) &&
+                (workspaceKind === "personal" ||
+                  isProgramStaff({
+                    kind: workspaceKind,
+                    role: workspaceRole,
+                  })) &&
+                workspace?.viewer.playlistHintDoneAt === null
+              }
+              checkDue={
+                !firstReportTour &&
+                checkAsOwner &&
+                workspace?.viewer.checkMatchTourDoneAt === null
+              }
             />
           )}
         </MatchReportProvider>

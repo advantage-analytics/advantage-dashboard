@@ -7,6 +7,7 @@ import { playlistNameFromFilter } from "@/lib/data/match-playlists-logic";
 import type { FilterBandLabels } from "../match-filters/model";
 import { draftCountLine } from "../match-filters/panel-draft";
 import { AddCutToPlaylist, usePlaylistWrites } from "./add-to-playlist-menu";
+import { PlaylistRemovalLine } from "./playlist-removal";
 import {
   filmListActive,
   filmListSentence,
@@ -39,7 +40,7 @@ const noop = () => {};
  * Filters inside it clear from the list's menu (and its zero state).
  *
  * While a filter is applied, staff (and a personal workspace's owner) get a
- * second quiet action before the clear, "Add N to playlist…" (playlists
+ * second quiet action before the clear, "Add to playlist" (playlists
  * board 2): N is the points the list shows, the strip's own count, and its
  * menu adds them all in one write or starts a playlist named after the
  * filter. Inside an open playlist it is offered only once a filter is
@@ -68,8 +69,8 @@ export const FilmFilterStrip = memo(function FilmFilterStrip({
   shown: number;
   /** Every point on the match. */
   total: number;
-  /** The ids of the points the list shows (`shown` of them), for "Add N to
-   *  playlist…". Keep it referentially stable: the strip is memoised. */
+  /** The ids of the points the list shows (`shown` of them), for "Add to
+   *  playlist". Keep it referentially stable: the strip is memoised. */
   pointIds?: readonly string[];
   /** Focus the point list's filters trigger (`useFilterRail().focusTrigger`):
    *  it sits after the strip, so the strip's default would miss it. */
@@ -91,8 +92,8 @@ export const FilmFilterStrip = memo(function FilmFilterStrip({
       />
     ) : null;
   if (playlist) {
-    // No action: the note lives in the This point card (its cover and
-    // strip), not behind a link here.
+    // No action: the playlist's message lives in the This point card, not
+    // behind a link here.
     return (
       <AppliedFilterStrip
         kind="film"
@@ -100,7 +101,12 @@ export const FilmFilterStrip = memo(function FilmFilterStrip({
         lead={{ kind: "Playlist", name: playlist.name }}
         sentence={playlist.filters}
         count={draftCountLine(shown, total)}
-        extra={addCut}
+        extra={
+          <>
+            <PlaylistRemovalLine />
+            {addCut}
+          </>
+        }
         action={null}
         actionClears={false}
         onClear={noop}

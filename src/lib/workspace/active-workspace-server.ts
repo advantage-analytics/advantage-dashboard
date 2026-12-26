@@ -394,6 +394,9 @@ function toViewer(
     recording_source: string | null;
     workspace_hint_done_at: string | null;
     activity_hint_done_at: string | null;
+    whats_new_seen_at: string | null;
+    playlist_hint_done_at: string | null;
+    check_match_tour_done_at: string | null;
     sample_tour_done_at: string | null;
     first_report_tour_done_at: string | null;
     first_report_seen_at: string | null;
@@ -448,6 +451,10 @@ function toViewer(
     // columns — see `TOUR_COLUMN`.
     workspaceHintDoneAt: row?.workspace_hint_done_at ?? null,
     activityHintDoneAt: row?.activity_hint_done_at ?? null,
+    joinedAt: row?.created_at ?? null,
+    whatsNewSeenAt: row?.whats_new_seen_at ?? null,
+    playlistHintDoneAt: row?.playlist_hint_done_at ?? null,
+    checkMatchTourDoneAt: row?.check_match_tour_done_at ?? null,
     sampleTourDoneAt: row?.sample_tour_done_at ?? null,
     firstReportTourDoneAt: row?.first_report_tour_done_at ?? null,
     // The first-match feedback prompt's three facts (`firstMatchFeedbackDue`).
@@ -470,7 +477,7 @@ export const getWorkspaceContext = cache(
         supabase
           .from("users")
           .select(
-            "first_name, last_name, plan, role, junior_player_name, created_at, onboarded_at, avatar_path, recording_source, individual_pilot, is_admin, video_hours_override, workspace_hint_done_at, activity_hint_done_at, sample_tour_done_at, first_report_tour_done_at, first_report_seen_at, first_match_feedback_done_at",
+            "first_name, last_name, plan, role, junior_player_name, created_at, onboarded_at, avatar_path, recording_source, individual_pilot, is_admin, video_hours_override, workspace_hint_done_at, activity_hint_done_at, whats_new_seen_at, playlist_hint_done_at, check_match_tour_done_at, sample_tour_done_at, first_report_tour_done_at, first_report_seen_at, first_match_feedback_done_at",
           )
           .eq("id", userId)
           .single(),

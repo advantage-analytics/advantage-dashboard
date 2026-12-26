@@ -87,6 +87,20 @@ export interface MatchReportState {
   openPlaylistId: string | null;
   /** The playlist `openPlaylistId` names, or `null`. */
   openPlaylist: MatchPlaylist | null;
+  /**
+   * How many times the open playlist was chosen again. A change asks the
+   * Video tab to start it over: its first point, paused, under its cover.
+   */
+  playlistReopens: number;
+  /** How many times All points was chosen: the same ask, for its cover. */
+  allPointsOpens: number;
+  /**
+   * What is left to check, counted from the points as they are now, by the
+   * Video tab or for the ⋯ menu. Null until then: `match.toCheck` is the
+   * number the match was last saved with, and a newer version of the checks
+   * can count differently.
+   */
+  checkLeft: number | null;
 }
 
 export interface MatchReportActions {
@@ -117,16 +131,27 @@ export interface MatchReportActions {
    * mode. A no-op without a playable video or when the viewer may not clean.
    */
   openCleaning(): void;
+  /** Keep a fresh count of what is left to check (`state.checkLeft`). */
+  setCheckLeft(left: number | null): void;
   /**
    * Open a playlist: `?pl=` is written with `replaceState`, so choosing one
    * adds no history entry and asks nothing of the server. Off the Video view
    * it also switches there, exactly as `selectView("film")` does (one pushed
    * entry, carrying `pl`). An id not in the loaded playlists, or a report with
-   * no playable video, is a no-op.
+   * no playable video, is a no-op. The one already open starts over, clean:
+   * back on its cover (`playlistReopens`).
    */
   choosePlaylist(playlistId: string): void;
   /** Back to All points: drops `?pl=` with `replaceState`. Stays on Video. */
   clearPlaylist(): void;
+  /**
+   * The rail's All points row: `clearPlaylist`, and All points starts over on
+   * its cover (`allPointsOpens`). Pressed while already open it also starts
+   * clean, as a playlist's row does; coming out of a playlist, the filters
+   * set aside come back. With no such cover (a share link) it only leaves the
+   * playlist.
+   */
+  chooseAllPoints(): void;
   collapseInsight(): void;
   expandInsight(): void;
 }
@@ -199,10 +224,17 @@ export interface MatchReportMeta {
    */
   canEditBands: boolean;
   /**
+   * Edit and delete this match (`mayManageMatch`): who filed it, and the
+   * program's owner on its scouting film. The server decides again.
+   */
+  canManage: boolean;
+  /**
    * Check match gate: an admin, or the personal match's owner, on an analysed
    * match with a playable video. Done saves the edits (`saveCleanMatch`).
    */
   canClean: boolean;
+  /** May open Check match's compare with the analyst's labels: admins only. */
+  canCompare: boolean;
   /**
    * Forced or unforced: the viewer may set the workspace's own call on an
    * error (`canTagErrors`). A team's owner, coaches and staff; a personal
@@ -310,12 +342,16 @@ export interface MatchReportProviderProps extends Omit<
   | "statsUnavailable"
   | "foldUnreconciled"
   | "views"
+  | "canManage"
   | "canClean"
+  | "canCompare"
   | "canTagErrors"
   | "verifyOffer"
 > {
   /** See `MatchReportMeta.canTagErrors`. Defaults to `false`. */
   canTagErrors?: boolean;
+  /** See `MatchReportMeta.canManage`. Defaults to `false`. */
+  canManage?: boolean;
   /** See `MatchReportMeta.canClean`. Defaults to `false`. */
   canClean?: boolean;
   /** See `MatchReportMeta.verifyOffer`. Defaults to `null`. */
@@ -389,6 +425,7 @@ export function MatchReportProvider({
   workspaceName,
   bandSettings,
   canEditBands,
+  canManage = false,
   canClean = false,
   canTagErrors = false,
   verifyOffer = null,
@@ -416,7 +453,9 @@ export function MatchReportProvider({
   // The open playlist, derived during render from `?pl=` and the loaded list,
   // so an unknown id is never in state — not even for one frame. Outside a
   // playlists provider (admin, sample, `/m/[token]`) the list is empty.
-  const playlists = useOptionalMatchPlaylists()?.playlists ?? NO_PLAYLISTS;
+  const playlistsCtx = useOptionalMatchPlaylists();
+  const playlists = playlistsCtx?.playlists ?? NO_PLAYLISTS;
+  const hasAllPointsCover = !readOnly && playlistsCtx?.mainIdea !== undefined;
   const rawPlaylistId = searchParams.get(PLAYLIST_PARAM);
   const openPlaylistId = parseOpenPlaylist(rawPlaylistId, playlists);
   const openPlaylist = useMemo(
@@ -470,6 +509,8 @@ export function MatchReportProvider({
   // between. A report that loads with `?pl=` already open keeps the filters
   // its URL carries.
   const filterSwap = usePlaylistFilterSwap();
+  const [playlistReopens, setPlaylistReopens] = useState(0);
+  const [allPointsOpens, setAllPointsOpens] = useState(0);
   const shownPlaylistId = useRef(openPlaylistId);
   useLayoutEffect(() => {
     const step = playlistFilterStep(shownPlaylistId.current, openPlaylistId);
@@ -516,6 +557,17 @@ export function MatchReportProvider({
   // read by the film tab through `CleanRequestProvider`.
   const [pendingClean, setPendingClean] = useState(false);
   const clearPendingClean = useCallback(() => setPendingClean(false), []);
+  const canCompare = canClean && loadCleanCompare !== undefined;
+  const [counted, setCounted] = useState<{
+    matchId: string;
+    left: number;
+  } | null>(null);
+  const setCheckLeft = useCallback(
+    (left: number | null) =>
+      setCounted(left === null ? null : { matchId, left }),
+    [matchId],
+  );
+  const checkLeft = counted?.matchId === matchId ? counted.left : null;
 
   // Every hand-off to Video starts from nothing applied: the list shows what
   // was clicked, never that AND whatever an earlier visit left behind. The
@@ -579,6 +631,7 @@ export function MatchReportProvider({
         const query = filmHandOffQuery(window.location.search);
         window.history.pushState(null, "", `${pathname}?${query.toString()}`);
       },
+      setCheckLeft,
       choosePlaylist(playlistId) {
         if (!hasPlayableVideo || !views.includes("film")) return;
         if (!playlists.some((p) => p.id === playlistId)) return;
@@ -600,7 +653,11 @@ export function MatchReportProvider({
           );
           return;
         }
-        if (withPlaylist === current) return;
+        if (playlistId === openPlaylistId) {
+          filterSwap.clearInPlaylist();
+          setPlaylistReopens((count) => count + 1);
+          return;
+        }
         window.history.replaceState(
           null,
           "",
@@ -616,6 +673,12 @@ export function MatchReportProvider({
           "",
           `${window.location.pathname}${next ? `?${next}` : ""}${window.location.hash}`,
         );
+      },
+      chooseAllPoints() {
+        actions.clearPlaylist();
+        if (!hasAllPointsCover) return;
+        if (openPlaylistId === null) filterSwap.clearInPlaylist();
+        setAllPointsOpens((count) => count + 1);
       },
       collapseInsight() {
         setInsight("collapsed");
@@ -633,8 +696,12 @@ export function MatchReportProvider({
       matchId,
       clearFilters,
       canClean,
+      setCheckLeft,
       views,
       playlists,
+      openPlaylistId,
+      filterSwap,
+      hasAllPointsCover,
     ],
   );
 
@@ -653,7 +720,9 @@ export function MatchReportProvider({
       workspaceName,
       bandSettings,
       canEditBands,
+      canManage,
       canClean,
+      canCompare,
       canTagErrors,
       verifyOffer,
       unit,
@@ -677,7 +746,9 @@ export function MatchReportProvider({
       workspaceName,
       bandSettings,
       canEditBands,
+      canManage,
       canClean,
+      canCompare,
       canTagErrors,
       verifyOffer,
       unit,
@@ -691,11 +762,29 @@ export function MatchReportProvider({
 
   const value = useMemo<MatchReportContextValue>(
     () => ({
-      state: { view, insight, openPlaylistId, openPlaylist },
+      state: {
+        view,
+        insight,
+        openPlaylistId,
+        openPlaylist,
+        playlistReopens,
+        allPointsOpens,
+        checkLeft,
+      },
       actions,
       meta,
     }),
-    [view, insight, openPlaylistId, openPlaylist, actions, meta],
+    [
+      view,
+      insight,
+      openPlaylistId,
+      openPlaylist,
+      playlistReopens,
+      allPointsOpens,
+      checkLeft,
+      actions,
+      meta,
+    ],
   );
 
   // The film head rides alongside, in its own context: it moves several times
@@ -717,6 +806,7 @@ export function MatchReportProvider({
             recordMinute={recordCheckMinute ?? null}
             requested={pendingClean}
             onClear={clearPendingClean}
+            reportLeft={setCheckLeft}
           >
             <FilmHeadProvider>
               {/* The Visualizations wall's player and collection, kept across

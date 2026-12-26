@@ -481,6 +481,14 @@ export interface Viewer {
    * `workspaceHintDoneAt`: the tray already reads `useWorkspace()`.
    */
   activityHintDoneAt: string | null;
+  /** `users.created_at`. What's new never says New to an account made since. */
+  joinedAt: string | null;
+  /** When the What's new panel was last opened (`markTourDone("whats-new")`). */
+  whatsNewSeenAt: string | null;
+  /** When the Video tab's playlist hint was closed or answered. */
+  playlistHintDoneAt: string | null;
+  /** When Check match's tour ended. */
+  checkMatchTourDoneAt: string | null;
   /**
    * `users.sample_tour_done_at` — when the sample report's tour was finished
    * or skipped. Null means never, so `/dashboard/matches/sample` opens it on

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { sideNames } from "@/components/admin/labels/label-format";
 import { useWorkBeat } from "@/components/admin/labels/use-work-beat";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 
@@ -13,6 +14,7 @@ import { CleanCourtOverlay } from "./clean-court-overlay";
 import { cleanCallOf } from "./clean-edits";
 import { cleanGuide, nextAfterCheck } from "./clean-flags";
 import type { CleanKit, CleanUi } from "./clean-kit";
+import { CleanPageBar } from "./clean-page-bar";
 import { CLEAN_LIST_WIDTH } from "./clean-point-list";
 import { CleanRail, cleanPermissions } from "./clean-rail";
 import { useCleanRequest } from "./clean-request-context";
@@ -23,6 +25,7 @@ import { useCleanSession } from "./use-clean-session";
 const CLEAN_UI: CleanUi = {
   Rail: CleanRail,
   Bar: CleanBar,
+  PageBar: CleanPageBar,
   CourtOverlay: CleanCourtOverlay,
   permissions: cleanPermissions,
   guide: cleanGuide,
@@ -47,25 +50,33 @@ const CLEAN_UI: CleanUi = {
  */
 export function FilmRoomWithClean(props: FilmRoomProps) {
   const { match, points } = useMatchData();
-  const { loadCalls, recordMinute } = useCleanRequest();
-  // The vendor's own ball calls, read once the room opens: cleaning's checks
-  // on how a point ended ask for them.
+  const { loadCalls, recordMinute, reportLeft } = useCleanRequest();
+  const verified = Boolean(match.verification);
+  // The vendor's own ball calls: cleaning's checks on how a point ended ask
+  // for them. Read as the tab opens, since the page's bar says how much is
+  // left and must say what the room will; on a verified match, which has no
+  // bar, only once the room opens.
   const [roomIsOpen, setRoomIsOpen] = useState(false);
   const [vendorBalls, setVendorBalls] = useState<VendorBalls>();
+  const [callsFailed, setCallsFailed] = useState(false);
+  const wantsCalls = roomIsOpen || !verified;
   useEffect(() => {
-    if (!roomIsOpen || !loadCalls || vendorBalls) return;
+    if (!wantsCalls || !loadCalls || vendorBalls) return;
     let gone = false;
     loadCalls(match.id).then(
       (balls) => {
         if (!gone) setVendorBalls(balls);
       },
       // Offline or refused: the other checks still run.
-      () => {},
+      () => {
+        if (!gone) setCallsFailed(true);
+      },
     );
     return () => {
       gone = true;
     };
-  }, [roomIsOpen, loadCalls, vendorBalls, match.id]);
+  }, [wantsCalls, loadCalls, vendorBalls, match.id]);
+  const counted = !loadCalls || vendorBalls !== undefined || callsFailed;
   const matchScore = useMemo(
     () => enteredMatchScore(match.score.sets),
     [match.score.sets],
@@ -75,10 +86,40 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
     match.adScoring ?? null,
     match.id,
     vendorBalls?.calls,
-    Boolean(match.verification),
+    verified,
     matchScore,
     vendorBalls?.netHeights,
   );
+  const names = useMemo(
+    () => sideNames(match.player1.name, match.player2.name),
+    [match.player1.name, match.player2.name],
+  );
+  // The session is a new object each render; what is left is worked out from
+  // its rows, scoring, start score and vendor calls alone.
+  const counts = !verified || session.compare !== null;
+  const guide = useMemo(
+    () => (counts ? cleanGuide(session, matchScore, names, null) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      counts,
+      session.rows,
+      session.adScoring,
+      session.startScore,
+      session.calls,
+      matchScore,
+      names,
+    ],
+  );
+  // The ⋯ menu and the first-check line say the number this tab counted. Left
+  // with edits unsaved, which go with it, they go back to the last saved one.
+  const left = counted && !verified ? (guide?.left ?? null) : null;
+  const savedLeft = useRef<number | null>(null);
+  useEffect(() => {
+    if (left === null) return;
+    if (!session.unsaved) savedLeft.current = left;
+    reportLeft(left);
+  }, [left, session.unsaved, reportLeft]);
+  useEffect(() => () => reportLeft(savedLeft.current), [reportLeft]);
   // One beat a minute while someone is at it, as the labelling console counts
   // its own. Not in compare mode, which checks nothing.
   const [cleaning, setCleaning] = useState(false);
@@ -89,6 +130,8 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
   const kit: CleanKit = {
     session,
     ui: CLEAN_UI,
+    guide,
+    counted,
     onRoomOpen: setRoomIsOpen,
     onCleaning: setCleaning,
   };

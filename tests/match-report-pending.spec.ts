@@ -44,7 +44,10 @@ const loader = createLoader({
 const { MatchReportPending } = loader.load(
   "src/components/dashboard/loading/match-report-pending.tsx",
 ) as {
-  MatchReportPending: React.ComponentType<{ view: View }>;
+  MatchReportPending: React.ComponentType<{
+    view: View;
+    facts?: { kind: string; width: number }[];
+  }>;
 };
 
 function render(view: View) {
@@ -119,4 +122,49 @@ test("film: a 16:9 frame in the skeleton token, never the player's dark ground",
   expect(html).toContain("This point");
   expect(html).toContain("All points");
   expect(html).not.toContain("1A1A1C");
+});
+
+const kindsIn = (html: string) =>
+  [...html.matchAll(/data-fact="(\w+)"/g)].map(([, kind]) => kind);
+
+test("the facts line: three nearly every match has, or the ones this match had", () => {
+  expect(kindsIn(render("statistics"))).toEqual(["points", "date", "event"]);
+
+  const html = renderToStaticMarkup(
+    React.createElement(MatchReportPending, {
+      view: "statistics",
+      facts: [
+        { kind: "points", width: 101 },
+        { kind: "court", width: 40 },
+        { kind: "status", width: 90 },
+      ],
+    }),
+  );
+  expect(kindsIn(html)).toEqual(["points", "court", "status"]);
+  expect(html).toContain("width:101px");
+  expect(html).toContain("tennis-court-icon.svg");
+  // A check mark is a claim about the match: a loading page never draws one.
+  const status = html.slice(html.indexOf('data-fact="status"'));
+  expect(status.slice(0, status.indexOf("width:90px"))).not.toContain("<svg");
+});
+
+test("a report is remembered once, newest first, and the oldest drops off", () => {
+  const { withReport } = loader.load(
+    "src/components/dashboard/matches/match-detail/report-facts-memory.tsx",
+  ) as {
+    withReport: (
+      seen: { id: string; facts: [] }[],
+      report: { id: string; facts: [] },
+    ) => { id: string }[];
+  };
+  const seen = Array.from({ length: 40 }, (_, i) => ({
+    id: `m-${i}`,
+    facts: [] as [],
+  }));
+  const again = withReport(seen, { id: "m-7", facts: [] });
+  expect(again).toHaveLength(40);
+  expect(again[0].id).toBe("m-7");
+  const fresh = withReport(seen, { id: "new", facts: [] });
+  expect(fresh).toHaveLength(40);
+  expect(fresh.at(-1)?.id).toBe("m-38");
 });

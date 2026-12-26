@@ -217,11 +217,11 @@ export function PointErrorMenu({
         "inline-flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-button)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
         dark
           ? "text-white/75 hover:bg-white/[0.14] hover:text-white"
-          : "text-[var(--ink-600)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]",
+          : "text-[var(--ink-600)] hover:bg-[var(--ink-200)] hover:text-[var(--ink-900)]",
         open &&
           (dark
             ? "bg-white/[0.14] text-white"
-            : "bg-[var(--surface-subtle)] text-[var(--ink-900)]"),
+            : "bg-[var(--ink-200)] text-[var(--ink-900)]"),
         className,
       )}
     >

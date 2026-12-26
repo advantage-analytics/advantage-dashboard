@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ListChecks } from "lucide-react";
+import { UserRoundCheck } from "lucide-react";
 
 import {
   Popover,
@@ -22,9 +22,9 @@ import { cn } from "@/lib/utils";
  * cleaned in the film room and Advantage has not verified (`isCleanedMatch`).
  * The slot `VerifiedFact` and `PendingFact` take, and their trigger and
  * popover, but never their mark: the verified check is Advantage's word, and
- * a cleaning is the owner's. An ink list-check, the facts line's own kind of
- * glyph, says it was gone through without claiming the check. It names who
- * cleaned it as far as the reader may know (`cleanedLabel`).
+ * a cleaning is a person's. An ink person with a check, the facts line's own
+ * kind of glyph, says someone went through it without claiming the badge. It
+ * names who cleaned it as far as the reader may know (`cleanedLabel`).
  */
 export function CleanedFact({ by }: { by?: CleanedBy }) {
   const [open, setOpen] = useState(false);
@@ -33,7 +33,7 @@ export function CleanedFact({ by }: { by?: CleanedBy }) {
   // "61 of 101 points were checked": what the word covers, said plainly.
   const count = cleanedCount(by);
   const mark = (
-    <ListChecks
+    <UserRoundCheck
       className="size-[13px] shrink-0 text-[var(--ink-700)]"
       strokeWidth={1.5}
       aria-hidden="true"

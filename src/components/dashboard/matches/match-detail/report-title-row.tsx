@@ -1,12 +1,9 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { Flag, MessageSquare } from "lucide-react";
-import { gamesNeedingLook } from "@/lib/data/games-needing-look";
+import { MessageSquare } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
-import { ScoutingBadge } from "@/components/ui/scouting-badge";
-import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { REPORT_VIEWS } from "@/components/dashboard/matches/match-detail/report-view";
 import { useMatchAskHref } from "@/components/dashboard/matches/match-detail/use-match-ask-href";
@@ -24,11 +21,14 @@ import { useMatchAskHref } from "@/components/dashboard/matches/match-detail/use
  *   </MatchReport.TitleRow>
  *
  * Layout only — the parts inside decide what to draw. The left block wants
- * `min-w-0` (the frame's), so a long facts line wraps rather than pushing
- * the actions out of the row.
+ * `min-w-0` (the frame's), so a long facts line gives way rather than pushing
+ * the actions out of the row. The facts read the row's width (`/title`) to
+ * decide what to leave out.
  */
 export function MatchReportTitleRow({ children }: { children: ReactNode }) {
-  return <div className="flex items-end gap-2.5">{children}</div>;
+  return (
+    <div className="@container/title flex items-end gap-2.5">{children}</div>
+  );
 }
 
 /**
@@ -42,32 +42,22 @@ export function MatchReportTitleRow({ children }: { children: ReactNode }) {
  * tracking to −0.3px inline (the class is unlayered, so a utility would lose),
  * and this does the same.
  *
- * A scouting match (`match.isScouting`) carries `ScoutingBadge` beside the
- * heading and outside it (design frame 3a), laid out as the scouting
- * profile's `ProfileTitle` lays out its own. Every other match gets the bare
- * `<h1>` it always had.
+ * The heading stands alone: "Scouting" is a fact of the line under it
+ * (`MatchReportFacts`), with the match's other words.
  */
 export function MatchReportTitle() {
   const { state } = useMatchReport();
-  const { match } = useMatchData();
   const label =
     REPORT_VIEWS.find((view) => view.value === state.view)?.label ??
     REPORT_VIEWS[0].label;
 
-  const heading = (
+  return (
     <h1
       className="text-title-lg whitespace-nowrap"
       style={{ letterSpacing: "-0.3px" }}
     >
       {label}
     </h1>
-  );
-  if (!match.isScouting) return heading;
-  return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      {heading}
-      <ScoutingBadge />
-    </div>
   );
 }
 
@@ -101,65 +91,6 @@ export function MatchReportAskLink() {
           aria-hidden="true"
         />
       </Link>
-    </ChromeTooltip>
-  );
-}
-
-/**
- * Clean match (prototype, Match Cleaning canvas board FlagCta option D): a
- * grey flag beside Ask with a small blue count of what is left to check there
- * (`match.toCheck`): a circle for one digit, an oval for two. Clicking it opens the Video
- * view with the film room in clean mode. Admins and internal accounts only
- * (`meta.canClean`), and absent at 0 — the ⋯ menu's "Clean match" row is
- * always there for them. A count of 0 never means the match is clean: the
- * rule catches about a quarter of the wrong games.
- */
-export function MatchReportCleanFlag() {
-  const { meta, actions } = useMatchReport();
-  const { match, points } = useMatchData();
-  const count = useMemo(
-    () =>
-      !meta.canClean
-        ? 0
-        : // The server's own count, which is the list's "N to check" and
-          // falls to zero as the room's does. Before it has counted, the
-          // games that don't add up.
-          (match.toCheck ??
-          gamesNeedingLook(points, {
-            // The match's own format; null (not recorded) accepts either rule.
-            adScoring: match.adScoring ?? null,
-            enteredSets: match.score.sets,
-          })),
-    [meta.canClean, points, match.adScoring, match.score.sets, match.toCheck],
-  );
-  if (!meta.canClean) return null;
-  // Shown at 0 too while this is a prototype, so a cleaner can always reach
-  // it; the count badge alone is what 0 hides.
-  const label =
-    count === 0
-      ? "Check match"
-      : match.toCheck != null
-        ? `${count} to check. Check match`
-        : `${count} ${count === 1 ? "game doesn't" : "games don't"} add up. Check match`;
-  return (
-    <ChromeTooltip label={label}>
-      <button
-        type="button"
-        aria-label={label}
-        data-clean-flag
-        onClick={actions.openCleaning}
-        className="relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-600)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-900)]"
-      >
-        <Flag className="size-4" strokeWidth={1.5} aria-hidden="true" />
-        {count > 0 && (
-          <span
-            aria-hidden="true"
-            className="absolute top-0.5 right-0.5 inline-flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-[var(--blue)] px-[3px] text-[9px] leading-none font-semibold text-white tabular-nums"
-          >
-            {count}
-          </span>
-        )}
-      </button>
     </ChromeTooltip>
   );
 }

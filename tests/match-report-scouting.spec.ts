@@ -17,7 +17,7 @@ import { createLoader, marker } from "./fixtures/vm-modules";
  * providers they read stubbed with that `Match` — the shape of
  * `match-report-practice.spec.ts`.
  *
- * Three things a scouting report must do: carry the Scouting badge beside
+ * Three things a scouting report must do: say Scouting in the facts line under
  * its "Statistics" heading (and only a scouting report does), never call
  * either side "You" (nobody on a scouting match is the viewer, the uploader
  * included), and show the observer summary, picked by `insight-voice.ts`.
@@ -314,16 +314,26 @@ test.describe("scouting match report", () => {
     insights = data.insights;
   });
 
-  test("title: 'Statistics' with the Scouting badge beside it, outside the heading", () => {
+  test("title: 'Statistics' alone, with Scouting in the facts line under it", () => {
     const html = render(
       DETAIL + "report-title-row.tsx",
       "MatchReportTitle",
       match,
     );
-    expect(html).toMatch(
-      /<h1[^>]*>Statistics<\/h1><span[^>]*>.*Scouting<\/span>/,
-    );
-    expect(html.match(/Scouting/g)).toHaveLength(1);
+    expect(html).toMatch(/^<h1[^>]*>Statistics<\/h1>$/);
+    const facts = (over: Record<string, unknown> = {}) =>
+      render(DETAIL + "report-facts.tsx", "MatchReportFacts", {
+        ...match,
+        ...over,
+      }).replace(/<[^>]+>/g, "|");
+    expect(facts().match(/Scouting/g)).toHaveLength(1);
+    expect(facts({ sourceProvider: "splitstep" })).not.toContain("Imported");
+    // A file's numbers say so, after Scouting, unless a check says more.
+    const file = { sourceProvider: "swing-vision" };
+    expect(facts(file)).toMatch(/Scouting.*Imported/);
+    const checked = facts({ ...file, cleanedBy: { you: true, name: null } });
+    expect(checked).toContain("Scouting");
+    expect(checked).not.toContain("Imported");
   });
 
   test("rail scoreboard and facts line: both players by name, never 'You'", () => {
@@ -408,7 +418,7 @@ test.describe("scouting match report", () => {
 });
 
 test.describe("ordinary match report", () => {
-  test("title: 'Statistics' alone, no Scouting badge", async () => {
+  test("an ordinary match says Scouting nowhere", async () => {
     const { match } = await load(ORDINARY, ["pp-own"]);
     const html = render(
       DETAIL + "report-title-row.tsx",
@@ -417,5 +427,8 @@ test.describe("ordinary match report", () => {
     );
     expect(html).toMatch(/^<h1[^>]*>Statistics<\/h1>$/);
     expect(html).not.toContain("Scouting");
+    expect(
+      render(DETAIL + "report-facts.tsx", "MatchReportFacts", match),
+    ).not.toContain("Scouting");
   });
 });

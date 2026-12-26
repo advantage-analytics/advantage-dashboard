@@ -6,10 +6,17 @@ import { AnalysisStepsPending } from "@/components/dashboard/loading/analysis-st
 import { MatchReportSkeleton } from "@/components/dashboard/loading/match-report-skeleton";
 import { ClearRetryOnSuccess } from "@/components/dashboard/matches/clear-retry-on-success";
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
+import { PlaylistNotesProvider } from "@/components/dashboard/matches/playlist-notes-context";
+import { MatchNewsProvider } from "@/components/dashboard/matches/match-news-context";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { getMatchDetailData } from "@/lib/data/match-detail-server";
-import { getMatchPlaylists } from "@/lib/data/match-playlists-server";
+import { loadMatchNews, NO_NEWS } from "@/lib/data/match-news";
+import {
+  getMatchMainIdea,
+  getMatchPlaylists,
+} from "@/lib/data/match-playlists-server";
 import { getMatchPageHint } from "@/lib/data/match-page-hint-server";
+import { createClient } from "@/lib/supabase/server";
 
 interface MatchLayoutProps {
   children: React.ReactNode;
@@ -94,10 +101,15 @@ async function MatchData({
 }): Promise<React.JSX.Element> {
   // Playlists ride beside the match rather than after it. Their loader answers
   // `[]` on a failed read, and the catch covers a throw: a playlist problem
-  // must never take the report down.
-  const [data, playlists] = await Promise.all([
+  // must never take the report down. The main idea and the news (the blue
+  // dots) are the same.
+  const [data, playlists, mainIdea, news] = await Promise.all([
     getMatchDetailData(matchId),
     getMatchPlaylists(matchId).catch(() => []),
+    getMatchMainIdea(matchId).catch(() => undefined),
+    createClient()
+      .then((supabase) => loadMatchNews(supabase, { matchId }))
+      .catch(() => NO_NEWS),
   ]);
 
   if (!data) {
@@ -137,9 +149,14 @@ async function MatchData({
         key={match.id}
         matchId={match.id}
         playlists={playlists}
+        mainIdea={mainIdea}
       >
-        <ClearRetryOnSuccess matchId={matchId} />
-        {children}
+        <PlaylistNotesProvider matchId={match.id}>
+          <MatchNewsProvider news={news}>
+            <ClearRetryOnSuccess matchId={matchId} />
+            {children}
+          </MatchNewsProvider>
+        </PlaylistNotesProvider>
       </MatchPlaylistsProvider>
     </MatchDataProvider>
   );

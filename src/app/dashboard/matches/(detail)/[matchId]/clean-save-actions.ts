@@ -202,7 +202,7 @@ export async function saveCleanMatch(
     const stillLeft = cleaningLeft({ ...leftInput, calls });
     const complete = input.complete === true && stillLeft === 0;
     // What is still to check after this save, kept on the match for the
-    // report's flag and the Matches list. Written before the answer, beside
+    // report and the Matches list. Written before the answer, beside
     // the cleaner: the browser re-reads the report the moment this returns,
     // and a count written later would still say what it said before.
     const record = () =>

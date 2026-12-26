@@ -73,7 +73,7 @@ export interface AppliedFilterStripProps {
   lead?: { kind: string; name: string } | null;
   /**
    * A second quiet action drawn before the one above, a middot between them
-   * — the Video tab's "Add N to playlist…" (playlists board 2). The host
+   * — the Video tab's "Add to playlist" (playlists board 2). The host
    * renders it (it carries its own menu) and passes null when it has none.
    * Drawn only while the strip is open: it does not fold away with the words.
    */

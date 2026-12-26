@@ -345,7 +345,7 @@ export async function deriveAndPublish(params: {
     if (addedToTodo) await notifyLabellersOfTodo(supabase, [jobId]);
 
     // What the film room would ask the owner to check, kept on the match for
-    // the report's flag and the Matches list (`matches.to_check`). After the
+    // the report and the Matches list (`matches.to_check`). After the
     // emails, and on a rebuild too: the points just changed. Loaded here so
     // the count's own imports can never stop a publish; it never throws.
     let budget: ReturnType<typeof setTimeout> | undefined;

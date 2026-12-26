@@ -9,8 +9,10 @@ import {
   VERIFICATION_PENDING,
   VERIFIED_BY_ADVANTAGE,
 } from "@/lib/data/match-verification";
+import { rowCheck } from "@/lib/data/match-change";
 import { isScoutingMatch } from "@/lib/matches/match-type";
 import { rememberListScroll } from "./list-scroll";
+import { RowCheck, saysCheck } from "./row-state";
 import { MatchActionsMenu } from "@/components/dashboard/matches/match-actions/match-actions-menu";
 
 interface ScoreRowProps {
@@ -79,6 +81,7 @@ export function MatchCardGallery({
   isNew,
   scope = "personal",
 }: MatchCardGalleryProps): React.JSX.Element {
+  const check = rowCheck(match, scope);
   return (
     <div
       className={`group relative w-full${isNew ? "animate-[highlight-new-match_1.5s_ease-out_0.4s_both]" : ""}`}
@@ -118,14 +121,11 @@ export function MatchCardGallery({
               </span>
               {match.verification ? (
                 <VerifiedMark size={14} label={VERIFIED_BY_ADVANTAGE} />
+              ) : match.verificationPending ? (
+                <VerifiedMark size={14} label={VERIFICATION_PENDING} pending />
               ) : (
-                match.verificationPending && (
-                  <VerifiedMark
-                    size={14}
-                    label={VERIFICATION_PENDING}
-                    pending
-                  />
-                )
+                match.analysis &&
+                saysCheck(match.analysis, check) && <RowCheck check={check} />
               )}
             </div>
             {match.duration && (

@@ -13,7 +13,7 @@ import type { WorkspaceContextValue } from "@/lib/workspace/types";
 import { FILM_URL } from "../console/film";
 import { FULL_NAMES, NET_HEIGHT, fixtureGame } from "../fixture";
 
-const MATCH: Match = {
+export const MATCH: Match = {
   id: "check-try",
   tournamentName: "Made-up match",
   date: "2026-12-20",
@@ -32,7 +32,7 @@ const MATCH: Match = {
   adScoring: true,
 };
 
-const VIDEO: MatchVideo = {
+export const VIDEO: MatchVideo = {
   url: FILM_URL,
   expiresAt: "2099-01-01T00:00:00Z",
   startTimeSeconds: 605,
@@ -40,7 +40,7 @@ const VIDEO: MatchVideo = {
   attachment: null,
 };
 
-const WORKSPACE: WorkspaceContextValue = {
+export const WORKSPACE: WorkspaceContextValue = {
   active: {
     id: "viewer-1",
     kind: "personal",
@@ -74,6 +74,10 @@ const WORKSPACE: WorkspaceContextValue = {
     recordingSource: null,
     workspaceHintDoneAt: null,
     activityHintDoneAt: null,
+    joinedAt: null,
+    whatsNewSeenAt: null,
+    playlistHintDoneAt: null,
+    checkMatchTourDoneAt: null,
     sampleTourDoneAt: null,
     firstReportTourDoneAt: null,
     firstReportSeenAt: null,
@@ -92,7 +96,7 @@ const SCORES = ["0-0", "15-0", "30-0", "30-15", "40-15", "40-15"];
 
 /** The made-up game as a match's stored points, which Check match reads. */
 const GAME = fixtureGame();
-const POINTS: MatchPoint[] = GAME.map((p, i) => {
+export const POINTS: MatchPoint[] = GAME.map((p, i) => {
   const shots: MatchShot[] = p.shots.map((s, n) => ({
     id: s.id,
     shotNumber: n + 1,
@@ -148,7 +152,7 @@ const POINTS: MatchPoint[] = GAME.map((p, i) => {
  * point says in, so "Last ball out?" is asked, and how high each lone serve
  * crossed the net.
  */
-const loadCalls = async () => ({
+export const loadCalls = async () => ({
   calls: Object.fromEntries(
     GAME.filter(
       (p) => p.shots.length > 2 && p.shots.at(-1)?.result === "in",
@@ -176,6 +180,7 @@ export function CheckTry() {
           recordMinute={null}
           requested={requested}
           onClear={() => setRequested(false)}
+          reportLeft={() => {}}
         >
           <main className="mx-auto max-w-[1280px] px-6 py-8">
             <button

@@ -48,6 +48,8 @@ import {
   matchListStatusLabel,
 } from "@/lib/data/match-analysis";
 import { VERIFIED_BY_ADVANTAGE } from "@/lib/data/match-verification";
+import { RowCheck, saysCheck } from "@/components/dashboard/matches/row-state";
+import { checkedOnly } from "@/lib/data/match-change";
 import type {
   AdminMatchBucket,
   AdminMatchRow,
@@ -646,7 +648,7 @@ function MatchRow({
 export function MatchStatus({
   row,
 }: {
-  row: Pick<AdminMatchRow, "analysis" | "verification">;
+  row: Pick<AdminMatchRow, "analysis" | "verification" | "checkedBy">;
 }) {
   const { analysis, verification } = row;
   const { status } = analysis;
@@ -684,7 +686,7 @@ export function MatchStatus({
     return <AnalysisStatusLine mark="stopped">Cancelled</AnalysisStatusLine>;
   }
   if (status === "manual") {
-    return <AnalysisStatusLine mark="none">Not analyzed</AnalysisStatusLine>;
+    return <AnalysisStatusLine mark="none">Score only</AnalysisStatusLine>;
   }
   if (verification && analysis.recovery !== "stats_unavailable") {
     return (
@@ -694,6 +696,8 @@ export function MatchStatus({
       </span>
     );
   }
+  const check = checkedOnly(row.checkedBy);
+  if (saysCheck(analysis, check)) return <RowCheck check={check} />;
   return (
     <AnalysisStatusLine
       mark={analysis.recovery === "stats_unavailable" ? "none" : "done"}

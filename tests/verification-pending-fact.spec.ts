@@ -186,7 +186,7 @@ test.describe("the facts line's verification fact", () => {
   test("neither: no verification fact at all", () => {
     const body = text(renderFacts(BASE));
 
-    expect(body).toContain("2 points · 19 games");
+    expect(body.replace(/\s+/g, " ")).toContain("2 points · 19 games");
     expect(body).toContain("Fall Invitational");
     expect(body).toContain("Hard");
     expect(body).not.toContain(VERIFICATION_PENDING);

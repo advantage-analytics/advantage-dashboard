@@ -16,6 +16,7 @@ import { createClient } from "@/lib/supabase/client";
 import {
   normalizePlaylistName,
   normalizePlaylistNote,
+  type MatchMainIdea,
   type MatchPlaylist,
   type MatchPlaylistDetails,
   isPendingPlaylist,
@@ -27,6 +28,7 @@ import {
   deletePlaylist as writeDelete,
   removePlaylistPoint as writeRemovePoint,
   renamePlaylist as writeRename,
+  setMatchMainIdea as writeMainIdea,
   setPlaylistNote as writeNote,
   setPlaylistVisibility as writeVisibility,
   type Result,
@@ -54,7 +56,12 @@ type OptimisticChange =
   | {
       kind: "patch";
       id: string;
-      patch: Partial<Pick<MatchPlaylist, "name" | "note" | "visibleToPlayers">>;
+      patch: Partial<
+        Pick<
+          MatchPlaylist,
+          "name" | "note" | "noteBy" | "noteAt" | "visibleToPlayers"
+        >
+      >;
     }
   | { kind: "delete"; id: string }
   | { kind: "add-points"; id: string; pointIds: readonly string[] }
@@ -95,6 +102,16 @@ export function applyPlaylistChange(
 export interface MatchPlaylistsContextValue {
   /** Oldest first, with every write still in flight already applied. */
   playlists: MatchPlaylist[];
+  /**
+   * The All points cover's text; null when nothing is written. `undefined`
+   * where there is no such cover: a share link, or a read that failed.
+   */
+  mainIdea: MatchMainIdea | null | undefined;
+  /** `by`: the viewer, whose name goes over it before it saves. */
+  setMainIdea: (
+    words: string,
+    by?: string | null,
+  ) => Promise<Result<MatchMainIdea | null>>;
   createPlaylist: (name: string) => Promise<Result<MatchPlaylist>>;
   renamePlaylist: (
     playlistId: string,
@@ -104,9 +121,11 @@ export interface MatchPlaylistsContextValue {
     playlistId: string,
     visibleToPlayers: boolean,
   ) => Promise<Result<MatchPlaylistDetails>>;
+  /** `by`: the viewer, whose name goes over the words before they save. */
   setPlaylistNote: (
     playlistId: string,
     note: string,
+    by?: string | null,
   ) => Promise<Result<MatchPlaylistDetails>>;
   deletePlaylist: (playlistId: string) => Promise<Result<null>>;
   addPlaylistPoints: (
@@ -161,12 +180,15 @@ interface MatchPlaylistsProviderProps {
   matchId: string;
   /** The server's read; `[]` when there are none or the read failed. */
   playlists?: MatchPlaylist[];
+  /** The server's read (`getMatchMainIdea`); `undefined` when it failed. */
+  mainIdea?: MatchMainIdea | null;
   children: React.ReactNode;
 }
 
 export function MatchPlaylistsProvider({
   matchId,
   playlists: initial = NO_PLAYLISTS,
+  mainIdea: initialIdea,
   children,
 }: MatchPlaylistsProviderProps) {
   // Settled state: the server's read, plus every write the database accepted.
@@ -182,6 +204,15 @@ export function MatchPlaylistsProvider({
     settled,
     applyPlaylistChange,
   );
+
+  // The match's main idea, by the same two layers.
+  const [seededIdea, setSeededIdea] = useState(initialIdea);
+  const [settledIdea, setSettledIdea] = useState(initialIdea);
+  if (seededIdea !== initialIdea) {
+    setSeededIdea(initialIdea);
+    setSettledIdea(initialIdea);
+  }
+  const [mainIdea, showIdea] = useOptimistic(settledIdea);
 
   // Made on the first write, not during render: the server render of this
   // client component must not build a browser client.
@@ -283,13 +314,24 @@ export function MatchPlaylistsProvider({
       );
     };
 
-    const setPlaylistNote = (playlistId: string, raw: string) => {
+    const setPlaylistNote = (
+      playlistId: string,
+      raw: string,
+      by: string | null = null,
+    ) => {
       const normalized = normalizePlaylistNote(raw);
       if (!normalized.ok) return refused<MatchPlaylistDetails>("invalid");
       if (isPendingPlaylist(playlistId))
         return refused<MatchPlaylistDetails>("pending");
       return run(
-        { kind: "patch", id: playlistId, patch: { note: normalized.note } },
+        {
+          kind: "patch",
+          id: playlistId,
+          patch: {
+            note: normalized.note,
+            noteBy: normalized.note === null ? null : by,
+          },
+        },
         () => writeNote(client(), playlistId, raw),
         patchSettled(playlistId),
       );
@@ -335,8 +377,29 @@ export function MatchPlaylistsProvider({
       );
     };
 
+    const setMainIdea = (raw: string, by: string | null = null) => {
+      const normalized = normalizePlaylistNote(raw);
+      if (!normalized.ok) return refused<MatchMainIdea | null>("invalid");
+      return new Promise<Result<MatchMainIdea | null>>((resolve) => {
+        startTransition(async () => {
+          showIdea(
+            normalized.note === null
+              ? null
+              : { body: normalized.note, writtenBy: by },
+          );
+          const result = await writeMainIdea(client(), matchId, raw).catch(
+            () => ({ ok: false, error: "failed" }) as const,
+          );
+          if (result.ok) startTransition(() => setSettledIdea(result.data));
+          resolve(result);
+        });
+      });
+    };
+
     return {
       playlists,
+      mainIdea,
+      setMainIdea,
       createPlaylist,
       renamePlaylist,
       setPlaylistVisibility,
@@ -345,7 +408,7 @@ export function MatchPlaylistsProvider({
       addPlaylistPoints,
       removePlaylistPoint,
     };
-  }, [playlists, matchId, run, client]);
+  }, [playlists, mainIdea, showIdea, matchId, run, client]);
 
   return (
     <MatchPlaylistsContext value={value}>{children}</MatchPlaylistsContext>
@@ -376,6 +439,8 @@ export function ReadOnlyMatchPlaylistsProvider({
   const value = useMemo<MatchPlaylistsContextValue>(
     () => ({
       playlists,
+      mainIdea: undefined,
+      setMainIdea: readOnlyRefusal,
       createPlaylist: readOnlyRefusal,
       renamePlaylist: readOnlyRefusal,
       setPlaylistVisibility: readOnlyRefusal,

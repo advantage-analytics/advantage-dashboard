@@ -13,7 +13,10 @@
  * Pure, no I/O, safe on the client.
  */
 
-import { MARK_LABEL } from "@/lib/services/labels/marks-copy";
+import {
+  MARK_LABEL,
+  REVIEW_ITEM_QUESTION,
+} from "@/lib/services/labels/marks-copy";
 import {
   deriveEnding,
   type DerivedEnding,
@@ -23,6 +26,7 @@ import {
   isNonPointEnding,
   isServeStroke,
   liveShotsInOrder,
+  orderLabelShots,
   type LabelPoint,
   type LabelShot,
   type LabelSide,
@@ -36,8 +40,19 @@ import { COURT_LENGTH_M } from "../film-court";
 
 /** The vendor's own call on a ball, before the derivation read the point. */
 export type VendorCall = "in" | "out" | "net";
+/**
+ * A call on a stroke the file has no ball for at all, so the stroke itself
+ * may not be real. The call stays: once a person says it is, it is asked about.
+ */
+type UntrackedCall = `untracked_${VendorCall}`;
 /** By shot id; a shot with none was never called, or is not the vendor's. */
-export type VendorCalls = Readonly<Record<string, VendorCall>>;
+export type VendorCalls = Readonly<Record<string, VendorCall | UntrackedCall>>;
+
+const isUntracked = (call: VendorCalls[string] | undefined): boolean =>
+  call?.startsWith("untracked_") ?? false;
+/** The call alone, whether or not the ball was tracked. */
+const calledAs = (call: VendorCalls[string] | undefined) =>
+  call?.replace("untracked_", "") as VendorCall | undefined;
 
 /** What the vendor's file says of each ball of a match, by shot id. */
 export interface VendorBalls {
@@ -58,6 +73,8 @@ export type EndingCheck =
       short: boolean;
     }
   | { kind: "missed_but_won"; shotId: string; missedBy: LabelSide }
+  /** The last shot has no ball behind it: probably not a shot. */
+  | { kind: "extra_shot"; shotId: string }
   /** No ending, and the last ball does not settle one (`settledEnding`). */
   | { kind: "last_shot"; shotId: string; hitter: LabelSide };
 
@@ -66,6 +83,7 @@ export const CHECK_CODE = {
   double_fault: "second_serve_called_out",
   last_ball: "last_call_overruled",
   missed_but_won: "ending_contradicts_winner",
+  extra_shot: "last_shot_untracked",
   last_shot: "last_shot_unresolved",
 } as const;
 
@@ -123,7 +141,7 @@ export function endingCheck(
   if (serve && asked("double_fault")) {
     const after = live.length - 1 - at;
     const open = !missed(serve.result) && !serve.resultCalled;
-    const call = calls[serve.id];
+    const call = calledAs(calls[serve.id]);
     const straightOff =
       after === 1 && last.result === "in" && last.hitter === point.winner;
     if (open && ((missed(call) && after <= 1) || straightOff)) {
@@ -150,8 +168,22 @@ export function endingCheck(
   }
 
   if (isServeStroke(last.stroke)) return null;
+  // Before what became of the ball: whether there was one. The labelling
+  // console's "Extra shot at the end?", on the same strokes: over six matches
+  // checked by both (2026-12-25), the analyst took the shot out on 35 of 37.
+  // Only of the analysis's own last shot: with a later one already taken out,
+  // asking again would eat back into the rally.
+  if (
+    isUntracked(calls[last.id]) &&
+    live.length > 1 &&
+    !last.resultCalled &&
+    orderLabelShots(point.shots).at(-1)?.id === last.id &&
+    asked("extra_shot")
+  ) {
+    return { kind: "extra_shot", shotId: last.id };
+  }
   if (last.result === "in" && !last.resultCalled && asked("last_ball")) {
-    const call = calls[last.id];
+    const call = calledAs(calls[last.id]);
     const by = beyond(last);
     const wellOut = by !== null && by >= WELL_OUT_M;
     if (missed(call) || wellOut) {
@@ -224,6 +256,8 @@ export function checkQuestion(
         : "Was the last ball out?";
     case "missed_but_won":
       return `Did ${names[check.missedBy]} miss this?`;
+    case "extra_shot":
+      return REVIEW_ITEM_QUESTION[2];
     case "last_shot":
       return `Was ${names[check.hitter]}’s last shot in?`;
   }

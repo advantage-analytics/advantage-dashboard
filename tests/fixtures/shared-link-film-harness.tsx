@@ -119,11 +119,7 @@ const linkNotes = sharedNotesByPoint(SHARED_NOTES);
 function Host() {
   const { state } = useMatchReport();
   const openPlaylist = state.openPlaylist;
-  const walk = openPlaylist
-    ? points.filter((p) => openPlaylist.pointIds.includes(p.id))
-    : points;
   const point = points.find((p) => p.id === playing) ?? null;
-  const index = point ? walk.findIndex((p) => p.id === point.id) : -1;
   const notes = useMemo<NotesThread | undefined>(
     () => sharedNotesThread(linkNotes, point?.id ?? null),
     [point],
@@ -138,16 +134,11 @@ function Host() {
           <FilmReadOnlyContext value>
             <FilmPointCard
               point={point}
-              position={
-                index === -1 ? null : { index: index + 1, total: walk.length }
-              }
               matchId={MATCH_ID}
-              onStep={() => {}}
               // `FilmTab` on a read-only report: no bookmark, no copy link.
               onToggleSaved={undefined}
               canCopyLink={false}
               notes={notes}
-              cutTotal={openPlaylist ? walk.length : undefined}
             />
           </FilmReadOnlyContext>
         </div>
