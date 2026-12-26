@@ -199,10 +199,6 @@ interface CacheRow extends TranscriptCacheKey {
   rallies: unknown;
 }
 
-/**
- * The row for `key.job_id` when every key part matches, else null. A read
- * that fails or a row that does not parse is a miss, logged.
- */
 /** The job's stored row, whatever key it was built for. Throws on a failed read. */
 async function fetchCacheRow(
   db: AdminClient,
@@ -219,43 +215,42 @@ async function fetchCacheRow(
   return data;
 }
 
-/** A stored row as a hit for `key`, or null when it was built for another. */
-function hitFromRow(
-  data: CacheRow | null,
-  key: TranscriptCacheKey,
-): CachedTranscript | null {
-  if (!data) return null;
-  if (!sameKey(data, key)) return null;
-  const transcript = reviveTranscript(data.transcript);
-  const rallies = reviveRallies(data.rallies);
-  if (!transcript || !rallies) {
-    console.warn(`${LOG} stored row does not parse, rebuilding`, {
-      jobId: key.job_id,
-    });
-    return null;
-  }
-  return { transcript, rallies };
-}
-
-function readFailed(jobId: string, cause: unknown): null {
-  console.warn(`${LOG} read failed, building without the cache`, {
-    jobId,
-    message: (cause as Error)?.message,
-  });
-  return null;
-}
-
+/**
+ * The row for `key.job_id` when every key part matches, else null. A read
+ * that fails or a row that does not parse is a miss, logged.
+ */
 export async function readTranscriptCache(
   db: AdminClient,
   key: TranscriptCacheKey,
+  /** The job's row, when the caller started reading it early. */
+  row: Promise<CacheRow | null> = fetchCacheRow(db, key.job_id),
 ): Promise<CachedTranscript | null> {
   try {
-    return hitFromRow(await fetchCacheRow(db, key.job_id), key);
+    const data = await row;
+    if (!data) return null;
+    if (!sameKey(data, key)) return null;
+    const transcript = reviveTranscript(data.transcript);
+    const rallies = reviveRallies(data.rallies);
+    if (!transcript || !rallies) {
+      console.warn(`${LOG} stored row does not parse, rebuilding`, {
+        jobId: key.job_id,
+      });
+      return null;
+    }
+    return { transcript, rallies };
   } catch (cause: unknown) {
-    return readFailed(key.job_id, cause);
+    console.warn(`${LOG} read failed, building without the cache`, {
+      jobId: key.job_id,
+      message: (cause as Error)?.message,
+    });
+    return null;
   }
 }
 
+/**
+ * Only a reconciled transcript is written; anything else is a no-op. A failed
+ * write is logged, never thrown.
+ */
 export async function writeTranscriptCache(
   db: AdminClient,
   key: TranscriptCacheKey,
@@ -294,10 +289,9 @@ export async function cachedTranscriptForJob(
 ): Promise<CachedTranscript> {
   // The stored row is found by the job alone, so it is read beside the job
   // and match (which only say whether it is still the right one), not after.
-  const stored = fetchCacheRow(db, jobId).then(
-    (row) => ({ row }),
-    (cause: unknown) => ({ cause }),
-  );
+  const stored = fetchCacheRow(db, jobId);
+  // `readTranscriptCache` reports a failure; this covers the returns before it.
+  stored.catch(() => {});
   const rows = await readJobAndMatch(db, jobId);
   if (!rows.ok) throw new Error(rows.failure.reason);
   const key = transcriptCacheKey(
@@ -307,9 +301,7 @@ export async function cachedTranscriptForJob(
     rows.correctedAdScoring,
   );
 
-  const read = await stored;
-  const hit =
-    "cause" in read ? readFailed(jobId, read.cause) : hitFromRow(read.row, key);
+  const hit = await readTranscriptCache(db, key, stored);
   if (hit) return hit;
 
   const { transcript, rallies, reason, trajectoriesUnread } =

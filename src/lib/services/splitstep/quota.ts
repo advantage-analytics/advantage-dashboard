@@ -919,21 +919,17 @@ export async function peekQuota(
       allowance,
     ),
     personal
-      ? // In its own async function: an `await` written straight into this
-        // list would hold every read beside it until the paid-match check
-        // came back (a query is only sent once `Promise.all` reaches it).
-        (async () =>
-          readCreditBalance(
-            supabase,
-            workspace.id,
-            now,
-            // Before plans begin the reservation has no kinds to follow.
-            chosenKind ??
-              (allowance.windowed &&
-              (await hasPaidMatch(supabase, workspace.id, now))
-                ? "verified"
-                : defaultCreditKind(workspace.plan)),
-          ))()
+      ? readCreditBalance(
+          supabase,
+          workspace.id,
+          now,
+          // Before plans begin the reservation has no kinds to follow.
+          chosenKind ??
+            (allowance.windowed &&
+            (await hasPaidMatch(supabase, workspace.id, now))
+              ? "verified"
+              : defaultCreditKind(workspace.plan)),
+        )
       : Promise.resolve<CreditBalance>(NO_CREDITS),
     freeMatchOpen
       ? supabase

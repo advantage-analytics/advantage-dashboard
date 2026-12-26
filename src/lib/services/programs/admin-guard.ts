@@ -250,7 +250,7 @@ async function adminOrAssignedLabeller(
 }
 
 async function verifiedUserId(
-  deps: LabelActorDependencies,
+  deps: Pick<LabelActorDependencies, "createClient">,
 ): Promise<string | null> {
   const supabase = await deps.createClient();
   const {
@@ -329,22 +329,22 @@ export const requireLabelViewerOrNotFound = cache(
   async (
     deps: LabelViewerDependencies = defaultLabelViewerDependencies,
   ): Promise<LabelActor> => {
-    const user = deps.verifiedUser
-      ? await deps.verifiedUser()
-      : (await (await deps.createClient()).auth.getUser()).data.user;
-    if (!user) return deps.redirect(await deps.loginRedirectPath("/label"));
+    const userId = deps.verifiedUser
+      ? (await deps.verifiedUser())?.id
+      : await verifiedUserId(deps);
+    if (!userId) return deps.redirect(await deps.loginRedirectPath("/label"));
 
     const { data, error } = await deps
       .createAdminClient()
       .from("users")
       .select("is_admin, is_labeller")
-      .eq("id", user.id)
+      .eq("id", userId)
       .maybeSingle<{ is_admin: boolean | null; is_labeller: boolean | null }>();
 
     // A failed read is treated as no flags: the gate fails closed.
     if (error || !data) return deps.notFound();
-    if (data.is_admin === true) return { id: user.id, kind: "admin" };
-    if (data.is_labeller === true) return { id: user.id, kind: "labeller" };
+    if (data.is_admin === true) return { id: userId, kind: "admin" };
+    if (data.is_labeller === true) return { id: userId, kind: "labeller" };
     return deps.notFound();
   },
 );

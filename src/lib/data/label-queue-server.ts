@@ -852,25 +852,17 @@ export async function readTodoSource(
 
 /**
  * Read the queue: what an admin added to To do, plus work already past it,
- * filtered and sorted by `queue.ts`'s rules.
+ * filtered and sorted by `queue.ts`'s rules. Each held session's work time
+ * (`lastBeatAt`, `minutesWorked`) is left unfilled: see `readLabelQueue`.
  *
  * Takes the service-role client rather than making one: call it only after
  * `requireLabelViewerOrNotFound` or `requireAdminOrNotFound`, and never send
  * its entries to a labeller — project them with `toLabellerBoard` first.
  */
-export async function readLabelQueue(
+export async function readLabelQueueWithoutWorkTime(
   db: AdminClient,
   /** Already read by the caller (`loadAdminLabels`), so it is read once. */
   read?: Omit<LabelQueueSource, "photoUrl">,
-  options: {
-    /**
-     * Fill each held session's `lastBeatAt` and `minutesWorked`. Only the
-     * admin's board shows them, and they cost a second step that reads every
-     * work beat of every held session, so a caller that shows neither (the
-     * labeller's board, a claim, a To do removal) passes `false`.
-     */
-    workTime?: boolean;
-  } = {},
 ): Promise<LabelQueueEntry[]> {
   const source = read ?? (await readLabelSource(db));
   if (source.jobs.length === 0) return [];
@@ -879,8 +871,21 @@ export async function readLabelQueue(
     ...source,
     photoUrl: (path) => avatarUrlFor(db, path),
   });
-  if (options.workTime === false) return entries;
+  return entries;
+}
 
+/**
+ * The queue with each held session's work time filled in. Only the admin's
+ * board shows it, and it is a second step that reads every work beat of every
+ * held session, so the labeller's board, a claim and a To do removal call
+ * `readLabelQueueWithoutWorkTime`.
+ */
+export async function readLabelQueue(
+  db: AdminClient,
+  /** Already read by the caller (`loadAdminLabels`), so it is read once. */
+  read?: Omit<LabelQueueSource, "photoUrl">,
+): Promise<LabelQueueEntry[]> {
+  const entries = await readLabelQueueWithoutWorkTime(db, read);
   const held = entries.flatMap((entry) =>
     entry.session ? [entry.session] : [],
   );
@@ -907,12 +912,6 @@ export async function readLabelQueue(
   }
   return entries;
 }
-
-/** The queue for a caller that shows no work time (`readLabelQueue`). */
-export const readLabelQueueWithoutWorkTime = (
-  db: AdminClient,
-): Promise<LabelQueueEntry[]> =>
-  readLabelQueue(db, undefined, { workTime: false });
 
 /**
  * Whether `userId` holds an open analyst session — the same question
