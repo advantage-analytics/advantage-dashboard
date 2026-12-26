@@ -409,7 +409,9 @@ export function useCleanAutosave({
       const owed =
         ((cleaning || away || leftBehind) && edited(clean)) ||
         (cleaning && clean.savedSoFar && left === 0);
-      const last = owed ? drain() : running.current;
+      const last = owed
+        ? drain()
+        : (running.current ?? (clean.savedSoFar ? Promise.resolve() : null));
       if (!last) return;
       const letGo = holdCheck(matchId, true);
       // Coming straight back waits for it (`AfterLeftSave`).

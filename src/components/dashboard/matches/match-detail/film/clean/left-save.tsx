@@ -4,9 +4,10 @@ import { startTransition, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 /**
- * A check's last save, still going after its page was left. Coming straight
- * back would otherwise start from the match and the browser's copy as they
- * were before it, and read that save as somebody else's change.
+ * The last save of a check whose page was left, going or done. The page can
+ * come back as it was before the check's saves (straight back, or the
+ * browser's Back), and would read them as somebody else's change. So this
+ * stays until the match has been read again.
  */
 const going = new Map<string, Promise<unknown>>();
 
@@ -17,9 +18,7 @@ export function saveAfterLeaving(matchId: string, save: Promise<unknown>) {
   const done = Promise.race([
     save.catch(() => null),
     new Promise((settle) => window.setTimeout(settle, LONGEST_MS)),
-  ]).finally(() => {
-    if (going.get(matchId) === done) going.delete(matchId);
-  });
+  ]);
   going.set(matchId, done);
   return done;
 }
@@ -39,8 +38,10 @@ export function AfterLeftSave({
   useEffect(() => {
     if (!waiting) return;
     let gone = false;
-    void Promise.resolve(going.get(matchId)).then(() => {
+    const save = going.get(matchId);
+    void Promise.resolve(save).then(() => {
       if (gone) return;
+      if (going.get(matchId) === save) going.delete(matchId);
       // Together: the room opens on the points the refresh brings.
       startTransition(() => {
         router.refresh();

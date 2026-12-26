@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 
@@ -98,6 +98,7 @@ function Page() {
     // Another tab, on the report.
     checking: sessionStorage.getItem("report") === null,
   }));
+  const came = useRef(visit?.served ?? stored());
   const refresh = useCallback(
     () => setVisit((v) => v && { ...v, served: stored() }),
     [],
@@ -106,6 +107,9 @@ function Page() {
     Object.assign(window, {
       __refresh: refresh,
       __unmount: () => flushSync(() => setVisit(null)),
+      /** The browser's Back: the page as it was first read, not read again. */
+      __restored: () =>
+        flushSync(() => setVisit({ served: came.current, checking: true })),
       /** Back on the page, the check opened again (`checking`) or not. */
       __back: (how: string) =>
         flushSync(() =>

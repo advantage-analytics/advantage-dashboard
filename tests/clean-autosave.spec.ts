@@ -700,3 +700,31 @@ test("a point turned down is asked about again soon after it is changed", async 
   await pause(page, 2200);
   await status(page, "saved");
 });
+
+for (const during of [false, true]) {
+  test(`back on the page as the browser kept it, ${during ? "left during its last save" : "all saved"}: it goes on`, async ({
+    page,
+  }) => {
+    await open(page);
+    await check(page, "p1");
+    if (!during) {
+      await pause(page);
+      await status(page, "saved");
+    }
+    await call(page, "__unmount");
+    await page.clock.runFor(1000);
+    await expect.poll(() => inMatch(page)).toEqual(["p1"]);
+    await page.clock.runFor(1000);
+    await copyRead(page);
+    // It still holds the points from before that save.
+    await call(page, "__restored");
+    await expect(page.getByText("2 to check")).toBeVisible();
+    await copyRead(page);
+    await page.clock.runFor(300);
+    await check(page, "p2");
+    await pause(page);
+    await status(page, "saved");
+    expect(await inMatch(page)).toEqual(["p1", "p2"]);
+    expect(await state(page)).toMatchObject({ opened: "backup-1" });
+  });
+}
