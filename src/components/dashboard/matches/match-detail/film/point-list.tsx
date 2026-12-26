@@ -89,7 +89,11 @@ import {
   type FilmListFilters,
 } from "./film-list-filters";
 import { FilmPlaylistEmptyState } from "./film-playlist-empty";
-import { followScrollTarget, useFollowScroll } from "./use-follow-scroll";
+import {
+  followScrollTarget,
+  scrollToPoint,
+  useFollowScroll,
+} from "./use-follow-scroll";
 import { usePointSwitch } from "./use-point-switch";
 import { useWellTurn } from "./use-well-turn";
 import { isNotAPoint } from "./clean/not-a-point";
@@ -711,6 +715,12 @@ export const PointList = memo(function PointList({
   // held and a point is playing — the pill itself hides while the lit row is
   // in view (T24).
   const affordance = followAffordance(pointFocus, nowPlaying);
+  // Checking keeps the hold it began with, so there the pill only scrolls.
+  const goToPlaying = useCallback(() => {
+    if (!cleaning) onFollow();
+    else if (activePointRef.current)
+      scrollToPoint(listRef.current, activePointRef.current);
+  }, [cleaning, onFollow]);
 
   return (
     <section
@@ -1114,7 +1124,7 @@ export const PointList = memo(function PointList({
                     affordance={affordance}
                     listRef={listRef}
                     nowPlaying={nowPlaying}
-                    onFollow={onFollow}
+                    onFollow={goToPlaying}
                     tone={tone}
                   />
                 </div>

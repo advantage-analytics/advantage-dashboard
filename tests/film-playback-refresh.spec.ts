@@ -4810,3 +4810,27 @@ test("Edit point from the room's bar brings an off-screen point into view", asyn
   await expect(openToCheck(page, "c")).toBeVisible();
   await expect(row).toBeInViewport({ ratio: 1 });
 });
+
+test("Now playing goes to its point while checking, with the pointer and with the keyboard", async ({
+  page,
+}) => {
+  await openRoomWithDrawer(page, "clean-pill", { clean: "1", pad: "40" });
+  // Holding a point as the check starts: the hold stays, so the pill does.
+  await page.click(DRAWER_ROW("c"));
+  await page.locator('[data-clean-action="start"]').click();
+  await expect(openToCheck(page, "c")).toBeVisible();
+  const row = page.locator(`${DRAWER} [data-point-id="c"]`);
+  const pill = page.locator(PILL);
+
+  for (const press of [() => pill.click(), () => pill.press("Enter")]) {
+    await drawerSettled(page);
+    await parkDrawer(page, "end");
+    await expect(row).not.toBeInViewport();
+    await expect(pill).toHaveCount(1);
+    await press();
+    await expect(row).toBeInViewport({ ratio: 1 });
+    await expect(pill).toHaveCount(0);
+    // Still checking, on the same point.
+    await expect(openToCheck(page, "c")).toBeVisible();
+  }
+});
