@@ -207,6 +207,15 @@ test.describe("a ball placed inside the court answers for itself", () => {
     expect(short.shots[2].result).toBe("net");
     expect(short.winner).toBe("p2");
     expect(place(long, "s3", 2, 19)).toMatchObject({ winner: "p1" });
+    // An in picked from the menu gives way to the first drag, not the second.
+    const [called] = callShotRows([rally], "s3", {
+      result: "in",
+      result_called: true,
+    });
+    expect(called.winner).toBe("p1");
+    const dragged = place(called, "s3", 0, 25);
+    expect(dragged.shots[2].result).toBe("out");
+    expect(dragged.winner).toBe("p2");
     // Past the line it is still a question, as it was.
     expect(place(rally, "s3", 7, 19).shots[2].result).toBeNull();
     // On its own hitter's side it never crossed.
