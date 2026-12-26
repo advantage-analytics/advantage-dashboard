@@ -196,6 +196,14 @@ test.describe("a ball placed inside the court answers for itself", () => {
     expect(placed.shots[2]).toMatchObject({ result: "in", resultCalled: true });
     expect(placed.winner).toBe("p1");
     expect(kind(placed)).toBeNull();
+    // Moved again, the last place is what counts: long, or never across.
+    const long = place(placed, "s3", 0, 25);
+    expect(long.shots[2].result).toBe("out");
+    expect(long.winner).toBe("p2");
+    const short = place(placed, "s3", 0, 5);
+    expect(short.shots[2].result).toBe("net");
+    expect(short.winner).toBe("p2");
+    expect(place(long, "s3", 2, 19)).toMatchObject({ winner: "p1" });
     // Past the line it is still a question, as it was.
     expect(place(rally, "s3", 7, 19).shots[2].result).toBeNull();
     // On its own hitter's side it never crossed.

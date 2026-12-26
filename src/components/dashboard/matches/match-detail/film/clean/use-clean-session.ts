@@ -151,6 +151,7 @@ import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { landingForCall } from "./clean-direction";
 import {
   hitterFarAt,
+  isLandingPlaced,
   landingAcross,
   settleEnds,
   withPlaced,
@@ -938,7 +939,7 @@ export function combinedByLet(
  * however far apart the analysis had them.
  *
  * A landing placed inside the court on a shot with no hit position is called
- * in (`placedInBlind`): its ends cannot say so without the hit.
+ * in (`blindCall`): its ends cannot say so without the hit.
  */
 export function placeShotRows(
   rows: readonly LabelPoint[],
@@ -958,28 +959,31 @@ export function placeShotRows(
 }
 
 /**
- * Whether a landing placed at `at` is in, on a shot nobody knows the hit of:
- * hit from its player's end where the game says which that is, else from
- * across the net. With no side to serve from, either service box counts.
+ * The call a landing placed at `at` makes on a shot nobody knows the hit of,
+ * read as hit from its player's end where the game says which that is, else
+ * from across the net. With no side to serve from, either service box counts.
+ * In is a call; a miss is one only where it takes back an earlier placing's
+ * in, since the end it was hit from may be a guess. Null leaves the call be.
  */
-function placedInBlind(
+function blindCall(
   rows: readonly LabelPoint[],
   shot: LabelShot,
   at: { x: number; y: number },
   startScore: LabelStartScore | null,
-): boolean {
-  if (shot.contactX !== null && shot.contactY !== null) return false;
-  if (isLetServe(shot)) return false;
+): LabelShotPatch | null {
+  if (shot.contactX !== null && shot.contactY !== null) return null;
+  if (isLetServe(shot)) return null;
   const far = hitterFarAt(rows, shot.id, startScore) ?? at.y < BASELINE_M;
-  return (
-    deriveShotResult({
-      stroke: shot.stroke,
-      contact_x: shot.contactX ?? 0,
-      contact_y: far ? BASELINE_M * 2 : 0,
-      landing_x: at.x,
-      landing_y: at.y,
-    }) === "in"
-  );
+  const result = deriveShotResult({
+    stroke: shot.stroke,
+    contact_x: shot.contactX ?? 0,
+    contact_y: far ? BASELINE_M * 2 : 0,
+    landing_x: at.x,
+    landing_y: at.y,
+  });
+  const takesBack =
+    isLandingPlaced(shot) && shot.resultCalled && shot.result === "in";
+  return result === "in" || takesBack ? { result, result_called: true } : null;
 }
 
 function placedRows(
@@ -994,9 +998,7 @@ function placedRows(
   const patch: LabelShotPatch = {
     ...across,
     ...positionPatch({ ...labelShotValues(shot), ...across }, end, at),
-    ...(end === "landing" && placedInBlind(rows, shot, at, startScore)
-      ? { result: "in" as const, result_called: true }
-      : {}),
+    ...(end === "landing" ? blindCall(rows, shot, at, startScore) : null),
   };
   // Only the end placed moves another shot. A landing that crossed with its
   // hit is this shot's own: `settleEnds` turns the shots after it.
