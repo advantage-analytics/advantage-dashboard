@@ -12,7 +12,7 @@ import { isProgramStaff } from "@/lib/workspace/types";
  */
 
 /** The day the entries go out. Set it to the release day when they ship. */
-export const WHATS_NEW_AT = "2027-01-04T00:00:00Z";
+export const WHATS_NEW_AT = "2027-01-01T00:00:00Z";
 
 /** How long the menu row says New. */
 const NEW_FOR_MS = 30 * 24 * 60 * 60 * 1000;
