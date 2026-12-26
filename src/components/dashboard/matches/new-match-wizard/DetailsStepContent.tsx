@@ -1236,6 +1236,8 @@ function DetailsStepContentImpl({
   const [offers, setOffers] = useState<LineOffer[]>([]);
   const [declined, setDeclined] = useState<Set<string>>(() => new Set());
   const [knownRows, setKnownRows] = useState<OpponentPlayed[]>([]);
+  // Until this answers, an empty list is not "nobody": the name menu waits.
+  const [knownAnswered, setKnownAnswered] = useState(false);
   const teammatePlayers = teammates?.players;
   // A teammate is listed once, under Teammates — never again as someone played
   // or scouted. On a scouting match nobody of ours is offered at all.
@@ -1256,9 +1258,13 @@ function DetailsStepContentImpl({
 
   useEffect(() => {
     let cancelled = false;
-    void opponentsPlayed(lookupScope).then((rows) => {
-      if (!cancelled) setKnownRows(rows);
-    }, actionRejected);
+    void opponentsPlayed(lookupScope)
+      .then((rows) => {
+        if (!cancelled) setKnownRows(rows);
+      }, actionRejected)
+      .finally(() => {
+        if (!cancelled) setKnownAnswered(true);
+      });
     return () => {
       cancelled = true;
     };
@@ -1651,6 +1657,8 @@ function DetailsStepContentImpl({
       workspaceKind === "team"
         ? { id: subject.playerId, name: subject.name }
         : "viewer",
+    // Nobody plays themselves: an old row can seat the player second.
+    except: subject.name,
   });
   const teammatesShown = useMemo(
     () => teammatesMatching(teammatePlayers ?? [], needle),
@@ -2088,7 +2096,10 @@ function DetailsStepContentImpl({
           <div className="flex flex-col gap-3 sm:col-span-3 sm:grid sm:grid-cols-subgrid sm:items-start">
             {namingOpponent ? (
               <span className="flex min-w-0 flex-col gap-1.5">
-                <Popover open={nameOpen} onOpenChange={setNameOpen}>
+                <Popover
+                  open={nameOpen && (knownAnswered || nameTerm.trim() !== "")}
+                  onOpenChange={setNameOpen}
+                >
                   <PopoverAnchor asChild>
                     <input
                       ref={focusOpponentField}
