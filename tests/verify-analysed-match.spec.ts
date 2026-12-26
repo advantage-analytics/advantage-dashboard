@@ -26,8 +26,6 @@ import { fakeAdmin, fakeStripe, fakeUser } from "./fixtures/fake-billing";
 const MATCH = "11111111-1111-4111-8111-111111111111";
 const JOB = "22222222-2222-4222-8222-222222222222";
 const H = 3600;
-/** No labeller has it and it is not in To do. */
-const NOT_PENDING = async () => false;
 
 function db(
   over: {
@@ -35,6 +33,8 @@ function db(
     job?: Record<string, unknown> | null;
     usage?: Record<string, unknown>[];
     spends?: Record<string, unknown>[];
+    sessions?: Record<string, unknown>[];
+    todo?: Record<string, unknown>[];
   } = {},
 ) {
   return fakeAdmin({
@@ -42,6 +42,8 @@ function db(
     extra: {
       processing_usage: over.usage ?? [],
       video_credit_spends: over.spends ?? [],
+      label_sessions: over.sessions ?? [],
+      label_todo: over.todo ?? [],
       matches:
         over.match === null
           ? []
@@ -135,12 +137,7 @@ test.describe("which match can be sent", () => {
   });
 
   test("the owner's analysed personal match, priced by the job's own length", async () => {
-    const found = await readVerifiableMatch(
-      db().admin,
-      "u1",
-      MATCH,
-      NOT_PENDING,
-    );
+    const found = await readVerifiableMatch(db().admin, "u1", MATCH);
     expect(found).toEqual({
       ok: true,
       value: { jobId: JOB, seconds: 2.5 * H },
@@ -163,7 +160,6 @@ test.describe("which match can be sent", () => {
       }).admin,
       "u1",
       MATCH,
-      NOT_PENDING,
     );
     expect(found).toEqual({ ok: true, value: { jobId: JOB, seconds: 3 * H } });
   });
@@ -173,7 +169,6 @@ test.describe("which match can be sent", () => {
       db({ job: { results_object_key: null, billable_seconds: 1 } }).admin,
       "u1",
       MATCH,
-      NOT_PENDING,
     );
     expect(!found.ok && found.error.detail).toBe("not_analysed");
   });
@@ -188,7 +183,6 @@ test.describe("which match can be sent", () => {
         db({ match }).admin,
         userId,
         MATCH,
-        NOT_PENDING,
       );
       expect(!found.ok && found.error.code).toBe("not_found");
     }
@@ -196,7 +190,6 @@ test.describe("which match can be sent", () => {
       db({ match: null }).admin,
       "u1",
       MATCH,
-      NOT_PENDING,
     );
     expect(!missing.ok && missing.error.code).toBe("not_found");
   });
@@ -214,23 +207,68 @@ test.describe("which match can be sent", () => {
         db({ job: { status, completed_at: null } }).admin,
         "u1",
         MATCH,
-        NOT_PENDING,
       );
       expect(!found.ok && found.error.detail, status).toBe("not_analysed");
     }
   });
 
-  test("a match Advantage is already checking is not sold a second check", async () => {
-    const found = await readVerifiableMatch(
-      db().admin,
-      "u1",
-      MATCH,
-      async () => true,
-    );
-    expect(!found.ok && [found.error.code, found.error.detail]).toEqual([
-      "match_not_verifiable",
+  test("a match an analyst has, or that waits in To do, is not sold a second check", async () => {
+    const held = {
+      id: "s1",
+      match_id: MATCH,
+      kind: "analyst",
+      status: "labelling",
+      assigned_to: "a1",
+    };
+    const detail = async (over: Parameters<typeof db>[0]) => {
+      const found = await readVerifiableMatch(db(over).admin, "u1", MATCH);
+      return found.ok ? "for sale" : found.error.detail;
+    };
+    expect(await detail({ sessions: [held] })).toBe("already_sent");
+    expect(await detail({ sessions: [{ ...held, status: "submitted" }] })).toBe(
       "already_sent",
-    ]);
+    );
+    expect(await detail({ todo: [{ job_id: JOB, match_id: MATCH }] })).toBe(
+      "already_sent",
+    );
+    // Nobody is on these, and the last two are another match's.
+    for (const over of [
+      { sessions: [{ ...held, assigned_to: null }] },
+      { sessions: [{ ...held, status: "complete" }] },
+      { sessions: [{ ...held, kind: "practice" }] },
+      { sessions: [{ ...held, match_id: JOB }] },
+      { todo: [{ job_id: "j2", match_id: JOB }] },
+    ]) {
+      expect(await detail(over), JSON.stringify(over)).toBe("for sale");
+    }
+  });
+
+  test("a queue that cannot be read stops the sale", async () => {
+    const { admin } = db();
+    const from = admin.from.bind(admin);
+    for (const down of ["label_sessions", "label_todo"]) {
+      const broken = Object.assign(Object.create(admin), {
+        from: (table: string) => {
+          if (table !== down) return from(table);
+          // Any chain of filters, answered as Supabase answers a failure.
+          const failing: object = new Proxy(
+            {},
+            {
+              get: (_, key) =>
+                key === "then"
+                  ? (done: (answer: unknown) => void) =>
+                      done({ data: null, error: { message: "down" } })
+                  : () => failing,
+            },
+          );
+          return failing;
+        },
+      }) as typeof admin;
+      const answer = await readVerifiableMatch(broken, "u1", MATCH).catch(
+        (error: Error) => error.message,
+      );
+      expect(answer, down).toContain("down");
+    }
   });
 
   test("verified, already sent, or never analysed from video: refused, saying which", async () => {
@@ -241,12 +279,7 @@ test.describe("which match can be sent", () => {
       [{ job: { status: "failed" } }, "not_analysed"],
       [{ job: { billable_seconds: null } }, "not_analysed"],
     ] as const) {
-      const found = await readVerifiableMatch(
-        db(over).admin,
-        "u1",
-        MATCH,
-        NOT_PENDING,
-      );
+      const found = await readVerifiableMatch(db(over).admin, "u1", MATCH);
       expect(
         !found.ok && [found.error.code, found.error.detail],
         detail,
