@@ -20,6 +20,7 @@ import { CLEAN_LIST_WIDTH } from "./clean-point-list";
 import { CleanRail, cleanPermissions } from "./clean-rail";
 import { useCleanRequest } from "./clean-request-context";
 import { enteredMatchScore } from "../entered-score";
+import { AfterLeftSave } from "./left-save";
 import { useCleanAutosave } from "./use-clean-autosave";
 import { useCleanSession } from "./use-clean-session";
 
@@ -51,7 +52,7 @@ const CLEAN_UI: CleanUi = {
  * late, and the room's own picks (the shot just added) would not find their
  * shot in it.
  */
-export function FilmRoomWithClean(props: FilmRoomProps) {
+function CheckedFilmRoom(props: FilmRoomProps) {
   const { match, points } = useMatchData();
   const { loadCalls, recordMinute, reportLeft, save } = useCleanRequest();
   const verified = Boolean(match.verification);
@@ -152,4 +153,14 @@ export function FilmRoomWithClean(props: FilmRoomProps) {
     onCleaning: setCleaning,
   };
   return <FilmRoom {...props} cleanKit={kit} />;
+}
+
+/** The room, once the last visit's save is in (`AfterLeftSave`). */
+export function FilmRoomWithClean({ pending, ...props }: FilmRoomProps) {
+  const { match } = useMatchData();
+  return (
+    <AfterLeftSave matchId={match.id} pending={pending}>
+      <CheckedFilmRoom {...props} />
+    </AfterLeftSave>
+  );
 }

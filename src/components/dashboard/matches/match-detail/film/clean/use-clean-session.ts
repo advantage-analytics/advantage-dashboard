@@ -241,8 +241,13 @@ export interface CleanSession {
   sending(what: Unanswered | null): void;
   /** The points as the last answer left them stored, unfinished ones too. */
   stored: readonly LabelPoint[];
-  /** Brought back from this browser, from a check that was saving as it went. */
-  restored: boolean;
+  /**
+   * The checker left it with something unsaved, so it is for whoever opens
+   * the match next to send. A copy without this may be another tab's, still
+   * being worked in.
+   */
+  letGo: boolean;
+  setLetGo(yes: boolean): void;
   adScoring: boolean;
   /**
    * Ad or no-ad, changed: the rows are counted again and the points that
@@ -467,10 +472,14 @@ interface Base {
   /** Each point as it is stored: one a save held back is not as in `rows`. */
   stored: readonly LabelPoint[];
   unanswered: Unanswered | null;
+  letGo: boolean;
 }
 
+/** The page that keeps each match's copy: the last one opened on it. */
+const writers = new Map<string, object>();
+
 /** The points as a save left them: its rows, and as they were where it held one back. */
-function storedAfter(
+export function storedAfter(
   was: readonly LabelPoint[],
   sent: readonly LabelPoint[],
   putBack: readonly string[],
@@ -1862,6 +1871,8 @@ interface KeptCleaning {
   };
   /** A save with no answer yet, and the points it was made from. */
   unanswered?: Unanswered & { keys: SourceKeys };
+  /** `CleanSession.letGo`. */
+  letGo?: boolean;
 }
 
 export function useCleanSession(
@@ -1915,6 +1926,7 @@ export function useCleanSession(
       page: null,
       stored: toLabelPoints(pagePoints),
       unanswered: null,
+      letGo: false,
     }),
     [sourceKeys, matchAd, pagePoints],
   );
@@ -1938,7 +1950,6 @@ export function useCleanSession(
     });
   }, [heldPoints, pagePoints]);
   const [looked, setLooked] = useState<string | null>(null);
-  const [restored, setRestored] = useState(false);
   const untouchedRef = useRef(true);
   useEffect(() => {
     untouchedRef.current =
@@ -1997,6 +2008,7 @@ export function useCleanSession(
         setStartScore(kept.startScore);
         setBase({
           ...openingBase(from),
+          letGo: kept.letGo === true,
           ...(saves && { ...saves, page: null }),
           // From the points it was made from, which the server compares with
           // what is stored now.
@@ -2007,7 +2019,6 @@ export function useCleanSession(
             unanswered: kept.unanswered,
           }),
         });
-        setRestored(kept.base !== undefined || kept.unanswered !== undefined);
         setBeganAd(moved ? matchAd : (kept.seededAd ?? matchAd));
       }
       setLooked(keepAs);
@@ -2024,9 +2035,12 @@ export function useCleanSession(
     matchScore,
     openingBase,
   ]);
+  const gone = useRef(false);
   const keep = useCallback(
     (was: Base) => {
       if (keepAs === null || looked !== keepAs) return;
+      // Left, and the match is open again: the copy is that page's now.
+      if (writers.get(keepAs) !== gone) return;
       if (
         history.past.length === 0 &&
         history.future.length === 0 &&
@@ -2059,6 +2073,7 @@ export function useCleanSession(
         unanswered: was.unanswered
           ? { ...was.unanswered, keys: was.keys }
           : undefined,
+        letGo: was.letGo,
       });
     },
     [keepAs, looked, seeded, truth, start.calls, history, startScore, beganAd],
@@ -2070,7 +2085,9 @@ export function useCleanSession(
   // The page is left: the last edits are kept at once, and a save that is
   // still going says how it went to the copy, with no list left to say it to.
   const last = useRef({ keep, base, ended: false });
-  const gone = useRef(false);
+  useEffect(() => {
+    if (keepAs !== null) writers.set(keepAs, gone);
+  }, [keepAs]);
   useEffect(() => {
     gone.current = false;
     return () => {
@@ -2221,7 +2238,6 @@ export function useCleanSession(
       setNotice(null);
       setHistory(freshHistory(next.seeded, matchAd));
       setBase(openingBase(next.seeded));
-      setRestored(false);
       setBeganAd(matchAd);
     },
     [matchAd, openingBase],
@@ -2284,8 +2300,10 @@ export function useCleanSession(
   const saved = useCallback(() => setSavedFrom(pagePoints), [pagePoints]);
   const savedAs = useCallback(
     (sent: readonly LabelPoint[], ad: boolean, next: Stored, ended = false) => {
-      if (ended && gone.current) {
-        if (keepAs !== null) void dropCleaning(keepAs);
+      if (ended) {
+        if (keepAs !== null && writers.get(keepAs) === gone) {
+          void dropCleaning(keepAs);
+        }
         return;
       }
       moveBase((was) => ({
@@ -2299,6 +2317,7 @@ export function useCleanSession(
         page: sourceKeys.exact,
         stored: storedAfter(was.stored, sent, next.putBack),
         unanswered: null,
+        letGo: was.letGo,
       }));
     },
     [keepAs, moveBase, pagePoints, sourceKeys],
@@ -2306,6 +2325,11 @@ export function useCleanSession(
   const sending = useCallback(
     (what: Unanswered | null) =>
       moveBase((was) => ({ ...was, unanswered: what })),
+    [moveBase],
+  );
+  const setLetGo = useCallback(
+    (yes: boolean) =>
+      moveBase((was) => (was.letGo === yes ? was : { ...was, letGo: yes })),
     [moveBase],
   );
   useLayoutEffect(() => {
@@ -2352,7 +2376,8 @@ export function useCleanSession(
     unanswered: base.unanswered,
     sending,
     stored: base.stored,
-    restored,
+    letGo: base.letGo,
+    setLetGo,
     adScoring,
     scores,
     marks,

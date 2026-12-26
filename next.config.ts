@@ -54,6 +54,9 @@ const nextConfig: NextConfig = {
   // barrel. The package publishes per-component subpaths, which is what makes
   // the rewrite resolve.
   experimental: {
+    // A Check match save sends the whole match's points: about 0.8 MB for 250
+    // of them, against a default of 1 MB. Vercel refuses more than 4.5 MB.
+    serverActions: { bodySizeLimit: "4mb" },
     optimizePackageImports: ["react-aria-components"],
     // Off: scope hoisting broke every video upload on the live site
     // (2026-12-05). It merges modules into one scope and runs that scope's

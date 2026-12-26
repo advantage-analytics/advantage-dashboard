@@ -180,7 +180,12 @@ test("a save that landed but was never answered is not taken for someone else's"
   // The same one again, named as unanswered, and then what came after it.
   const [first, again, newer] = await sent(page);
   expect(again.rows).toEqual(first.rows);
-  expect(again.going!.unanswered).toEqual(first.rows);
+  // The rows themselves go once: a long match's do not fit twice.
+  expect(again.going!.unanswered).toEqual({
+    ids: ["p1", "p2", "p3"],
+    rows: [],
+    adScoring: false,
+  });
   // And what it changed, as it was before.
   expect(again.going!.before!.map((p) => [p.id, p.checkedAt])).toEqual([
     ["p1", null],
@@ -501,4 +506,42 @@ test("a bookmark after a saved change of scoring leaves the scoring alone", asyn
   await call(page, "__bookmark");
   await page.clock.runFor(300);
   expect(await state(page)).toMatchObject({ adScoring: true, unsaved: false });
+});
+
+test("another tab on the match leaves this one's edits to it", async ({
+  page,
+}) => {
+  await open(page);
+  await check(page, "p1");
+  await page.clock.runFor(300);
+  const other = await page.context().newPage();
+  await other.clock.install();
+  await other.addInitScript(() => sessionStorage.setItem("report", "1"));
+  await other.goto(origin);
+  await other.clock.runFor(300);
+  await expect(other.getByText("2 to check")).toBeVisible();
+  await pause(other, 5000);
+  expect(await sent(other)).toHaveLength(0);
+  await pause(page);
+  await status(page, "saved");
+});
+
+test("a save that answers long after its page was left does not touch the new page's edits", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__takes", "15000");
+  await check(page, "p1");
+  await page.clock.runFor(2100);
+  await call(page, "__unmount");
+  await call(page, "__back", "checking");
+  // Not waited for past ten seconds.
+  await page.clock.runFor(10_100);
+  await expect(page.getByText("2 to check")).toBeVisible();
+  await page.clock.runFor(300);
+  await check(page, "p2");
+  await page.clock.runFor(300);
+  await page.clock.runFor(5000);
+  await page.reload();
+  await expect(page.getByText("1 to check")).toBeVisible();
 });

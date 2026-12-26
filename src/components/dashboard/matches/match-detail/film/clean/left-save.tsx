@@ -6,8 +6,7 @@ import { useRouter } from "next/navigation";
 /**
  * A check's last save, still going after its page was left. Coming straight
  * back would otherwise start from the match and the browser's copy as they
- * were before it, and read that save as somebody else's change. In a file of
- * its own: every viewer's film tab asks, and only a checker's has the rest.
+ * were before it, and read that save as somebody else's change.
  */
 const going = new Map<string, Promise<unknown>>();
 

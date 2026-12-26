@@ -58,3 +58,32 @@ export function unpackRows(rows: readonly WirePoint[]): LabelPoint[] {
     ),
   }));
 }
+
+/**
+ * A second list of a match's rows: which they are, in order, and only the ones
+ * that are not as in the list sent beside it.
+ */
+export interface WireAgainst {
+  ids: string[];
+  rows: WirePoint[];
+}
+
+/** `rows` beside `other`: two whole copies of a long match are too much. */
+export function packAgainst(
+  rows: readonly WirePoint[],
+  other: readonly WirePoint[],
+): WireAgainst {
+  const there = new Map(other.map((row) => [row.id, JSON.stringify(row)]));
+  return {
+    ids: rows.map((row) => row.id),
+    rows: rows.filter((row) => there.get(row.id) !== JSON.stringify(row)),
+  };
+}
+
+export function unpackAgainst(
+  { ids, rows }: WireAgainst,
+  other: readonly WirePoint[],
+): WirePoint[] {
+  const byId = new Map([...other, ...rows].map((row) => [row.id, row]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}

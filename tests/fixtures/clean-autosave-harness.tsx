@@ -18,6 +18,7 @@ import {
   type CleanSession,
 } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import type { MatchPoint } from "@/lib/data/match-points-server";
+import { unpackAgainst } from "@/lib/services/labels/clean-save-wire";
 
 /**
  * Check match's saving, for `clean-autosave.spec.ts`: the real session, timer
@@ -57,7 +58,8 @@ async function save(input: SaveCleanMatchInput): Promise<SaveCleanMatchResult> {
   const { points: now, ad = false } = stored();
   const landed =
     input.going?.unanswered !== undefined &&
-    localStorage.getItem("wrote") === JSON.stringify(input.going.unanswered);
+    localStorage.getItem("wrote") ===
+      JSON.stringify(unpackAgainst(input.going.unanswered, input.rows));
   if (input.sourceKey !== sourceKeysOf(now, ad).exact && !landed) {
     return { ok: false, error: "moved", code: "changed" };
   }
@@ -90,7 +92,11 @@ function Page() {
   const [visit, setVisit] = useState<{
     served: Served;
     checking: boolean;
-  } | null>(() => ({ served: stored(), checking: true }));
+  } | null>(() => ({
+    served: stored(),
+    // Another tab, on the report.
+    checking: sessionStorage.getItem("report") === null,
+  }));
   const refresh = useCallback(
     () => setVisit((v) => v && { ...v, served: stored() }),
     [],

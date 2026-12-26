@@ -24,7 +24,9 @@ import {
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
 import {
+  unpackAgainst,
   unpackRows,
+  type WireAgainst,
   type WirePoint,
 } from "@/lib/services/labels/clean-save-wire";
 import type {
@@ -124,9 +126,10 @@ export interface SaveCleanMatchInput {
     leaving: boolean;
     /**
      * The rows of a save that got no answer. If they are what is stored, that
-     * save landed, and the match has not changed anywhere else.
+     * save landed, and the match has not changed anywhere else. Sent against
+     * `rows`: whole, a long match's would not fit beside them.
      */
-    unanswered?: WirePoint[];
+    unanswered?: WireAgainst & { adScoring: boolean };
     /**
      * Those points as they were stored before that save, where it changed
      * them. One it left unfinished must still be this, or somebody else has
@@ -266,13 +269,17 @@ export async function saveCleanMatch(
       source.length !== sourceIds.length ||
       sourceKeysOf(source, adBefore).exact !== input.sourceKey;
     if (moved) {
-      const sent = going?.unanswered && unpackRows(going.unanswered);
+      const sent =
+        going?.unanswered &&
+        unpackRows(unpackAgainst(going.unanswered, input.rows));
       const known = new Set([...sourceIds, ...(sent ?? []).map((p) => p.id)]);
       const stored = loaded.filter((point) => known.has(point.id));
       const storedAd = countedAsAdScoring(match.format, stored);
       const storedRows = toLabelPoints(stored);
       const landed =
         sent !== undefined &&
+        // Counted another way since: the scoring was changed elsewhere.
+        storedAd === going?.unanswered?.adScoring &&
         // A point neither knew of: somebody else's.
         loaded.every((point) => known.has(point.id) || point.letReplayed) &&
         saveLanded({

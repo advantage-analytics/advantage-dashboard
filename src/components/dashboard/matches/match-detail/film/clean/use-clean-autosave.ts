@@ -10,6 +10,7 @@ import {
 import { flushSync } from "react-dom";
 
 import {
+  packAgainst,
   packRows,
   type WirePoint,
 } from "@/lib/services/labels/clean-save-wire";
@@ -17,7 +18,11 @@ import type { LabelPoint } from "@/lib/services/labels/session";
 
 import type { SaveCleanMatch } from "./clean-request-context";
 import { saveAfterLeaving } from "./left-save";
-import type { CleanSession, Unanswered } from "./use-clean-session";
+import {
+  storedAfter,
+  type CleanSession,
+  type Unanswered,
+} from "./use-clean-session";
 
 /**
  * Check match saves by itself: a moment after the last edit, one save at a
@@ -60,14 +65,17 @@ type Outcome =
 const edited = (clean: CleanSession) =>
   clean.unsaved && (clean.canUndo || clean.canRedo);
 
-/** What an unanswered save's points were before it, where it changed them. */
-function packBefore({ rows, from }: Unanswered): WirePoint[] {
-  const sent = new Map(
-    packRows(rows).map((row) => [row.id, JSON.stringify(row)]),
-  );
-  return packRows(from).filter(
-    (row) => sent.get(row.id) !== JSON.stringify(row),
-  );
+/** The save with no answer, as the next one names it beside its own rows. */
+function packUnanswered(
+  { rows, from, adScoring }: Unanswered,
+  beside: WirePoint[],
+) {
+  const sent = packRows(rows);
+  return {
+    unanswered: { ...packAgainst(sent, beside), adScoring },
+    // What its points were before it, where it changed them.
+    before: packAgainst(packRows(from), sent).rows,
+  };
 }
 
 export type CleanAutosave = ReturnType<typeof useCleanAutosave>;
@@ -154,11 +162,12 @@ export function useCleanAutosave({
       tried.current = rows;
       firstEdit.current = null;
       tell({ rows, adScoring, from, again: true });
+      const packed = packRows(rows);
       const result = await save({
         matchId,
         sourceIds: [...clean.sourceIds],
         sourceKey: clean.beganFrom.exact,
-        rows: packRows(rows),
+        rows: packed,
         adScoring,
         startScore: clean.startScore,
         // Nothing left to check: the match is checked, and says so.
@@ -166,10 +175,7 @@ export function useCleanAutosave({
         going: {
           opened: clean.opened,
           leaving,
-          ...(before && {
-            unanswered: packRows(before.rows),
-            before: packBefore(before),
-          }),
+          ...(before && packUnanswered(before, packed)),
         },
       }).catch(() => null);
       // No answer, or saved and not read back: the same one asks again.
@@ -185,7 +191,10 @@ export function useCleanAutosave({
         }
         return fail({ kind: "retrying" });
       }
-      statsBehind.current = !result.statsRebuilt;
+      // Checks alone rebuild nothing: one that failed before is still behind.
+      if (result.changed > 0 || !result.statsRebuilt) {
+        statsBehind.current = !result.statsRebuilt;
+      }
       const next = result.next!;
       const held = next.held[0] ?? null;
       const latest = now.current.clean ?? clean;
@@ -193,6 +202,7 @@ export function useCleanAutosave({
         sourceIds: next.sourceIds,
         beganFrom: next.keys,
         opened: next.opened,
+        stored: storedAfter(clean.stored, rows, next.putBack),
         savedSoFar: true,
         unanswered: null,
         unsaved:
@@ -255,9 +265,8 @@ export function useCleanAutosave({
   const rows = clean?.rows;
   const stored = clean?.beganFrom.exact;
   const stopped = trouble?.kind === "changed";
-  // One brought back from this browser goes by itself, opened or not.
-  const on =
-    (cleaning || away || clean?.restored === true) && pending && !stopped;
+  // Edits left behind on an earlier visit go by themselves, opened or not.
+  const on = (cleaning || away || clean?.letGo === true) && pending && !stopped;
   const waits = trouble?.kind === "offline" || trouble?.kind === "retrying";
   useEffect(() => {
     if (!on) return;
@@ -287,6 +296,11 @@ export function useCleanAutosave({
       document.removeEventListener("visibilitychange", hidden);
     };
   }, [on, run]);
+
+  const setLetGo = clean?.setLetGo;
+  useEffect(() => {
+    if (cleaning || away) setLetGo?.(!cleaning);
+  }, [cleaning, away, setLetGo]);
 
   /** The check is over: the list starts again from what was saved. */
   const settle = useCallback(() => {
@@ -358,8 +372,9 @@ export function useCleanAutosave({
       const { clean, cleaning, away, left } = now.current;
       if (!clean || clean.compare) return;
       const owed =
-        ((cleaning || away || clean.restored) && edited(clean)) ||
+        ((cleaning || away || clean.letGo) && edited(clean)) ||
         (cleaning && clean.savedSoFar && left === 0);
+      if (cleaning || away) clean.setLetGo(true);
       const last = owed ? drain() : running.current;
       // Coming straight back waits for it (`AfterLeftSave`).
       if (last) saveAfterLeaving(matchId, last);
