@@ -82,6 +82,33 @@ const check = (page: Page, id: string) => call<void>(page, "__check", id);
 const status = (page: Page, kind: string) =>
   expect.poll(async () => (await state(page)).status.kind).toBe(kind);
 
+/**
+ * The browser's copy has been read. That takes real time, which the page's
+ * clock does not move, and an edit made before it is not one a person makes.
+ */
+const copyRead = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open("advantage-clean-match", 1);
+        request.onupgradeneeded = () =>
+          request.result.createObjectStore("cleanings");
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          // Queued behind the check's own.
+          const last = db
+            .transaction("cleanings", "readwrite")
+            .objectStore("cleanings")
+            .count();
+          last.onsuccess = () => {
+            db.close();
+            resolve();
+          };
+        };
+      }),
+  );
+
 async function open(page: Page) {
   await page.clock.install();
   await page.addInitScript(
@@ -93,6 +120,7 @@ async function open(page: Page) {
   );
   await page.goto(origin);
   await expect(page.getByText("3 to check")).toBeVisible();
+  await copyRead(page);
   await page.clock.runFor(300);
 }
 /** Past the pause after an edit, and the save itself. */
@@ -444,11 +472,10 @@ test("straight back while the last save is going: it is waited for", async ({
   await page.clock.runFor(1100);
   await expect(page.getByText("1 to check")).toBeVisible();
   await page.clock.runFor(300);
-  expect(await state(page)).toMatchObject({
-    canUndo: true,
-    unsaved: false,
-    opened: "backup-1",
-  });
+  // The browser's copy is read in its own time, not the page clock's.
+  await expect
+    .poll(() => state(page))
+    .toMatchObject({ canUndo: true, unsaved: false, opened: "backup-1" });
   await call(page, "__takes", "50");
   await check(page, "p3");
   await pause(page);
@@ -538,9 +565,11 @@ test("a save that answers long after its page was left does not touch the new pa
   // Not waited for past ten seconds.
   await page.clock.runFor(10_100);
   await expect(page.getByText("2 to check")).toBeVisible();
+  await copyRead(page);
   await page.clock.runFor(300);
   await check(page, "p2");
   await page.clock.runFor(300);
+  await copyRead(page);
   await page.clock.runFor(5000);
   await page.reload();
   await expect(page.getByText("1 to check")).toBeVisible();
