@@ -41,12 +41,16 @@ const loader = createLoader({
     },
   },
 });
-const { MatchReportPending } = loader.load(
+const { MatchReportPending, MatchReportPendingFrame } = loader.load(
   "src/components/dashboard/loading/match-report-pending.tsx",
 ) as {
   MatchReportPending: React.ComponentType<{
     view: View;
     facts?: { kind: string; width: number }[];
+  }>;
+  MatchReportPendingFrame: React.ComponentType<{
+    view: View;
+    readOnly?: { footer: React.ReactNode; actions: React.ReactNode };
   }>;
 };
 
@@ -210,3 +214,14 @@ for (const [seen, shown] of [
     });
   });
 }
+
+test("shots: a read-only report's wall has no Default | Saved switch to wait for", () => {
+  const pills = (readOnly?: { footer: null; actions: null }) =>
+    renderToStaticMarkup(
+      React.createElement(MatchReportPendingFrame, { view: "shots", readOnly }),
+    ).match(/h-\[26px\] w-\[\d+px\] rounded-full/g)?.length;
+  // You and Opponent, after the switch's two on a report of one's own.
+  expect(pills()).toBe(4);
+  // The admin's report, whose skeleton says only that it is read-only.
+  expect(pills({ footer: null, actions: null })).toBe(2);
+});

@@ -1225,7 +1225,7 @@ export function MatchReportPendingFrame({
             flight={flight}
           />
         ) : view === "shots" ? (
-          <VisualizationsPanePending saved={saved} />
+          <VisualizationsPanePending saved={saved ?? !readOnly} />
         ) : noFilm ? (
           <NoFilmPending {...noFilm} />
         ) : (
