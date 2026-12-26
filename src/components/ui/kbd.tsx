@@ -5,13 +5,15 @@ import {
   ArrowRight,
   ArrowUp,
   Command,
+  CornerDownLeft,
   Delete,
+  Option,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type KbdSize = "xs" | "sm" | "md";
-type KbdVariant = "raised" | "flat";
+type KbdVariant = "raised" | "flat" | "dark";
 
 const SIZE_CLASSES: Record<KbdSize, string> = {
   xs: "min-w-[18px] h-[18px] px-[5px] text-[10px] rounded-[5px]",
@@ -25,13 +27,16 @@ const SIZE_CLASSES: Record<KbdSize, string> = {
  * row of them reads as hints rather than as buttons. Both here so the two
  * treatments sit side by side and stay deliberate; the palette used to keep
  * its own `<kbd>` and the two drifted without anyone deciding they should.
+ * `dark` is the keycap on the film's and the court's dark surfaces.
  */
 const VARIANT_CLASSES: Record<KbdVariant, string> = {
   raised:
     "bg-[var(--surface-raised)] border border-[var(--ink-200)] text-[var(--ink-700)]",
   flat: "bg-[var(--surface-subtle)] text-[var(--ink-500)]",
+  dark: "border border-white/[0.12] bg-white/[0.08] text-white/80 shadow-none",
 };
 
+/** The keycap. A symbol (`⌘`, `←`) draws as its icon, in a square key. */
 export function Kbd({
   children,
   size = "md",
@@ -46,6 +51,7 @@ export function Kbd({
   mono?: boolean;
   className?: string;
 }) {
+  const symbol = typeof children === "string" && children in KEY_SYMBOLS;
   return (
     <kbd
       className={cn(
@@ -55,10 +61,17 @@ export function Kbd({
         "shadow-[var(--shadow-keycap)]",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
+        symbol && "px-0",
         className,
       )}
     >
-      {children}
+      {symbol ? (
+        <KeyLegend className={size === "md" ? "size-3" : "size-2.5"}>
+          {children}
+        </KeyLegend>
+      ) : (
+        children
+      )}
     </kbd>
   );
 }
@@ -77,7 +90,9 @@ const KEY_SYMBOLS: Readonly<
   "→": { Icon: ArrowRight, name: "right arrow" },
   "⇧": { Icon: ArrowBigUp, name: "shift" },
   "⌘": { Icon: Command, name: "command" },
+  "⌥": { Icon: Option, name: "option" },
   "⌫": { Icon: Delete, name: "delete" },
+  "↵": { Icon: CornerDownLeft, name: "enter" },
 };
 
 /**
@@ -108,7 +123,7 @@ export function KeyLegend({
 export function KeyChips({ keys }: { keys: readonly string[] }) {
   return keys.map((key) => (
     <Kbd key={key} className={key.length === 1 ? "w-6 px-0" : undefined}>
-      <KeyLegend>{key}</KeyLegend>
+      {key}
     </Kbd>
   ));
 }

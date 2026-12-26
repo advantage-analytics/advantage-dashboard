@@ -13,15 +13,10 @@ import {
   Maximize,
   Pause,
   Play,
-  Repeat,
   RotateCcw,
   RotateCw,
   SkipBack,
   SkipForward,
-  Timer,
-  TimerOff,
-  Volume2,
-  VolumeOff,
 } from "lucide-react";
 
 import { formatClock } from "@/components/dashboard/matches/match-detail/format-clock";
@@ -33,7 +28,13 @@ import { cn } from "@/lib/utils";
 
 import { useFilmClockVars } from "./film-clock";
 import { usePlaybackFailedReport } from "./use-playback-failed-report";
-import { RepeatOff } from "./film-glyphs";
+import {
+  FILM_CONTROL_HOVER,
+  FILM_TIP_OFFSET,
+  LoopGlyph,
+  SkipDeadGlyph,
+  SoundGlyph,
+} from "./film-glyphs";
 import type { Rect } from "./film-motion";
 import { FILM_REFUSAL_COPY } from "./film-refusal-copy";
 import { playbackFailure, type PlaybackFailure } from "./playback-failure";
@@ -71,10 +72,9 @@ import {
  * player owns the bookmark and each list row shows it (S still saves). The
  * same glyphs at the tab's scale: 13px on a 32px row 14px apart, where the
  * room draws 15px on 40px 18px apart — a 353px frame has no room for the
- * room's bar. Every glyph is Lucide at 1.6, and every toggle reads its state the same
- * way — the plain glyph when on, Lucide's slashed variant when off
- * (`TimerOff`, `VolumeOff`, and `RepeatOff` in `film-glyphs.tsx` for the one
- * the library lacks).
+ * room's bar. Every glyph is Lucide at 1.6, and every toggle reads its state
+ * the same way: the plain glyph when on, a slash across it when off
+ * (`film-glyphs.tsx`).
  *
  * ── Called the match video, deliberately ────────────────────────────────────
  * The file is the athlete's own upload, cut to the window they selected (or,
@@ -263,7 +263,7 @@ export const PROBLEM_TITLES: Record<
 
 /** `touch:hit-area`: a 44px tap area on touch, the 13px glyph unchanged. */
 const GLYPH =
-  "block h-[13px] w-[13px] cursor-pointer rounded-[2px] text-[var(--on-dark-strong)] transition-opacity duration-[var(--duration-hover)] hover:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none disabled:cursor-default disabled:opacity-35 touch:hit-area";
+  "block h-[13px] w-[13px] cursor-pointer rounded-[2px] text-white focus-visible:shadow-[var(--focus-ring)] [&>svg]:opacity-90 focus-visible:outline-none disabled:cursor-default disabled:opacity-35 touch:hit-area";
 
 /**
  * An icon-only control: `aria-label` plus the design system's dark tooltip
@@ -292,7 +292,12 @@ function Glyph({
   children: React.ReactNode;
 }) {
   return (
-    <ChromeTooltip label={label} shortcut={shortcut} side="top">
+    <ChromeTooltip
+      label={label}
+      shortcut={shortcut}
+      side="top"
+      sideOffset={FILM_TIP_OFFSET}
+    >
       <button
         type="button"
         aria-label={label}
@@ -300,7 +305,12 @@ function Glyph({
         disabled={disabled}
         onClick={onClick}
         data-tour={dataTour}
-        className={cn(GLYPH, pressed && "text-white", className)}
+        className={cn(
+          GLYPH,
+          FILM_CONTROL_HOVER,
+          pressed && "[&>svg]:opacity-100",
+          className,
+        )}
       >
         {children}
       </button>
@@ -1000,19 +1010,22 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 onClick={toggleSkipDead}
                 dataTour="skip-dead-time"
               >
-                {skipDead ? (
-                  <Timer {...ICON} aria-hidden="true" />
-                ) : (
-                  <TimerOff {...ICON} aria-hidden="true" />
-                )}
+                <SkipDeadGlyph on={skipDead} />
               </Glyph>
 
-              <ChromeTooltip label={`Playback speed, ${rate}×`} side="top">
+              <ChromeTooltip
+                label={`Playback speed, ${rate}×`}
+                side="top"
+                sideOffset={FILM_TIP_OFFSET}
+              >
                 <button
                   type="button"
                   aria-label={`Playback speed, ${rate}×`}
                   onClick={() => cycleRate()}
-                  className="mono cursor-pointer rounded-[2px] text-[10px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area"
+                  className={cn(
+                    "mono cursor-pointer rounded-[2px] text-[10px] font-medium text-[var(--on-dark-strong)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none touch:hit-area",
+                    FILM_CONTROL_HOVER,
+                  )}
                 >
                   {rate}×
                 </button>
@@ -1026,11 +1039,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 pressed={looping}
                 onClick={toggleLoop}
               >
-                {looping ? (
-                  <Repeat {...ICON} aria-hidden="true" />
-                ) : (
-                  <RepeatOff {...ICON} aria-hidden="true" />
-                )}
+                <LoopGlyph on={looping} />
               </Glyph>
 
               <Glyph
@@ -1039,11 +1048,7 @@ export const FilmPlayer = forwardRef<FilmPlayerHandle, FilmPlayerProps>(
                 pressed={!muted}
                 onClick={toggleMute}
               >
-                {muted ? (
-                  <VolumeOff {...ICON} aria-hidden="true" />
-                ) : (
-                  <Volume2 {...ICON} aria-hidden="true" />
-                )}
+                <SoundGlyph on={!muted} />
               </Glyph>
 
               <Glyph

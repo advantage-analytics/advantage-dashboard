@@ -24,6 +24,7 @@ import {
 } from "@/lib/matches/patch-match";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canManageTeamSchedule } from "@/lib/workspace/types";
+import { loadManagedMatch } from "@/lib/matches/manage-match";
 import { isScoutingMatch } from "@/lib/matches/match-type";
 import { takenRoundCodes } from "@/lib/matches/round-options";
 import {
@@ -49,11 +50,11 @@ const BETA_FORCE_PRIVATE = true;
  * PATCH rules live in `normalizeMatchPatch` (`src/lib/matches/patch-match.ts`).
  */
 
-// `matches` points at `programs` twice (`program_id`, `opponent_program_id`),
-// so the embed names its foreign key — without the hint PostgREST refuses the
-// read as ambiguous.
+// `matches` points at `programs` three times (`program_id`,
+// `opponent_program_id`, `player1_program_id`), so each embed names its
+// foreign key — without the hint PostgREST refuses the read as ambiguous.
 const MATCH_COLUMNS =
-  "id, tournament_name, round, date, match_type, court_type, player1_id, player1_name, player2_name, score, private, format, duration, player_hand, player_backhand, opponent_hand, opponent_backhand, program_id, event_entry_id, source_provider, opponent_program_id, opponent_school, verified, verified_at, scouting, scouted_player1_id, scouted_player2_id, player1_program_id, player1_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)";
+  "id, tournament_name, round, date, match_type, court_type, player1_id, player1_name, player2_name, score, private, format, duration, player_hand, player_backhand, opponent_hand, opponent_backhand, program_id, event_entry_id, source_provider, opponent_program_id, opponent_school, verified, verified_at, scouting, scouted_player1_id, scouted_player2_id, player1_program_id, player1_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team), player1_program:programs!matches_player1_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)";
 
 interface MatchRow {
   id: string;
@@ -63,6 +64,7 @@ interface MatchRow {
   event_entry_id: string | null;
   source_provider: string | null;
   opponent_program_id?: string | null;
+  player1_program_id?: string | null;
   /** Film of two outside players: no roster seat, no line (`isScoutingMatch`). */
   scouting?: boolean | null;
   [key: string]: unknown;
@@ -242,9 +244,11 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 /**
  * The newest job for the match, in the shared status vocabulary, or null —
- * with the read's error beside it. A failed read must not pass for "not
- * analysed": PATCH would then unlock the format and player edits that an
- * analysed match keeps fixed.
+ * with the read's error beside it, because a failed read must not pass for
+ * "not analysed": PATCH would then unlock the format and player edits that an
+ * analysed match keeps fixed. Row security shows a user only the jobs they
+ * made, so an owner managing film they did not upload reads with the service
+ * role, and only once `loadManagedMatch` has admitted them.
  */
 async function analysisFor(supabase: Supabase, matchId: string) {
   const { data, error } = await supabase
@@ -413,19 +417,6 @@ async function eventContextFor(
   };
 }
 
-async function loadOwnMatch(
-  supabase: Supabase,
-  matchId: string,
-  userId: string,
-) {
-  return supabase
-    .from("matches")
-    .select(MATCH_COLUMNS)
-    .eq("id", matchId)
-    .eq("created_by", userId)
-    .maybeSingle();
-}
-
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ matchId: string }> },
@@ -438,7 +429,12 @@ export async function GET(
   } = await supabase.auth.getUser();
   if (!user) return unauthorized();
 
-  const { data, error } = await loadOwnMatch(supabase, matchId, user.id);
+  const { data, isCreator, error } = await loadManagedMatch(
+    supabase,
+    matchId,
+    user.id,
+    MATCH_COLUMNS,
+  );
   if (error) {
     return serverError(
       "GET /api/matches/[matchId]: failed to load match",
@@ -453,8 +449,8 @@ export async function GET(
   // being viewed, by someone the events policy lets run the schedule. The
   // database re-checks all of it (`attach_match_to_event_line`). Detaching is
   // the inverse on the same terms: a team match that is on a line. The viewer
-  // is `created_by` already — `loadOwnMatch` reads only their own match — and
-  // `detach_match_from_event_line` re-checks both.
+  // is `created_by` already — an owner manages only film they did not file —
+  // and `detach_match_from_event_line` re-checks both.
   //
   // Never scouting film: a line is a match one of ours played, and
   // `matches_scouting_shape` keeps `event_entry_id` null on it.
@@ -462,7 +458,7 @@ export async function GET(
     !!match.program_id && !match.event_entry_id && !isScoutingMatch(match);
   const detachable = !!match.program_id && !!match.event_entry_id;
   const [analysisRead, event, workspace, rebuild] = await Promise.all([
-    analysisFor(supabase, matchId),
+    analysisFor(isCreator ? supabase : createAdminClient(), matchId),
     match.event_entry_id
       ? eventContextFor(supabase, match.event_entry_id, matchId)
       : Promise.resolve(null),
@@ -544,9 +540,9 @@ export async function PATCH(
 
   // The analysis read is harmless for a match that turns out not to be ours
   // (it returns nothing), so it runs beside the ownership lookup.
-  const [{ data: existing, error: lookupError }, analysisRead] =
+  const [{ data: existing, isCreator, error: lookupError }, ownAnalysis] =
     await Promise.all([
-      loadOwnMatch(supabase, matchId, user.id),
+      loadManagedMatch(supabase, matchId, user.id, MATCH_COLUMNS),
       analysisFor(supabase, matchId),
     ]);
   if (lookupError) {
@@ -557,6 +553,9 @@ export async function PATCH(
     );
   }
   if (!existing) return notFound();
+  const analysisRead = isCreator
+    ? ownAnalysis
+    : await analysisFor(createAdminClient(), matchId);
   if (analysisRead.error) {
     return serverError(
       "PATCH /api/matches/[matchId]: failed to load analysis status",
@@ -597,6 +596,8 @@ export async function PATCH(
     player2Name: (stored.player2_name as string | null) ?? null,
     opponentProgramId: (stored.opponent_program_id as string | null) ?? null,
     opponentSchool: (stored.opponent_school as string | null) ?? null,
+    player1ProgramId: stored.player1_program_id ?? null,
+    player1School: (stored.player1_school as string | null) ?? null,
   });
   if (!result.ok) return badRequest(result.error, result.field, result.code);
 
@@ -669,22 +670,22 @@ export async function PATCH(
     }
   }
 
-  // Their team, when it is a program: the id must be one this caller can see
-  // in the directory. Asked here so a made-up id is a sentence and a code,
-  // not the foreign key's raw refusal as a 500. An id the row already holds
-  // was checked when it was written.
-  if (
-    typeof update.opponent_program_id === "string" &&
-    update.opponent_program_id !== stored.opponent_program_id
-  ) {
+  // Each player's team, when it is a program: the id must be one this caller
+  // can see in the directory. Asked here so a made-up id is a sentence and a
+  // code, not the foreign key's raw refusal as a 500. An id the row already
+  // holds was checked when it was written.
+  for (const key of ["player1_program_id", "opponent_program_id"] as const) {
+    if (typeof update[key] !== "string" || update[key] === stored[key]) {
+      continue;
+    }
     const { data: program, error: programError } = await supabase
       .from("programs")
       .select("id")
-      .eq("id", update.opponent_program_id)
+      .eq("id", update[key])
       .maybeSingle();
     if (programError) {
       return serverError(
-        "PATCH /api/matches/[matchId]: failed to load opponent program",
+        `PATCH /api/matches/[matchId]: failed to load ${key}`,
         programError,
         "Could not check their team",
       );
@@ -692,8 +693,10 @@ export async function PATCH(
     if (!program) {
       return badRequest(
         "That team isn't in the directory. Choose another, or keep the school as typed.",
-        "opponent_program_id",
-        "opponent_program_not_found",
+        key,
+        key === "player1_program_id"
+          ? "player1_program_not_found"
+          : "opponent_program_not_found",
         422,
       );
     }
@@ -725,11 +728,11 @@ export async function PATCH(
     }
   }
 
+  // Row security decides again who may write it (`mayManageMatch`).
   const { data, error } = await supabase
     .from("matches")
     .update(update)
     .eq("id", matchId)
-    .eq("created_by", user.id)
     .select(MATCH_COLUMNS)
     .maybeSingle();
 
@@ -761,12 +764,12 @@ export async function DELETE(
   } = await supabase.auth.getUser();
   if (!user) return unauthorized();
 
-  const { data: existing, error: lookupError } = await supabase
-    .from("matches")
-    .select("id")
-    .eq("id", matchId)
-    .eq("created_by", user.id)
-    .maybeSingle();
+  const { data: existing, error: lookupError } = await loadManagedMatch(
+    supabase,
+    matchId,
+    user.id,
+    "id, program_id, scouting",
+  );
 
   if (lookupError) {
     return serverError(
@@ -781,10 +784,10 @@ export async function DELETE(
   // this is a function call rather than a foreign-key cascade — see
   // purgeMatchStorage().
   //
-  // A user may delete any match they created, so this claim never refuses: a
+  // A user may delete any match they manage, so this claim never refuses: a
   // console or hand-labeled match goes too, and its labels move to
   // `label_archive` when the row is deleted. The id is the one the
-  // `created_by = user.id` lookup admitted. `error.message` is never
+  // `loadManagedMatch` lookup admitted. `error.message` is never
   // forwarded: any failure is a retryable 503.
   //
   // The purge runs as the service role because of that lookup. Through RLS it
@@ -812,7 +815,6 @@ export async function DELETE(
     .from("matches")
     .delete()
     .eq("id", matchId)
-    .eq("created_by", user.id)
     .select("id");
 
   // RLS filtering the row out is no error, only no rows: it failed all the same.
@@ -820,7 +822,7 @@ export async function DELETE(
     // The 503 above takes no claim (the claim RPC fails before its insert), so
     // only this failed-delete branch releases. Keeping the claim would leave
     // the console refused on this match, and a later delete by any path acting
-    // on its labels. The id is the one the `created_by = user.id` lookup
+    // on its labels. The id is the one the `loadManagedMatch` lookup
     // already admitted, never a body field. See `releaseStoragePurgeClaims` for
     // why this matters.
     await releaseStoragePurgeClaims(

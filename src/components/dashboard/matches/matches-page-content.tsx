@@ -415,14 +415,57 @@ function hasReadableReport(m: DisplayMatch) {
   return !m.analysis || isAnalysisReady(m.analysis.status);
 }
 
-export function MatchesPageContent({
+/** The query as this list reads it: `?messages=` is the support dialog's. */
+function cutQuery(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete("messages");
+  return params.toString();
+}
+
+/**
+ * The list, opened again whenever the address asks for a different cut.
+ *
+ * It reads its filters from the URL once and writes them back as they change,
+ * so a search result picked while already here, the side nav's Matches link
+ * and the Back button all changed the address and nothing else. An address
+ * this list did not write itself starts it afresh.
+ */
+export function MatchesPageContent(
+  props: MatchesPageContentProps,
+): React.JSX.Element {
+  const searchParams = useSearchParams();
+  const asked = cutQuery(searchParams.toString());
+  const written = useRef(asked);
+  const [visit, setVisit] = useState(0);
+
+  useEffect(() => {
+    // Next hands on the list's own writes too, and can do so late: only an
+    // address that is still the current one counts.
+    if (asked === written.current) return;
+    if (asked !== cutQuery(window.location.search)) return;
+    written.current = asked;
+    setVisit((n) => n + 1);
+  }, [asked]);
+
+  const onWrite = useCallback((query: string) => {
+    written.current = query;
+  }, []);
+
+  return <MatchesList key={visit} {...props} onWrite={onWrite} />;
+}
+
+function MatchesList({
   matches: serverMatches,
   openedIds = null,
   drafts: allDrafts = NO_DRAFTS,
   userId,
   scope = "personal",
   opponentCut: initialOpponentCut = null,
-}: MatchesPageContentProps): React.JSX.Element {
+  onWrite,
+}: MatchesPageContentProps & {
+  /** Told each query this list puts in the address. */
+  onWrite: (query: string) => void;
+}): React.JSX.Element {
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const { active } = useWorkspace();
@@ -528,7 +571,10 @@ export function MatchesPageContent({
   // The opponent profile's "Matches" link: exactly the matches that page is
   // about, as the server resolved its id (`opponentMatchesCut`). It has no
   // control of its own, so the strip states it.
-  const [opponentCut, setOpponentCut] = useState(initialOpponentCut);
+  const [opponentCut, setOpponentCut] = useState(() =>
+    // The address can leave this cut without asking the server again.
+    searchParams.has(OPPONENT_MATCHES_PARAM) ? initialOpponentCut : null,
+  );
   const [lifecycle, setLifecycle] = useState<LifecycleValue>(() => {
     const asked = searchParams.get("lifecycle");
     return matchViews(canScout).find((view) => view === asked) ?? "all";
@@ -837,6 +883,7 @@ export function MatchesPageContent({
     if (lifecycle !== "all") params.set("lifecycle", lifecycle);
     for (const f of filters) params.append(f.key, f.value);
     if (page > 1) params.set("page", String(page));
+    onWrite(params.toString());
     // `?messages=open` is the shell's support dialog, not this page's state:
     // rebuilding the query without it would close the dialog under the user.
     const messages = new URLSearchParams(window.location.search).get(
@@ -859,6 +906,7 @@ export function MatchesPageContent({
     lifecycle,
     page,
     pathname,
+    onWrite,
   ]);
 
   function toggleSort(field: SortField) {

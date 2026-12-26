@@ -5,6 +5,8 @@ import { matchContextCaption, scoreWinner } from "@/lib/data/match-utils";
 import { viewerSide } from "@/lib/data/viewer-side";
 import { isScoutingMatch } from "@/lib/matches/match-type";
 import {
+  cleanedByFor,
+  type CleanedBy,
   verificationFor,
   type MatchVerification,
 } from "@/lib/data/match-verification";
@@ -36,6 +38,8 @@ export interface DbMatch {
   to_check?: number | null;
   /** When a check that left nothing was saved; null otherwise. */
   cleaned_at?: string | null;
+  cleaned_by?: string | null;
+  cleaned_by_name?: string | null;
   duration: number | null;
   source_provider?: string | null;
   /** When the row was created; null for a match older than the column. */
@@ -76,10 +80,12 @@ export interface DisplayMatch {
   /**
    * Check match, for the row's Analysis cell: how much is left to check
    * (`matches.to_check`, null until counted) and whether a check that left
-   * nothing was saved. Read only on an unverified match its viewer filed.
+   * nothing was saved. Read only on an unverified match.
    */
   toCheck?: number | null;
   checked?: boolean;
+  /** Who saved that check, as this viewer may be told. */
+  checkedBy?: CleanedBy;
   /** When that check was saved, ISO (`matches.cleaned_at`). */
   checkedAt?: string;
   /**
@@ -163,13 +169,14 @@ export interface DisplayMatch {
 }
 
 /**
- * The row in its stored seat order, whoever is looking. A surface that reads
+ * The row in its stored seat order, whoever is looking: `viewerId` settles
+ * only whether its check was theirs. A surface that reads
  * player1 as "you" turns it afterwards: `toViewerSide`, or `fromPlayerSide` on
  * a player's profile.
  */
 export function transformDbMatch(
   row: DbMatch,
-  _userId: string,
+  viewerId: string,
 ): DisplayMatch | null {
   if (!row.score?.player1?.length || !row.score?.player2?.length) return null;
 
@@ -194,6 +201,7 @@ export function transformDbMatch(
     verificationPending: false,
     toCheck: row.to_check ?? null,
     checked: Boolean(row.cleaned_at),
+    checkedBy: cleanedByFor(row, viewerId),
     checkedAt: row.cleaned_at ?? undefined,
     round: row.round ?? undefined,
     matchContext: matchContextCaption(row.result),

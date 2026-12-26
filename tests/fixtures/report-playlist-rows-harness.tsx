@@ -1,3 +1,4 @@
+import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { createRoot } from "react-dom/client";
 
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
@@ -5,6 +6,10 @@ import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detai
 import { AddCutToPlaylist } from "@/components/dashboard/matches/match-detail/film/add-to-playlist-menu";
 import { MatchReportProvider } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { MatchReportViewSwitcher } from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import { PlaylistNotesProvider } from "@/components/dashboard/matches/playlist-notes-context";
+import { MatchNewsProvider } from "@/components/dashboard/matches/match-news-context";
+import { NO_NEWS, parseMatchNews } from "@/lib/data/match-news";
+import { PointList } from "@/components/dashboard/matches/match-detail/film/point-list";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import type { Match } from "@/lib/data/types";
@@ -19,7 +24,9 @@ import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
  * aliased to the playlists mock (every write waits for
  * `window.__playlistsSettle`). `?role=player` mounts a team player; the
  * default is a team coach. `?video=0` mounts a match with no playable video.
- * `?add=1` draws the filter strip's "Add N to playlist…" beside the rail.
+ * `?news=1`: the shown playlist is new, the hidden one has a note on point 2.
+ * `?list=light|dark` draws the points list beside the rail.
+ * `?add=1` draws the filter strip's "Add to playlist" beside the rail.
  *
  * The app router keeps `useSearchParams` in step with `pushState` and
  * `replaceState`; the harness's navigation mock only hears `popstate`, so
@@ -96,38 +103,105 @@ seedPlaylistRows(
   })),
 );
 
+const newsBase = {
+  match_id: MATCH_ID,
+  at,
+  read: false,
+  for_me: true,
+  seat_two: false,
+  player1_name: "Avery Kim",
+  player2_name: "Blake Rivera",
+  actor_id: "coach-1",
+  actor_name: "Dana Reid",
+  actor_avatar_path: null,
+};
+const NEWS =
+  params.get("news") === "1"
+    ? parseMatchNews(
+        {
+          playlists: [
+            { ...newsBase, id: "pl-shown", name: "Dictating", point_count: 3 },
+          ],
+          notes: [
+            {
+              ...newsBase,
+              id: "note-1",
+              point_id: points[1].id,
+              body: "Earlier",
+              replied: false,
+              playlist_ids: ["pl-hidden"],
+            },
+          ],
+        },
+        (path) => path,
+      )
+    : NO_NEWS;
+const list = params.get("list");
+
+/** What the Video tab reads to start the open playlist over. */
+function Reopens() {
+  return (
+    <output data-testid="reopens" className="sr-only">
+      {useMatchReport().state.playlistReopens}
+    </output>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <MatchDataProvider match={match} statsResult={null} points={points}>
     <MatchPlaylistsProvider matchId={MATCH_ID} playlists={PLAYLISTS}>
-      <MatchFiltersProvider>
-        <MatchReportProvider
-          matchId={MATCH_ID}
-          summary={null}
-          isDerived={false}
-          statsPublished={false}
-          hasPlayableVideo={video}
-          savedViews={[]}
-          workspaceRole={role}
-          workspaceKind="team"
-          workspaceName="Test team"
-          bandSettings={DEFAULT_BANDS}
-          canEditBands={role !== "player"}
-          unit="m"
-          recordView={false}
-        >
-          <aside className="flex w-[300px] flex-col" data-testid="rail">
-            <MatchReportViewSwitcher />
-          </aside>
-          {params.get("add") === "1" && (
-            <div className="absolute top-6 left-[600px]">
-              <AddCutToPlaylist
-                pointIds={points.map((p) => p.id)}
-                suggestedName="Break points"
-              />
-            </div>
-          )}
-        </MatchReportProvider>
-      </MatchFiltersProvider>
+      <PlaylistNotesProvider matchId={MATCH_ID}>
+        <MatchNewsProvider news={NEWS}>
+          <MatchFiltersProvider>
+            <MatchReportProvider
+              matchId={MATCH_ID}
+              summary={null}
+              isDerived={false}
+              statsPublished={false}
+              hasPlayableVideo={video}
+              savedViews={[]}
+              workspaceRole={role}
+              workspaceKind="team"
+              workspaceName="Test team"
+              bandSettings={DEFAULT_BANDS}
+              canEditBands={role !== "player"}
+              unit="m"
+              recordView={false}
+            >
+              <aside className="flex w-[300px] flex-col" data-testid="rail">
+                <MatchReportViewSwitcher />
+              </aside>
+              <Reopens />
+              {list && (
+                <div
+                  data-testid="points"
+                  className="absolute top-0 left-[340px] flex h-[600px] w-[320px] flex-col"
+                  style={{ background: list === "dark" ? "#0d0d0d" : "#fff" }}
+                >
+                  <PointList
+                    allPoints={points}
+                    visiblePoints={points}
+                    activePointId={null}
+                    activeStart={0}
+                    activeEnd={0}
+                    onSelect={() => {}}
+                    onToggleSaved={() => {}}
+                    tone={list === "dark" ? "dark" : "light"}
+                  />
+                </div>
+              )}
+              {params.get("add") === "1" && (
+                <div className="absolute top-6 left-[600px]">
+                  <AddCutToPlaylist
+                    pointIds={points.map((p) => p.id)}
+                    suggestedName="Break points"
+                  />
+                </div>
+              )}
+            </MatchReportProvider>
+          </MatchFiltersProvider>
+        </MatchNewsProvider>
+      </PlaylistNotesProvider>
     </MatchPlaylistsProvider>
   </MatchDataProvider>,
 );

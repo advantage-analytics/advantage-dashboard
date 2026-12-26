@@ -67,9 +67,9 @@ export interface Match {
   } | null;
   /**
    * How much is left to check in the film room (`matches.to_check`): the
-   * number on the report's flag, and 0 on a verified match (`leftToCheck`).
-   * Null or absent until the server has counted,
-   * and the flag then counts games itself, as it did before.
+   * number in the report’s ⋯ menu, and 0 on a verified match (`leftToCheck`).
+   * Null or absent until the server has counted; the ⋯ menu has it counted
+   * then (`countLeftToCheck`).
    */
   toCheck?: number | null;
   round?: string;
@@ -121,7 +121,7 @@ export interface Match {
    * Scouting film: two players who are both somebody else's
    * (`isScoutingMatch` over `matches.scouting`). Set by
    * `transformDbMatchToMatch`; absent reads as not scouting. The report reads
-   * it to draw `ScoutingBadge` beside its title.
+   * it to say Scouting in its facts line.
    */
   isScouting?: boolean;
   /**

@@ -1,6 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatMatchDayShortYear } from "@/lib/data/match-day";
-import { buildScoreString, type MatchScore } from "@/lib/data/match-utils";
+import {
+  buildScoreString,
+  surname,
+  surnameLabels,
+  type MatchScore,
+} from "@/lib/data/match-utils";
 import { readMyPlayerIds } from "@/lib/data/opponents-load";
 import { viewerSide } from "@/lib/data/viewer-side";
 import { scopeToWorkspace } from "@/lib/workspace/scope";
@@ -171,6 +176,10 @@ export interface SupportMatchOption {
    * which is every scouting match ("A vs. B", in the stored order).
    */
   label: string;
+  /** The same by surname, for the chosen match's pill. */
+  shortLabel: string;
+  /** The match on screen when the dialog opened. */
+  isCurrent: boolean;
   /** "Sep 28", or "Sep 28, 2025" from another year. "" when undated. */
   dayLabel: string;
   /** "6-4, 3-6, 7-5" from the viewer's side; "" with no score. */
@@ -205,39 +214,64 @@ const RECENT_MATCH_LIMIT = 5;
  * returns — so every option offered is one the RPC accepts. The workspace
  * narrows that further (`scopeToWorkspace()`), so a team workspace never lists
  * a personal match or the reverse.
+ *
+ * `currentMatchId` is the match on screen. It leads the list when the same
+ * rule allows it, however old it is, and is left out otherwise.
  */
 export async function getRecentMatchesForSupport(
   supabase: SupabaseClient,
   workspace: Pick<Workspace, "id" | "kind">,
+  currentMatchId: string | null = null,
 ): Promise<SupportMatchOption[]> {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [
+    {
+      data: { user },
+    },
+    myPlayerIds,
+  ] = await Promise.all([supabase.auth.getUser(), readMyPlayerIds(supabase)]);
   if (!user) return [];
-  const myPlayerIds = await readMyPlayerIds(supabase);
   const ids = [...new Set([user.id, ...myPlayerIds])];
   const idList = ids.join(",");
 
-  const mine = supabase
-    .from("matches")
-    .select(
-      "id, date, player1_id, player2_id, player1_name, player2_name, created_by, score, scouting",
-    )
-    .or(
-      `created_by.eq.${user.id},player1_id.in.(${idList}),player2_id.in.(${idList})`,
+  const mine = () =>
+    scopeToWorkspace(
+      supabase
+        .from("matches")
+        .select(
+          "id, date, player1_id, player2_id, player1_name, player2_name, created_by, score, scouting",
+        )
+        .or(
+          `created_by.eq.${user.id},player1_id.in.(${idList}),player2_id.in.(${idList})`,
+        ),
+      workspace,
+      user.id,
     );
-  const { data, error } = await scopeToWorkspace(mine, workspace, user.id)
-    // NULLs last, or an undated row would read as the newest match.
-    .order("date", { ascending: false, nullsFirst: false })
-    // `matches` has no `created_at`; the id breaks a same-day tie only so the
-    // order is stable between opens.
-    .order("id", { ascending: false })
-    .limit(RECENT_MATCH_LIMIT);
-  if (error) {
-    throw new Error("Could not load your recent matches", { cause: error });
+  const [recent, current] = await Promise.all([
+    mine()
+      // NULLs last, or an undated row would read as the newest match.
+      .order("date", { ascending: false, nullsFirst: false })
+      // `matches` has no `created_at`; the id breaks a same-day tie only so
+      // the order is stable between opens.
+      .order("id", { ascending: false })
+      .limit(RECENT_MATCH_LIMIT),
+    currentMatchId ? mine().eq("id", currentMatchId).limit(1) : null,
+  ]);
+  if (recent.error) {
+    throw new Error("Could not load your recent matches", {
+      cause: recent.error,
+    });
+  }
+  if (current?.error) {
+    // The recent ones still stand without it.
+    console.error("[support] current match read failed", current.error);
   }
 
-  const rows = (data ?? []) as unknown as DbRecentMatch[];
+  const rows = [
+    ...((current?.data ?? []) as unknown as DbRecentMatch[]),
+    ...((recent.data ?? []) as unknown as DbRecentMatch[]).filter(
+      (row) => row.id !== currentMatchId,
+    ),
+  ];
 
   return rows.map((row) => {
     const side = viewerSide(row, ids, user.id, row.created_by);
@@ -247,6 +281,10 @@ export async function getRecentMatchesForSupport(
     return {
       id: row.id,
       label: opponent ? `vs. ${opponent}` : `${p1} vs. ${p2}`,
+      shortLabel: opponent
+        ? `vs. ${surname(opponent)}`
+        : surnameLabels(p1, p2).join(" vs. "),
+      isCurrent: row.id === currentMatchId,
       dayLabel: row.date ? formatMatchDayShortYear(row.date) : "",
       scoreText: buildScoreString(row.score, side !== "player2"),
     };

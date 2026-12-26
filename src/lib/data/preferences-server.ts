@@ -16,8 +16,8 @@ import {
  * DEFAULTS below has to stay in step with the column defaults in
  * 20260818040318_user_preferences.sql, 20260913230000_notification_prefs_team.sql,
  * 20260921120000_user_preferences_unit.sql,
- * 20260924120000_report_opens_at_views.sql and
- * 20261025042516_first_upload_nudges.sql.
+ * 20260924120000_report_opens_at_views.sql,
+ * 20261025042516_first_upload_nudges.sql and 20261225161204_match_news.sql.
  */
 
 export type DefaultWorkspace = "last_used" | "personal" | "team";
@@ -30,6 +30,8 @@ export interface Preferences {
   notifyTeamActivity: boolean;
   /** Owner/coach: the program's allowance at 80% and when spent. */
   notifyUsageAlerts: boolean;
+  /** A player on a team: a coach shared a playlist of their match. */
+  emailSharedPlaylists: boolean;
   /** The first-upload nudges. Off from the email's own unsubscribe, too. */
   emailGettingStarted: boolean;
   defaultWorkspace: DefaultWorkspace;
@@ -50,6 +52,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   weeklyTeamDigest: false,
   notifyTeamActivity: true,
   notifyUsageAlerts: true,
+  emailSharedPlaylists: true,
   emailGettingStarted: true,
   defaultWorkspace: "last_used",
   matchReportOpensAt: "statistics",
@@ -66,7 +69,7 @@ export async function getPreferences(): Promise<Preferences> {
   const { data, error } = await supabase
     .from("user_preferences")
     .select(
-      "notify_analysis_ready, notify_analysis_failed, weekly_team_digest, notify_team_activity, notify_usage_alerts, email_getting_started, default_workspace, match_report_opens_at, stat_definitions_on_hover, unit",
+      "notify_analysis_ready, notify_analysis_failed, weekly_team_digest, notify_team_activity, notify_usage_alerts, email_shared_playlists, email_getting_started, default_workspace, match_report_opens_at, stat_definitions_on_hover, unit",
     )
     .eq("user_id", user.id)
     .maybeSingle();
@@ -85,6 +88,7 @@ export async function getPreferences(): Promise<Preferences> {
     weeklyTeamDigest: data.weekly_team_digest,
     notifyTeamActivity: data.notify_team_activity,
     notifyUsageAlerts: data.notify_usage_alerts,
+    emailSharedPlaylists: data.email_shared_playlists,
     emailGettingStarted: data.email_getting_started,
     defaultWorkspace: data.default_workspace as DefaultWorkspace,
     matchReportOpensAt: parseReportView(data.match_report_opens_at),

@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { RosterDialog } from "@/components/dashboard/team/dialog-shell";
 import { PendingBar } from "@/components/dashboard/loading/pending";
-import { MenuSelect, type MenuOption } from "@/components/ui/menu-select";
+import {
+  AboutPicker,
+  NO_ABOUT,
+  type SupportAbout,
+} from "@/components/dashboard/support/about-picker";
 import { DialogProblem } from "@/components/ui/dialog-problem";
 import type { SupportMatchOption } from "@/lib/data/support-server";
 import {
@@ -27,11 +31,11 @@ import { cn } from "@/lib/utils";
  * and owns only the draft, the About choice, the refusal line and the fold.
  * The mount (`support-dialog-mount.tsx`) owns the URL, the server actions,
  * the mark-read and PostHog — so this file renders offline in
- * `tests/support-dialog.spec.ts` with nothing but its two primitives stubbed.
+ * `tests/support-dialog.spec.ts` with only its overlays stubbed.
  *
  * Two bodies under one title. With no thread yet it is a compose form: an
- * optional "About" `MenuSelect` (the viewer's five newest matches, then the
- * fixed topics) over the message. With a thread it is the conversation —
+ * optional "About" (`AboutPicker`) over the message, with the match on screen
+ * already chosen. With a thread it is the conversation —
  * days older than yesterday folded behind "Show N earlier" — and a reply box.
  * A refusal (rate limit, a match that is not theirs) prints as its sentence
  * under the textarea and the draft stays where it was.
@@ -41,77 +45,9 @@ export const SUPPORT_DIALOG_TITLE = "Message Advantage";
 export const SUPPORT_DIALOG_DESCRIPTION =
   "Goes straight to the people building Advantage. We answer here, and you'll see it in Activity.";
 
-/** The About menu's fixed half, in the order the canvas draws it. */
-const OTHER_TOPICS: {
-  topic: Exclude<SupportTopic, "match">;
-  label: string;
-  description?: string;
-  teamOnly?: boolean;
-}[] = [
-  {
-    topic: "upload",
-    label: "Uploading a video",
-    description: "A stuck upload, or a question about format",
-  },
-  {
-    topic: "billing",
-    label: "Plan and billing",
-    description: "Pro, credit packs, receipts",
-  },
-  { topic: "team", label: "My team", teamOnly: true },
-  {
-    topic: "idea",
-    label: "An idea or request",
-    description: "Something you'd like Advantage to do",
-  },
-  { topic: "other", label: "Something else" },
-];
-
-const MATCH_PREFIX = "match:";
-
-/**
- * The About menu's options: group "Your matches" (label, then the day and
- * score as its second line), then group "Something else". "My team" only in
- * a team workspace — a personal one has no team to ask about.
- */
-export function supportAboutOptions(
-  matches: readonly SupportMatchOption[],
-  isTeamWorkspace: boolean,
-): MenuOption<string>[] {
-  const matchOptions = matches.map((match) => ({
-    value: `${MATCH_PREFIX}${match.id}`,
-    label: match.label,
-    description:
-      [match.dayLabel, match.scoreText].filter(Boolean).join(" · ") ||
-      undefined,
-    group: "Your matches",
-  }));
-  const others = OTHER_TOPICS.filter(
-    (item) => !item.teamOnly || isTeamWorkspace,
-  ).map((item) => ({
-    value: item.topic,
-    label: item.label,
-    description: item.description,
-    group: "Something else",
-  }));
-  return [...matchOptions, ...others];
-}
-
-/** An About value back to what `sendPlayerMessage` takes. Nothing chosen → no topic. */
-export function supportSelection(value: string | undefined): {
-  topic: SupportTopic | null;
-  matchId: string | null;
-} {
-  if (!value) return { topic: null, matchId: null };
-  if (value.startsWith(MATCH_PREFIX)) {
-    return { topic: "match", matchId: value.slice(MATCH_PREFIX.length) };
-  }
-  const known = OTHER_TOPICS.find((item) => item.topic === value);
-  return { topic: known ? known.topic : null, matchId: null };
-}
-
 export type SupportDialogState =
-  | { status: "loading" }
+  /** `hasThread` is what this device saw last time, to draw the right body. */
+  | { status: "loading"; hasThread: boolean }
   | { status: "error"; error: string }
   | {
       status: "ready";
@@ -147,13 +83,21 @@ export function SupportThreadDialog({
   timeZone?: string;
 }) {
   const [draft, setDraft] = useState("");
-  const [about, setAbout] = useState<string | undefined>(undefined);
+  const [about, setAbout] = useState<SupportAbout | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
 
-  const hasThread = state.status === "ready" && state.thread !== null;
+  const hasThread =
+    state.status === "loading"
+      ? state.hasThread
+      : state.status === "ready" && state.thread !== null;
   const loading = state.status === "loading";
+  const matches = state.status === "ready" ? state.matches : [];
+  // Untouched, it is about the match on screen, once that is known.
+  const current = matches.find((match) => match.isCurrent);
+  const chosenAbout: SupportAbout =
+    about ?? (current ? { topic: "match", matchId: current.id } : NO_ABOUT);
 
   async function send() {
     if (pending || loading) return;
@@ -164,14 +108,12 @@ export function SupportThreadDialog({
     setPending(true);
     setError(null);
     // A reply carries no topic: the thread already says what it is about.
-    const selection = hasThread
-      ? { topic: null, matchId: null }
-      : supportSelection(about);
+    const selection = hasThread ? NO_ABOUT : chosenAbout;
     const result = await onSend({ body: draft, ...selection });
     setPending(false);
     if (result.ok) {
       setDraft("");
-      setAbout(undefined);
+      setAbout(null);
     } else {
       setError(result.error);
     }
@@ -182,6 +124,8 @@ export function SupportThreadDialog({
       // A refusal belongs to the attempt it answered, not to the next visit.
       setError(null);
       setShowEarlier(false);
+      // The next visit may be from another match.
+      setAbout(null);
     }
     onOpenChange(next);
   }
@@ -203,7 +147,9 @@ export function SupportThreadDialog({
         id={textareaId}
         rows={hasThread ? 3 : 4}
         value={draft}
-        disabled={loading}
+        // The message is what the dialog is for, and it never waits for the
+        // matches.
+        autoFocus
         onChange={(event) => {
           setDraft(event.target.value);
           if (error) setError(null);
@@ -256,7 +202,7 @@ export function SupportThreadDialog({
         </>
       }
     >
-      {state.status === "loading" ? (
+      {hasThread && state.status === "loading" ? (
         <ThreadSkeleton />
       ) : hasThread && state.status === "ready" ? (
         <ThreadMessages
@@ -271,31 +217,13 @@ export function SupportThreadDialog({
           {state.status === "error" ? (
             <DialogProblem message={state.error} />
           ) : null}
-          <div className="flex flex-col gap-2">
-            <span
-              id="support-about-label"
-              className="text-[12px] leading-[1.5] text-[var(--ink-700)]"
-            >
-              About <span className="text-[var(--ink-600)]">· optional</span>
-            </span>
-            <MenuSelect
-              label="About"
-              value={about}
-              onChange={setAbout}
-              options={supportAboutOptions(
-                state.status === "ready" ? state.matches : [],
-                isTeamWorkspace,
-              )}
-              placeholder="Choose one"
-              variant="pill"
-              width="trigger"
-              align="start"
-              // Five matches and five topics outgrow a laptop window under
-              // the dialog; cap it and scroll rather than run off-screen.
-              scroll
-              className="w-full"
-            />
-          </div>
+          <AboutPicker
+            value={chosenAbout}
+            onChange={setAbout}
+            matches={matches}
+            loading={loading}
+            isTeamWorkspace={isTeamWorkspace}
+          />
         </>
       )}
       {field}

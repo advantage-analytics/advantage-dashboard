@@ -75,7 +75,10 @@ const loader = createLoader({
       HintRunner: marker("HintRunner"),
     },
     "@/components/dashboard/workspace-provider": {
-      useWorkspace: () => ({ viewer: { id: "viewer-1" } }),
+      useWorkspace: () => ({
+        viewer: { id: "viewer-1" },
+        active: { kind: "team", role: "player" },
+      }),
     },
     "@/hooks/use-live-match-analysis": {
       useLiveMatchAnalysis: () => new Map(),
@@ -91,10 +94,10 @@ const loader = createLoader({
       inviteSubtitle: () => "as a player",
     },
     "@/lib/workspace/actions": { setActiveWorkspace: async () => {} },
-    // The real `messagesHref` would drag in the dialog and its server actions;
+    // The real `showMessages` would drag in the dialog and its server actions;
     // the row only calls it on click, which a static render never does.
     "@/components/dashboard/support/support-dialog-mount": {
-      messagesHref: () => "/dashboard?messages=open",
+      showMessages: () => {},
     },
   },
 });

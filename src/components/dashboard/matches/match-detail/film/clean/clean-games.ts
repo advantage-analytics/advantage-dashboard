@@ -15,6 +15,7 @@
  * Pure, no I/O, safe on the client. The entered score is only ever read.
  */
 
+import { toCheckWords } from "../../to-check-words";
 import { gameOverflow } from "@/lib/services/labels/game-shift";
 import type { BandQuestion } from "@/lib/services/labels/overflow-questions";
 import {
@@ -256,12 +257,7 @@ export function guideWords(
   names: Record<LabelSide, string>,
 ): string | null {
   const { issues, short } = guide;
-  const toCheck = `${points} ${points === 1 ? "point" : "points"}`;
-  if (points > 0) {
-    return issues.length === 0
-      ? `${toCheck} to check`
-      : `${toCheck}, ${issues.length} ${issues.length === 1 ? "game" : "games"} to check`;
-  }
+  if (points > 0) return toCheckWords(points + issues.length);
   if (issues.length === 1) return issues[0].sentence;
   if (issues.length > 1) return `${issues.length} games don’t add up`;
   if (short) {

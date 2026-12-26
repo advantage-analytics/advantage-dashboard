@@ -65,6 +65,7 @@ import {
   EMPTY_VIZ_FILTERS,
   type PlayerFilter,
 } from "./viz-model";
+import { Kbd } from "@/components/ui/kbd";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 
 /** An open view's ask (`SavedViewAction`), numbered so each runs once. */
@@ -887,8 +888,16 @@ export function SavedViewsBand({
           at rest and the toolbar above stays the Default wall's. */}
       {manageMode && (
         <div className="flex items-center justify-end gap-3">
-          <span id={manageHintId} className="text-micro whitespace-nowrap">
-            Drag a view to reorder, or focus it and press ⌥← / ⌥→
+          <span
+            id={manageHintId}
+            className="text-micro flex items-center gap-1 whitespace-nowrap"
+          >
+            Drag a view to reorder, or focus it and press
+            <Kbd size="sm">⌥</Kbd>
+            <Kbd size="sm">←</Kbd>
+            or
+            <Kbd size="sm">⌥</Kbd>
+            <Kbd size="sm">→</Kbd>
           </span>
           <button
             type="button"

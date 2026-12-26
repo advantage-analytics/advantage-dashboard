@@ -90,7 +90,8 @@ function body(props: Record<string, unknown>) {
       lineSchool: null,
       lineSlot: null,
       rosterShown: [],
-      playedShown: [played("Pat Rival")],
+      playedLabel: "People you've played",
+      shown: { own: [played("Pat Rival")], team: [], scouted: [] },
       teammates: { label: LABEL, players: [BEN, CAL] },
       teammatesFirst: false,
       chosenTeammateId: null,
@@ -188,7 +189,7 @@ test("a dual lists the opponent school's roster first, then Teammates", () => {
     inDual: true,
     lineSchool: "Rival U",
     lineSlot: "#1",
-    playedShown: [],
+    shown: { own: [], team: [], scouted: [] },
     rosterShown: [
       {
         playerId: "op-1",
@@ -214,7 +215,10 @@ test("a dual lists the opponent school's roster first, then Teammates", () => {
 });
 
 test("teammate rows use the RosterRow grammar, no pill and no 'Teammate' text", () => {
-  const html = body({ playedShown: [], chosenTeammateId: "pp-ben" });
+  const html = body({
+    shown: { own: [], team: [], scouted: [] },
+    chosenTeammateId: "pp-ben",
+  });
   const section = html.slice(at(html, 'data-menu-section="teammates"'));
   expect(section).toContain(
     "px-2.5 pt-1.5 pb-1 text-[11px] text-[var(--ink-600)]",
@@ -248,13 +252,16 @@ test("teammate rows use the RosterRow grammar, no pill and no 'Teammate' text", 
 
 test("New opponent and the empty hint still work around the section", () => {
   const typed = body({
-    playedShown: [],
+    shown: { own: [], team: [], scouted: [] },
     teammates: { label: LABEL, players: [] },
     nameTerm: "Zed",
   });
   expect(typed).toContain("New opponent");
   expect(typed).toContain("\u201cZed\u201d");
-  const empty = body({ playedShown: [], teammates: null });
+  const empty = body({
+    shown: { own: [], team: [], scouted: [] },
+    teammates: null,
+  });
   expect(empty).toContain("Type their name.");
   // An exact teammate name is known: no New row.
   const src = read(`${WIZARD}/DetailsStepContent.tsx`);
@@ -354,6 +361,224 @@ test("a teammate is not also listed under People you've played", () => {
 
   const src = read(`${WIZARD}/DetailsStepContent.tsx`);
   expect(src).toContain(
-    "playedWithoutTeammates(played, teammatePlayers ?? [])",
+    "playedWithoutTeammates(knownRows, teammatePlayers ?? [])",
   );
+});
+
+// ---- Players the team has film of ------------------------------------------
+
+const knownRules = loader.load(`${WIZARD}/known-opponents.ts`) as {
+  splitKnownOpponents: (rows: unknown[]) => {
+    played: { name: string }[];
+    scouted: { name: string }[];
+  };
+  knownOpponentNamed: (
+    known: unknown,
+    name: string,
+  ) => { opponentSchool: string | null } | undefined;
+  knownAtSchool: (known: unknown, school: string | null) => unknown;
+};
+const known = (name: string, school: string | null, scouted?: true) => ({
+  ...played(name),
+  scouted,
+  opponentProgram: null,
+  opponentSchool: school,
+});
+
+test("scouted players come last, with their school, and never in a dual", () => {
+  const shown = {
+    own: [played("Pat Rival")],
+    team: [],
+    scouted: [known("Spencer Johnson", "Baylor", true)],
+  };
+  const html = body({ shown });
+  expect(at(html, "Pat Rival")).toBeLessThan(at(html, "Ben Okafor"));
+  expect(at(html, "Ben Okafor")).toBeLessThan(at(html, "ve scouted"));
+  expect(at(html, "Spencer Johnson")).toBeLessThan(at(html, "Baylor"));
+  expect(body({ shown, inDual: true })).not.toContain("Spencer Johnson");
+});
+
+test("someone played and scouted is offered once, unless the schools differ", () => {
+  const split = knownRules.splitKnownOpponents([
+    known("Pat Rival", null),
+    known("Sam Two", "Baylor"),
+    known("pat  rival", "Duke", true),
+    known("Sam Two", "Duke", true),
+    known("Only Film", null, true),
+  ]);
+  expect(split.played.map((p) => p.name)).toEqual(["Pat Rival", "Sam Two"]);
+  expect(split.scouted.map((p) => p.name)).toEqual(["Sam Two", "Only Film"]);
+});
+
+test("a typed name two known people share picks neither of them", () => {
+  const both = {
+    played: [known("Sam Two", "Baylor"), known("Pat Rival", "Baylor")],
+    scouted: [
+      known("Sam Two", "Duke", true),
+      known("Lee One", "Duke", true),
+      known("Lee One", "Yale", true),
+      known("Only Film", "Yale", true),
+    ],
+  };
+  expect(knownRules.knownOpponentNamed(both, "sam two")).toBeUndefined();
+  expect(knownRules.knownOpponentNamed(both, "pat rival")?.opponentSchool).toBe(
+    "Baylor",
+  );
+  expect(knownRules.knownOpponentNamed(both, "Lee One")).toBeUndefined();
+  expect(knownRules.knownOpponentNamed(both, "only film")?.opponentSchool).toBe(
+    "Yale",
+  );
+  expect(knownRules.knownOpponentNamed(both, "")).toBeUndefined();
+});
+
+test("on a dual line a name means someone at that school, or at none on record", () => {
+  const all = {
+    played: [known("Sam Two", "Baylor"), known("No School", null)],
+    scouted: [known("Sam Two", "Duke", true), known("Film Only", "Yale", true)],
+  };
+  const named = (school: string | null, name: string) =>
+    knownRules.knownOpponentNamed(knownRules.knownAtSchool(all, school), name);
+  expect(named("duke", "Sam Two")?.opponentSchool).toBe("Duke");
+  expect(named("Baylor", "Sam Two")?.opponentSchool).toBe("Baylor");
+  expect(named("UCLA", "Sam Two")).toBeUndefined();
+  expect(named("UCLA", "Film Only")).toBeUndefined();
+  expect(named("UCLA", "No School")).toBeDefined();
+  expect(named(null, "Film Only")).toBeUndefined();
+});
+
+const seat = (
+  loader.load(`${WIZARD}/known-opponents.ts`) as {
+    seatOnNaming: (input: Record<string, unknown>) => {
+      team: { opponentTeamSchool?: string; opponentTeamSource?: string } | null;
+      style: { hand?: string; backhand?: string; source?: string } | null;
+    };
+  }
+).seatOnNaming;
+const naming = (over: Record<string, unknown> = {}) =>
+  seat({
+    heldName: "",
+    name: "Only Film",
+    team: {},
+    style: {},
+    styleSource: undefined,
+    ...over,
+  });
+const FILM = {
+  ...known("Only Film", "Yale", true),
+  hand: "left",
+  backhand: "one-handed",
+};
+
+test("a scouting seat takes a known player's school and style with the name", () => {
+  expect(naming({ picked: FILM })).toMatchObject({
+    team: { opponentTeamSchool: "Yale", opponentTeamSource: "history" },
+    style: { hand: "left", backhand: "one-handed", source: "history" },
+  });
+  // Answers given before any name stand over remembered ones.
+  expect(naming({ picked: FILM, style: { hand: "right" } }).style?.hand).toBe(
+    "right",
+  );
+});
+
+test("renaming a scouting seat drops only what was remembered for the last one", () => {
+  const remembered = {
+    heldName: "Only Film",
+    name: "New Person",
+    team: { opponentTeamSchool: "Yale", opponentTeamSource: "history" },
+    style: { hand: "left", backhand: "one-handed" },
+    styleSource: "history",
+  };
+  const next = naming(remembered);
+  expect(next.team?.opponentTeamSchool).toBeUndefined();
+  expect(next.team).not.toBeNull();
+  expect(next.style).toMatchObject({ hand: undefined, backhand: undefined });
+  // Typed by hand: a corrected spelling keeps both.
+  expect(
+    naming({
+      ...remembered,
+      team: { opponentTeamSchool: "Yale", opponentTeamSource: "typed" },
+      styleSource: undefined,
+    }),
+  ).toEqual({ team: null, style: null });
+  // The same name again changes nothing.
+  expect(naming({ ...remembered, name: "only  film" })).toEqual({
+    team: null,
+    style: null,
+  });
+});
+
+const suggest = (
+  loader.load(`${WIZARD}/known-opponents.ts`) as {
+    suggestOpponents: (
+      known: unknown,
+      ask: Record<string, unknown>,
+    ) => Record<
+      "own" | "team" | "scouted",
+      { name: string; matches: number }[]
+    >;
+  }
+).suggestOpponents;
+const names = (over: Record<string, unknown>) => {
+  const met = (name: string, by: string, day: string, school = "") => ({
+    ...known(name, school || null),
+    matches: 4,
+    by: [{ playerId: by, name: by, matches: 1, lastDate: day }],
+  });
+  const got = suggest(
+    {
+      played: [
+        met("Ola Team", "pp-ben", "2026-12-01", "Duke"),
+        ...[1, 2, 3, 4, 5, 6].map((n) =>
+          met(`Own ${n}`, "pp-ace", `2026-11-0${n}`),
+        ),
+      ],
+      scouted: [1, 2, 3, 4, 5, 6].map((n) =>
+        known(`Film ${n}`, n === 6 ? "Duke" : "Yale", true),
+      ),
+    },
+    { term: "", school: null, player: { id: "pp-ace", name: "Ace" }, ...over },
+  );
+  return {
+    own: got.own.map((p) => p.name),
+    team: got.team.map((p) => p.name),
+    scouted: got.scouted.map((p) => p.name),
+    counts: got.own.map((p) => p.matches),
+  };
+};
+
+test("an empty field offers the five this player last played, by their own count", () => {
+  const got = names({});
+  expect(got.own).toEqual(["Own 6", "Own 5", "Own 4", "Own 3", "Own 2"]);
+  expect(got.counts).toEqual([1, 1, 1, 1, 1]);
+  expect(got.team).toEqual([]);
+  expect(got.scouted).toEqual([]);
+});
+
+test("typing reaches everyone known, that school's players first", () => {
+  expect(names({ term: "ola" }).team).toEqual(["Ola Team"]);
+  expect(names({ term: "film" }).scouted).toHaveLength(5);
+  expect(names({ term: "film", school: { name: "Duke" } }).scouted[0]).toBe(
+    "Film 6",
+  );
+});
+
+test("a school answered offers everyone known from it, and nobody else", () => {
+  expect(names({ school: { name: "duke" } })).toMatchObject({
+    own: [],
+    team: ["Ola Team"],
+    scouted: ["Film 6"],
+  });
+});
+
+test("a scouting seat offers who was scouted last, never the other seat", () => {
+  const got = names({ player: null, except: "film 1" });
+  expect(got.own).toEqual([]);
+  expect(got.team).toEqual([]);
+  expect(got.scouted).toEqual([
+    "Film 2",
+    "Film 3",
+    "Film 4",
+    "Film 5",
+    "Film 6",
+  ]);
 });

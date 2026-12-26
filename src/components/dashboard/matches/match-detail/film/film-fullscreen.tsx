@@ -53,6 +53,7 @@ import {
   type CourtView,
 } from "./film-court";
 import { enteredMatchScore } from "./entered-score";
+import type { CleanGuide } from "./clean/clean-flags";
 import type { CleanUi } from "./clean/clean-kit";
 import { sideNames } from "@/components/admin/labels/label-format";
 import { allows } from "@/components/admin/labels/label-row-parts";
@@ -138,17 +139,17 @@ import { useSeekSettling } from "./use-seek-settling";
 import { useFilmReadOnly } from "./film-read-only";
 import { usePlaybackFailedReport } from "./use-playback-failed-report";
 import {
-  FilmRoomNote,
-  readingStep,
-  roomPointStarted,
   FilmRoomOpening,
-  roomPointNote,
+  roomPointStarted,
   useRoomOpening,
+  type RoomPlaylistOpening,
+} from "./film-room-opening";
+import {
+  FilmRoomNotes,
   type RoomNotes,
   type RoomStack,
   type RoomStackObject,
-  type RoomPlaylistOpening,
-} from "./film-room-note";
+} from "./film-room-notes";
 
 /**
  * The fullscreen film room (Film Room Fullscreen handoff, F1–F5).
@@ -290,13 +291,13 @@ export interface FilmFullscreenProps {
   playlistOpening?: RoomPlaylistOpening | null;
   /**
    * The Video tab's card was on the playlist's cover when the room opened
-   * (Cj 2026-12-16): the film paused on the playlist's first point counts as
-   * not started, so the room opens on the opening and its Play.
+   * (Cj 2026-12-16), over this point: the film paused on it counts as not
+   * started, so the room opens on the opening and its Play. Null off a cover.
    */
-  coverUp?: boolean;
+  coverPointId?: string | null;
   /**
-   * The Video tab's point notes, for the playing point's latest staff note
-   * (board D4). Absent where none are loaded: a read-only report, a viewer
+   * The Video tab's point notes, for the bubbles over a point as it plays.
+   * Absent where none are loaded: a read-only report, a viewer
    * outside the match's workspace.
    */
   roomNotes?: RoomNotes;
@@ -321,6 +322,10 @@ export interface FilmFullscreenProps {
      * cannot check never downloads them.
      */
     ui: CleanUi;
+    /** What is left to check with no point open (`CleanKit.guide`). */
+    guide: CleanGuide | null;
+    /** Some of the match has been checked, saved or not. */
+    started: boolean;
     active: boolean;
     onStart: () => void;
     /**
@@ -1008,39 +1013,19 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
 
   // The playlist's opening (O1a), until a point starts (`useRoomOpening`).
   const opening = p.playlistOpening ?? null;
-  // Started: the film playing, or the playhead in a listed point — except
-  // the playlist's first point while the tab's card was on the cover, where
-  // opening a playlist parks the film (`coverUp`). A step on from there, or
-  // Play, starts it.
+  // Started: see `roomPointStarted`.
   const pointStarted = roomPointStarted({
     playing,
     activePointId: activePoint?.id ?? null,
     listedIds: p.walkStops.map((s) => s.point.id),
-    coverUp: p.coverUp === true,
+    coverPointId: p.coverPointId ?? null,
   });
   const { shown: openingShown, dismiss: dismissOpening } = useRoomOpening(
     opening,
     pointStarted,
   );
-  // The note line's "Read" (A): the opening again, over the point the film
-  // paused on, until the film plays or "Back to this point" (Cj 2026-12-16).
-  // `paused`: the room has seen the film stop since Read. Read pauses the
-  // film and asks for the opening in one click, but `playing` only turns
-  // false a moment later (the video's pause event), so "the film plays"
-  // closes the opening only once it has been seen paused — not in that gap.
-  const [reading, setReading] = useState<{
-    id: string;
-    paused: boolean;
-  } | null>(null);
-  const readingFor = reading?.id ?? null;
-  const nextReading = readingStep(reading, opening?.id ?? null, playing);
-  if (nextReading !== reading) setReading(nextReading);
-  const setReadingFor = (id: string | null) =>
-    setReading(id === null ? null : { id, paused: false });
-  const readingOpening =
-    opening !== null && readingFor === opening.id && !openingShown;
-  const showOpening = (openingShown || readingOpening) && opening !== null;
-  // As the opening goes (Play, Back to this point, the film playing), the
+  const showOpening = openingShown && opening !== null;
+  // As the opening goes (Play, the film playing), the
   // room keeps it 200ms for its fade out (globals.css `.room-opening-*`).
   // Reduced motion skips the linger: it goes at once.
   const [leavingOpening, setLeavingOpening] =
@@ -1057,13 +1042,6 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     const timer = window.setTimeout(() => setLeavingOpening(null), 200);
     return () => window.clearTimeout(timer);
   }, [showOpening, opening]);
-
-  // The playing point's latest staff note (D4). Nothing while the notes load
-  // or after a failed read: no skeleton over footage.
-  const pointNote = useMemo(
-    () => roomPointNote(p.roomNotes, activePoint?.id ?? null),
-    [p.roomNotes, activePoint],
-  );
 
   // The drawer and the court both read the shot feed — the court needs the
   // playing shot with the drawer shut — and a three-set match is a few
@@ -1332,7 +1310,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   // Where the court card rests, as its layer reports it — null while the
   // court is off or not yet placed.
   const [courtAt, setCourtAt] = useState<RoomStackObject | null>(null);
-  // The stack the point's note joins (T13): under the court card, or under
+  // The stack the point's notes join (T13): under the court card, or under
   // the board with the court off (boards T2b, T2c). Before the court layer
   // has reported, the court is where it always starts, in the board's column.
   const noteStack = useMemo<RoomStack>(
@@ -1835,10 +1813,6 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
   const cleanSession = p.clean?.session ?? null;
   const cleanVerified = Boolean(match.verification) && !cleanSession?.compare;
   const flagInput = cleanSession && !cleanVerified ? cleanSession : null;
-  const flagRows = flagInput?.rows;
-  const flagStart = flagInput?.startScore;
-  const flagCalls = flagInput?.calls;
-  const flagAd = flagInput?.adScoring;
   const cleanNames = useMemo(
     () => sideNames(match.player1.name, match.player2.name),
     [match.player1.name, match.player2.name],
@@ -1848,22 +1822,15 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
     [match.score.sets],
   );
   const openCleanId = cleanPoint?.id ?? null;
-  const guideAt = (openId: string | null) =>
-    flagInput && cleanUi
-      ? cleanUi.guide(flagInput, cleanScore, cleanNames, openId)
-      : null;
-  // The session is a new object each render; its scores and marks are worked
-  // out from its rows, scoring, start score and vendor calls alone.
-  const guideRead = useMemo(
-    () => guideAt(null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [flagRows, flagAd, flagStart, flagCalls, cleanScore, cleanNames],
-  );
+  const guideRead = p.clean?.guide ?? null;
   // Only a set a game short reads the open point, whose game stays listed
   // while it is checked through: any other time, opening one changes nothing.
   const shortOpenId = guideRead?.games.short ? openCleanId : null;
   const guide = useMemo(
-    () => (shortOpenId === null ? guideRead : guideAt(shortOpenId)),
+    () =>
+      shortOpenId === null || !flagInput || !cleanUi
+        ? guideRead
+        : cleanUi.guide(flagInput, cleanScore, cleanNames, shortOpenId),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [guideRead, shortOpenId],
   );
@@ -2614,6 +2581,8 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             p.clean?.saveError) ? (
             <CleanBarPart
               words={guide?.words ?? null}
+              left={guide?.left ?? 0}
+              started={p.clean?.started === true}
               cleaning={cleaning}
               pointOpen={displayedPointId !== null}
               verified={cleanVerified}
@@ -2868,11 +2837,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
             {/* The playlist's opening (O1a), until a point starts. The board
                 and the court wait for it to go, as the board shows them. */}
             {showOpening && opening ? (
-              <FilmRoomOpening
-                opening={opening}
-                onPlayFirst={playFirst}
-                onBack={readingOpening ? () => setReadingFor(null) : undefined}
-              />
+              <FilmRoomOpening opening={opening} onPlayFirst={playFirst} />
             ) : (
               leavingOpening && (
                 <FilmRoomOpening
@@ -2883,36 +2848,32 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               )
             )}
 
-            {/* The playing point's note (D4), first so its fade lies under the
-                board and the court. Outside the corner layer below: that layer
-                hands each child the pointer, and the note's wide fade must
-                never take a click meant for the film. It waits for the board's
-                measurement, so it lands in the stack rather than gliding in
-                from the fallback (T13). */}
-            {firstPointReached &&
-              !showOpening &&
-              (pointNote || opening) &&
-              notesOn &&
-              boardColumn && (
-                <FilmRoomNote
-                  note={pointNote}
-                  stack={noteStack}
-                  onTogglePlay={togglePlay}
-                  // The playlist's note as one line under the point's (A),
-                  // hidden with it by "Show notes".
-                  playlistLine={
-                    opening
-                      ? {
-                          opening,
-                          onRead: () => {
-                            videoRef.current?.pause();
-                            setReadingFor(opening.id);
-                          },
-                        }
-                      : null
-                  }
-                />
-              )}
+            {/* The playing point's notes. Outside the corner layer below, which
+                hands each child the pointer: a click between them is still a
+                click on the film. They wait for the board's measurement, so
+                they arrive in the stack. */}
+            {playingStop && !showOpening && notesOn && p.roomNotes && (
+              <div
+                className={cn(
+                  "pointer-events-none absolute inset-0",
+                  p.phone &&
+                    "right-[env(safe-area-inset-right)] left-[env(safe-area-inset-left)]",
+                )}
+              >
+                {boardColumn && roomSize && (
+                  <FilmRoomNotes
+                    notes={p.roomNotes}
+                    pointId={playingStop.point.id}
+                    duration={playingStop.end - playingStop.start}
+                    elapsed={currentTime - playingStop.start}
+                    playing={playing}
+                    canWrite={!cleaning}
+                    stack={noteStack}
+                    room={roomSize}
+                  />
+                )}
+              </div>
+            )}
 
             {/* On a phone the board and the court keep clear of the camera
                 cutout and the rounded corners: their corners are figured

@@ -299,7 +299,10 @@ test.describe("wiring", () => {
 
   test("the file step shows the hours note below the drop zone in place of the idle strip, and the old red notice only before the sale", () => {
     const steps = read("UploadWizardSteps.tsx");
-    expect(steps).toContain("enabled: plansActive && isProcessingProvider");
+    expect(steps).toContain("wizardHoursNote(wizard)");
+    expect(read("wizard-view.ts")).toContain(
+      "enabled: wizard.plansActive && wizard.isProcessingProvider",
+    );
     expect(steps).toContain("hoursNote={hoursNoteNode}");
     expect(steps).toMatch(
       /plansActive \|\|\s*!canBuyCredits \|\|\s*!isProcessingProvider/,

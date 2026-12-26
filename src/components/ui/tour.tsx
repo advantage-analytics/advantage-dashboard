@@ -187,6 +187,10 @@ export function TourPopover({
               event.preventDefault();
               const target = returnFocusRef.current;
               returnFocusRef.current = null;
+              // Pressing the anchor may have opened a menu that holds focus
+              // by now; taking it back would close that menu.
+              const active = document.activeElement;
+              if (active && active !== document.body) return;
               if (target?.isConnected) target.focus();
             }}
             onInteractOutside={(event) => event.preventDefault()}

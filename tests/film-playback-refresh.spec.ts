@@ -956,6 +956,162 @@ test("Watch point lands the aligned point in the Video tab, playing, not the roo
   await expect(page.getByRole("dialog", { name: "Film room" })).toHaveCount(0);
 });
 
+test.describe("All points' cover", () => {
+  const coverOf = (page: Page) => page.locator('[data-cover="all-points"]');
+  const IDEA = { idea: "Return crosscourt.", ttl: "600000", tab: "film" };
+  const rail = (page: Page, row: "chooseAllPoints" | "choosePlaylist") =>
+    page.evaluate(
+      (name) =>
+        (window as unknown as FilmRefreshHarnessWindow)[
+          name as "chooseAllPoints"
+        ]!(),
+      row,
+    );
+
+  test("up when Video opens; Play starts the first point", async ({ page }) => {
+    await open(page, "ok-idea-open", IDEA);
+    await expect(coverOf(page)).toContainText("Return crosscourt.");
+    await expect(coverOf(page).getByRole("heading")).toHaveText("All points");
+    await coverOf(page)
+      .getByRole("button", { name: "Play the first point" })
+      .click();
+    await expect(coverOf(page)).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "This point" }),
+    ).toBeVisible();
+  });
+
+  test("a click on the rail's row brings it back, paused on the point it was on", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-again", IDEA);
+    await seekTo(page, REPORT, 0.47);
+    await expect(coverOf(page)).toHaveCount(0);
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    await expect
+      .poll(async () => (await state(page, REPORT))?.time)
+      .toBeCloseTo(0.47);
+    expect((await state(page, REPORT))?.paused).toBe(true);
+    // Another point takes the card back.
+    await seekTo(page, REPORT, 0.25);
+    await expect(coverOf(page)).toHaveCount(0);
+
+    // So does the point's own row, though the film is already there.
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    await page.locator('[data-point-id="b"][role="button"]').first().click();
+    await expect(coverOf(page)).toHaveCount(0);
+  });
+
+  test("the selected point stays selected in a list that holds it", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-keep", IDEA);
+    await seekTo(page, REPORT, 0.47);
+    const at = async () => (await state(page, REPORT))?.time;
+    await rail(page, "choosePlaylist");
+    await expect(page.locator('[data-cover="playlist"]')).toBeVisible();
+    expect(await at()).toBeCloseTo(0.47);
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    expect(await at()).toBeCloseTo(0.47);
+
+    // The playlist does not hold the first point: it waits on its own first.
+    // Only the time is read: b starts within c's reached tolerance here.
+    await seekTo(page, REPORT, 0.2);
+    await rail(page, "choosePlaylist");
+    await expect.poll(at).toBeCloseTo(0.35);
+  });
+
+  test("full screen from a later point's cover still opens on it", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-keep-room", IDEA);
+    await seekTo(page, REPORT, 0.47);
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toBeVisible();
+    await page.keyboard.press("f");
+    await expect(
+      page
+        .getByRole("dialog", { name: "Film room" })
+        .getByRole("region", { name: "All points" }),
+    ).toContainText("Return crosscourt.");
+  });
+
+  test("a playlist has its own, and All points comes back to this one", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-playlist", IDEA);
+    // On c, which the playlist holds. Cued to b instead, the film would read c
+    // here: b starts on the edge of c's reach (0.45 - 0.1), so b's cover goes.
+    await seekTo(page, REPORT, 0.47);
+    await rail(page, "choosePlaylist");
+    await expect(page.locator('[data-cover="playlist"]')).toContainText(
+      "Play the backhand.",
+    );
+    await rail(page, "chooseAllPoints");
+    await expect(coverOf(page)).toContainText("Return crosscourt.");
+    // It stays on the same point.
+    await expect
+      .poll(async () => (await state(page, REPORT))?.time)
+      .toBeCloseTo(0.47);
+  });
+
+  test("a point's link and a set of points go straight to the point", async ({
+    page,
+  }) => {
+    for (const [id, extra] of [
+      ["ok-idea-link", { point: "b" }],
+      ["ok-idea-set", { pn: "2" }],
+    ] as const) {
+      // Recorded from the first paint: the cover must not flash by.
+      await page.addInitScript(() => {
+        const seen = window as unknown as { __coverSeen?: boolean };
+        new MutationObserver(() => {
+          if (document.querySelector("[data-cover]")) seen.__coverSeen = true;
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await open(page, id, { ...IDEA, ...extra });
+      await expect
+        .poll(async () => (await state(page, REPORT))?.time ?? 0)
+        .toBeGreaterThan(0.3);
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __coverSeen?: boolean }).__coverSeen,
+        ),
+      ).toBeUndefined();
+    }
+  });
+
+  test("full screen opens on it from the cover, and nowhere else", async ({
+    page,
+  }) => {
+    await open(page, "ok-idea-room", IDEA);
+    const room = page.getByRole("dialog", { name: "Film room" });
+    const opening = room.getByRole("region", { name: "All points" });
+    await page.keyboard.press("f");
+    await expect(opening).toContainText("Return crosscourt.");
+    await expect(opening).not.toContainText("Playlist");
+    await opening.getByRole("button", { name: "Play the first point" }).click();
+    await expect(opening).toHaveCount(0);
+
+    await open(page, "ok-idea-room-point", IDEA);
+    await seekTo(page, REPORT, 0.37);
+    await expect(coverOf(page)).toHaveCount(0);
+    await page.keyboard.press("f");
+    await expect(room).toBeVisible();
+    await expect(opening).toHaveCount(0);
+  });
+
+  test("nothing written: the owner gets the empty field", async ({ page }) => {
+    await open(page, "ok-idea-empty", { ...IDEA, idea: "" });
+    await expect(
+      coverOf(page).getByRole("textbox", { name: "Main idea" }),
+    ).toHaveAttribute("placeholder", "What is the main idea?");
+  });
+});
+
 test("a statistic's cut drops the point set an earlier hand-off left", async ({
   page,
 }) => {
@@ -2553,9 +2709,8 @@ test("T21: hysteresis — a lit row straddling the edge keeps the pill's edge; w
  * T20 made the card hold with the shell list; T22 returned it to always
  * showing the PLAYING point, like the scoreboard, court and transport counter
  * beside it. Only the shell list (and the room drawer) hold. So with the list
- * held on `a` and the film playing `b`, the card reads `b`, its counter stays,
- * and there is no header line. Every step — the card's, the transport's
- * glyphs, the arrow keys — still re-follows the LIST through
+ * held on `a` and the film playing `b`, the card reads `b`, and there is no
+ * header line. Every step — the transport's glyphs, the arrow keys — still re-follows the LIST through
  * `FilmPlayer.onStep`.
  *
  * `a` is held by a click at film zero, where nothing is playing yet: a click
@@ -2564,7 +2719,6 @@ test("T21: hysteresis — a lit row straddling the edge keeps the pill's edge; w
  * ---------------------------------------------------------------------- */
 
 const CARD = 'section[aria-label="This point"]';
-const CARD_HEAD = `${CARD} > div:first-child`;
 const SHELL_ROW = (id: string) =>
   `[data-point-id="${id}"][role="button"]:not(aside *)`;
 /** T20's card header line — must never mount now. */
@@ -2706,9 +2860,8 @@ test("T22: with the list held, the card follows the playing point and draws no h
   await expect(page.locator(SHELL_PILL)).toHaveCount(0);
   await shellHoldAThenPlayB(page);
 
-  // The card reads the PLAYING point `b`, counter and all — no line.
+  // The card reads the PLAYING point `b` — no line.
   await expect.poll(() => cardPoint(page)).toBe("b");
-  await expect(page.locator(`${CARD_HEAD} .mono`)).toHaveText("2 / 3");
   await expect(page.locator(LINE)).toHaveCount(0);
   await expect(page.locator(SHELL_PILL)).toHaveCount(0);
 
@@ -2723,33 +2876,14 @@ test("T22: the transport's Next point glyph re-follows the list through onStep",
   await shellHoldAThenPlayB(page);
   await expect.poll(() => cardPoint(page)).toBe("b");
 
-  // The player's own glyph — not the card's — which only `onStep` lets the
-  // tab observe. The fixture's stops sit 0.1-0.15s apart, inside the step's
+  // The player's own glyph, which only `onStep` lets the tab observe. The fixture's stops sit 0.1-0.15s apart, inside the step's
   // 0.5s cushion, so from `b` there is nothing to step to (as in T18's `→`
   // case): the step re-follows, which the room's drawer then shows — its
   // well under the PLAYING point — proving the notification fired.
-  await page.locator(`button[aria-label="Next point"]:not(${CARD} *)`).click();
+  await page.locator(`button[aria-label="Next point"]`).click();
   await expect.poll(() => playingRow(page)).toBe("b");
   await expect.poll(() => cardPoint(page)).toBe("b");
-  await expect(page.locator(`${CARD_HEAD} .mono`)).toHaveText("2 / 3");
   await expect(page.locator(LINE)).toHaveCount(0);
-  expect(await roomWellUnder(page)).toBe("b");
-});
-
-test("T22: the card's own Next point step button re-follows the list", async ({
-  page,
-}) => {
-  await openShell(page, "card-own-step");
-  await shellHoldAThenPlayB(page);
-
-  // Same cushion as above, so the proof is the room's well landing on the
-  // playing point (`handleStep` calls `followPlayback` before the step).
-  await page.locator(`${CARD} button[aria-label="Next point"]`).click();
-  await expect.poll(() => playingRow(page)).toBe("b");
-  await expect.poll(() => cardPoint(page)).toBe("b");
-  await expect(page.locator(`${CARD_HEAD} .mono`)).toHaveText("2 / 3");
-  await expect(page.locator(LINE)).toHaveCount(0);
-  await expect(page.locator(SHELL_PILL)).toHaveCount(0);
   expect(await roomWellUnder(page)).toBe("b");
 });
 
@@ -4023,28 +4157,22 @@ test("the room's own transport keeps its Save glyph on a writable report", async
   ).toBeVisible();
 });
 
-test("the card reads the point in one line and opens an empty thread with a reply field", async ({
+test("the card reads the point in one line, with the note field at its foot", async ({
   page,
 }) => {
   await openShell(page, "card-notes");
   await seekTo(page, REPORT, 0.3);
   await expect.poll(() => cardPoint(page)).toBe("b");
   const card = page.locator(CARD);
-  // Winner, then score · set · game · shots, in the subline.
-  await expect(card.locator(".text-micro").first()).toContainText(" won · ");
-  await expect(card.locator(".text-micro").first()).toContainText(
-    "Set 1 · Game",
-  );
-  await expect(card.getByText("No notes on this point yet.")).toBeVisible();
-  const reply = card.getByRole("textbox", { name: "Add a note on this point" });
-  await expect(reply).toBeVisible();
-  // Send stays off until there is something to send.
-  const send = card.getByRole("button", { name: "Send" });
-  await expect(send).toBeDisabled();
-  await reply.fill("   ");
-  await expect(send).toBeDisabled();
-  await reply.fill("Split-step earlier");
-  await expect(send).toBeEnabled();
+  await expect(card.locator("header")).toContainText(/ · \d+ shots?$/);
+  // No notes, and nothing said about it.
+  await expect(card.locator("[data-notes-list]")).toHaveCount(0);
+  const field = card.getByRole("textbox", { name: "Add a note" });
+  await expect(field).toBeVisible();
+  // The arrow comes with the words.
+  await expect(card.getByRole("button", { name: "Send note" })).toHaveCount(0);
+  await field.fill("Split-step earlier");
+  await expect(card.getByRole("button", { name: "Send note" })).toBeVisible();
   await expect(
     card.getByRole("button", { name: "Copy link to this point" }),
   ).toBeVisible();
@@ -4063,7 +4191,6 @@ test("on a read-only report the card draws no bookmark, tags, thread or reply fi
   await expect(
     card.getByRole("button", { name: "Copy link to this point" }),
   ).toHaveCount(0);
-  await expect(card.getByText("No notes on this point yet.")).toHaveCount(0);
 });
 
 /* -------------------------------------------------------------------------
@@ -4620,6 +4747,38 @@ test("Edit this point opens Check match on that point, and leaving keeps it", as
   await page.locator('[data-clean-action="start"]').click();
   await expect(done).toBeVisible();
   await expect(openToCheck(page, "c")).toBeVisible();
+});
+
+const PAGE_BAR = "[data-check-bar]";
+
+test("the page's list ends in the room's own count, and opens the room checking", async ({
+  page,
+}) => {
+  await openShell(page, "clean-page-bar", { clean: "1" });
+  await page.click(SHELL_ROW("c"));
+  await expect.poll(() => cardPoint(page)).toBe("c");
+  const bar = page.locator(PAGE_BAR);
+  await expect(bar).toContainText(/^\d+ to check/);
+  const count = (await bar.locator("span").first().innerText()).trim();
+  // Only the number: no question of the room's is on the page.
+  await expect(page.locator("[data-point-hint]")).toHaveCount(0);
+
+  await bar.getByRole("button", { name: "Check match" }).click();
+  await expect(page.locator('[data-clean-action="done"]')).toBeVisible();
+  await expect(openToCheck(page, "c")).toBeVisible();
+  await expect(page.locator("[data-clean-next]")).toContainText(count);
+});
+
+test("no bar for who may not check, nor on a verified match", async ({
+  page,
+}) => {
+  await openShell(page, "clean-page-bar-none");
+  await expect(page.locator(PAGE_BAR)).toHaveCount(0);
+  await openShell(page, "clean-page-bar-verified", {
+    clean: "1",
+    verified: "1",
+  });
+  await expect(page.locator(PAGE_BAR)).toHaveCount(0);
 });
 
 test("a point is not editable by who may not check, nor once verified", async ({

@@ -16,6 +16,10 @@ import {
 } from "./types";
 import type { UseUploadMatchWizardReturn } from "./useUploadMatchWizard";
 import type { ContinueBlockedReason } from "@/lib/analytics";
+import {
+  fileStepHoursNote,
+  type FileStepHoursNote,
+} from "@/lib/billing/checkout-view";
 
 type WhoPlayed = UseUploadMatchWizardReturn["whoPlayed"];
 type Eligibility = UseUploadMatchWizardReturn["eligibility"];
@@ -77,6 +81,36 @@ export function stepHeading({
         }
       : undefined),
   };
+}
+
+/**
+ * What the file step says about hours. They are the news there in a few cases
+ * only — see `fileStepHoursNote()`. Never on the import path: an export is
+ * free.
+ */
+export function wizardHoursNote(
+  wizard: Pick<
+    UseUploadMatchWizardReturn,
+    | "plansActive"
+    | "isProcessingProvider"
+    | "quotaPlanId"
+    | "remainingQuotaSeconds"
+    | "uploadedFile"
+    | "videoProbe"
+    | "quotaPastDue"
+    | "quotaFreeMatchSeconds"
+  >,
+): FileStepHoursNote {
+  return fileStepHoursNote({
+    enabled: wizard.plansActive && wizard.isProcessingProvider,
+    plan: wizard.quotaPlanId,
+    remainingSeconds: wizard.remainingQuotaSeconds,
+    videoSeconds: wizard.uploadedFile
+      ? wizard.videoProbe?.durationSeconds
+      : null,
+    pastDue: wizard.quotaPastDue,
+    freeMatchSeconds: wizard.quotaFreeMatchSeconds,
+  });
 }
 
 export function continueLabelFor(step: Step, isCreating: boolean): string {

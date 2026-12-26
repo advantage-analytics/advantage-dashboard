@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { loadManagedMatch } from "@/lib/matches/manage-match";
 import { isUuid } from "@/lib/services/match-video/access";
 import { isPlainObject } from "@/lib/services/match-video/http";
 import { PurgeRefusedError } from "@/lib/services/matches/purge-match-storage";
@@ -28,7 +29,10 @@ function harness(scenario: {
   const lookup = {
     select: () => lookup,
     eq: () => lookup,
-    maybeSingle: async () => ({ data: { id: matchId }, error: null }),
+    maybeSingle: async () => ({
+      data: { id: matchId, created_by: "owner" },
+      error: null,
+    }),
     delete: () => {
       effects.push("delete");
       return deletion;
@@ -84,6 +88,7 @@ function harness(scenario: {
         },
       }),
     },
+    "@/lib/matches/manage-match": { loadManagedMatch },
     "@/lib/services/match-video/access": { isUuid },
     "@/lib/services/match-video/http": { isPlainObject },
     "@/lib/services/matches/purge-match-storage": {

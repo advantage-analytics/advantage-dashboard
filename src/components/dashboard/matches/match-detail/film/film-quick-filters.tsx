@@ -18,6 +18,7 @@ import {
   FloatMenuItem,
   FloatMenuNote,
 } from "@/components/ui/float-menu";
+import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 import {
@@ -149,6 +150,7 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
           <button
             ref={triggerRef}
             type="button"
+            data-tour="point-filters"
             aria-expanded={open}
             className={cn(
               "inline-flex h-7 min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-element)] px-2 text-[12px] font-medium text-[var(--ink-900)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
@@ -217,7 +219,9 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
             />
           </>
         ) : null}
-        <FloatMenuNote>← → step through these points only.</FloatMenuNote>
+        <FloatMenuNote>
+          <StepKeys /> step through these points only.
+        </FloatMenuNote>
       </FloatMenu>
     );
   }
@@ -281,7 +285,22 @@ export const FilmQuickFilters = memo(function FilmQuickFilters({
           />
         </>
       ) : null}
-      <FilmDarkMenuNote>← → step through these points only.</FilmDarkMenuNote>
+      <FilmDarkMenuNote>
+        <StepKeys dark /> step through these points only.
+      </FilmDarkMenuNote>
     </FilmDarkMenu>
   );
 });
+
+/** The two arrow keys as our keycaps, sized to sit in the menu's note. */
+function StepKeys({ dark = false }: { dark?: boolean }) {
+  return (
+    <span className="mr-0.5 inline-flex gap-1 align-[-2px]">
+      {["←", "→"].map((key) => (
+        <Kbd key={key} size="sm" variant={dark ? "dark" : "raised"}>
+          {key}
+        </Kbd>
+      ))}
+    </span>
+  );
+}

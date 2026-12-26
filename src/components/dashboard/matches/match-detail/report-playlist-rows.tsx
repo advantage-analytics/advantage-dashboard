@@ -1,14 +1,13 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
-  Eye,
-  EyeOff,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import {
@@ -17,7 +16,16 @@ import {
   MENU_ROW_ICON,
 } from "@/components/dashboard/matches/match-actions/menu-row-classes";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
-import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
+import { PlayersEyeMark } from "@/components/dashboard/matches/match-detail/players-eye-mark";
+import {
+  useMatchReport,
+  useOptionalMatchReport,
+} from "@/components/dashboard/matches/match-detail/match-report-context";
+import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
+import {
+  NewsDot,
+  useMatchNews,
+} from "@/components/dashboard/matches/match-news-context";
 import { useOptionalMatchPlaylists } from "@/components/dashboard/matches/match-playlists-context";
 import {
   ConfirmDialog,
@@ -40,13 +48,14 @@ import {
   type ProgramRole,
   type WorkspaceKind,
 } from "@/lib/workspace/types";
+import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 /**
  * The match's playlists, nested under the rail's Video row (boards 3, 3b,
  * "Match rail and permissions"): All points, one row per playlist, and — for
  * whoever may write them — New playlist. Each row opens what it names in the
- * Video view through the report's own actions (`clearPlaylist`,
+ * Video view through the report's own actions (`chooseAllPoints`,
  * `choosePlaylist`); nothing here touches the URL.
  *
  * Staff see an eye on every playlist (shown to players or not) and a row menu
@@ -78,13 +87,31 @@ export function canManagePlaylists(
   return isProgramStaff({ kind, role });
 }
 
+/**
+ * `canManagePlaylists` for the match on screen. A team's match can be opened
+ * from another workspace (a shared playlist's email does), where the viewer's
+ * say comes from their role on that team, not from the one they are in.
+ */
+export function useManagesPlaylists(): boolean {
+  const { match } = useMatchData();
+  const available = useOptionalWorkspace()?.available;
+  const meta = useOptionalMatchReport()?.meta;
+  if (!meta || meta.readOnly) return false;
+  const team = available?.find((w) => w.id === match.programId);
+  if (team) return canManagePlaylists(team.kind, team.role);
+  // A team the viewer is not on (a match reached through a claimed player
+  // profile): their role anywhere else says nothing about it.
+  if (match.programId && available?.length) return false;
+  return canManagePlaylists(meta.workspaceKind, meta.workspaceRole);
+}
+
 export const PLAYLIST_ROWS_COPY = {
   group: "Video playlists",
   allPoints: "All points",
   newPlaylist: "New playlist",
   newField: "New playlist name",
   renameField: "Rename playlist",
-  enter: "Enter",
+  enter: "enter",
   caption:
     "Players always get the video and every point. A playlist stays hidden until you turn its eye on.",
   namingCaption:
@@ -134,8 +161,8 @@ function rowWash(open: boolean): string {
     : "hover:bg-[var(--surface-subtle)]";
 }
 
-function rowText(open: boolean): string {
-  return open
+function rowText(open: boolean, isNew = false): string {
+  return open || isNew
     ? "font-medium text-[var(--ink-900)]"
     : "text-[var(--ink-700)] group-hover/row:text-[var(--ink-900)]";
 }
@@ -182,9 +209,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
   const { points } = useMatchData();
   // A read-only report (a share link) writes nothing, whatever its meta
   // says about the workspace — the share page passes a placeholder one.
-  const canManage =
-    !meta.readOnly &&
-    canManagePlaylists(meta.workspaceKind, meta.workspaceRole);
+  const canManage = useManagesPlaylists();
   // Row security already leaves a player only the playlists turned on; the
   // filter says the same thing on screen, should a read ever carry more.
   const playlists = canManage
@@ -223,6 +248,20 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
   const [quietFocus, setQuietFocus] = useState(false);
 
   const allOpen = state.openPlaylistId === null;
+
+  // Opening a playlist answers its dot, wherever it was opened from (a row, a
+  // link, the Activity tray).
+  const news = useMatchNews();
+  const opened =
+    state.view === "film" &&
+    state.openPlaylistId !== null &&
+    news.playlistIds.has(state.openPlaylistId)
+      ? state.openPlaylistId
+      : null;
+  const { markRead } = news;
+  useEffect(() => {
+    if (opened) markRead({ playlistId: opened });
+  }, [opened, markRead]);
 
   /** Puts the caret back on a row's own button once its field is gone. */
   function refocusRow(playlistId: string) {
@@ -289,7 +328,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
             type="button"
             aria-current={allOpen || undefined}
             data-playlist-choose=""
-            onClick={() => actions.clearPlaylist()}
+            onClick={() => actions.chooseAllPoints()}
             className={cn(ROW_BUTTON, "pr-2.5", rowText(allOpen))}
           >
             <span className="min-w-0 flex-1 truncate">
@@ -331,6 +370,7 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
               }
               onFolded={() => setLeaving(null)}
               open={playlist.id === state.openPlaylistId}
+              isNew={news.playlistIds.has(playlist.id)}
               canManage={canManage}
               onChoose={() => actions.choosePlaylist(playlist.id)}
               onToggleEye={() => void toggleEye(playlist)}
@@ -430,8 +470,8 @@ function PlaylistRows({ quietCaption }: { quietCaption: boolean }) {
           {target && (
             <ConfirmProse>
               <p>
-                <Em>{target.name}</Em> leaves the rail with its note. Its points
-                stay in <Em>All points</Em>, with their notes.
+                <Em>{target.name}</Em> leaves the rail with its main idea. Its
+                points stay in <Em>All points</Em>, with their notes.
               </p>
             </ConfirmProse>
           )}
@@ -448,6 +488,7 @@ function PlaylistRow({
   folding,
   onFolded,
   open,
+  isNew,
   canManage,
   onChoose,
   onToggleEye,
@@ -462,6 +503,8 @@ function PlaylistRow({
   folding: boolean;
   onFolded: () => void;
   open: boolean;
+  /** Shared and not opened yet, or holding a note not seen here (blue dot). */
+  isNew: boolean;
   canManage: boolean;
   onChoose: () => void;
   onToggleEye: () => void;
@@ -469,6 +512,8 @@ function PlaylistRow({
   onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The name does not fit, so its tip says it in full. */
+  const [cut, setCut] = useState(false);
   const pending = isPendingPlaylist(playlist.id);
   const count = playlist.pointIds.length;
   // The count rises into place when points are added; not on mount, and not
@@ -481,22 +526,37 @@ function PlaylistRow({
   }
 
   const choose = (
-    <button
-      type="button"
-      aria-current={open || undefined}
-      aria-disabled={pending || undefined}
-      data-playlist-choose=""
-      onClick={pending ? undefined : onChoose}
-      className={cn(
-        ROW_BUTTON,
-        canManage ? "pr-1" : "pr-2.5",
-        pending && "cursor-default",
-        rowText(open),
-      )}
-    >
-      <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
-      {!canManage && <span className={COUNT}>{count}</span>}
-    </button>
+    <ChromeTooltip label={playlist.name} side="top" hidden={!cut}>
+      <button
+        type="button"
+        aria-current={open || undefined}
+        aria-disabled={pending || undefined}
+        data-playlist-choose=""
+        onClick={pending ? undefined : onChoose}
+        className={cn(
+          ROW_BUTTON,
+          canManage ? "pr-1" : "pr-2.5",
+          pending && "cursor-default",
+          rowText(open, isNew),
+        )}
+      >
+        {/* The dot belongs to the name, so it sits right after it, not at the
+          row's far edge where the count and the eye are. */}
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span
+            className="truncate"
+            onPointerEnter={(event) => {
+              const name = event.currentTarget;
+              setCut(name.scrollWidth > name.clientWidth);
+            }}
+          >
+            {playlist.name}
+          </span>
+          {isNew && !open && <NewsDot />}
+        </span>
+        {!canManage && <span className={COUNT}>{count}</span>}
+      </button>
+    </ChromeTooltip>
   );
 
   if (!canManage) {
@@ -636,7 +696,6 @@ function EyeSwitch({
   disabled: boolean;
   onToggle: () => void;
 }) {
-  const Icon = on ? Eye : EyeOff;
   return (
     <ChromeTooltip
       label={on ? PLAYLIST_ROWS_COPY.shownTip : PLAYLIST_ROWS_COPY.hiddenTip}
@@ -655,13 +714,7 @@ function EyeSwitch({
           on ? "text-[var(--ink-700)]" : "text-[var(--ink-400)]",
         )}
       >
-        {/* Keyed by state, so the new eye fades in (150ms) as it swaps. */}
-        <Icon
-          key={on ? "on" : "off"}
-          className="size-[15px] animate-[fadeIn_150ms_cubic-bezier(0.23,1,0.32,1)]"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
+        <PlayersEyeMark open={on} />
       </button>
     </ChromeTooltip>
   );
@@ -728,11 +781,10 @@ function PlaylistNameField({
         onBlur={() => submit("blur")}
         className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-900)] outline-none"
       />
-      <span
-        aria-hidden="true"
-        className="shrink-0 px-1.5 font-mono text-[10px] text-[var(--ink-600)]"
-      >
-        {PLAYLIST_ROWS_COPY.enter}
+      <span aria-hidden="true" className="mr-1.5 flex shrink-0">
+        <Kbd size="sm" variant="flat">
+          {PLAYLIST_ROWS_COPY.enter}
+        </Kbd>
       </span>
     </NameFieldFrame>
   );

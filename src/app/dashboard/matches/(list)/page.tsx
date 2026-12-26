@@ -187,7 +187,7 @@ export default async function MatchesPage({
       ? withRosterProfiles(
           supabase,
           workspace.active.id,
-          enrichMatches(supabase, rows, user),
+          enrichMatches(supabase, rows, user, workspace.active),
           rows,
           // The All players pill draws each of them.
           getMemberAvatarUrls(supabase, workspace.active.id),

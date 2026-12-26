@@ -1,5 +1,6 @@
 import { isAnalysisReady } from "@/lib/data/match-analysis";
 import { compareMatchDays, matchDayTime } from "@/lib/data/match-day";
+import type { CleanedBy } from "@/lib/data/match-verification";
 import type { DisplayMatch } from "@/lib/data/matches-list-types";
 import { isScoutingMatch } from "@/lib/matches/match-type";
 
@@ -33,17 +34,57 @@ type ChangeFacts = Pick<
 >;
 
 /**
- * Whether this list says anything about Check match on this row: only the
- * player who filed a personal match checks it. The one rule for the row's
- * words and for its place under "Recently updated".
+ * Whether this list counts what is left to check on this row: only for the
+ * player who filed a personal match, who is the one to check it.
  */
-export function showsCheck(
+export function showsToCheck(
   match: Pick<DisplayMatch, "canManage" | "scouting" | "matchType">,
   scope: "personal" | "team",
 ): boolean {
   return (
     scope === "personal" && match.canManage === true && !isScoutingMatch(match)
   );
+}
+
+/**
+ * Whether this list says that a saved check finished this row. Everyone who
+ * reads a team's match is told, its scouting film included: the numbers they
+ * read were looked over. The one rule for the row's words and for its place
+ * under "Recently updated".
+ */
+export function showsChecked(
+  match: Pick<DisplayMatch, "canManage">,
+  scope: "personal" | "team",
+): boolean {
+  return scope === "team" || match.canManage === true;
+}
+
+/** Check match's word for a row: `RowLifecycle`'s `check`. */
+export type RowCheckFacts = {
+  toCheck: number | null;
+  checked: boolean;
+  by?: CleanedBy;
+};
+
+/** `check` where nothing is counted as left to do: only that it was checked. */
+export function checkedOnly(by: CleanedBy): RowCheckFacts {
+  return { toCheck: null, checked: by != null, by };
+}
+
+/** The row's `check` by the two rules above; undefined where it says neither. */
+export function rowCheck(
+  match: Pick<
+    DisplayMatch,
+    "canManage" | "scouting" | "matchType" | "toCheck" | "checked" | "checkedBy"
+  >,
+  scope: "personal" | "team",
+): RowCheckFacts | undefined {
+  if (!showsChecked(match, scope)) return undefined;
+  return {
+    toCheck: showsToCheck(match, scope) ? (match.toCheck ?? null) : null,
+    checked: match.checked === true,
+    by: match.checkedBy,
+  };
 }
 
 const time = (iso: string | undefined): number | null => {
@@ -76,7 +117,7 @@ export function lastChange(
   scope: "personal" | "team",
 ): MatchChange | null {
   const verified = time(match.verification?.verifiedAt);
-  const checked = showsCheck(match, scope) ? time(match.checkedAt) : null;
+  const checked = showsChecked(match, scope) ? time(match.checkedAt) : null;
   const changes = [
     jobChange(match.analysis),
     verified === null ? null : { kind: "verified" as const, at: verified },

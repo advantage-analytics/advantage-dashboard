@@ -11,6 +11,9 @@
  * row store seeded by the harness. "refuse" answers the way row security
  * refuses each call: an error for an insert, the RPC and the item delete; no
  * row back for an update or a playlist delete.
+ *
+ * The people on the playlists and a note's readers are answered at once from
+ * `seedPlaylistPeople`; `window.__peopleFail` refuses the people.
  */
 
 type Row = {
@@ -26,7 +29,7 @@ type Row = {
 
 type Call = {
   table: string;
-  op: "insert" | "update" | "delete" | "rpc";
+  op: "insert" | "upsert" | "update" | "delete" | "rpc";
   payload: Record<string, unknown> | null;
   filters: Record<string, unknown>;
   resolve: (value: unknown) => void;
@@ -43,8 +46,35 @@ export function seedPlaylistRows(seed: Row[]): void {
   for (const row of seed) rows.set(row.id, { ...row });
 }
 
+export interface PeopleSeed {
+  people: {
+    user_id: string;
+    display_name: string;
+    avatar_path: null;
+    role: string;
+  }[];
+  readers: {
+    point_id: string | null;
+    user_id: string;
+    display_name: string;
+    avatar_path: null;
+  }[];
+}
+let seeded: PeopleSeed = { people: [], readers: [] };
+export function seedPlaylistPeople(seed: PeopleSeed): void {
+  seeded = seed;
+}
+
 function answer(call: Call, outcome: "ok" | "refuse"): unknown {
   const id = call.filters.id as string | undefined;
+  if (call.table === "match_main_ideas" && outcome === "ok")
+    return {
+      data:
+        call.op === "upsert"
+          ? { body: call.payload?.body, written_by: "viewer-1" }
+          : null,
+      error: null,
+    };
   if (outcome === "refuse") {
     if (call.op === "update") return { data: null, error: null };
     if (call.op === "delete" && call.table === "match_playlists")
@@ -89,6 +119,7 @@ function answer(call: Call, outcome: "ok" | "refuse"): unknown {
 declare global {
   interface Window {
     __playlistsSettle: (outcome: "ok" | "refuse") => void;
+    __peopleFail?: boolean;
     __playlistsQueued: () => number;
     __playlistsSent: () => {
       table: string;
@@ -125,11 +156,19 @@ function builder(table: string) {
   let payload: Call["payload"] = null;
   const filters: Record<string, unknown> = {};
   let sent: Promise<unknown> | null = null;
-  const send = () => (sent ??= enqueue(table, op!, payload, filters));
+  const send = () =>
+    (sent ??= op
+      ? enqueue(table, op, payload, filters)
+      : Promise.reject(new Error(`unexpected read of ${table}`)));
 
   const chain = {
     insert(value: Record<string, unknown>) {
       op = "insert";
+      payload = value;
+      return chain;
+    },
+    upsert(value: Record<string, unknown>) {
+      op = "upsert";
       payload = value;
       return chain;
     },
@@ -164,7 +203,24 @@ function builder(table: string) {
 export function createClient() {
   return {
     from: (table: string) => builder(table),
-    rpc: (_name: string, args: Record<string, unknown>) =>
-      enqueue("rpc", "rpc", args, {}),
+    storage: {
+      from: () => ({ getPublicUrl: () => ({ data: { publicUrl: "" } }) }),
+    },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "match_playlist_people")
+        return Promise.resolve(
+          window.__peopleFail
+            ? { data: null, error: { message: "offline" } }
+            : { data: seeded.people, error: null },
+        );
+      if (name === "match_note_readers")
+        return Promise.resolve({ data: seeded.readers, error: null });
+      // What someone opened: saved in the background, nothing waits on it.
+      if (name.startsWith("mark_")) {
+        sentLog.push({ table: name, op: "rpc", payload: args });
+        return Promise.resolve({ data: null, error: null });
+      }
+      return enqueue("rpc", "rpc", args, {});
+    },
   };
 }

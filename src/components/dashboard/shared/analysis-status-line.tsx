@@ -9,10 +9,10 @@ import { StepMark, type StepState } from "./vertical-steps";
  * already draw, rather than a third dialect.
  *
  * The mark carries the state (spinner working, dashed `wait` ring, check
- * done, red cross failed, grey cross stopped, solid ring never analysed); the
- * word names the step. Blue stays off both: it belongs to the upload bar, the
- * one thing here that measures. Every row leads with a mark, so every word
- * starts at the same x.
+ * done, red triangle failed, solid ring stopped or never analysed); the word
+ * names the step. Blue stays off both: it belongs to the upload bar, the one
+ * thing here that measures. Every row leads with a mark, so every word starts
+ * at the same x.
  */
 
 const INK: Record<StepState, string> = {

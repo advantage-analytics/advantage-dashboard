@@ -20,6 +20,8 @@ import {
   VIEW_ICONS,
   viewRowClass,
 } from "@/components/dashboard/matches/match-detail/report-view-switcher";
+import { FACT_ICONS } from "@/components/dashboard/matches/match-detail/report-fact-icons";
+import type { FactShape } from "@/components/dashboard/matches/match-detail/report-facts-memory";
 import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
 import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/report-insight-card";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/legend-swatch";
@@ -126,16 +128,53 @@ function SwitcherPending({ active }: { active: ReportView }) {
 
 /* ── Pane: title row ───────────────────────────────────────────────────── */
 
+const DEFAULT_FACTS: readonly FactShape[] = [
+  { kind: "points", width: 112 },
+  { kind: "date", width: 64 },
+  { kind: "event", width: 128 },
+];
+
+function FactsPending({ facts }: { facts: readonly FactShape[] }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="mt-[9px] flex min-h-[18px] flex-wrap items-center gap-x-3.5 gap-y-1"
+    >
+      {facts.map(({ kind, width }) => (
+        <span
+          key={kind}
+          data-fact={kind}
+          className="flex h-[18px] max-w-full items-center gap-1.5"
+        >
+          {kind === "status" ? (
+            <PendingBar className="size-[13px] shrink-0 rounded-full" />
+          ) : (
+            FACT_ICONS[kind]
+          )}
+          <span className="min-w-0" style={{ width }}>
+            <PendingBar className="h-2.5" />
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
- * The real `<h1>` — the view's name is known before the match is — over a
- * facts line of three bars, with the one action every match has (the more
+ * The real `<h1>` — the view's name is known before the match is — over the
+ * facts line: each fact's own icon beside a bar for its words. A match opened
+ * before draws the facts it had, at their widths; a first visit draws the
+ * three nearly every match has. A check mark is a claim about the match, so
+ * its fact is bars alone. With the one action every match has (the more
  * menu) as a 28px square on the right. Compare is per-match, so not drawn.
  */
 function TitleRowPending({
   view,
+  facts = DEFAULT_FACTS,
   actions = <PendingBar className="size-7 rounded-[var(--radius-element)]" />,
 }: {
   view: ReportView;
+  facts?: readonly FactShape[];
   /** The admin's read-only report has two of its own. */
   actions?: ReactNode;
 }) {
@@ -150,11 +189,7 @@ function TitleRowPending({
         >
           {label}
         </h1>
-        <div className="mt-[9px] flex h-[18px] items-center gap-2.5">
-          <PendingBar className="w-24" />
-          <PendingBar className="w-16" />
-          <PendingBar className="w-32" />
-        </div>
+        <FactsPending facts={facts} />
       </div>
       <MatchReportTitleActions>{actions}</MatchReportTitleActions>
     </MatchReportTitleRow>
@@ -836,9 +871,12 @@ export function FilmPanePending() {
  */
 export function MatchReportPendingFrame({
   view,
+  facts,
   readOnly,
 }: {
   view: ReportView;
+  /** The facts line this match drew last time, when it is known. */
+  facts?: readonly FactShape[];
   readOnly?: { footer: ReactNode; actions: ReactNode };
 }) {
   return (
@@ -856,7 +894,11 @@ export function MatchReportPendingFrame({
         )}
       </MatchReportRail>
       <MatchReportPane>
-        <TitleRowPending view={view} actions={readOnly?.actions} />
+        <TitleRowPending
+          view={view}
+          facts={facts}
+          actions={readOnly?.actions}
+        />
         {view === "statistics" ? (
           <StatisticsPanePending />
         ) : view === "shots" ? (
@@ -874,10 +916,16 @@ export function MatchReportPendingFrame({
  * and the pane for `view`. Pure props — this is what the offline spec
  * renders — and `match-report-skeleton.tsx` is the one that reads the URL.
  */
-export function MatchReportPending({ view }: { view: ReportView }) {
+export function MatchReportPending({
+  view,
+  facts,
+}: {
+  view: ReportView;
+  facts?: readonly FactShape[];
+}) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
-      <MatchReportPendingFrame view={view} />
+      <MatchReportPendingFrame view={view} facts={facts} />
     </div>
   );
 }

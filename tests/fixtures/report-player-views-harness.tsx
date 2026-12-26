@@ -49,6 +49,8 @@ declare global {
   interface Window {
     __playerViewCalls?: Array<[string, string, boolean | null]>;
     __playerViewRefusal?: string;
+    /** Keeps a write waiting while set. */
+    __playerViewHold?: boolean;
   }
 }
 
@@ -128,7 +130,8 @@ async function onChange(
   value: boolean | null,
 ): Promise<PlayerViewChangeResult> {
   (window.__playerViewCalls ??= []).push([matchId, view, value]);
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  do await new Promise((resolve) => setTimeout(resolve, 30));
+  while (window.__playerViewHold);
   return window.__playerViewRefusal
     ? { ok: false, error: window.__playerViewRefusal }
     : { ok: true };

@@ -767,6 +767,59 @@
   }
 }
 
+/* Notes as a chat (film/note-chat.tsx). A note just sent slides up into its
+   place from the field's side; earlier notes fade down into theirs. Reduced
+   motion only fades. ASCII only. */
+@keyframes note-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+@keyframes note-earlier-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.note-in {
+  transform-origin: 100% 100%;
+  animation: note-in 260ms var(--ease-out-expo);
+}
+.note-earlier-in {
+  animation: note-earlier-in 240ms var(--ease-out-expo);
+}
+.note-word-in {
+  animation: fadeIn var(--duration-hover) var(--ease-out-expo);
+}
+@media (prefers-reduced-motion: reduce) {
+  .note-in,
+  .note-earlier-in {
+    animation: fadeIn var(--duration-fast) var(--ease-out-expo);
+  }
+}
+
+/* An icon with an on and an off (slash-mark.tsx): the players' eye, the film
+   controls. The slash is drawn across it to turn off and drawn back to turn
+   on, and the gap beside it goes along, quick enough (150ms) to be over before
+   the words that say what changed are read. Transitions only, so a page that opens
+   on one that is off does not play it. The dash starts short of the line when
+   on, or its round end would leave a dot. Reduced motion swaps the two at
+   once. ASCII only. */
+.slash-mark [data-slash] {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset var(--duration-fast) var(--ease-primary);
+}
+.slash-mark[data-on] [data-slash] {
+  stroke-dashoffset: 1.1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .slash-mark [data-slash] {
+    transition: none;
+  }
+}
+
 /* Copy link on the This point card (film-point-card.tsx, CopyPointLink).
    Pointed at, the link's two halves part by a hair; copied, they click shut
    and the tick draws in their place, all inside 340ms; the way back is a plain
@@ -821,7 +874,47 @@
   }
 }
 
-/* The film room's playlist opening (film-room-note.tsx, FilmRoomOpening):
+/* Add to playlist on the filter strip (add-to-playlist-menu.tsx,
+   AddCutToPlaylist), the sister of .copy-link. Pointed at, the plus leans
+   towards the list by a hair; added, it slides into the list's short line and
+   the tick draws where it stood, all inside 340ms; the way back is a plain
+   fade. Reduced motion keeps the fades and drops the travel and the drawing.
+   ASCII only. */
+.playlist-add :is([data-list], [data-plus], [data-tick]) {
+  transition:
+    opacity var(--duration-fast) var(--ease-out-expo),
+    transform var(--duration-hover) var(--ease-out-expo);
+}
+.playlist-add [data-tick] {
+  opacity: 0;
+  stroke-dasharray: 1;
+}
+.playlist-add[data-added] [data-list] {
+  color: var(--ink-600);
+}
+.playlist-add[data-added] [data-plus] {
+  opacity: 0;
+}
+.playlist-add[data-added] [data-tick] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .playlist-add[data-added] [data-plus] {
+    transform: translateX(-9px);
+    transition-delay: 40ms, 0ms;
+  }
+  .playlist-add[data-added] [data-tick] {
+    transition-delay: 100ms;
+    animation: copy-link-tick 240ms 100ms var(--ease-out-expo) backwards;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .playlist-add:hover:not([data-added]) [data-plus] {
+    transform: translateX(-1.75px);
+  }
+}
+
+/* The film room's playlist opening (film-room-opening.tsx, FilmRoomOpening):
    the biggest change the room makes, so its most deliberate motion. In: the
    dark wash fades over 300ms and the text fades and rises 8px (the design
    system's page enter), on --ease-out-expo. Out ([data-leaving], while the

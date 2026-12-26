@@ -28,6 +28,16 @@ export function rememberSeen(id: SeenId, viewerId: string) {
   }
 }
 
+/**
+ * A dialog, a menu or another card is open, or a tour is about to be
+ * (`FeatureSteps` waiting for its first step): not the moment for a hint.
+ */
+export function cardIsOpen(): boolean {
+  return (
+    document.querySelector('[role="dialog"], [data-tour-pending]') !== null
+  );
+}
+
 /** The element carrying `data-tour="<target>"`, if it is in the document. */
 export function findTarget(target: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`[data-tour="${target}"]`);

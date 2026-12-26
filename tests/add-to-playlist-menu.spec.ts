@@ -281,17 +281,17 @@ function rpcCalls(page: Page) {
   );
 }
 
-test("staff get Add N to playlist… before Clear filter, N the strip's count", async ({
+test("staff get Add to playlist before Clear filter, the count said once", async ({
   page,
 }) => {
   const errors = await openStrip(page, "?strip=1-7");
   await expect(strip(page)).toContainText("Kim serving");
   await expect(strip(page)).toContainText("6 of 8 points");
-  await expect(stripAction(page)).toHaveText("Add 6 to playlist…");
+  await expect(stripAction(page)).toHaveText("Add to playlist");
   const actions = await strip(page)
     .locator("button")
     .evaluateAll((els) => els.map((el) => el.textContent));
-  expect(actions).toEqual(["Add 6 to playlist…", "Clear filter"]);
+  expect(actions).toEqual(["Add to playlist", "Clear filter"]);
   expect(errors).toEqual([]);
 });
 
@@ -299,7 +299,7 @@ test("Saved only is a filter too; players, read-only and no filter get none", as
   page,
 }) => {
   await openStrip(page, "?strip=0-2&filter=saved");
-  await expect(stripAction(page)).toHaveText("Add 2 to playlist…");
+  await expect(stripAction(page)).toHaveText("Add to playlist");
 
   await openStrip(page, "?strip=1-7&role=player");
   await expect(strip(page)).toContainText("Clear filter");
@@ -321,7 +321,7 @@ test("an open playlist offers it only once a filter is applied inside it", async
   await expect(stripAction(page)).toHaveCount(0);
 
   await openStrip(page, "?strip=1-3&playlist=1");
-  await expect(stripAction(page)).toHaveText("Add 2 to playlist…");
+  await expect(stripAction(page)).toHaveText("Add to playlist");
 });
 
 test("batch: each row says how many are new, and adds them in one write", async ({
@@ -331,28 +331,80 @@ test("batch: each row says how many are new, and adds them in one write", async 
   await stripAction(page).click();
   await expect(menu(page)).toBeVisible();
   await expect(stripAction(page)).toHaveAttribute("aria-expanded", "true");
-  await expect(menu(page)).toContainText("Add these 6 points to");
+  await expect(menu(page)).toContainText("Add 6 points to");
 
   const backhand = row(page, "Dictating with the backhand");
   const returns = row(page, "Second-serve returns");
   // Points 1–6 of 0–7: the backhand list holds 1 and 2, returns 1–3.
-  await expect(backhand).toContainText("3 points · 4 new, 2 already in it");
-  await expect(returns).toContainText("4 points · 3 new, 3 already in it");
+  await expect(backhand).toContainText("Adds 4 · 2 already in it");
+  await expect(returns).toContainText("Adds 3 · 3 already in it");
   await expect(backhand).toHaveAttribute("aria-checked", "false");
   // First row has focus, not the open field.
   await expect(backhand).toBeFocused();
 
   await backhand.click();
   await expect(backhand).toHaveAttribute("aria-checked", "true");
-  await expect(backhand).toContainText("7 points · All already in it");
+  await expect(backhand).toContainText("All 6 already in it");
   await settle(page, "ok");
   const calls = await rpcCalls(page);
   expect(calls).toHaveLength(1);
   expect(calls[0].payload?.p_playlist_id).toBe("pl-shown");
   expect(calls[0].payload?.p_point_ids).toHaveLength(6);
-  await expect(backhand).toHaveAttribute("aria-checked", "true");
-  await expect(menu(page).getByRole("alert")).toHaveCount(0);
+  // The menu puts itself away and its button says where the points went.
+  await expect(menu(page)).toHaveCount(0);
+  await expect(stripAction(page)).toHaveText(
+    "Added to Dictating with the backhand",
+  );
+  await expect(stripAction(page)).toBeFocused();
   expect(errors).toEqual([]);
+});
+
+test("batch: Open shows the playlist, and the button offers again", async ({
+  page,
+}) => {
+  await openStrip(page, "?strip=1-7");
+  await stripAction(page).click();
+  await row(page, "Dictating with the backhand").click();
+  await settle(page, "ok");
+  await strip(page)
+    .getByRole("button", { name: "Open Dictating with the backhand" })
+    .click();
+  expect(new URL(page.url()).searchParams.get("pl")).toBe("pl-shown");
+  await expect(stripAction(page)).toHaveText("Add to playlist");
+});
+
+test("batch: the message leaves after a few seconds, never from under the pointer", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await openStrip(page, "?strip=1-7");
+  await stripAction(page).click();
+  await row(page, "Dictating with the backhand").click();
+  await settle(page, "ok");
+  await stripAction(page).hover();
+  await page.clock.runFor(8000);
+  await expect(stripAction(page)).toContainText("Added to");
+  await page.mouse.move(5, 700);
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  await page.clock.runFor(1000);
+  await expect(stripAction(page)).toHaveText("Add to playlist");
+});
+
+test("batch: no playlists yet has one heading, and a personal match no players", async ({
+  page,
+}) => {
+  await openStrip(page, "?strip=1-7&empty=1");
+  await stripAction(page).click();
+  await expect(
+    menu(page).getByText("New playlist", { exact: true }),
+  ).toHaveCount(1);
+  await expect(menu(page)).toContainText(
+    "6 points. Hidden from players until you show it.",
+  );
+  await openStrip(page, "?strip=1-7&empty=1&kind=personal");
+  await stripAction(page).click();
+  await expect(menu(page)).toContainText("6 points.");
+  await expect(menu(page)).not.toContainText("players");
 });
 
 test("batch: a row with none new is checked and adds nothing", async ({
@@ -362,8 +414,8 @@ test("batch: a row with none new is checked and adds nothing", async ({
   await stripAction(page).click();
   const backhand = row(page, "Dictating with the backhand");
   const returns = row(page, "Second-serve returns");
-  await expect(backhand).toContainText("3 points · 1 new, 2 already in it");
-  await expect(returns).toContainText("4 points · All already in it");
+  await expect(backhand).toContainText("Adds 1 · 2 already in it");
+  await expect(returns).toContainText("All 3 already in it");
   await expect(returns).toHaveAttribute("aria-checked", "true");
   await expect(returns).toHaveAttribute("aria-disabled", "true");
 
@@ -383,7 +435,7 @@ test("batch: a refused add says so and leaves the row as it was", async ({
   const backhand = row(page, "Dictating with the backhand");
   await backhand.click();
   await settle(page, "refuse");
-  await expect(backhand).toContainText("3 points · 4 new, 2 already in it");
+  await expect(backhand).toContainText("Adds 4 · 2 already in it");
   await expect(menu(page).getByRole("alert")).toHaveText(
     "These points could not be added. Try again.",
   );
@@ -398,7 +450,7 @@ test("batch: New playlist is open, prefilled with the filter's description", asy
   await expect(field).toBeVisible();
   await expect(field).toHaveValue("Kim serving");
   await expect(menu(page)).toContainText(
-    "Starts with these 6 points, hidden from players.",
+    "Hidden from players until you show it.",
   );
 
   await menu(page).getByRole("button", { name: "Create" }).click();
@@ -409,19 +461,15 @@ test("batch: New playlist is open, prefilled with the filter's description", asy
     .toBe(1);
   await page.evaluate(() => window.__playlistsSettle("ok"));
   await settle(page, "ok");
-  await expect(made).toHaveAttribute("aria-checked", "true");
-  await expect(made).toContainText("6 points · All already in it");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(stripAction(page)).toHaveText("Added to Kim serving");
   const calls = await rpcCalls(page);
   expect(calls).toHaveLength(1);
   expect(calls[0].payload?.p_point_ids).toHaveLength(6);
-  // The field is put away once made, so a second click cannot make a twin.
-  await expect(
-    menu(page).getByRole("menuitem", { name: "New playlist" }),
-  ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test("batch: Escape closes it and returns focus to Add N to playlist…", async ({
+test("batch: Escape closes it and returns focus to Add to playlist", async ({
   page,
 }) => {
   await openStrip(page, "?strip=1-7");

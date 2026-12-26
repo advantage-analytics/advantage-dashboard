@@ -1,14 +1,16 @@
 import { cleaningLeft } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
-import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
+import {
+  countedAsAdScoring,
+  toLabelPoints,
+} from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import { parseMatchScore } from "@/lib/data/labels-server";
 import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
-import { readFormatAdScoring } from "@/lib/services/labels/ad-scoring";
 import { readVendorCalls } from "@/lib/services/labels/vendor-calls";
 import type { AdminClient } from "@/lib/supabase/admin";
 
 /**
  * `matches.to_check`: how much of a match is left to check in the film room,
- * kept on the row so the report's flag and the Matches list can say
+ * kept on the row so the report and the Matches list can say
  * "3 to check" without loading a match's points.
  *
  * Written by the server at the three moments the answer changes: an analysis
@@ -68,7 +70,9 @@ export async function countToCheck(
     left: cleaningLeft({
       rows,
       seeded: rows,
-      adScoring: readFormatAdScoring(match.format) === true,
+      // The room's own reading: a match with none on record is read off its
+      // points, or the two would count different games.
+      adScoring: countedAsAdScoring(match.format, points),
       startScore: null,
       calls,
       matchScore: parseMatchScore(match.score ?? null),
@@ -92,6 +96,35 @@ export async function recountToCheck(
     return left;
   } catch (error) {
     console.warn(`${LOG} recount threw`, {
+      matchId,
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * The count of a match that has none: one published before the site counted.
+ * Kept only while the match still has none, so a check saved meanwhile keeps
+ * its newer number. Never throws.
+ */
+export async function fillToCheck(
+  db: AdminClient,
+  matchId: string,
+): Promise<number | null> {
+  try {
+    const { left } = await countToCheck(db, matchId);
+    if (left === null) return null;
+    const { error } = await db
+      .from("matches")
+      .update({ to_check: left })
+      .eq("id", matchId)
+      .is("to_check", null);
+    if (error)
+      console.warn(`${LOG} not stored`, { matchId, error: error.message });
+    return left;
+  } catch (error) {
+    console.warn(`${LOG} fill threw`, {
       matchId,
       reason: error instanceof Error ? error.message : String(error),
     });

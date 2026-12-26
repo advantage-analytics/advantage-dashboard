@@ -29,7 +29,7 @@ export function useFilmReadOnly(): boolean {
  * carries for `pointId` (`sharedNotesByPoint`), read only — no `onSend`, so
  * no reply field, and no viewer, so no note is "You" and none offers Delete.
  * A point no one wrote on gets no thread at all (`undefined`): a reader is
- * never told "No notes on this point yet" by a page they cannot write on.
+ * never shown an empty chat by a page they cannot write on.
  */
 export function sharedNotesThread(
   linkNotes: SharedNotesByPoint,

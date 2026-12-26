@@ -152,13 +152,22 @@ export interface FilmCourtProps {
 /** The live bounce's ring. */
 const RING = "0 0 0 1px rgba(255,255,255,0.85)";
 
-const LINE = "rgba(255,255,255,0.24)";
-const OUTER_LINE = "rgba(255,255,255,0.34)";
-const NET_LINE = "rgba(255,255,255,0.6)";
+/**
+ * The court's lines are solid, and their layer is see-through as one: each
+ * see-through by itself, they showed brighter wherever two crossed. On the
+ * card's ground these come to white at 24%, 34% and 60%.
+ */
+const LINES_OPACITY = 0.6;
+const LINE = "rgb(110,110,110)";
+const OUTER_LINE = "rgb(150,150,150)";
+const NET_LINE = "#FFFFFF";
 const SURFACE = "rgba(214,228,249,0.07)";
 
 const MUTED = "rgba(255,255,255,0.6)";
 const READOUT_LINE = "rgba(255,255,255,0.64)";
+
+/** Solid ink, faded whole, for the same reason as the lines. */
+const HEADER_ICON = { width: 11, height: 11, color: "#FFFFFF", opacity: 0.64 };
 
 /** A guide behind the baseline, and its distance. */
 const GUIDE_LINE = "rgba(255,255,255,0.2)";
@@ -431,7 +440,7 @@ export function FilmCourt({
                 <Layers
                   aria-hidden="true"
                   strokeWidth={1.6}
-                  style={{ width: 11, height: 11, color: "var(--on-dark)" }}
+                  style={HEADER_ICON}
                 />
               </HeaderButton>
             ) : null}
@@ -440,11 +449,7 @@ export function FilmCourt({
               hidden={hidden}
               onClick={onHide}
             >
-              <X
-                aria-hidden="true"
-                strokeWidth={1.6}
-                style={{ width: 11, height: 11, color: "var(--on-dark)" }}
-              />
+              <X aria-hidden="true" strokeWidth={1.6} style={HEADER_ICON} />
             </HeaderButton>
           </div>
         </div>
@@ -457,72 +462,75 @@ export function FilmCourt({
           className="relative shrink-0"
           style={{ width: frame.width, height: frame.height }}
         >
-          {/* The doubles court, then the singles tramlines, the two service
-            boxes and their centre line, and the net across the middle. */}
+          {/* The court's ground, then in one layer the singles tramlines, the
+              two service boxes and their centre line, the doubles court round
+              them, and the net across the middle. */}
           <Line
             style={{
               left: at.x(6),
               right: at.x(6),
               top: at.y(3),
               bottom: at.y(3),
-              border: `1px solid ${OUTER_LINE}`,
               background: SURFACE,
             }}
           />
-          <Line
-            style={{
-              left: at.x(17),
-              top: at.y(3),
-              bottom: at.y(3),
-              width: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: at.x(83),
-              top: at.y(3),
-              bottom: at.y(3),
-              width: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: at.x(17),
-              right: at.x(17),
-              top: at.y(24.7),
-              height: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: at.x(17),
-              right: at.x(17),
-              top: at.y(75.3),
-              height: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: at.x(50),
-              top: at.y(24.7),
-              bottom: at.y(24.7),
-              width: 1,
-              background: LINE,
-            }}
-          />
-          <Line
-            style={{
-              left: at.x(2),
-              right: at.x(2),
-              top: at.y(50),
-              height: 1,
-              background: NET_LINE,
-            }}
-          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{ opacity: LINES_OPACITY }}
+          >
+            {[17, 83].map((x) => (
+              <Line
+                key={x}
+                style={{
+                  left: at.x(x),
+                  top: at.y(3),
+                  bottom: at.y(3),
+                  width: 1,
+                  background: LINE,
+                }}
+              />
+            ))}
+            {[24.7, 75.3].map((y) => (
+              <Line
+                key={y}
+                style={{
+                  left: at.x(17),
+                  right: at.x(17),
+                  top: at.y(y),
+                  height: 1,
+                  background: LINE,
+                }}
+              />
+            ))}
+            <Line
+              style={{
+                left: at.x(50),
+                top: at.y(24.7),
+                bottom: at.y(24.7),
+                width: 1,
+                background: LINE,
+              }}
+            />
+            <Line
+              style={{
+                left: at.x(6),
+                right: at.x(6),
+                top: at.y(3),
+                bottom: at.y(3),
+                border: `1px solid ${OUTER_LINE}`,
+              }}
+            />
+            <Line
+              style={{
+                left: at.x(2),
+                right: at.x(2),
+                top: at.y(50),
+                height: 1,
+                background: NET_LINE,
+              }}
+            />
+          </div>
 
           {/* How far back is how far: a line at each whole distance behind
               the baselines, named at its left end. */}

@@ -13,14 +13,20 @@ import {
 } from "@/components/dashboard/matches/match-detail/film/film-point-card";
 import { FilmReadOnlyContext } from "@/components/dashboard/matches/match-detail/film/film-read-only";
 import {
-  isPlaylistNoteRequested,
-  usePlaylistNoteRequest,
-} from "@/components/dashboard/matches/match-detail/film/use-playlist-note-request";
+  isCoverUp,
+  useCoverRequest,
+} from "@/components/dashboard/matches/match-detail/film/use-cover-request";
 import { MatchFiltersProvider } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import {
   MatchReportProvider,
   useOptionalMatchReport,
 } from "@/components/dashboard/matches/match-detail/match-report-context";
+import {
+  PlaylistNotesProvider,
+  usePlaylistNotes,
+} from "@/components/dashboard/matches/playlist-notes-context";
+import { WorkspaceProvider } from "@/components/dashboard/workspace-provider";
+import type { Workspace, WorkspaceContextValue } from "@/lib/workspace/types";
 import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import type { Match } from "@/lib/data/types";
@@ -28,22 +34,27 @@ import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
 import type { NoteAuthor, PointNote } from "@/lib/data/point-notes";
 
 import { MATCH } from "./approach-points";
-import { seedPlaylistRows } from "./match-playlists-client-browser-mock";
+import {
+  seedPlaylistPeople,
+  seedPlaylistRows,
+} from "./match-playlists-client-browser-mock";
 
 /**
- * T11: the Video tab's real "This point" card, rebuilt, under the real
- * report and playlists providers, beside the real filter strip — joined by
- * the same `usePlaylistNoteRequest` the film tab runs. `@/lib/supabase/client`
- * is aliased to the playlists mock (every write waits for
- * `window.__playlistsSettle`).
+ * The Video tab's real "This point" card under the real report, playlists and
+ * playlist-notes providers, beside the real filter strip — with the cover
+ * asked for by the same `useCoverRequest` the film tab runs.
+ * `@/lib/supabase/client` is aliased to the playlists mock (every write waits
+ * for `window.__playlistsSettle`).
  *
- * `?state=thread|empty|long|loading|error` — the notes thread (default
+ * `?state=thread|empty|long|loading|error` — the point's notes (default
  * thread). `?role=player` a team player (default a coach, who wrote every
- * playlist). `?pl=<id>` opens a playlist through the report's own `?pl=`:
- * `pl-noted` (a note, 4 points), `pl-blank` (no note, 4 points),
- * `pl-empty` (no note, no points). `?playing=0` starts before any point.
+ * playlist's message). `?pl=<id>` opens a playlist through the report's own
+ * `?pl=`: `pl-noted` (a message, 4 points), `pl-long` (longer than its
+ * box), `pl-blank` (nothing written, 4 points), `pl-empty` (nothing
+ * written, no points). `?playing=0` starts before any point.
  * `window.__playPoint(id | null)` moves the playhead. `?opened=1` opens the
  * playlist as the film tab does: its first point cued, the cover asked for.
+ * `?photo=1` gives the coach a photo. `?peopleFail=1` refuses the names.
  */
 
 const params = new URLSearchParams(window.location.search);
@@ -60,6 +71,7 @@ const viewerId = role === "player" ? PLAYER : COACH;
 
 const match = {
   id: MATCH_ID,
+  programId: "team-1",
   tournamentName: "Test match",
   date: "2026-09-23",
   matchType: "Singles",
@@ -77,6 +89,7 @@ const match = {
 const at = "2026-12-01T12:00:00.000Z";
 const NOTE_TEXT =
   "Watch how early you take the backhand when you hit through the middle.";
+const LONG_IDEA = Array.from({ length: 8 }, () => NOTE_TEXT).join("\n\n");
 const playlist = (
   id: string,
   name: string,
@@ -96,12 +109,7 @@ const playlist = (
 const PLAYLISTS: MatchPlaylist[] = [
   playlist("pl-noted", "Backhand through the middle", NOTE_TEXT, 4),
   playlist("pl-blank", "Second-serve returns", null, 4),
-  playlist(
-    "pl-long",
-    "Return depth",
-    "Every return here lands past the service line. Watch where you stand before the toss: a step back on the second serve buys the time to swing through. Then look at the recovery, two shuffles to the middle, not one.",
-    4,
-  ),
+  playlist("pl-long", "Return depth", LONG_IDEA, 4),
   playlist("pl-empty", "Net approaches", null, 0),
 ];
 seedPlaylistRows(
@@ -110,6 +118,8 @@ seedPlaylistRows(
     match_id: MATCH_ID,
     name: p.name,
     note: p.note,
+    note_by: p.note === null ? null : COACH,
+    note_at: p.note === null ? null : at,
     visible_to_players: p.visibleToPlayers,
     created_by: p.createdBy,
     created_at: at,
@@ -117,9 +127,66 @@ seedPlaylistRows(
   })),
 );
 
+const STAFF = "staff-3";
+seedPlaylistPeople({
+  people: [
+    [COACH, "Gia Revelli", "coach"],
+    [PLAYER, "Jordan Avery", "player"],
+    [STAFF, "Dana Reid", "staff"],
+  ].map(([user_id, display_name, role]) => ({
+    user_id,
+    display_name,
+    role,
+    avatar_path: null,
+  })),
+  readers: [
+    [role === "player" ? COACH : PLAYER, "Jordan Avery"],
+    [STAFF, "Dana Reid"],
+  ].map(([user_id, display_name]) => ({
+    point_id: points[3].id,
+    user_id,
+    display_name,
+    avatar_path: null,
+  })),
+});
+window.__peopleFail = params.get("peopleFail") === "1";
+
+// `?from=`: the team's match opened from the viewer's "personal" workspace, or
+// from "team-2", where they are the coach; from "outside", they coach only
+// that one and are not on the match's team at all.
+const from = params.get("from");
+const WORKSPACE = {
+  active: { id: "team-1", kind: "team", name: "Test team", mark: "TT" },
+  available: from
+    ? [
+        {
+          id: from === "outside" ? "team-2" : "team-1",
+          kind: "team",
+          role,
+        } as Workspace,
+      ]
+    : [],
+  viewer: {
+    id: viewerId,
+    name: role === "player" ? "Jordan Avery" : "Gia Revelli",
+    initials: role === "player" ? "JA" : "GR",
+    avatarUrl: null,
+  },
+} as unknown as WorkspaceContextValue;
+
 const point = points[3];
 const AUTHORS = new Map<string, NoteAuthor>([
-  [COACH, { name: "Gia Revelli", initials: "GR", avatarUrl: null }],
+  [
+    COACH,
+    {
+      name: "Gia Revelli",
+      initials: "GR",
+      avatarUrl:
+        params.get("photo") === "1"
+          ? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+          : null,
+    },
+  ],
   [PLAYER, { name: "Jordan Avery", initials: "JA", avatarUrl: null }],
 ]);
 const note = (n: number, authorId: string, body: string): PointNote => ({
@@ -151,6 +218,7 @@ declare global {
     __firstPointId: string;
     __otherPointId: string;
     __notesSent: string[];
+    __notesResent: string[];
     __notesRetried: number;
   }
 }
@@ -158,7 +226,15 @@ window.__cardPointId = point.id;
 window.__firstPointId = points[0].id;
 window.__otherPointId = points[2].id;
 window.__notesSent = [];
+window.__notesResent = [];
 window.__notesRetried = 0;
+
+// `?idea=` is All points' cover: written by the coach, or empty.
+const MAIN_IDEA = !params.has("idea")
+  ? undefined
+  : params.get("idea")
+    ? { body: params.get("idea")!, writtenBy: "coach-1" }
+    : null;
 
 function Host() {
   const openPlaylist = useOptionalMatchReport()?.state.openPlaylist ?? null;
@@ -173,7 +249,10 @@ function Host() {
     state === "long" ? LONG : state === "thread" ? THREAD : [],
   );
 
-  const ask = usePlaylistNoteRequest();
+  const ask = useCoverRequest();
+  const chat = usePlaylistNotes();
+  const loadReaders = chat?.loadReaders;
+  useEffect(() => loadReaders?.(), [loadReaders]);
   // `?opened=1`: the film tab's open, as `film-tab.tsx` makes it — the
   // playlist's first point cued and the card asked for the cover over it.
   const opened = params.get("opened") === "1";
@@ -192,7 +271,6 @@ function Host() {
     ? points.filter((p) => openPlaylist.pointIds.includes(p.id))
     : points;
   const playing = points.find((p) => p.id === playingId) ?? null;
-  const index = playing ? walk.findIndex((p) => p.id === playing.id) : -1;
 
   const filmFilters = useMemo<FilmListFilters>(
     () => ({
@@ -219,7 +297,8 @@ function Host() {
         notes: notes.filter((n) => n.pointId === playing.id),
         authors: AUTHORS,
         viewerId,
-        onSend: async (body) => {
+        // "fail" is refused; everything else is saved at once.
+        onSend: (body) => {
           window.__notesSent.push(body);
           setNotes((prev) => [
             ...prev,
@@ -230,11 +309,17 @@ function Host() {
               body,
               createdAt: new Date().toISOString(),
               editedAt: null,
+              delivery: body === "fail" ? "failed" : "sent",
             },
           ]);
-          return true;
         },
-        onDelete: (id) => setNotes((prev) => prev.filter((n) => n.id !== id)),
+        onResend: (note) => {
+          window.__notesResent.push(note.body);
+        },
+        deletesAny: role !== "player",
+        readers: chat?.pointReaders.get(playing.id),
+        onDelete: (note) =>
+          setNotes((prev) => prev.filter((n) => n.id !== note.id)),
         onRetry: () => {
           window.__notesRetried += 1;
         },
@@ -256,15 +341,7 @@ function Host() {
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <FilmPointCard
               point={playing}
-              position={
-                index === -1 ? null : { index: index + 1, total: walk.length }
-              }
               matchId={MATCH_ID}
-              onStep={(direction) => {
-                ask.clear();
-                const next = walk[index + direction];
-                if (next) setPlayingId(next.id);
-              }}
               onToggleSaved={() => {}}
               canCopyLink
               onGoToFirst={
@@ -275,14 +352,21 @@ function Host() {
                     }
                   : undefined
               }
+              onPlayFirst={
+                walk.length > 0
+                  ? () => {
+                      ask.clear();
+                      setPlayingId(walk[0].id);
+                    }
+                  : undefined
+              }
               notes={thread}
-              noteAuthors={{ authors: AUTHORS, viewerId }}
-              cutTotal={openPlaylist ? walk.length : undefined}
-              playlistNoteRequested={isPlaylistNoteRequested(
-                ask.request,
-                openPlaylist?.id ?? null,
-                playingId,
-              )}
+              coverUp={isCoverUp({
+                request: ask.request,
+                openPlaylistId: openPlaylist?.id ?? null,
+                activePointId: playingId,
+                allPoints: params.has("idea") ? "open" : "none",
+              })}
             />
           </div>
         </div>
@@ -292,30 +376,40 @@ function Host() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <MatchDataProvider match={match} statsResult={null} points={points}>
-    <MatchPlaylistsProvider matchId={MATCH_ID} playlists={PLAYLISTS}>
-      <MatchFiltersProvider>
-        <MatchReportProvider
-          matchId={MATCH_ID}
-          summary={null}
-          isDerived={false}
-          statsPublished={false}
-          hasPlayableVideo
-          savedViews={[]}
-          workspaceRole={role}
-          workspaceKind="team"
-          workspaceName="Test team"
-          bandSettings={DEFAULT_BANDS}
-          canEditBands={role !== "player"}
-          unit="m"
-          recordView={false}
-          readOnly={false}
-        >
-          <FilmReadOnlyContext value={false}>
-            <Host />
-          </FilmReadOnlyContext>
-        </MatchReportProvider>
-      </MatchFiltersProvider>
-    </MatchPlaylistsProvider>
-  </MatchDataProvider>,
+  <WorkspaceProvider value={WORKSPACE}>
+    <MatchDataProvider match={match} statsResult={null} points={points}>
+      <MatchPlaylistsProvider
+        matchId={MATCH_ID}
+        playlists={PLAYLISTS}
+        mainIdea={MAIN_IDEA}
+      >
+        <PlaylistNotesProvider matchId={MATCH_ID}>
+          <MatchFiltersProvider>
+            <MatchReportProvider
+              matchId={MATCH_ID}
+              summary={null}
+              isDerived={false}
+              statsPublished={false}
+              hasPlayableVideo
+              savedViews={[]}
+              workspaceRole={
+                from === "personal" ? "owner" : from ? "coach" : role
+              }
+              workspaceKind={from === "personal" ? "personal" : "team"}
+              workspaceName="Test team"
+              bandSettings={DEFAULT_BANDS}
+              canEditBands={role !== "player"}
+              unit="m"
+              recordView={false}
+              readOnly={false}
+            >
+              <FilmReadOnlyContext value={false}>
+                <Host />
+              </FilmReadOnlyContext>
+            </MatchReportProvider>
+          </MatchFiltersProvider>
+        </PlaylistNotesProvider>
+      </MatchPlaylistsProvider>
+    </MatchDataProvider>
+  </WorkspaceProvider>,
 );

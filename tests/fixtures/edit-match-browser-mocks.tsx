@@ -7,6 +7,7 @@
  */
 
 export const CRESTS_BUCKET = "crests";
+export const divisionLabel = (division: string | null) => division ?? "";
 
 export async function editMatchSuggestions() {
   return null;
@@ -43,6 +44,10 @@ export function useToast() {
 }
 
 export function useWorkspace() {
+  // A spec that wants a team's workspace leaves one on the page.
+  const team = (window as unknown as { workspaceActive?: unknown })
+    .workspaceActive;
+  if (team) return { active: team, viewer: { id: "owner" } };
   return {
     active: { id: "personal", kind: "personal", role: "owner" },
     viewer: { id: "owner" },

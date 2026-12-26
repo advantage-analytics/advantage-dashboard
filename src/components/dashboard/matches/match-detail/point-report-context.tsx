@@ -29,15 +29,28 @@ import type { ReportPoint } from "@/lib/data/match-verification";
 interface PointReport {
   /** A Verified fact that may report is on the page. */
   available: boolean;
+  /** The points this reader has sent and Advantage has not answered. */
+  sent: ReadonlySet<string>;
+  /** A report on this point went in: its flag stays filled. */
+  markSent: (pointId: string) => void;
   /** Open the report dialog on this point. */
   ask: (point: ReportPoint) => void;
   /** `VerifiedFact`: how to open the dialog; returns its un-register. */
   register: (open: (point: ReportPoint) => void) => () => void;
 }
 
+const NONE_SENT: readonly string[] = [];
+
 const PointReportContext = createContext<PointReport | null>(null);
 
-export function PointReportProvider({ children }: { children: ReactNode }) {
+export function PointReportProvider({
+  initialSent = NONE_SENT,
+  children,
+}: {
+  /** The open reports already filed (`getFlaggedPoints`). */
+  initialSent?: readonly string[];
+  children: ReactNode;
+}) {
   // Every fact that may report, newest last. A page can hold two: the title
   // row's and the one inside Edit match. Closing the dialog must give the
   // flag back to the title row's, so each un-register removes only its own.
@@ -55,9 +68,18 @@ export function PointReportProvider({ children }: { children: ReactNode }) {
     (point: ReportPoint) => openers.current.at(-1)?.(point),
     [],
   );
+  const [justSent, setJustSent] = useState<readonly string[]>(NONE_SENT);
+  const markSent = useCallback(
+    (pointId: string) => setJustSent((all) => [...all, pointId]),
+    [],
+  );
+  const sent = useMemo(
+    () => new Set([...initialSent, ...justSent]),
+    [initialSent, justSent],
+  );
   const value = useMemo(
-    () => ({ available, ask, register }),
-    [available, ask, register],
+    () => ({ available, sent, markSent, ask, register }),
+    [available, sent, markSent, ask, register],
   );
   return <PointReportContext value={value}>{children}</PointReportContext>;
 }

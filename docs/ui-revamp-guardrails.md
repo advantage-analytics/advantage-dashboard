@@ -303,6 +303,9 @@ be. Doubles teams and existing users depend on it.
 > count the save and the publish use (`countToCheck`); a dry run unless
 > `--apply` is passed; nothing runs on deploy. Running it is the owner's call.
 > Not a precedent for backfills.
+> `fillToCheck` stores the same count, also only while it is null, when
+> somebody who may check a match (`requireMatchChecker`) opens the report of
+> one nobody has counted.
 > **Widened on 2026-12-21, approved by the owner (Check, verify, flag
 > rules):** the feature is now "Check match", and it is an admin's on any
 > match OR the creator's on their own personal, non-scouting match

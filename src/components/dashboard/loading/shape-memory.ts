@@ -48,6 +48,19 @@ function read<T>(key: string, isShape: (value: unknown) => value is T) {
   return shape;
 }
 
+/**
+ * What is stored now, for an event or an effect. `useRecalledShape` answers
+ * undefined on a hard load's first render, so a list that adds to its own
+ * record reads it here at the moment it writes.
+ */
+export function recallShape<T>(
+  surface: string,
+  workspaceId: string,
+  isShape: (value: unknown) => value is T,
+): T | undefined {
+  return read(storageKey(surface, workspaceId), isShape);
+}
+
 const noSubscription = () => () => {};
 
 export function useRecalledShape<T>(

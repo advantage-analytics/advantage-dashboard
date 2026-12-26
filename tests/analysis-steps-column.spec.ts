@@ -710,12 +710,12 @@ test("Delete is never offered to another viewer, under a stalled step, or before
   }
 });
 
-test("the match page offers Delete to the match's creator, and the dialog mounts only once asked", () => {
+test("the match page offers Delete to whoever may manage the match, and the dialog mounts only once asked", () => {
   const page = readFileSync(
     "src/app/dashboard/matches/(detail)/[matchId]/page.tsx",
     "utf8",
   );
-  expect(page).toContain("canDelete={isCreator}");
+  expect(page).toContain("canDelete={canManage}");
   expect(renderDelete(byCase("failed upload_again"), true)).not.toContain(
     "Delete this match?",
   );

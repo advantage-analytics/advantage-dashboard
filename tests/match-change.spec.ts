@@ -1,8 +1,10 @@
 import { transformDbMatch } from "@/lib/data/matches-list-types";
+import { cleanedLabel } from "@/lib/data/match-verification";
 import { expect, test } from "@playwright/test";
 import {
   compareByLastChange,
   lastChange as lastChangeIn,
+  rowCheck,
   sinceLabel,
   uploadedAt,
   uploadedLabel,
@@ -70,8 +72,15 @@ test("a check counts only where the row may say so", () => {
     checkedAt: "2026-09-05T12:00:00Z",
   });
   expect(lastChangeIn(checked, "personal")?.kind).toBe("checked");
-  // A team's rows, and somebody else's match, never mention it.
-  expect(lastChangeIn(checked, "team")?.kind).toBe("report");
+  // Everyone on a team is told, whoever filed the match.
+  expect(lastChangeIn({ ...checked, canManage: false }, "team")?.kind).toBe(
+    "checked",
+  );
+  // Scouting film included: its staff are the ones who check it.
+  expect(lastChangeIn({ ...checked, scouting: true }, "team")?.kind).toBe(
+    "checked",
+  );
+  // Somebody else's match in a personal list never mentions it.
   expect(lastChange({ ...checked, canManage: false })?.kind).toBe("report");
 });
 
@@ -145,25 +154,66 @@ test("an import with no job takes the day it was added; a job's upload wins", ()
   ).toBe(Date.parse(uploaded));
 });
 
+const listRow = {
+  id: "m",
+  player1_id: null,
+  player1_name: "A",
+  player2_name: "B",
+  tournament_name: null,
+  date: "2026-12-19T00:00:00Z",
+  score: { player1: [6], player2: [3] },
+  result: null,
+  match_type: null,
+  scouting: false,
+  court_type: null,
+  verified: null,
+  duration: null,
+  added_at: "2026-12-20T12:00:00Z",
+} as Parameters<typeof transformDbMatch>[0];
+
 test("an import carries its added date to the list; a hand score does not", () => {
-  const row = {
-    id: "m",
-    player1_id: null,
-    player1_name: "A",
-    player2_name: "B",
-    tournament_name: null,
-    date: "2026-12-19T00:00:00Z",
-    score: { player1: [6], player2: [3] },
-    result: null,
-    match_type: null,
-    scouting: false,
-    court_type: null,
-    verified: null,
-    duration: null,
-    added_at: "2026-12-20T12:00:00Z",
-  } as Parameters<typeof transformDbMatch>[0];
   const added = (source_provider: string | null) =>
-    transformDbMatch({ ...row, source_provider }, "me")?.addedAt;
+    transformDbMatch({ ...listRow, source_provider }, "me")?.addedAt;
   expect(added("swing-vision")).toBe("2026-12-20T12:00:00Z");
   expect(added(null)).toBeUndefined();
+});
+
+test("a row says Checked for the team's film, and counts only the owner's own", () => {
+  const film = {
+    canManage: false,
+    scouting: true as const,
+    matchType: "Tournament",
+    toCheck: 4,
+    checked: true,
+    checkedBy: { you: false, name: "Cj Gimena" },
+  };
+  expect(rowCheck(film, "team")).toEqual({
+    toCheck: null,
+    checked: true,
+    by: film.checkedBy,
+  });
+  // Somebody else's match in a personal list says neither.
+  expect(rowCheck(film, "personal")).toBeUndefined();
+  expect(
+    rowCheck(
+      { ...film, canManage: true, scouting: undefined, checked: false },
+      "personal",
+    ),
+  ).toMatchObject({ toCheck: 4, checked: false });
+});
+
+test("a list row names who checked it: you, or their name", () => {
+  const row = {
+    ...listRow,
+    cleaned_at: "2026-12-25T20:00:00Z",
+    cleaned_by: "cj",
+    cleaned_by_name: "Cj Gimena",
+  };
+  const label = (viewer: string) =>
+    cleanedLabel(transformDbMatch(row, viewer)?.checkedBy);
+  expect(label("cj")).toBe("Checked by you");
+  expect(label("coach")).toBe("Checked by Cj Gimena");
+  expect(
+    transformDbMatch({ ...row, cleaned_at: null }, "cj")?.checkedBy,
+  ).toBeNull();
 });

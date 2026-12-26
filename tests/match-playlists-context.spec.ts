@@ -230,3 +230,32 @@ test("adds and removes points, rolling a refused removal back", async ({
   await expect(seeded(page).getByTestId("last")).toHaveText("remove:refused");
   await expect(row).toHaveAttribute("data-points", "p1,p2,p3");
 });
+
+test("the match's main idea: at once under the viewer's name, and back if refused", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(page.locator("#empty-root").getByTestId("idea")).toHaveText(
+    "unread",
+  );
+  const idea = seeded(page).getByTestId("idea");
+  await expect(idea).toHaveText("Move up. (coach-1)");
+  await press(page, "idea-write");
+  await expect(idea).toHaveText("Go deep. (viewer-1)");
+  await settle(page, "refuse");
+  await expect(seeded(page).getByTestId("last")).toHaveText("idea:refused");
+  await expect(idea).toHaveText("Move up. (coach-1)");
+  await press(page, "idea-write");
+  await settle(page, "ok");
+  await expect(seeded(page).getByTestId("last")).toHaveText("idea:ok");
+  await expect(idea).toHaveText("Go deep. (viewer-1)");
+
+  await press(page, "idea-clear");
+  await expect(idea).toHaveText("none");
+  await settle(page, "refuse");
+  await expect(idea).toHaveText("Go deep. (viewer-1)");
+  await press(page, "idea-clear");
+  await settle(page, "ok");
+  await expect(seeded(page).getByTestId("last")).toHaveText("idea:ok");
+  await expect(idea).toHaveText("none");
+});
