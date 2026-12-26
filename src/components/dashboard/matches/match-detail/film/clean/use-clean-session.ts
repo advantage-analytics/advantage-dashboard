@@ -242,12 +242,11 @@ export interface CleanSession {
   /** The points as the last answer left them stored, unfinished ones too. */
   stored: readonly LabelPoint[];
   /**
-   * The checker left it with something unsaved, so it is for whoever opens
-   * the match next to send. A copy without this may be another tab's, still
-   * being worked in.
+   * What is unsaved goes by itself, wherever the match is opened next. Not so
+   * for a copy kept before checks saved as they went: that was the checker's
+   * to save.
    */
-  letGo: boolean;
-  setLetGo(yes: boolean): void;
+  goesAlone: boolean;
   adScoring: boolean;
   /**
    * Ad or no-ad, changed: the rows are counted again and the points that
@@ -472,7 +471,8 @@ interface Base {
   /** Each point as it is stored: one a save held back is not as in `rows`. */
   stored: readonly LabelPoint[];
   unanswered: Unanswered | null;
-  letGo: boolean;
+  /** `CleanSession.goesAlone`. */
+  goesAlone: boolean;
 }
 
 /** The page that keeps each match's copy: the last one opened on it. */
@@ -1871,8 +1871,8 @@ interface KeptCleaning {
   };
   /** A save with no answer yet, and the points it was made from. */
   unanswered?: Unanswered & { keys: SourceKeys };
-  /** `CleanSession.letGo`. */
-  letGo?: boolean;
+  /** `CleanSession.goesAlone`. */
+  goesAlone?: boolean;
 }
 
 export function useCleanSession(
@@ -1926,7 +1926,7 @@ export function useCleanSession(
       page: null,
       stored: toLabelPoints(pagePoints),
       unanswered: null,
-      letGo: false,
+      goesAlone: true,
     }),
     [sourceKeys, matchAd, pagePoints],
   );
@@ -2008,7 +2008,10 @@ export function useCleanSession(
         setStartScore(kept.startScore);
         setBase({
           ...openingBase(from),
-          letGo: kept.letGo === true,
+          goesAlone:
+            kept.goesAlone === true ||
+            kept.base !== undefined ||
+            kept.unanswered !== undefined,
           ...(saves && { ...saves, page: null }),
           // From the points it was made from, which the server compares with
           // what is stored now.
@@ -2073,7 +2076,7 @@ export function useCleanSession(
         unanswered: was.unanswered
           ? { ...was.unanswered, keys: was.keys }
           : undefined,
-        letGo: was.letGo,
+        goesAlone: was.goesAlone,
       });
     },
     [keepAs, looked, seeded, truth, start.calls, history, startScore, beganAd],
@@ -2289,7 +2292,11 @@ export function useCleanSession(
     (history.past.length > 0 || history.future.length > 0)
   ) {
     setStart(startOf(recounted));
-    setBase({ ...openingBase(recounted), opened: base.opened });
+    setBase({
+      ...openingBase(recounted),
+      opened: base.opened,
+      goesAlone: base.goesAlone,
+    });
     setBeganAd(matchAd);
     setHistory(readHistory(history, matchAd, base.ad, startScore, matchScore));
   }
@@ -2317,7 +2324,7 @@ export function useCleanSession(
         page: sourceKeys.exact,
         stored: storedAfter(was.stored, sent, next.putBack),
         unanswered: null,
-        letGo: was.letGo,
+        goesAlone: true,
       }));
     },
     [keepAs, moveBase, pagePoints, sourceKeys],
@@ -2325,11 +2332,6 @@ export function useCleanSession(
   const sending = useCallback(
     (what: Unanswered | null) =>
       moveBase((was) => ({ ...was, unanswered: what })),
-    [moveBase],
-  );
-  const setLetGo = useCallback(
-    (yes: boolean) =>
-      moveBase((was) => (was.letGo === yes ? was : { ...was, letGo: yes })),
     [moveBase],
   );
   useLayoutEffect(() => {
@@ -2376,8 +2378,7 @@ export function useCleanSession(
     unanswered: base.unanswered,
     sending,
     stored: base.stored,
-    letGo: base.letGo,
-    setLetGo,
+    goesAlone: base.goesAlone,
     adScoring,
     scores,
     marks,

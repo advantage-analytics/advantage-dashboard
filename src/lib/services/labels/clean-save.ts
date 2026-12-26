@@ -30,6 +30,7 @@ import {
 import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 
+import { readFormatAdScoring } from "./ad-scoring";
 import {
   buildAppliedRows,
   pointInsertRow,
@@ -698,14 +699,23 @@ export function saveLanded({
   stored,
   sent,
   before,
+  format,
+  adScoring,
   planOf,
 }: {
   stored: readonly LabelPoint[];
   sent: LabelPoint[];
   before?: readonly LabelPoint[];
+  /** The match's format now. */
+  format: unknown;
+  /** The scoring that save was counted with. */
+  adScoring: boolean;
   /** The plan that takes `stored` to these rows. */
   planOf: (after: LabelPoint[]) => CleanSavePlan;
 }): boolean {
+  // Counted another way since: the scoring was changed elsewhere. Only the
+  // record's own word counts: read off the points, it moves with this save.
+  if ((readFormatAdScoring(format) ?? adScoring) !== adScoring) return false;
   let began = stored;
   if (before) {
     const was = new Map([...sent, ...before].map((row) => [row.id, row]));

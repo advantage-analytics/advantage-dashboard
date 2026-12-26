@@ -42,6 +42,7 @@ let takes = 50;
 const sent: SaveCleanMatchInput[] = [];
 let ended: unknown = null;
 let leaveCheck: (closing?: boolean) => Promise<unknown> = async () => null;
+let shutRoom: () => void = () => {};
 
 async function save(input: SaveCleanMatchInput): Promise<SaveCleanMatchResult> {
   sent.push(input);
@@ -158,6 +159,10 @@ function Room({
       if (!result.stay) setCleaning(false);
       return result;
     };
+    shutRoom = () => {
+      void auto.leave(true);
+      setCleaning(false);
+    };
   });
   return (
     <div style={{ width: 420, background: "#111" }}>
@@ -202,6 +207,8 @@ Object.assign(window, {
       ended = result;
     });
   },
+  /** As the film room closes: gone at once, its last save still going. */
+  __shut: () => flushSync(() => shutRoom()),
   /** The points ticked in the match as stored. */
   __stored: () =>
     stored()

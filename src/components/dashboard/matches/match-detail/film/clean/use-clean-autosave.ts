@@ -16,6 +16,7 @@ import {
 } from "@/lib/services/labels/clean-save-wire";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
+import { holdCheck } from "./check-lock";
 import type { SaveCleanMatch } from "./clean-request-context";
 import { saveAfterLeaving } from "./left-save";
 import {
@@ -101,9 +102,22 @@ export function useCleanAutosave({
   // Left with something unsaved: it goes on trying from the report.
   const [away, setAway] = useState(false);
   const [tries, setTries] = useState(0);
-  const now = useRef({ clean, save, left, cleaning, away, onAway });
+  // The check is this tab's (`check-lock.ts`), and not open in another.
+  const [holding, setHolding] = useState(false);
+  // Edits left behind on an earlier visit, or by a tab that is gone, go by
+  // themselves, opened or not.
+  const leftBehind = holding && clean?.goesAlone === true;
+  const now = useRef({
+    clean,
+    save,
+    left,
+    cleaning,
+    away,
+    leftBehind,
+    onAway,
+  });
   useLayoutEffect(() => {
-    now.current = { clean, save, left, cleaning, away, onAway };
+    now.current = { clean, save, left, cleaning, away, leftBehind, onAway };
   });
   /** The page was left: what a save changes is no longer drawn, or kept. */
   const gone = useRef(false);
@@ -265,8 +279,7 @@ export function useCleanAutosave({
   const rows = clean?.rows;
   const stored = clean?.beganFrom.exact;
   const stopped = trouble?.kind === "changed";
-  // Edits left behind on an earlier visit go by themselves, opened or not.
-  const on = (cleaning || away || clean?.letGo === true) && pending && !stopped;
+  const on = (cleaning || away || leftBehind) && pending && !stopped;
   const waits = trouble?.kind === "offline" || trouble?.kind === "retrying";
   useEffect(() => {
     if (!on) return;
@@ -297,10 +310,15 @@ export function useCleanAutosave({
     };
   }, [on, run]);
 
-  const setLetGo = clean?.setLetGo;
+  // Held for as long as anything here is unsaved, so another tab never sends
+  // what this one is still working on.
+  const working = cleaning || away;
+  const wanted =
+    save !== null && (working || (pending && clean?.goesAlone === true));
   useEffect(() => {
-    if (cleaning || away) setLetGo?.(!cleaning);
-  }, [cleaning, away, setLetGo]);
+    if (!wanted) return;
+    return holdCheck(matchId, working, setHolding);
+  }, [wanted, working, matchId]);
 
   /** The check is over: the list starts again from what was saved. */
   const settle = useCallback(() => {
@@ -369,15 +387,16 @@ export function useCleanAutosave({
     gone.current = false;
     return () => {
       gone.current = true;
-      const { clean, cleaning, away, left } = now.current;
+      const { clean, cleaning, away, leftBehind, left } = now.current;
       if (!clean || clean.compare) return;
       const owed =
-        ((cleaning || away || clean.letGo) && edited(clean)) ||
+        ((cleaning || away || leftBehind) && edited(clean)) ||
         (cleaning && clean.savedSoFar && left === 0);
-      if (cleaning || away) clean.setLetGo(true);
       const last = owed ? drain() : running.current;
+      if (!last) return;
+      const letGo = holdCheck(matchId, true);
       // Coming straight back waits for it (`AfterLeftSave`).
-      if (last) saveAfterLeaving(matchId, last);
+      void saveAfterLeaving(matchId, last).then(letGo);
     };
   }, [drain, matchId]);
   // Compare starts the list over from the analyst's match, and leaving it

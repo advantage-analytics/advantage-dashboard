@@ -24,6 +24,7 @@ import {
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
 import {
+  repeats,
   unpackAgainst,
   unpackRows,
   type WireAgainst,
@@ -183,7 +184,9 @@ export async function saveCleanMatch(
     typeof matchId !== "string" ||
     !UUID_RE.test(matchId) ||
     !Array.isArray(input.rows) ||
-    !Array.isArray(input.sourceIds)
+    !Array.isArray(input.sourceIds) ||
+    repeats(input.sourceIds) ||
+    repeats(input.going?.unanswered?.ids ?? [])
   ) {
     return { ok: false, error: "Nothing to save." };
   }
@@ -276,23 +279,24 @@ export async function saveCleanMatch(
       const stored = loaded.filter((point) => known.has(point.id));
       const storedAd = countedAsAdScoring(match.format, stored);
       const storedRows = toLabelPoints(stored);
+      const sentAd = going?.unanswered?.adScoring === true;
       const landed =
         sent !== undefined &&
-        // Counted another way since: the scoring was changed elsewhere.
-        storedAd === going?.unanswered?.adScoring &&
         // A point neither knew of: somebody else's.
         loaded.every((point) => known.has(point.id) || point.letReplayed) &&
         saveLanded({
           stored: storedRows,
           sent,
           before: going?.before && unpackRows(going.before),
+          format: match.format,
+          adScoring: sentAd,
           planOf: (after) =>
             planCleanSave({
               matchId,
               published,
               before: storedRows,
               after,
-              adScoring: storedAd,
+              adScoring: sentAd,
               bestOf,
               start,
               newId: (id) => id,

@@ -21,6 +21,7 @@ export function saveAfterLeaving(matchId: string, save: Promise<unknown>) {
     if (going.get(matchId) === done) going.delete(matchId);
   });
   going.set(matchId, done);
+  return done;
 }
 
 /** `children`, once that save is in and the page has read the match again. */

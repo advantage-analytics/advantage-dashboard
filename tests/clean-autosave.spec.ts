@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import type { SaveCleanMatchInput } from "@/app/dashboard/matches/(detail)/[matchId]/clean-save-actions";
 import type { MatchPoint } from "@/lib/data/match-points-server";
@@ -573,4 +573,108 @@ test("a save that answers long after its page was left does not touch the new pa
   await page.clock.runFor(5000);
   await page.reload();
   await expect(page.getByText("1 to check")).toBeVisible();
+});
+
+/** A page that comes to the match's report, not to the check. */
+async function toReport(context: BrowserContext) {
+  const page = await context.newPage();
+  await page.clock.install();
+  await page.addInitScript(() => sessionStorage.setItem("report", "1"));
+  await page.goto(origin);
+  await expect(page.locator("[data-clean-bar]")).toBeVisible();
+  await copyRead(page);
+  await page.clock.runFor(300);
+  return page;
+}
+/** Long enough for a save that is going to be sent to have been. */
+const settled = async (page: Page) => {
+  for (let i = 0; i < 4; i += 1) {
+    await page.clock.runFor(1000);
+    await page.waitForTimeout(50);
+  }
+};
+
+test("the tab is closed offline: the report sends what was left", async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  await context.setOffline(true);
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "offline");
+  await page.clock.runFor(300);
+  await copyRead(page);
+  await page.close();
+  await context.setOffline(false);
+  const report = await toReport(context);
+  await settled(report);
+  await expect.poll(() => inMatch(report)).toEqual(["p1"]);
+});
+
+test("reloaded onto the report before the save went: it goes from there", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__mode", "down");
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "retrying");
+  await page.clock.runFor(300);
+  await copyRead(page);
+  await page.evaluate(() => sessionStorage.setItem("report", "1"));
+  await page.reload();
+  await copyRead(page);
+  await page.clock.runFor(300);
+  await settled(page);
+  await expect.poll(() => inMatch(page)).toEqual(["p1"]);
+});
+
+test("a check left before, opened again: another tab still leaves its edits alone", async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "saved");
+  await call(page, "__unmount");
+  await page.clock.runFor(300);
+  await copyRead(page);
+  await call(page, "__back", "checking");
+  await expect(page.getByText("2 to check")).toBeVisible();
+  await copyRead(page);
+  await page.clock.runFor(300);
+  await check(page, "p2");
+  await page.clock.runFor(300);
+  await copyRead(page);
+  const other = await toReport(context);
+  await expect(other.getByText("1 to check")).toBeVisible();
+  await settled(other);
+  expect(await sent(other)).toHaveLength(0);
+  await pause(page);
+  await status(page, "saved");
+  expect(await inMatch(page)).toEqual(["p1", "p2"]);
+});
+
+test("the room closed and the page left while the last save fails: the next visit sends it", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__takes", "3000");
+  await call(page, "__mode", "down");
+  await check(page, "p1");
+  await call(page, "__shut");
+  await page.clock.runFor(500);
+  await call(page, "__unmount");
+  await page.clock.runFor(3000);
+  await page.waitForTimeout(50);
+  await call(page, "__mode", "ok");
+  await call(page, "__takes", "50");
+  await call(page, "__back", "");
+  await expect(page.locator("[data-clean-bar]")).toBeVisible();
+  await copyRead(page);
+  await page.clock.runFor(300);
+  await settled(page);
+  await expect.poll(() => inMatch(page)).toEqual(["p1"]);
 });

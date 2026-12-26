@@ -80,6 +80,10 @@ export function packAgainst(
   };
 }
 
+/** The same row named twice: no check sends that, and each is a whole copy. */
+export const repeats = (ids: readonly string[]) =>
+  new Set(ids).size !== ids.length;
+
 export function unpackAgainst(
   { ids, rows }: WireAgainst,
   other: readonly WirePoint[],

@@ -26,6 +26,7 @@ import {
   withLosses,
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
+import { repeats } from "@/lib/services/labels/clean-save-wire";
 import type { LabelPoint } from "@/lib/services/labels/session";
 import type { AdminClient } from "@/lib/supabase/admin";
 
@@ -716,17 +717,29 @@ test("a lost save is known by its rows, unless its unfinished point has moved si
   const sent = before.map((p) =>
     p.id === id(105) ? { ...p, winner: null, ending: null } : p,
   );
-  const landed = (stored: LabelPoint[]) =>
+  const landed = (stored: LabelPoint[], format: unknown = NO_AD) =>
     saveLanded({
       stored,
       sent,
       before: [before[4]],
+      format,
+      adScoring: false,
       planOf: (after) => plan(after, stored),
     });
   expect(landed(before)).toBe(true);
+  // The record says nothing, and its eight-point game alone would read as ad.
+  expect(landed(before, null)).toBe(true);
+  expect(landed(before, { best_of: 3 })).toBe(true);
+  // Somebody changed the scoring since.
+  expect(landed(before, AD)).toBe(false);
   // Somebody else put the unfinished one right.
   const theirs = before.map((p) =>
     p.id === id(105) ? { ...p, winner: "p2" as const } : p,
   );
   expect(landed(theirs)).toBe(false);
+});
+
+test("a point named twice in a save is seen, and one named once is not", () => {
+  expect(repeats([id(101), id(102)])).toBe(false);
+  expect(repeats([id(101), id(102), id(101)])).toBe(true);
 });
