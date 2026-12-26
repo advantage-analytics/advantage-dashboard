@@ -151,7 +151,6 @@ import { NO_HANDS } from "@/components/admin/labels/label-format";
 import { landingForCall } from "./clean-direction";
 import {
   hitterFarAt,
-  isLandingPlaced,
   landingAcross,
   settleEnds,
   withPlaced,
@@ -962,8 +961,9 @@ export function placeShotRows(
  * The call a landing placed at `at` makes on a shot nobody knows the hit of,
  * read as hit from its player's end where the game says which that is, else
  * from across the net. With no side to serve from, either service box counts.
- * In is a call; a miss is one only where it takes back an earlier placing's
- * in, since the end it was hit from may be a guess. Null leaves the call be.
+ * In is a call; a miss is one only where it takes back an in a person gave,
+ * by placing it or from the menu (the last thing they did counts), since the
+ * end it was hit from may be a guess. Null leaves the call be.
  */
 function blindCall(
   rows: readonly LabelPoint[],
@@ -981,8 +981,7 @@ function blindCall(
     landing_x: at.x,
     landing_y: at.y,
   });
-  const takesBack =
-    isLandingPlaced(shot) && shot.resultCalled && shot.result === "in";
+  const takesBack = shot.resultCalled && shot.result === "in";
   return result === "in" || takesBack ? { result, result_called: true } : null;
 }
 
