@@ -231,43 +231,28 @@ test.describe("which match can be sent", () => {
     expect(await detail({ todo: [{ job_id: JOB, match_id: MATCH }] })).toBe(
       "already_sent",
     );
-    // Nobody is on these, and the last two are another match's.
+    // Nobody is on these: unassigned, finished, practice, another match's,
+    // and an add left on a job that a later analysis replaced.
     for (const over of [
       { sessions: [{ ...held, assigned_to: null }] },
       { sessions: [{ ...held, status: "complete" }] },
       { sessions: [{ ...held, kind: "practice" }] },
       { sessions: [{ ...held, match_id: JOB }] },
       { todo: [{ job_id: "j2", match_id: JOB }] },
+      { todo: [{ job_id: "j2", match_id: MATCH }] },
     ]) {
       expect(await detail(over), JSON.stringify(over)).toBe("for sale");
     }
   });
 
   test("a queue that cannot be read stops the sale", async () => {
-    const { admin } = db();
-    const from = admin.from.bind(admin);
     for (const down of ["label_sessions", "label_todo"]) {
-      const broken = Object.assign(Object.create(admin), {
-        from: (table: string) => {
-          if (table !== down) return from(table);
-          // Any chain of filters, answered as Supabase answers a failure.
-          const failing: object = new Proxy(
-            {},
-            {
-              get: (_, key) =>
-                key === "then"
-                  ? (done: (answer: unknown) => void) =>
-                      done({ data: null, error: { message: "down" } })
-                  : () => failing,
-            },
-          );
-          return failing;
-        },
-      }) as typeof admin;
-      const answer = await readVerifiableMatch(broken, "u1", MATCH).catch(
-        (error: Error) => error.message,
-      );
-      expect(answer, down).toContain("down");
+      const { admin, fail } = db();
+      fail.read[down] = { code: "57014", message: "down" };
+      await expect(
+        readVerifiableMatch(admin, "u1", MATCH),
+        down,
+      ).rejects.toThrow("down");
     }
   });
 

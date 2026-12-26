@@ -1127,7 +1127,7 @@ export async function readVerifiableMatch(
   }
   // Marked to be verified, or already with the labellers by an admin's own
   // choice: either way a check is coming and there is nothing to sell.
-  if (job.verify === true || (await waitsOnLabeller(admin, matchId))) {
+  if (job.verify === true || (await waitsOnLabeller(admin, matchId, job.id))) {
     return NOT_VERIFIABLE(
       "already_sent",
       "This match is already waiting to be verified.",
@@ -1170,12 +1170,14 @@ async function reservedSeconds(
 /**
  * Whether a labeller has the match, or it waits in their To do: the same two
  * facts as `match_label_states()`, which answers only for the signed-in
- * viewer's matches and so says nothing to the service role. A failed read
- * throws: nothing is sold on a guess.
+ * viewer's matches and so says nothing to the service role. To do is read by
+ * job: an add on one that a later analysis replaced is on nobody's list. A
+ * failed read throws: nothing is sold on a guess.
  */
 async function waitsOnLabeller(
   admin: SupabaseClient,
   matchId: string,
+  jobId: string,
 ): Promise<boolean> {
   const [held, waiting] = await Promise.all([
     admin
@@ -1186,7 +1188,7 @@ async function waitsOnLabeller(
       .in("status", ["labelling", "submitted"])
       .not("assigned_to", "is", null)
       .limit(1),
-    admin.from("label_todo").select("job_id").eq("match_id", matchId).limit(1),
+    admin.from("label_todo").select("job_id").eq("job_id", jobId).limit(1),
   ]);
   const failed = held.error ?? waiting.error;
   if (failed) throw new Error(`verify match queue: ${failed.message}`);
