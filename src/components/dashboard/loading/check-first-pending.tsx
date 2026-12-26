@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { Flag } from "lucide-react";
 
 import {
@@ -35,8 +35,20 @@ export function useCheckIntroSeen(): boolean | null {
   );
 }
 
-/** Takes the strip out before the first paint for who has been in. */
-const HIDE_WHEN_SEEN = `(function(){var s=document.currentScript.parentElement;try{if(localStorage.getItem(${JSON.stringify(CHECK_INTRO_SEEN_STORAGE_KEY)})!=="1")return}catch(e){}s.style.display="none"})()`;
+/**
+ * Takes the element around it out before the first paint, for who has been in
+ * or for who has not. Blocked storage counts as having been, as
+ * `readCheckIntroSeen` has it.
+ */
+function HideWhen({ seen }: { seen: boolean }) {
+  const script = `(function(){var p=document.currentScript.parentElement,s=true;try{s=localStorage.getItem(${JSON.stringify(CHECK_INTRO_SEEN_STORAGE_KEY)})==="1"}catch(e){}if(s===${seen})p.style.display="none"})()`;
+  return (
+    <script
+      suppressHydrationWarning
+      dangerouslySetInnerHTML={{ __html: script }}
+    />
+  );
+}
 
 /**
  * The first-check notice's place (`check-first-notice.tsx`), for a match whose
@@ -58,12 +70,25 @@ export function CheckFirstPending() {
       <Flag className={noteIconCls} strokeWidth={1.5} />
       {/* One line, with no bars: on the strip's own grey they would not show. */}
       <span className="h-[1.6em]" />
-      {seen === null && (
-        <script
-          suppressHydrationWarning
-          dangerouslySetInnerHTML={{ __html: HIDE_WHEN_SEEN }}
-        />
-      )}
+      {seen === null && <HideWhen seen />}
+    </div>
+  );
+}
+
+/**
+ * What stands on the page only while the first-check notice does not, in the
+ * server's HTML, which has to carry both: the grey notes on Statistics. It has
+ * no box of its own.
+ */
+export function UnlessCheckFirst({ children }: { children: ReactNode }) {
+  return (
+    <div
+      className="contents"
+      data-unless-check-first=""
+      suppressHydrationWarning
+    >
+      {children}
+      <HideWhen seen={false} />
     </div>
   );
 }

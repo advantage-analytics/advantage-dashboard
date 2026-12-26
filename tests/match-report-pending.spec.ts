@@ -172,7 +172,8 @@ test("a report is remembered once, newest first, and the oldest drops off", () =
 /**
  * The first-check notice's place is in the server's HTML for every owner who
  * may see it; only their browser knows whether they already have. A script in
- * the same HTML answers before the first paint.
+ * the same HTML answers before the first paint. Statistics' own grey note,
+ * which stands only while that notice does not, is settled the same way.
  */
 for (const [seen, shown] of [
   [null, true],
@@ -181,10 +182,14 @@ for (const [seen, shown] of [
   test(`the first-check notice's place is ${shown ? "kept for who has never checked" : "gone before paint for who has"}`, async ({
     page,
   }) => {
-    const { CheckFirstPending } = loader.load(
+    const { CheckFirstPending, UnlessCheckFirst } = loader.load(
       "src/components/dashboard/loading/check-first-pending.tsx",
-    ) as { CheckFirstPending: React.ComponentType };
-    const html = renderToStaticMarkup(React.createElement(CheckFirstPending));
+    ) as Record<string, React.ComponentType<{ children?: React.ReactNode }>>;
+    const html =
+      renderToStaticMarkup(React.createElement(CheckFirstPending)) +
+      renderToStaticMarkup(
+        React.createElement(UnlessCheckFirst, null, "Another note"),
+      );
     await page.route("http://notice.test/**", (route) =>
       route.fulfill({ contentType: "text/html", body: html }),
     );
@@ -200,5 +205,8 @@ for (const [seen, shown] of [
         .locator("[data-check-first-pending]")
         .evaluate((el) => getComputedStyle(el).display !== "none"),
     ).toBe(shown);
+    await expect(page.getByText("Another note")).toBeVisible({
+      visible: !shown,
+    });
   });
 }

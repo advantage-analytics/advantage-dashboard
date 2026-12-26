@@ -47,12 +47,15 @@ function useCountFor(seen: boolean): number | null {
 }
 
 /**
- * How many points the notice below counts, or null when it is not on screen.
- * `StatisticsView` asks too: while this bar is up, its own grey notes stay
- * down, so the page never shows two.
+ * How many points the notice below counts, null when it is not on screen, or
+ * undefined in the server render of a match that may show it: only the browser
+ * knows. `StatisticsView` asks too: while this bar is up, its own grey notes
+ * stay down, so the page never shows two.
  */
-export function useCheckFirstCount(): number | null {
-  return useCountFor(useCheckIntroSeen() ?? true);
+export function useCheckFirstCount(): number | null | undefined {
+  const seen = useCheckIntroSeen();
+  const count = useCountFor(seen ?? false);
+  return seen === null && count !== null ? undefined : count;
 }
 
 /**
