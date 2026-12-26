@@ -45,8 +45,9 @@ interface View {
   later?: RegExp;
 }
 
-/** Statistics' first row under the summary, whose height is known. */
-const FIRST_ROW = /^(Head to head|Performance tracker)$/i;
+/** Statistics' cards down to the first one as tall as the match decides. */
+const FIXED =
+  /^(Head to head|Performance tracker|How points ended|Rally length)$/i;
 
 const VIEWS: Record<string, View> = {
   statistics: { tab: "statistics", pending: ["route"], rowPx: 32 },
@@ -75,6 +76,20 @@ const VIEWS: Record<string, View> = {
     query: "check=1&summary=0",
     pending: ["route"],
     rowPx: 32,
+  },
+  // An import has every row but Passed, so the whole tab's shape is known.
+  "statistics, on an imported match": {
+    tab: "statistics",
+    query: "video=0",
+    pending: ["route"],
+    rowPx: 1,
+  },
+  "statistics, in a narrow window": {
+    tab: "statistics",
+    query: "video=0&summary=0",
+    pending: ["route"],
+    rowPx: 1,
+    width: 1000,
   },
   "video, for who may check it": {
     tab: "film",
@@ -301,7 +316,7 @@ for (const [name, view] of Object.entries(VIEWS)) {
           .map((mark) => ({ dx: mark.x - x, dy: mark.y - y }))
           .sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
         if (!there) return [`"${what}" is not on the page`];
-        const px = still ? 1 : FIRST_ROW.test(what) ? 1 : view.rowPx;
+        const px = still || FIXED.test(what) ? 1 : view.rowPx;
         return Math.abs(there.dy) > px || Math.abs(there.dx) > 2
           ? [`"${what}" moves by ${there.dx}, ${there.dy}`]
           : [];

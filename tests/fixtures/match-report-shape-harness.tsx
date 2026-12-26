@@ -40,6 +40,7 @@ import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-pla
 import { WorkspaceProvider } from "@/components/dashboard/workspace-provider";
 import { DEFAULT_BANDS } from "@/lib/data/viz-bands";
 import { sampleMatchData, sampleMatchVideo } from "@/lib/sample-match";
+import { errorSplitJudged } from "@/lib/data/error-split";
 import type { WorkspaceContextValue } from "@/lib/workspace/types";
 
 /**
@@ -70,6 +71,9 @@ const OWNER = {
   sourceProvider: hasVideo ? "splitstep" : "swing-vision",
 };
 
+// An import calls its own errors; the sample's video match is not judged yet.
+const errorsJudged = errorSplitJudged({ sourceProvider: OWNER.sourceProvider });
+
 const WORKSPACE = {
   active: {
     id: "viewer-1",
@@ -93,7 +97,12 @@ const neverAnswers = () => new Promise<never>(() => {});
 function Report() {
   const { statsResult, points, keyMoments, insights, kpiHistory, ...sample } =
     sampleMatchData();
-  const match = { ...sample.match, ...OWNER, toCheck: 4 };
+  const match = {
+    ...sample.match,
+    ...OWNER,
+    toCheck: 4,
+    errorSplitJudged: errorsJudged,
+  };
   const sides = getMatchSides(match, statsResult);
   const summary =
     sides.pick(insights?.player1, insights?.player2)?.summary?.trim() || null;
@@ -117,7 +126,7 @@ function Report() {
             <MatchReportProvider
               matchId={match.id}
               summary={hasSummary ? summary : null}
-              isDerived
+              isDerived={hasVideo}
               statsPublished
               hasPlayableVideo={hasVideo}
               canManage
@@ -193,6 +202,7 @@ createRoot(document.getElementById("root")!).render(
           checkFirst: canClean,
           hasVideo,
           hasSummary,
+          errorsJudged,
           match: { ...OWNER, scouting: false },
         }}
       />

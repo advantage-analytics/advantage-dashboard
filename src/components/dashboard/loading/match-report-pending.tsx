@@ -317,16 +317,12 @@ export const H2H_GROUP_SHAPE = [
  * number so this chunk does not import the row configs;
  * `tests/differential-card.spec.ts` pins it to the filter.
  *
- * The Points group then draws 8 rows, the count for a season or match whose
- * errors are not yet split forced/unforced (one Errors row). A judged one
- * draws 9 and grows by one row when it lands. The skeleton renders before the
- * data is known, and the two kinds are an even split of analysed matches
- * (48 judged, 47 not, 2026-11-09), so it is sized for the unjudged one: the
- * video-analysed matches, where new matches come from. Those nearly all have
- * a ball-paths file (57 of 64, 2026-11-23), so the 8 include Passed the net
- * player; a view known to have no ball flight data — every SwingVision
- * import, a share link — leaves that row off (`withoutUnmeasuredPassRow`)
- * and settles one row shorter.
+ * The Points group then draws 8 rows: one Errors row, and Passed the net
+ * player. A match whose errors are split draws one more (`judged`), and one
+ * known to have no ball flight data, such as an import, one fewer
+ * (`!flight`, `withoutUnmeasuredPassRow`). The page hint knows both. Most
+ * video matches have a ball-paths file (57 of 64, 2026-11-23); one without
+ * settles a row shorter.
  */
 export const REPORT_OMITTED_POINT_ROWS = 2;
 
@@ -336,14 +332,22 @@ export const REPORT_OMITTED_POINT_ROWS = 2;
  * are bars. Shared by the report and the player profile, whose season card
  * is the same table with the same rows.
  */
-export function HeadToHeadPending() {
+export function HeadToHeadPending({
+  judged = false,
+  flight = true,
+}: {
+  /** Its errors are split in two rows, unforced and forced. */
+  judged?: boolean;
+  /** It may have ball flight data, which the Passed row needs. */
+  flight?: boolean;
+}) {
   return (
     <section
       aria-label="Head to head"
       className="surface-card flex flex-col"
       style={{ padding: "18px 20px 14px" }}
     >
-      <div className="flex items-baseline gap-3 pb-[14px]">
+      <div className="flex h-[29.4px] items-baseline gap-3 pb-[14px]">
         <span className="eyebrow">Head to head</span>
         <div className="flex-1" />
         <PendingBar className="h-2.5 w-24" />
@@ -371,7 +375,12 @@ export function HeadToHeadPending() {
           {Array.from(
             {
               length:
-                title === "Points" ? rows - REPORT_OMITTED_POINT_ROWS : rows,
+                title === "Points"
+                  ? rows -
+                    REPORT_OMITTED_POINT_ROWS +
+                    Number(judged) -
+                    Number(!flight)
+                  : rows,
             },
             (_, row) => (
               <div key={row} className="flex min-h-[30px] items-center">
@@ -399,11 +408,11 @@ function ChartCardPending({
   gap,
   className,
   micro = true,
-  header = "h-4",
+  header = "h-[15.4px]",
   children,
 }: {
   eyebrow: string;
-  /** The header row's height class — 28px on a card with an icon button there. */
+  /** The header row's height class: a `text-micro` line, or 28px round a button. */
   header?: string;
   /** The right-hand caption bar; off for a card whose header has none. */
   micro?: boolean;
@@ -440,7 +449,7 @@ function SideBarPending({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex h-[17px] items-center gap-2">
+      <div className="flex h-[16.5px] items-center gap-2">
         <PendingBar className="h-2.5 w-20" />
         <div className="flex-1" />
         <PendingBar className="h-2.5 w-6" />
@@ -540,6 +549,22 @@ function GameProfilePending() {
 }
 
 /**
+ * How points ended's key, each entry as wide as the loaded one so the row
+ * wraps where it does. The judged split has Unforced and Forced for Errors.
+ */
+const ENDING_KEY_WIDTHS = {
+  judged: [
+    "w-[57px]",
+    "w-[40px]",
+    "w-[97px]",
+    "w-[62px]",
+    "w-[50px]",
+    "w-[83px]",
+  ],
+  unjudged: ["w-[57px]", "w-[40px]", "w-[97px]", "w-[45px]", "w-[83px]"],
+} as const;
+
+/**
  * The chart column, in the loaded reading order — Performance tracker (the
  * match report) or Game profile (the player profile) → How points ended →
  * Rally length → Net game (`statistics-view.tsx`,
@@ -550,7 +575,10 @@ function GameProfilePending() {
  */
 export function ChartColumnPending({
   profile = false,
+  judged = true,
 }: {
+  /** How points ended has a key for forced errors too. */
+  judged?: boolean;
   /** The player profile's column: Game profile in the tracker's place. */
   profile?: boolean;
 }) {
@@ -568,12 +596,13 @@ export function ChartColumnPending({
           gap="gap-2.5"
           // The tracker's header is the eyebrow alone.
           micro={false}
+          header="h-[15px]"
         >
           <PlaceholderMomentum />
           <div className="flex h-[15px] items-center justify-center">
             <PendingBar className="h-2.5 w-10" />
           </div>
-          <div className="flex h-[15px] items-center gap-3.5">
+          <div className="flex h-[15.4px] items-center gap-3.5">
             <PendingBar className="h-2.5 w-20" />
             <PendingBar className="h-2.5 w-20" />
             {/* "Break of serve". */}
@@ -591,8 +620,8 @@ export function ChartColumnPending({
         <SideBarPending />
         <SideBarPending />
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-0.5">
-          {["w-14", "w-10", "w-24", "w-16", "w-12", "w-20"].map((w) => (
-            <div key={w} className="flex h-[17px] items-center">
+          {ENDING_KEY_WIDTHS[judged ? "judged" : "unjudged"].map((w) => (
+            <div key={w} className="flex h-[15.4px] items-center">
               <PendingBar className={`h-2.5 ${w}`} />
             </div>
           ))}
@@ -629,13 +658,13 @@ export function ChartColumnPending({
               </div>
             ))}
           </div>
-          <div className="flex h-[17px] items-center gap-3">
+          <div className="flex h-[16.5px] items-center gap-3">
             <PendingBar className="h-2.5 w-16" />
             <PendingBar className="h-2.5 w-16" />
             <PendingBar className="h-2.5 w-16" />
           </div>
         </div>
-        <div className="flex h-[15px] items-center gap-3.5">
+        <div className="flex h-[15.4px] items-center gap-3.5">
           <PendingBar className="h-2.5 w-20" />
           <PendingBar className="h-2.5 w-20" />
           <div className="flex-1" />
@@ -653,14 +682,14 @@ export function ChartColumnPending({
         {[0, 1].map((side) => (
           <SideBarPending key={side} bar="h-3.5">
             <PendingBar className="h-1.5 rounded-[var(--radius-cell)]" />
-            <div className="flex h-[17px] items-center">
+            <div className="flex h-[16.5px] items-center">
               <PendingBar className="h-2.5 w-40" />
             </div>
           </SideBarPending>
         ))}
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 pt-0.5">
-          {["w-14", "w-24", "w-16", "w-28"].map((w, i) => (
-            <div key={i} className="flex h-[15px] items-center">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5">
+          {["w-[51px]", "w-[69px]", "w-[66px]", "w-[105px]"].map((w) => (
+            <div key={w} className="flex h-[15.4px] items-center">
               <PendingBar className={`h-2.5 ${w}`} />
             </div>
           ))}
@@ -746,7 +775,7 @@ function DifferentialPending() {
         ["w-[70%]", "w-[35%]"],
       ].map(([errors, winners]) => (
         <div key={errors} className="flex flex-col gap-1.5">
-          <div className="flex h-[17px] items-center gap-2">
+          <div className="flex h-[19.5px] items-center gap-2">
             <PendingBar className="h-2.5 w-20" />
             <div className="flex-1" />
             <PendingBar className="h-2.5 w-6" />
@@ -763,13 +792,13 @@ function DifferentialPending() {
               />
             </div>
           </div>
-          <div className="flex h-[15px] items-center justify-center gap-3">
+          <div className="flex h-[21px] items-center justify-center gap-3">
             <PendingBar className="h-2.5 w-5" />
             <PendingBar className="h-2.5 w-5" />
           </div>
         </div>
       ))}
-      <div className="flex h-[15px] items-center gap-3.5 pt-0.5">
+      <div className="flex h-[17.4px] items-center gap-3.5 pt-0.5">
         <PendingBar className="h-2.5 w-14" />
         <PendingBar className="h-2.5 w-12" />
       </div>
@@ -786,17 +815,23 @@ function DifferentialPending() {
  */
 export function StatisticsRowPending({
   profile = false,
+  judged,
+  flight,
 }: {
+  /** The errors are split into unforced and forced (`errorSplitJudged`). */
+  judged?: boolean;
+  /** See `HeadToHeadPending`. */
+  flight?: boolean;
   /** The player profile's row (`ChartColumnPending`'s `profile`). */
   profile?: boolean;
 }) {
   return (
     <div className="flex shrink-0 flex-col gap-4 @min-[720px]:flex-row">
       <div className="flex min-w-0 flex-1 flex-col gap-4 *:shrink-0">
-        <HeadToHeadPending />
+        <HeadToHeadPending judged={judged} flight={flight} />
         <DifferentialPending />
       </div>
-      <ChartColumnPending profile={profile} />
+      <ChartColumnPending profile={profile} judged={judged} />
     </div>
   );
 }
@@ -805,11 +840,16 @@ export function StatisticsRowPending({
 export function StatisticsPanePending({
   summary = true,
   why,
+  judged,
+  flight,
 }: {
   /** One was written; without it the card already says there is none. */
   summary?: boolean;
   /** See `InsightPending`. */
   why?: boolean;
+  /** See `StatisticsRowPending`. */
+  judged?: boolean;
+  flight?: boolean;
 }) {
   return (
     <PendingRegion
@@ -818,7 +858,7 @@ export function StatisticsPanePending({
       innerClassName="flex flex-col gap-4"
     >
       {summary ? <InsightPending why={why} /> : <InsightEmpty />}
-      <StatisticsRowPending />
+      <StatisticsRowPending judged={judged} flight={flight} />
     </PendingRegion>
   );
 }
@@ -1123,6 +1163,8 @@ export function MatchReportPendingFrame({
   actionCount,
   summary,
   asks,
+  judged,
+  flight,
   sample,
   readOnly,
 }: ReportShape & {
@@ -1155,7 +1197,12 @@ export function MatchReportPendingFrame({
           sample={sample}
         />
         {view === "statistics" ? (
-          <StatisticsPanePending summary={summary} why={asks} />
+          <StatisticsPanePending
+            summary={summary}
+            why={asks}
+            judged={judged}
+            flight={flight}
+          />
         ) : view === "shots" ? (
           <VisualizationsPanePending />
         ) : noFilm ? (
@@ -1186,6 +1233,10 @@ export interface ReportShape {
   summary?: boolean;
   /** The report has a way into Ask, so its summary ends in one too. */
   asks?: boolean;
+  /** Its errors are split into unforced and forced (`errorSplitJudged`). */
+  judged?: boolean;
+  /** It may have ball flight data: a video match, never an import. */
+  flight?: boolean;
   /** The sample match's report, which nobody shares or asks about. */
   sample?: boolean;
 }

@@ -25,6 +25,7 @@
 
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { errorSplitJudged } from "@/lib/data/error-split";
 import {
   type MatchAnalysis,
   type MatchPageKind,
@@ -64,6 +65,8 @@ export interface MatchReportHint {
    * whether the file is still stored, which would cost a look at the store.
    */
   hasVideo: boolean;
+  /** Whether its errors are split into unforced and forced. */
+  errorsJudged: boolean;
   /** Whether a summary was written for it: without one the card says so. */
   hasSummary: boolean;
   /** Whose match it is and where it came from. */
@@ -94,7 +97,7 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   const { data: row, error } = await supabase
     .from("matches")
     .select(
-      "id, source_provider, created_by, program_id, scouting, verified, verified_at, to_check, summary1:insights->player1->>summary, summary2:insights->player2->>summary",
+      "id, source_provider, created_by, program_id, scouting, verified, verified_at, errors_judged_at, to_check, summary1:insights->player1->>summary, summary2:insights->player2->>summary",
     )
     .eq("id", matchId)
     .maybeSingle();
@@ -146,6 +149,11 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
     report: {
       ...check,
       hasVideo: row.source_provider === "splitstep" || jobs.has(row.id),
+      errorsJudged: errorSplitJudged({
+        sourceProvider: row.source_provider,
+        verified: verificationFor(row) !== null,
+        errorsJudgedAt: row.errors_judged_at,
+      }),
       hasSummary: Boolean(row.summary1?.trim() || row.summary2?.trim()),
       match,
     },
