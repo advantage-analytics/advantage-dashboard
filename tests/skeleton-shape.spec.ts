@@ -473,8 +473,15 @@ test("Check match and Play are there from the first frame, as the page has them"
   const view = VIEWS["video, for who may check it"];
   const buttons = async (query: string, state: string) => {
     await open(page, { ...view, query }, state);
-    return page.evaluate(() =>
-      [
+    return page.evaluate(async () => {
+      // The page's card rises a few pixels as it arrives: measure it at rest.
+      await Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+          .map((a) => a.finished.catch(() => {})),
+      );
+      return [
         document.querySelector("[data-check-bar]")?.lastElementChild,
         // The card's own Play, not the one over the picture.
         [
@@ -486,8 +493,8 @@ test("Check match and Play are there from the first frame, as the page has them"
         const { backgroundColor } = getComputedStyle(el);
         const box = [x, y, width, height].map(Math.round);
         return [el.textContent?.trim(), ...box, backgroundColor].join(" ");
-      }),
-    );
+      });
+    });
   };
   const counting = await buttons("check=1", "counting");
   expect(counting[0]).toContain("Check match");
