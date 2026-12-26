@@ -56,6 +56,7 @@ export async function setupMatchCheck(db) {
     "20261218072419_write_match_rows.sql",
     "20261218191510_write_match_rows_pg_attribute.sql",
     "20261223120000_save_match_check.sql",
+    "20261226120000_save_match_check_version.sql",
   ]) {
     await db.exec(await migration(name));
   }
@@ -71,13 +72,15 @@ export const point = (pid, n, won) => ({
   won_by_player1: won,
 });
 
-export const save = async (db, body) =>
+export const save = async (db, body) => (await answer(db, body)).outcome;
+
+export const answer = async (db, body) =>
   (
     await db.query("select public.save_match_check($1, $2) r", [
       MATCH,
       JSON.stringify(body),
     ])
-  ).rows[0].r.outcome;
+  ).rows[0].r;
 
 export const version = async (db) =>
   Number(

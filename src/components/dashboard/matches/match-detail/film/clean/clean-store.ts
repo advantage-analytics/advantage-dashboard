@@ -87,6 +87,11 @@ export async function readCleaning<T>(
   matchId: string,
   now: SourceKeys,
   recounted: (value: T) => boolean,
+  /**
+   * It was kept while a save had no answer: the match may have moved by that
+   * very save, which the next one finds out, so it stands until then.
+   */
+  unanswered: (value: T) => boolean = () => false,
 ): Promise<T | null> {
   const kept = await run<Kept<T> | undefined>("readonly", (s) =>
     s.get(matchId),
@@ -94,7 +99,7 @@ export async function readCleaning<T>(
   if (
     !kept ||
     Date.now() - kept.at > KEEP_MS ||
-    !stillStands(kept, now, recounted(kept.value))
+    !(unanswered(kept.value) || stillStands(kept, now, recounted(kept.value)))
   ) {
     return null;
   }

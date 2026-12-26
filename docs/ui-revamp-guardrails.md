@@ -271,27 +271,41 @@ be. Doubles teams and existing users depend on it.
 
 > **A user-approved exception, added 2026-12-18: Clean match
 > (`saveCleanMatch` / `undoCleanMatch`, `clean-save-actions.ts`).** An admin
-> corrects an analysed match in the film room and Done writes the changed
+> corrects an analysed match in the film room and each save writes the changed
 > columns of its `points` and `shots` (on a match an earlier check edited,
 > also the set and game scores and the set and match point marks of every
 > point, counted again from the rows), then rebuilds the statistics
 > (`recomputeStats`: `calculate_match_stats` and
-> `backfill_returns_in_and_net_points`) when a counted fact moved, and asks
-> for the AI summary again, which rewrites `matches.insights`. It is a mutation of published match data, allowed
-> because it is one explicit action by an admin on one match, and fenced:
+> `backfill_returns_in_and_net_points`) when a counted fact moved. The AI
+> summary, which rewrites `matches.insights`, follows as said below. It is a mutation of published match data, allowed
+> because only someone who may check the match can start it, on that one match
+> (since December 2026 its own player too, and each save goes by itself; see
+> below), and fenced:
 > a save refuses a verified match, one waiting on Advantage's review, an
 > imported match and one an analyst labelled (an undo refuses a verified
 > match, and any match whose points no longer carry a cleaning's flags); it
 > backs the match up first (`label-backups/{matchId}/none/…`, the key kept on
 > the job's `processing_jobs.label_backup_keys`, so a match with no job is
-> refused); it writes through `save_match_check` (20261223120000), service
+> refused); it writes through `save_match_check` (20261223120000, replaced by
+> 20261226120000, which also answers the version it left), service
 > role only, which refuses a match that changed since the save read it, writes
 > `matches.format` when the scoring changed, and calls `write_match_rows`
 > (20261218072419), which checks every row belongs to the match: all of it
-> lands or none; and "Undo last save" restores the backup, with the notes and
+> lands or none; and "Undo last check" restores the backup, with the notes and
 > tags of a point the save had removed.
-> It never writes `matches.score` and never marks a match verified. The only
-> `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
+> **Since December 2026 it saves by itself** (the owner's decision), for a
+> personal match's own player as well as an admin: a minute after the last
+> edit, every five minutes if they go on, and at once when they stop or look
+> away. The fences above hold for every save. A whole check shares one backup, so Undo
+> takes back everything since it was opened, or since anyone else last saved; a point that is not finished is
+> left as stored and the rest is saved; and a check that finds the match
+> changed by anyone else stops rather than write over it. The summary is not
+> asked for at each save: `matches.insights.outdated` marks it as behind
+> (`check-summary.ts`), and Finish, Update summary on the report, an undo
+> that needs it or a change of scoring in Edit match writes it, never from
+> statistics that could not be rebuilt.
+> It never writes `matches.score` and never marks a match verified. Besides that
+> mark and `insights.written_at`, the only `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
 > `cleaned_at` (20261218234747, client writes blocked by trigger) and, since
 > 2026-12-21, `to_check` (20261221160000, the same trigger pattern): how much
 > is left to check, recounted at each save and undo and by

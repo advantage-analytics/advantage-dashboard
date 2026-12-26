@@ -4738,7 +4738,7 @@ test("Edit this point opens Check match on that point, and leaving keeps it", as
 
   // Nothing was changed, so this only ends the checking: still on `c`, and
   // the bar is still there to go back in.
-  await expect(done).toHaveText("Done");
+  await expect(done).toHaveText("Finish later");
   await done.click();
   await expect(page.locator('[data-clean-action="start"]')).toBeVisible();
   await expect(

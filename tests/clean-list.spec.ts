@@ -537,8 +537,8 @@ test.describe("the bar after a save (option B)", () => {
       "src/components/dashboard/matches/match-detail/film/clean/clean-bar.tsx",
       "utf8",
     );
-    expect(bar).toContain('"Save progress"');
-    expect(bar).toContain('"Finish checking"');
+    expect(bar).toContain('"Finish later"');
+    expect(bar).toContain('"Finish"');
     expect(
       checkLabel({ allChecked: false, started: true, pointOpen: true }),
     ).toBe("Keep checking");

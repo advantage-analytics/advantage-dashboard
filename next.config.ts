@@ -29,6 +29,10 @@ const nextConfig: NextConfig = {
   // no JavaScript: nothing hydrated, and sign-in could not submit. Private
   // home-network ranges only. Dev only: production ignores this key.
   allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "*.local"],
+  // `next dev` prints every server action's arguments, and a Check match save
+  // is one string of the whole match: hundreds of KB per save, every minute.
+  // The request line itself still prints. Dev only.
+  logging: { serverFunctions: false },
   // Mark exceljs as an external package for server components
   // This prevents it from being bundled in server-side code.
   //
@@ -54,6 +58,9 @@ const nextConfig: NextConfig = {
   // barrel. The package publishes per-component subpaths, which is what makes
   // the rewrite resolve.
   experimental: {
+    // A Check match save sends the whole match's points: about 0.8 MB for 250
+    // of them, against a default of 1 MB. Vercel refuses more than 4.5 MB.
+    serverActions: { bodySizeLimit: "4mb" },
     optimizePackageImports: ["react-aria-components"],
     // Off: scope hoisting broke every video upload on the live site
     // (2026-12-05). It merges modules into one scope and runs that scope's

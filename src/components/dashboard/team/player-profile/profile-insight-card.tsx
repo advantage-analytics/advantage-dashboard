@@ -8,7 +8,7 @@ import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
-import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
+import { InsightFoot } from "@/components/dashboard/matches/match-detail/insight-mark";
 import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/report-insight-card";
 import { ProfileInsightEmpty } from "@/components/dashboard/team/player-profile/profile-insight-empty";
 
@@ -282,11 +282,7 @@ export function ProfileInsightCard({
           </p>
         )}
 
-        <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
-          <InsightMark />
-          {/* `.text-micro` already paints ink-500, which is the credit's colour. */}
-          <span className="text-micro">Advantage Intelligence</span>
-        </div>
+        <InsightFoot />
       </div>
     </section>
   );

@@ -1,9 +1,17 @@
 "use client";
 
-import { useCallback, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type RefObject,
+} from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, RotateCw } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import {
@@ -11,7 +19,11 @@ import {
   whyThisQuestion,
 } from "@/components/dashboard/matches/match-detail/insight-text";
 import { useMatchAskHref } from "@/components/dashboard/matches/match-detail/use-match-ask-href";
-import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
+import {
+  FOOT_LINE,
+  InsightFoot,
+  InsightMark,
+} from "@/components/dashboard/matches/match-detail/insight-mark";
 import {
   TEXT_ACTION_BOXED_CLASS,
   TEXT_ACTION_CLASS,
@@ -207,10 +219,7 @@ export function InsightEmpty() {
           One is written when a match is analysed from video or imported from
           SwingVision: the claim first, then the numbers behind it.
         </p>
-        <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
-          <InsightMark />
-          <span className="text-micro">Advantage Intelligence</span>
-        </div>
+        <InsightFoot />
       </div>
     </section>
   );
@@ -271,11 +280,9 @@ function InsightExpanded({
         </p>
       )}
 
-      <div className="mt-1 flex items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
-        <InsightMark />
-        {/* `.text-micro` already paints ink-500, which is the credit's colour. */}
-        <span className="text-micro">Advantage Intelligence</span>
+      <InsightFoot>
         <div className="flex-1" />
+        <SummaryBehind />
         <ChromeTooltip label="Collapse summary" side="top">
           <button
             ref={focusRef}
@@ -286,7 +293,7 @@ function InsightExpanded({
               onFold("show");
               actions.collapseInsight();
             }}
-            className="-my-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
+            className="-mr-[5px] inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
           >
             <ChevronUp
               className="size-3.5"
@@ -295,8 +302,85 @@ function InsightExpanded({
             />
           </button>
         </ChromeTooltip>
-      </div>
+      </InsightFoot>
     </div>
+  );
+}
+
+/** How often a summary being written is asked after. */
+const WRITING_POLL_MS = 5000;
+
+/**
+ * The summary is older than the fixes: said at the right of the foot, with
+ * Update summary for whoever may check the match. Only after a check left
+ * part way, since finishing one writes it (`summary-state.ts`). While one is
+ * being written, here or by Finish, the line says that instead, and the card
+ * takes it when it is ready.
+ */
+function SummaryBehind() {
+  const { meta } = useMatchReport();
+  const { matchId, summaryState, updateSummary } = meta;
+  const router = useRouter();
+  const [asking, startAsking] = useTransition();
+  const [refused, setRefused] = useState(false);
+  const failed = refused || summaryState === "failed";
+  const elsewhere = summaryState === "writing" && !asking;
+  useEffect(() => {
+    if (!elsewhere || !updateSummary) return;
+    const poll = window.setInterval(() => {
+      updateSummary.isWriting(matchId).then(
+        (writing) => {
+          if (!writing) router.refresh();
+        },
+        () => {},
+      );
+    }, WRITING_POLL_MS);
+    return () => window.clearInterval(poll);
+  }, [elsewhere, updateSummary, matchId, router]);
+  if (summaryState === "current" && !asking) return null;
+  if (asking || summaryState === "writing") {
+    return (
+      <span
+        role="status"
+        className="text-micro min-w-0 truncate pr-1.5"
+        style={FOOT_LINE}
+      >
+        Writing a new summary…
+      </span>
+    );
+  }
+  return (
+    <>
+      <span
+        role={failed ? "alert" : undefined}
+        className="text-micro min-w-0 truncate"
+        style={FOOT_LINE}
+      >
+        {failed
+          ? "Couldn't write a new summary."
+          : "Doesn't include the latest fixes"}
+      </span>
+      {updateSummary && (
+        <button
+          type="button"
+          data-update-summary=""
+          onClick={() =>
+            startAsking(async () => {
+              const { ok } = await updateSummary
+                .write(matchId)
+                .catch(() => ({ ok: false }));
+              setRefused(!ok);
+              // Still asking until the page says it is being written.
+              if (ok) startAsking(() => router.refresh());
+            })
+          }
+          className={`${TEXT_ACTION_BOXED_CLASS} inline-flex h-6 shrink-0 items-center gap-1 rounded-[var(--radius-element)] px-1.5`}
+        >
+          <RotateCw className="size-3" strokeWidth={1.75} aria-hidden="true" />
+          {failed ? "Try again" : "Update summary"}
+        </button>
+      )}
+    </>
   );
 }
 

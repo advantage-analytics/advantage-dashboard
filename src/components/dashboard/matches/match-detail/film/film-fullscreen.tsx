@@ -57,6 +57,7 @@ import type { CleanGuide } from "./clean/clean-flags";
 import type { CleanUi } from "./clean/clean-kit";
 import { sideNames } from "@/components/admin/labels/label-format";
 import { allows } from "@/components/admin/labels/label-row-parts";
+import type { SaveStatus } from "./clean/use-clean-autosave";
 import type { CleanSession } from "./clean/use-clean-session";
 import { stepFlag } from "@/lib/services/labels/flag-nav";
 import {
@@ -334,14 +335,17 @@ export interface FilmFullscreenProps {
      * the room goes to it.
      */
     onDone: (left: boolean) => Promise<string | null>;
-    /** Done saves first (`CleanBar`). */
-    saves?: boolean;
+    /** Where the saving that goes on by itself is (`useCleanAutosave`). */
+    status?: SaveStatus;
+    /** The last save, with the summary, before the check ends. */
     saving?: boolean;
     saveError?: string | null;
     /** A save landed this visit and can be taken back: the bar says so. */
     justSaved?: boolean;
+    /** How many points that check changed. */
+    fixes?: number;
     undoing?: boolean;
-    /** Take back the last save; absent with none to take back. */
+    /** Take back the last check; absent with none to take back. */
     onUndoSave?: () => void;
   } | null;
 }
@@ -2589,7 +2593,9 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               onNext={nextToCheck}
               onStart={startClean}
               onDone={endClean}
-              saves={p.clean?.saves}
+              status={p.clean?.status}
+              onGoTo={goToCheck}
+              fixes={p.clean?.fixes}
               saving={p.clean?.saving}
               error={p.clean?.saveError}
               saved={p.clean?.justSaved}

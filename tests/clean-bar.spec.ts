@@ -71,3 +71,45 @@ test("not started it says Check match, and part way Keep checking", async ({
     await expect(page.locator("[data-clean-action]")).toHaveText(label);
   }
 });
+
+test("Undo names how many fixes it takes back", async ({ page }) => {
+  for (const [fixes, label] of [
+    [6, "Undo all 6 fixes"],
+    [1, "Undo 1 fix"],
+  ] as const) {
+    await page.goto(`${origin}?fixes=${fixes}`);
+    const undo = page.locator("[data-clean-undo]");
+    await undo.click();
+    await expect(undo).toHaveText(label);
+  }
+});
+
+test("while checking it says where the saving is, and what leaving does", async ({
+  page,
+}) => {
+  const action = page.locator("[data-clean-action]");
+  for (const [status, words] of [
+    ["saved", "Saved"],
+    ["waiting", "Saved on this device"],
+    ["saving", "Saving…"],
+    ["offline", "Offline. Saved on this device"],
+    ["retrying", "Couldn't save. Trying again…"],
+    ["changed", "This match changed somewhere else. Reload"],
+  ]) {
+    await page.goto(`${origin}?status=${status}&width=480`);
+    await expect(page.locator("[data-clean-bar]")).toContainText(words);
+    await expect(action).toHaveText("Finish later");
+  }
+  await page.goto(`${origin}?status=saved&width=480`);
+  await action.hover();
+  await expect(
+    page.getByText("Your fixes are saved and the stats are up to date."),
+  ).toBeVisible();
+  await page.goto(`${origin}?status=saved&left=0&width=480`);
+  await expect(page.getByText("All checked")).toBeVisible();
+  await expect(action).toHaveText("Finish");
+  await action.hover();
+  await expect(
+    page.getByText("Writes a new summary from your fixes."),
+  ).toBeVisible();
+});

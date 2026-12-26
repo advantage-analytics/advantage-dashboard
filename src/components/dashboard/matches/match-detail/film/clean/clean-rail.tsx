@@ -206,7 +206,7 @@ export function CleanRail({
    * start. Null while no shot is picked (the film's own shot is followed).
    */
   onLetGo: (() => void) | null;
-  /** Take back the last save; absent with none to take back. */
+  /** Take back the last check; absent with none to take back. */
   onUndoSave?: () => void;
   /** Where each shot's ball was last tracked (`ballEndsByShot`). */
   ballEnds?: ReadonlyMap<string, { x: number; y: number }>;

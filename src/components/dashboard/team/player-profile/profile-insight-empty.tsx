@@ -4,7 +4,7 @@ import {
   seasonInsightVoice,
   type SeasonInsightSubject,
 } from "@/lib/data/insight-voice";
-import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
+import { InsightFoot } from "@/components/dashboard/matches/match-detail/insight-mark";
 import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/report-insight-card";
 
 /**
@@ -24,7 +24,7 @@ export type ProfileInsightEmptyReason = "unwritten" | "unavailable";
  * season summary to show — the match report's `InsightEmpty`
  * (`report-insight-card.tsx`) in season words: the same surface
  * (`INSIGHT_SURFACE`), the claim and evidence slots in the quiet inks, the
- * engine credit foot with `InsightMark`. No toggle, no link, no figure and no
+ * engine credit foot with `InsightFoot`. No toggle, no link, no figure and no
  * invented sentence a screen reader could read out as a finding: it is a
  * status, and says so.
  *
@@ -86,10 +86,7 @@ export function ProfileInsightEmpty({
               : `One is written once a match of ${toReader ? "yours" : "theirs"} is analysed.`
             : "It couldn't be written just now. The figures below still stand; reload to try again."}
         </p>
-        <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
-          <InsightMark />
-          <span className="text-micro">Advantage Intelligence</span>
-        </div>
+        <InsightFoot />
       </div>
     </section>
   );

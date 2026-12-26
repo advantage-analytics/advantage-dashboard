@@ -138,7 +138,9 @@ test.describe("ProfileInsightCard — first paint", () => {
     expect(html).toContain('aria-label="Advantage Intelligence summary"');
     // The content's padding and the credit foot, as the report draws them.
     expect(html).toContain("p-[16px_20px_12px]");
-    expect(html).toContain("border-t border-[var(--border-hairline)] pt-2.5");
+    expect(html).toContain(
+      "h-[39px] items-center gap-[7px] border-t border-[var(--border-hairline)]",
+    );
     expect(html).toContain("data-next-image");
     expect(html).toContain("Advantage Intelligence");
     // No fold toggle and no link: nothing to collapse, nowhere to go.
