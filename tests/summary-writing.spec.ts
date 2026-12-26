@@ -52,6 +52,9 @@ const reads = (page: Page, state: string, summary?: string) =>
     [state, summary] as const,
   );
 const card = (page: Page) => page.locator('[data-tour="insight"]');
+/** The summary's own paragraphs, not those of the one leaving. */
+const paragraphs = (page: Page) =>
+  card(page).locator("p:not([data-summary-old] p)");
 /** What runs now, by its keyframes' name. */
 const moving = (page: Page) =>
   page.evaluate(() =>
@@ -110,11 +113,9 @@ test("the new one writes itself in, reads whole, and then is plain text", async 
     "true",
   );
   const text = () =>
-    card(page)
-      .locator("p:not([data-summary-old] p)")
-      .evaluateAll((all) =>
-        all.map((p) => p.textContent!.replace(/ Why this$/, "")).join(" "),
-      );
+    paragraphs(page).evaluateAll((all) =>
+      all.map((p) => p.textContent!.replace(/ Why this$/, "")).join(" "),
+    );
   expect(await text()).toBe(NEW);
   await expect(card(page).locator("[data-summary-word]")).toHaveCount(0);
   await expect(card(page).locator("[data-summary-old]")).toHaveCount(0);
@@ -130,14 +131,12 @@ test("the words sit where the plain text does", async ({ page }) => {
   await reads(page, "writing");
   await reads(page, "current", NEW);
   const boxes = () =>
-    card(page)
-      .locator("p:not([data-summary-old] p)")
-      .evaluateAll((all) =>
-        all.map((p) => {
-          const { width, height } = p.getBoundingClientRect();
-          return [width, height];
-        }),
-      );
+    paragraphs(page).evaluateAll((all) =>
+      all.map((p) => {
+        const { width, height } = p.getBoundingClientRect();
+        return [width, height];
+      }),
+    );
   const during = await boxes();
   await expect(card(page).locator("[data-summary-word]")).toHaveCount(0);
   expect(await boxes()).toEqual(during);

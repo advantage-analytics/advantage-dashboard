@@ -226,15 +226,11 @@ function useArrival(
   const [seen, setSeen] = useState({ summary, state });
   const [arrival, setArrival] = useState<Arrival | null>(null);
   if (seen.summary !== summary || seen.state !== state) {
+    const changed = seen.summary !== summary;
     setSeen({ summary, state });
     if (state === "writing") setArrival(null);
-    else if (
-      seen.state === "writing" &&
-      (state === "current" || seen.summary !== summary)
-    ) {
-      setArrival({
-        replaced: seen.summary !== summary ? seen.summary : null,
-      });
+    else if (seen.state === "writing" && (state === "current" || changed)) {
+      setArrival({ replaced: changed ? seen.summary : null });
     }
   }
   const words = summary ? wordsOf(summary).length : 0;
@@ -393,12 +389,13 @@ function SummaryText({
           </span>
         ))
       : words;
+  const suffix = <WhyThisSuffix claim={claim} />;
   const why = writingIn ? (
     <span data-summary-word="" style={wordAt(wordsOf(summary).length)}>
-      <WhyThisSuffix claim={claim} />
+      {suffix}
     </span>
   ) : (
-    <WhyThisSuffix claim={claim} />
+    suffix
   );
   return (
     <div className="flex flex-col gap-2">
