@@ -1,10 +1,13 @@
 /**
  * The console's autosave indicator: its state machine and its words. Pure.
- * Every edit writes the moment it is made, and this is the only place the
- * labeller learns whether it landed.
+ * Every edit is saved by itself, at once or with the next request where saves
+ * are held (use-held-saves.ts), and this is the only place the labeller learns
+ * whether it landed.
  *
  *   idle     nothing saved yet this visit — the indicator draws nothing
- *   saving   at least one write in flight — "Saving…"
+ *   saving   at least one write in flight — "Saving…"; or, where saves are
+ *            held, kept in this browser until the next request — "Saved on
+ *            this device"
  *   saved    the last write to settle succeeded — "Saved · just now"
  *   error    the last write to settle failed — "Not saved · <reason>"; the
  *            console has already put the old value back
@@ -17,6 +20,11 @@
 export interface SaveStatus {
   /** Writes started and not yet settled. */
   pending: number;
+  /**
+   * Those writes are kept in this browser, to go with the next request
+   * (use-held-saves.ts), and none is on its way.
+   */
+  held?: boolean;
   last:
     | { kind: "idle" }
     | { kind: "saved"; at: number }
@@ -69,7 +77,12 @@ export function saveStatusView(
   status: SaveStatus,
   now: number,
 ): SaveStatusView {
-  if (status.pending > 0) return { tone: "saving", text: "Saving…" };
+  if (status.pending > 0) {
+    return {
+      tone: "saving",
+      text: status.held ? "Saved on this device" : "Saving…",
+    };
+  }
   switch (status.last.kind) {
     case "idle":
       return { tone: "idle" };

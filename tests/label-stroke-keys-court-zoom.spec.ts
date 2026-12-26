@@ -393,7 +393,10 @@ test.describe("A adds a shot, C changes the call", () => {
     expect(source).toContain(
       'owner && result === "in" && (isMissedResult(was) || isLetServe(shot))',
     );
-    expect(source).toContain("const saved = patchShot(shotId, patch);");
+    // Sent at once (`now`): the strokes put back wait on its answer.
+    expect(source).toContain(
+      "const saved = patchShot(shotId, patch, { now: true });",
+    );
     expect(source).toContain("const back = restoreShots(owner.id, run, {");
     expect(source).toContain("after && !(await after.saved)");
     // Called again while those are out: the new call is sent after both.
