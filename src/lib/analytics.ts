@@ -338,6 +338,23 @@ export interface AnalyticsEvents {
   // once it answers: the session id, `ok` and a fixed code
   // (`session-submitted.ts`). Never the refusal's sentence or any label.
   label_session_submitted: LabelSessionSubmittedProperties;
+  // The labelling console's film never became playable, or failed
+  // (`use-label-video-problem-report.ts`): at most once per source per
+  // mount. Never the URL, its signature or an id beyond the collapsed route.
+  label_video_problem: {
+    /** `slow`: no `canplay` within `LABEL_VIDEO_SLOW_MS` of the source. */
+    reason: "error" | "slow";
+    /** `MediaError.code` (1–4) for `error`; null for `slow`. */
+    error_code: number | null;
+    /** Milliseconds from the source being set to this event, rounded. */
+    waited_ms: number;
+    /** Whether the film had become playable before this event. */
+    ready: boolean;
+    /** The page was in a background tab, where Chrome defers media loads. */
+    hidden: boolean;
+    /** The path with every id and token collapsed (`mobileGateRoute`). */
+    route: string;
+  };
 
   // Ask (`/dashboard/ask`, `/dashboard/team/ask`). The server's `ask_run`
   // only sees a question that reached the run; these also catch one refused
