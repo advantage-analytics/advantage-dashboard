@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { flushServerAnalytics, trackServer } from "@/lib/analytics-server";
+import { tooLong } from "./form-limits";
 import { hashToken } from "./tokens";
 import { validatePassword } from "@/lib/auth/error-messages";
 import { WORKSPACE_COOKIE } from "@/lib/workspace/active-workspace-server";
@@ -646,6 +647,10 @@ export async function createAccountAndAccept(
     dob: string;
   },
 ): Promise<JoinActionResult> {
+  const long =
+    tooLong({ name: input.firstName }) ?? tooLong({ name: input.lastName });
+  if (long) return { ok: false, error: long };
+
   const state = await resolveJoinState(token);
   if (state.kind !== "sign_up") {
     return { ok: false, error: "That link can't be used that way." };

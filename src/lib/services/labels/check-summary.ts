@@ -126,6 +126,29 @@ export async function readSummary(
   }
 }
 
+/**
+ * What an undo owes the summary. `since` is when the check it took back began,
+ * and `due` whether that check had one written.
+ *
+ * - One still being written may have read the fixes, so it is written again.
+ * - One marked as behind by this check was never written again, so it is of
+ *   the statistics the undo has just put back: the mark comes off. One marked
+ *   by an earlier check still is behind.
+ * - One with no mark was written from the fixes, and so was one written part
+ *   way (Update summary) and marked again since.
+ */
+export function summaryAfterUndo(
+  summary: SummaryRead | null,
+  { since, due }: { since: string; due: boolean },
+): "write" | "clear" | "leave" {
+  const mark = summary?.mark;
+  if (mark && summaryStateOf({ outdated: mark }) === "writing") return "write";
+  if (mark && (summary?.writtenAt ?? "") < since) {
+    return mark.at >= since ? "clear" : "leave";
+  }
+  return due ? "write" : "leave";
+}
+
 /** The check the mark was made in was taken back: the summary is right again. */
 export function clearSummaryMark(
   db: AdminClient,

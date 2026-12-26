@@ -48,6 +48,7 @@ import {
   markSummaryBehind,
   markSummaryWriting,
   readSummary,
+  summaryAfterUndo,
   rewriteSummary,
 } from "@/lib/services/labels/check-summary";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
@@ -633,18 +634,12 @@ export async function undoCleanMatch(
     // The points are an older copy again: count them afresh, before the
     // answer, so the report the browser re-reads says the new number.
     await recountToCheck(db, matchId);
-    // A summary marked as behind by this check was never written again, so it
-    // is of the statistics the undo has just put back. One marked by an
-    // earlier check still is. One with no mark was written from the fixes, and
-    // so was one written part way (Update summary) and marked again since.
-    const summary = await readSummary(db, matchId);
-    const mark = summary?.mark;
-    const ofFixes = (summary?.writtenAt ?? "") >= undone.since;
-    if (mark && !ofFixes) {
-      if (mark.at >= undone.since) await clearSummaryMark(db, matchId);
-    } else if (undone.summaryDue) {
-      await writeSummaryAfter(db, matchId);
-    }
+    const owed = summaryAfterUndo(await readSummary(db, matchId), {
+      since: undone.since,
+      due: undone.summaryDue,
+    });
+    if (owed === "clear") await clearSummaryMark(db, matchId);
+    if (owed === "write") await writeSummaryAfter(db, matchId);
     return { ok: true };
   } catch (err) {
     console.error("[clean:undo]", err);

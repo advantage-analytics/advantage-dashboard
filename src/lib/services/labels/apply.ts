@@ -87,6 +87,7 @@ import { labelSetScores } from "./set-scores";
 import {
   isLetServe,
   isServeStroke,
+  LABEL_SPINS,
   liveShotsInOrder,
   opponent,
   type LabelEnding,
@@ -256,9 +257,14 @@ export function shotResultOf(result: LabelShotResult | null): string | null {
   return null;
 }
 
-/** `label_shots.spin` → `shots.spin_type`, the vendor's capitalised word. */
+/**
+ * `label_shots.spin` → `shots.spin_type`, the vendor's capitalised word. A
+ * check's rows come from a browser, so any other word is no spin at all.
+ */
 export function spinTypeOf(spin: LabelSpin | null): string | null {
-  return spin ? spin[0].toUpperCase() + spin.slice(1) : null;
+  return spin && LABEL_SPINS.includes(spin)
+    ? spin[0].toUpperCase() + spin.slice(1)
+    : null;
 }
 
 const SIDE_OF_STROKE: Partial<Record<LabelStroke, string>> = {
