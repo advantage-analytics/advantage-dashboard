@@ -503,6 +503,8 @@ async function answerPlayerStyles(page: Page) {
   for (const [trigger, option] of picks) {
     await page.getByRole("button", { name: trigger, exact: true }).click();
     await page.getByRole("menuitemradio", { name: option }).click();
+    // A menu fades out: opened during that, the next one's "Left" is there twice.
+    await expect(page.getByRole("menuitemradio")).toHaveCount(0);
   }
 }
 
