@@ -642,6 +642,16 @@ export async function getMatchStatisticsFromSupabase(
    * (`match-share-server.ts`); nothing else should.
    */
   client?: SupabaseClient,
+  /**
+   * The match's own row, when the caller has already read it
+   * (`match-detail-server.ts`), so the score and the names are not asked for
+   * a second time.
+   */
+  match?: {
+    score: unknown;
+    player1_name: string | null;
+    player2_name: string | null;
+  },
 ): Promise<MatchStatisticsResult | null> {
   const supabase = client ?? (await createClient());
 
@@ -650,11 +660,13 @@ export async function getMatchStatisticsFromSupabase(
       .from("match_stats_with_percentages")
       .select(MATCH_STATS_VIEW_COLUMNS)
       .eq("match_id", matchId),
-    supabase
-      .from("matches")
-      .select("score, player1_name, player2_name")
-      .eq("id", matchId)
-      .single(),
+    match
+      ? { data: match }
+      : supabase
+          .from("matches")
+          .select("score, player1_name, player2_name")
+          .eq("id", matchId)
+          .single(),
   ]);
 
   if (statsResult.error || !statsResult.data?.length) return null;

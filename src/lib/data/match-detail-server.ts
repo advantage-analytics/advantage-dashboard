@@ -903,7 +903,7 @@ async function readMatchDetail(
     verificationPending,
     cleanedFlags,
   ] = await Promise.all([
-    getMatchStatisticsFromSupabase(matchId, supabase),
+    getMatchStatisticsFromSupabase(matchId, supabase, dbRow),
     // With the replayed lets, which are split off below: one read serves the
     // counted points and the Video tab's let rows.
     getMatchPointsFromSupabase(matchId, supabase, {

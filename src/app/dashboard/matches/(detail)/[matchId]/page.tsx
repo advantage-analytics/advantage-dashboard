@@ -10,7 +10,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/server";
-import { reconcileWithinBudget } from "@/lib/data/reconcile-budget-server";
+import { loadCurrentMatchAnalysis } from "@/lib/data/match-analysis-current-server";
 
 import { getMatchDetailData } from "@/lib/data/match-detail-server";
 import { getMatchShareState } from "@/lib/data/match-share-server";
@@ -26,10 +26,7 @@ import {
   matchPageKind,
   withStatsPublished,
 } from "@/lib/data/match-analysis";
-import {
-  analysisFor,
-  loadMatchAnalysis,
-} from "@/lib/data/match-analysis-server";
+import { analysisFor } from "@/lib/data/match-analysis-server";
 import { AnalysisSteps } from "@/components/dashboard/matches/match-detail/analysis-steps-column";
 import { MarkReportSeen } from "@/components/dashboard/matches/match-detail/mark-report-seen";
 
@@ -189,23 +186,25 @@ export default async function MatchDetailPage({
         // This SELECT uses the same request-scoped, cookie-authenticated
         // client as everything else here, so it answers exactly what the
         // viewer's own RLS policy would: nothing, if they cannot see this row.
-        const { data: accessible } = await supabase
-          .from("matches")
-          .select("id")
-          .eq("id", matchId)
-          .maybeSingle();
+        // Asked only when there is a catch-up to gate.
+        const readable = () =>
+          supabase
+            .from("matches")
+            .select("id")
+            .eq("id", matchId)
+            .maybeSingle()
+            .then(({ data: accessible }) => accessible != null);
         //
         // Bounded: a slow vendor must not hold the page's first byte. Past
         // the budget this read shows the stored status and the poll finishes
-        // after the response — see `reconcileWithinBudget`.
-        if (accessible) {
-          await reconcileWithinBudget(
-            [matchId],
-            "match-detail",
-            RECONCILE_BUDGET_MS,
-          );
-        }
-        return loadMatchAnalysis(supabase, [matchId], { reap: true });
+        // after the response — see `reconcileWithinBudget`. And skipped
+        // altogether when no job of this match is in flight, which is nearly
+        // every visit (`loadCurrentMatchAnalysis`).
+        return loadCurrentMatchAnalysis(supabase, [matchId], "match-detail", {
+          reap: true,
+          budgetMs: RECONCILE_BUDGET_MS,
+          readable,
+        });
       }),
       getMatchVideo(matchId),
       getWorkspaceContext(),

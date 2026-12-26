@@ -444,6 +444,35 @@ interface PolledFailure {
 }
 
 /**
+ * Whether any job of `matchIds` is one `reconcileBeforePageRead` could act
+ * on: waiting on the vendor (what the poll and the queue refresh read), or
+ * completed with its results never delivered (what the results sweep reads).
+ * One small read, so a page can skip all three when the answer is no.
+ *
+ * Deliberately wider than those reads: it ignores their age and poll-gap
+ * limits, so it can say yes when they would find nothing, never the reverse.
+ * Keep its statuses in step with `POLLABLE_STATUSES` and the sweep's filter.
+ * Throws on a failed read; the caller treats that as yes.
+ */
+export async function matchJobsNeedReconcile(
+  /** Service-role client, as the reconciler's own reads use. */
+  supabase: SupabaseClient,
+  matchIds: string[],
+): Promise<boolean> {
+  if (matchIds.length === 0) return false;
+  const { data, error } = await supabase
+    .from("processing_jobs")
+    .select("id")
+    .in("match_id", matchIds)
+    .or(
+      `status.in.(${POLLABLE_STATUSES.join(",")}),and(status.eq.completed,results_object_key.is.null,derivation_version.is.null)`,
+    )
+    .limit(1);
+  if (error) throw new Error(error.message);
+  return (data ?? []).length > 0;
+}
+
+/**
  * The render-path entry point: reconcile, but never fatally.
  *
  * Owns the admin client and the try/catch so the two Server Component pages
