@@ -1,5 +1,6 @@
 import { fetchAllPages } from "@/lib/data/paged-query";
 import { RESULTS_BUCKET } from "@/lib/services/splitstep/config";
+import { ballFit } from "@/lib/services/splitstep/derivation/parse";
 import type { AdminClient } from "@/lib/supabase/admin";
 import type {
   VendorBalls,
@@ -11,6 +12,14 @@ import type {
 export function vendorCall(landedIn: unknown, net: unknown): VendorCall | null {
   if (net === true) return "net";
   return landedIn === true ? "in" : landedIn === false ? "out" : null;
+}
+
+/**
+ * No ball was found off a stroke, as the labelling console reads it
+ * (`ballUntracked`). A serve keeps its call: it is never the extra one.
+ */
+function untracked(stroke: Record<string, unknown>): boolean {
+  return stroke.stroke_type !== "serve" && !!ballFit(stroke).ballUntracked;
 }
 
 /** Two clocks agree on a stroke within half a frame at 30 fps. */
@@ -65,7 +74,9 @@ export async function readVendorBalls(
   const start = Number(job.start_time_seconds ?? 0) || 0;
   const strokes = raw
     .flatMap((s: Record<string, unknown>) => {
-      const call = vendorCall(s.in, s.net_hit);
+      const call = untracked(s)
+        ? ("untracked" as const)
+        : vendorCall(s.in, s.net_hit);
       // The vendor's new name first, as `parse.ts` reads it.
       const height = s.ball_height_at_net_m ?? s.height_at_net_m;
       return typeof s.time === "number" && call
@@ -90,7 +101,7 @@ export async function readVendorBalls(
       .returns<{ id: string; video_time: number }[]>(),
   );
   if (!shots) return none;
-  const calls: Record<string, VendorCall> = {};
+  const calls: Record<string, VendorCalls[string]> = {};
   const netHeights: Record<string, number> = {};
   for (const shot of shots) {
     const near = strokes[nearest(strokes, shot.video_time)];

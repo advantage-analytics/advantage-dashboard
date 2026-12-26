@@ -2059,6 +2059,26 @@ export function cleanHints(
         : hint;
     });
   const check = endingCheck(point, edit.calls);
+  if (check?.kind === "extra_shot") {
+    // Whether the shot was one comes before anything else asked of it, or of
+    // the ending it gives; so does "Was this shot out?" of the shot before,
+    // whose yes takes this same shot away.
+    return [
+      ...hints.filter(
+        (hint) =>
+          hint.code !== "ending_stale" &&
+          hint.code !== "shot_after_point_end" &&
+          hint.afterShotId !== check.shotId,
+      ),
+      {
+        code: CHECK_CODE[check.kind],
+        label: checkQuestion(check, names),
+        afterShotId: check.shotId,
+        dismissKey: hintDismissKey(CHECK_CODE[check.kind]),
+        ...checkAnswer(check, point, names, edit),
+      },
+    ];
+  }
   if (check?.kind === "last_shot") {
     // The one question its check waits on: nothing else asked of that ball,
     // or of the ending it settles, stands beside it.
@@ -2220,6 +2240,22 @@ function checkAnswer(
         actions: [{ label: "Yes", run: () => edit.onSettlePoint(point.id) }],
       };
     }
+    case "extra_shot":
+      return {
+        detail:
+          "The ball was never seen after this shot. Yes removes it, and the point ends on the shot before.",
+        actions: [
+          {
+            label: "Yes",
+            run: () =>
+              edit.operations.onAskDeleteShot(
+                check.shotId,
+                liveShotsInOrder(point, false).length,
+                point.pointIndex + 1,
+              ),
+          },
+        ],
+      };
     case "last_shot": {
       const answer = (label: string, result: "in" | "out" | "net") => ({
         label,
