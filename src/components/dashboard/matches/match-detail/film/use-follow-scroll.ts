@@ -192,6 +192,17 @@ function readBox(el: HTMLElement): FollowBox {
   };
 }
 
+/** Brings a point's row to the top of the list, holding and opening nothing. */
+export function scrollToPoint(target: HTMLElement | null, pointId: string) {
+  const row = target
+    ?.querySelector<HTMLElement>(`[data-point-id="${pointId}"]`)
+    ?.getBoundingClientRect();
+  if (!target || !row) return;
+  const top = followScrollTarget("jump", row, readBox(target));
+  if (top === null) return;
+  target.scrollTo({ top, behavior: reducedMotionNow() ? "auto" : "smooth" });
+}
+
 const NOOP = () => {};
 
 export interface FollowScrollOptions {
