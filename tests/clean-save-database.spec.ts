@@ -28,6 +28,7 @@ import {
 } from "@/lib/services/labels/clean-save";
 import {
   addedUnheard,
+  readSent,
   repeats,
   soundScore,
   tooMany,
@@ -779,6 +780,18 @@ test("a score to start from is one, or none", () => {
   expect(sound({})).toBe(true);
   expect(sound({ sets: [-1e15, 0] })).toBe(false);
   expect(sound({ games: undefined })).toBe(false);
+  expect(sound({ server: "x" })).toBe(false);
+  expect(sound({ sets: [1e15, 0] })).toBe(false);
+});
+
+test("only text is read as a save", () => {
+  expect(readSent('{"matchId":"m"}')).toEqual({ matchId: "m" });
+  expect(readSent("{")).toBeNull();
+  // Joined into text, this one would read as a list.
+  expect(readSent(["[1", "1", "1]"])).toBeNull();
+  let turned = false;
+  readSent({ toString: () => ((turned = true), "1") });
+  expect(turned).toBe(false);
 });
 
 test("a lost save that only added a point is seen to have landed", () => {

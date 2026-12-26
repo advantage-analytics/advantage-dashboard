@@ -7,7 +7,8 @@
  * Pure, no I/O, safe on both sides.
  */
 
-import type { LabelPoint, LabelShot, LabelStartScore } from "./session";
+import type { LabelPoint, LabelShot } from "./session";
+import { parseLabelStartScore } from "./session-fields";
 
 export type WireShot = Omit<LabelShot, "seed"> & { seed?: LabelShot["seed"] };
 export type WirePoint = Omit<LabelPoint, "shots"> & { shots: WireShot[] };
@@ -110,12 +111,27 @@ export function tooMany(rows: readonly WirePoint[]): boolean {
 }
 
 /** The score a check began at is one, or none was given. */
-export function soundScore(start: LabelStartScore | null | undefined): boolean {
+export function soundScore(start: unknown): boolean {
   if (start == null) return true;
-  return [start.sets, start.games, start.points].every(
-    (pair) =>
-      Array.isArray(pair) && pair.length === 2 && pair.every(smallCount),
+  const score = parseLabelStartScore(start);
+  return (
+    score !== null &&
+    [...score.sets, ...score.games, ...score.points].every(smallCount)
   );
+}
+
+/**
+ * A save as it arrived, or null. Only text is read: anything else is turned
+ * into text first, and a list can name one long piece of it any number of
+ * times.
+ */
+export function readSent(sent: unknown): unknown {
+  if (typeof sent !== "string") return null;
+  try {
+    return JSON.parse(sent);
+  } catch {
+    return null;
+  }
 }
 
 /**

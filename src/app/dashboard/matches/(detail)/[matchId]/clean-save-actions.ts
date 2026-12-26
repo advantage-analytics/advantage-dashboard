@@ -25,6 +25,7 @@ import {
 } from "@/lib/services/labels/clean-save";
 import {
   addedUnheard,
+  readSent,
   repeats,
   soundScore,
   tooMany,
@@ -190,14 +191,10 @@ export async function saveCleanMatch(
 ): Promise<SaveCleanMatchResult> {
   const arrived = Date.now();
   const nothing = { ok: false, error: "Nothing to save." } as const;
-  let input: SaveCleanMatchInput;
-  try {
-    input = JSON.parse(sentInput) as SaveCleanMatchInput;
-  } catch {
-    return nothing;
-  }
-  const matchId = input?.matchId;
-  if (typeof matchId !== "string" || !UUID_RE.test(matchId)) return nothing;
+  const input = readSent(sentInput) as SaveCleanMatchInput | null;
+  if (!input || typeof input.matchId !== "string") return nothing;
+  const { matchId } = input;
+  if (!UUID_RE.test(matchId)) return nothing;
   const db = createAdminClient();
 
   try {
