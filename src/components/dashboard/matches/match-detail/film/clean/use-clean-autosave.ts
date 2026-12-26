@@ -123,8 +123,9 @@ export function useCleanAutosave({
   // The check is this tab's (`check-lock.ts`), and not open in another.
   const [holding, setHolding] = useState(false);
   // Edits left behind on an earlier visit, or by a tab that is gone, go by
-  // themselves, opened or not.
-  const leftBehind = holding && clean?.goesAlone === true;
+  // themselves, opened or not, once what is left is counted: a finished check
+  // sent before that would not say so.
+  const leftBehind = holding && clean?.goesAlone === true && left !== null;
   const now = useRef({
     clean,
     save,

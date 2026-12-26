@@ -620,6 +620,52 @@ test("the tab is closed offline: the report sends what was left", async ({
   await expect.poll(() => inMatch(report)).toEqual(["p1"]);
 });
 
+/** Everything checked, unsent, and the browser reopened on the report. */
+const leftAllChecked = async (page: Page, then: () => void) => {
+  await open(page);
+  await call(page, "__mode", "down");
+  for (const id of ["p1", "p2", "p3"]) await check(page, id);
+  await pause(page);
+  await status(page, "retrying");
+  await page.clock.runFor(300);
+  await copyRead(page);
+  await page.evaluate(() => sessionStorage.setItem("report", "1"));
+  await page.evaluate(then);
+  await page.reload();
+  await copyRead(page);
+  await page.clock.runFor(300);
+};
+
+test("a finished check left behind waits for the count, and is sent as finished", async ({
+  page,
+}) => {
+  await leftAllChecked(page, () => sessionStorage.setItem("counting", "1"));
+  await page.clock.runFor(10_000);
+  await page.waitForTimeout(100);
+  expect(await sent(page)).toHaveLength(0);
+  await call(page, "__counted");
+  await settled(page);
+  await expect.poll(() => inMatch(page)).toEqual(["p1", "p2", "p3"]);
+  expect((await sent(page))[0].complete).toBe(true);
+});
+
+test("somebody else signed in on this browser does not send what was left", async ({
+  page,
+}) => {
+  await leftAllChecked(page, () => localStorage.setItem("viewer", "admin"));
+  await page.clock.runFor(10_000);
+  await page.waitForTimeout(100);
+  expect(await sent(page)).toHaveLength(0);
+  expect((await state(page)).checked).toBe(0);
+  // Still there for the one who made it.
+  await page.evaluate(() => localStorage.setItem("viewer", "player"));
+  await page.reload();
+  await copyRead(page);
+  await page.clock.runFor(300);
+  await settled(page);
+  await expect.poll(() => inMatch(page)).toEqual(["p1", "p2", "p3"]);
+});
+
 test("reloaded onto the report before the save went: it goes from there", async ({
   page,
 }) => {

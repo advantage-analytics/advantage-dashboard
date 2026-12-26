@@ -72,7 +72,11 @@ const quietly = async (what: string, matchId: string, run: Promise<void>) => {
   }
 };
 
-/** The statistics moved and the summary did not. The first such moment stays. */
+/**
+ * The statistics moved and the summary did not. The first such moment stays.
+ * One being written goes on being written: the card keeps saying so, rather
+ * than offering a second beside it, and it is marked as behind when it lands.
+ */
 export function markSummaryBehind(
   db: AdminClient,
   matchId: string,
@@ -81,7 +85,13 @@ export function markSummaryBehind(
   return quietly(
     "not marked behind",
     matchId,
-    setMark(db, matchId, (mark) => ({ at: mark?.at ?? now() })),
+    setMark(db, matchId, (mark) => ({
+      at: mark?.at ?? now(),
+      ...(summaryStateOf({ outdated: mark }) === "writing" && {
+        writing: mark!.writing,
+        moved: true,
+      }),
+    })),
   );
 }
 
@@ -105,7 +115,11 @@ export async function readSummary(
     return {
       mark: summaryMarkOf(insights),
       writtenAt: insights?.written_at ?? null,
-      due: !insights || state === "outdated" || state === "failed",
+      due:
+        !insights ||
+        state === "outdated" ||
+        state === "failed" ||
+        (state === "writing" && insights.outdated?.moved === true),
     };
   } catch {
     return null;

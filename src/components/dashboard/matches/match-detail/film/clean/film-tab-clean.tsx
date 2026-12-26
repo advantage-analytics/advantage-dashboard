@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { sideNames } from "@/components/admin/labels/label-format";
 import { useWorkBeat } from "@/components/admin/labels/use-work-beat";
+import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 
 import { FilmRoom, type FilmRoomProps } from "../film-tab";
@@ -93,6 +94,7 @@ function CheckedFilmRoom(props: FilmRoomProps) {
     verified,
     matchScore,
     vendorBalls?.netHeights,
+    useOptionalWorkspace()?.viewer.id,
   );
   const names = useMemo(
     () => sideNames(match.player1.name, match.player2.name),

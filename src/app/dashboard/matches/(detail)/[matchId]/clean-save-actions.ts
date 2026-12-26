@@ -655,8 +655,8 @@ export type UpdateMatchSummaryResult =
  * left with points still to check (`requireMatchChecker`). Answers at once:
  * writing takes most of a minute, and a browser sends its server calls one at
  * a time, so a check's saves would wait behind it. The mark says how it went.
- * A summary that already has every fix is not written again. Refused where a
- * save is.
+ * Only a summary a check has left behind is written: with no mark on it no save
+ * moved its statistics, which also keeps this off a match nobody may save.
  */
 export async function updateMatchSummary(
   matchId: string,
@@ -670,7 +670,8 @@ export async function updateMatchSummary(
   try {
     const locked = await lockedNow(db, matchId);
     if (locked) return { ok: false, error: locked };
-    if (!(await readSummary(db, matchId))?.due) return { ok: true };
+    const summary = await readSummary(db, matchId);
+    if (!summary?.mark || !summary.due) return { ok: true };
     // A save's rebuild may have failed, and the summary quotes these.
     await recomputeStats(db, matchId);
     await markSummaryWriting(db, matchId);

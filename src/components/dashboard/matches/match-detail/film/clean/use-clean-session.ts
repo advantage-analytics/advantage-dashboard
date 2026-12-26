@@ -1873,6 +1873,8 @@ interface KeptCleaning {
   unanswered?: Unanswered & { keys: SourceKeys };
   /** `CleanSession.goesAlone`. */
   goesAlone?: boolean;
+  /** Whose edits these are; absent from a copy kept before that was noted. */
+  by?: string;
 }
 
 export function useCleanSession(
@@ -1889,6 +1891,11 @@ export function useCleanSession(
   matchScore: MatchScore | null = null,
   /** Each ball's height over the net, read with those calls. */
   netHeights?: Readonly<Record<string, number>>,
+  /**
+   * Who is signed in. A copy goes to the match by itself, so one somebody else
+   * left in this browser is not picked up: it would be saved as this reader's.
+   */
+  viewerId?: string,
 ): CleanSession {
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
@@ -1983,8 +1990,9 @@ export function useCleanSession(
       (kept) => kept.unanswered !== undefined,
     ).then((kept) => {
       if (gone) return;
+      const theirs = kept?.by !== undefined && kept.by !== viewerId;
       // Cleaning that began before the read came back wins.
-      if (kept && untouchedRef.current) {
+      if (kept && !theirs && untouchedRef.current) {
         // Counted another way since: the match's points as they are now are
         // what the edits are against.
         const moved = kept.truth === null && scoringMoved(kept);
@@ -2044,6 +2052,7 @@ export function useCleanSession(
     matchAd,
     matchScore,
     openingBase,
+    viewerId,
   ]);
   const gone = useRef(false);
   /**
@@ -2099,9 +2108,20 @@ export function useCleanSession(
           ? { ...was.unanswered, keys: was.keys }
           : undefined,
         goesAlone: was.goesAlone,
+        by: viewerId,
       });
     },
-    [keepAs, looked, seeded, truth, start.calls, history, startScore, beganAd],
+    [
+      keepAs,
+      looked,
+      seeded,
+      truth,
+      start.calls,
+      history,
+      startScore,
+      beganAd,
+      viewerId,
+    ],
   );
   useEffect(() => {
     const write = window.setTimeout(() => keep(base), 200);

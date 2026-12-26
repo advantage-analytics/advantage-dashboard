@@ -13,6 +13,8 @@ export interface SummaryMark {
   at: string;
   /** When a new one was asked for, while it is being written. */
   writing?: string;
+  /** The statistics moved again since then: that one will not have it all. */
+  moved?: true;
   /** The last one asked for could not be written. */
   failed?: boolean;
 }
