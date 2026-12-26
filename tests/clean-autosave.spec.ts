@@ -123,13 +123,13 @@ async function open(page: Page) {
   await copyRead(page);
   await page.clock.runFor(300);
 }
-/** Past the half minute an edit waits, and the save itself. */
-const pause = async (page: Page, ms = 30_200) => {
+/** Past the pause after an edit, and the save itself. */
+const pause = async (page: Page, ms = 60_200) => {
   await page.clock.runFor(ms);
   await page.clock.runFor(200);
 };
 
-test("saves half a minute after the first edit, once, and goes on with Undo intact", async ({
+test("saves after a pause, once, and goes on from there with Undo intact", async ({
   page,
 }) => {
   await open(page);
@@ -144,10 +144,10 @@ test("saves half a minute after the first edit, once, and goes on with Undo inta
   await expect(
     page.getByText("Saved on this device", { exact: true }),
   ).toBeVisible();
-  // Edits that go on neither hurry it nor put it off.
-  await page.clock.runFor(20_000);
+  // An edit made meanwhile starts the pause over.
+  await page.clock.runFor(50_000);
   await check(page, "p2");
-  await page.clock.runFor(9000);
+  await page.clock.runFor(59_000);
   expect(await sent(page)).toHaveLength(0);
   await page.clock.runFor(1100);
   expect(await sent(page)).toHaveLength(1);
@@ -274,7 +274,7 @@ test("saved but not read back: it asks again, and edits made meanwhile stay", as
   await call(page, "__mode", "unread");
   await call(page, "__takes", "1000");
   await check(page, "p1");
-  await page.clock.runFor(30_100);
+  await page.clock.runFor(60_100);
   await check(page, "p2");
   await pause(page, 1100);
   await status(page, "retrying");
@@ -437,7 +437,7 @@ test("an edit made while a save is on its way goes too when the page is left", a
   await open(page);
   await call(page, "__takes", "1000");
   await check(page, "p1");
-  await page.clock.runFor(30_100);
+  await page.clock.runFor(60_100);
   expect(await sent(page)).toHaveLength(1);
   await check(page, "p2");
   await call(page, "__unmount");
@@ -471,7 +471,7 @@ test("straight back while the last save is going: it is waited for", async ({
   await open(page);
   await call(page, "__takes", "1000");
   await check(page, "p1");
-  await page.clock.runFor(30_100);
+  await page.clock.runFor(60_100);
   await check(page, "p2");
   await call(page, "__unmount");
   await call(page, "__back", "checking");
@@ -567,7 +567,7 @@ test("a save that answers long after its page was left does not touch the new pa
   await open(page);
   await call(page, "__takes", "15000");
   await check(page, "p1");
-  await page.clock.runFor(30_100);
+  await page.clock.runFor(60_100);
   await call(page, "__unmount");
   await call(page, "__back", "checking");
   // Not waited for past ten seconds.
@@ -728,3 +728,22 @@ for (const during of [false, true]) {
     expect(await state(page)).toMatchObject({ opened: "backup-1" });
   });
 }
+
+test("edits that never pause are saved five minutes after the first", async ({
+  page,
+}) => {
+  await open(page);
+  await check(page, "p1");
+  for (let i = 0; i < 3; i += 1) {
+    await page.clock.runFor(50_000);
+    await check(page, "p2");
+    await page.clock.runFor(49_000);
+    await call(page, "__undo");
+  }
+  await page.clock.runFor(2000);
+  expect(await sent(page)).toHaveLength(0);
+  await page.clock.runFor(1100);
+  await expect.poll(async () => (await sent(page)).length).toBe(1);
+  await status(page, "saved");
+  expect(await inMatch(page)).toEqual(["p1"]);
+});

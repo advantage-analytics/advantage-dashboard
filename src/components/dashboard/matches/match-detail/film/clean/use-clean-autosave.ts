@@ -26,18 +26,21 @@ import {
 } from "./use-clean-session";
 
 /**
- * Check match saves by itself: at most every half minute while the checker
- * works, and at once when they stop or look away, one save at a time. What
- * has not been saved is always in this browser too (`clean-store.ts`), so a
- * save that cannot be sent loses nothing: it is tried again when the
- * connection is back, and carried on with after a reload.
+ * Check match saves by itself: a minute after the last edit, every five if
+ * they go on, and at once when the checker stops or looks away, one save at a
+ * time. What has not been saved is always in this browser too
+ * (`clean-store.ts`), so a save that cannot be sent loses nothing: it is tried
+ * again when the connection is back, and carried on with after a reload.
  */
 
 /**
- * From the first edit not yet saved, however busy the checker is: each save
- * reads the whole match and rebuilds its stats.
+ * After the last edit: idle, not between two edits. Each save reads the whole
+ * match and rebuilds its stats, and half of all label edits come within four
+ * seconds of the one before, 98% within a minute.
  */
-const EVERY_MS = 30_000;
+const PAUSE_MS = 60_000;
+/** Edits that never pause are saved this long after the first all the same. */
+const LONGEST_MS = 300_000;
 /**
  * Where a save is waited on: edits left behind, sent from the report, and an
  * edit made after a point was turned down, whose message stands until then.
@@ -305,7 +308,7 @@ export function useCleanAutosave({
       ? Math.min(RETRY_MS * 2 ** Math.max(0, tries - 1), RETRY_MAX_MS)
       : soon
         ? SOON_MS
-        : firstEdit.current + EVERY_MS - Date.now();
+        : Math.min(PAUSE_MS, firstEdit.current + LONGEST_MS - Date.now());
     const timer = window.setTimeout(() => void run(), Math.max(0, delay));
     return () => window.clearTimeout(timer);
     // `stored`: an earlier save sent again leaves newer edits still to go.
