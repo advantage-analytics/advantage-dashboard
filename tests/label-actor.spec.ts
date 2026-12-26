@@ -9,6 +9,7 @@ import {
 } from "@/lib/services/programs/admin-guard";
 import {
   requireLabelActorFor,
+  requireLabelActorSharingSignIn,
   resolveLabelSessionId,
 } from "@/lib/services/labels/label-actor";
 
@@ -449,6 +450,22 @@ test.describe("one verification per write", () => {
       id: LABELLER,
       kind: "labeller",
     });
+    expect(d.calls).toEqual({ checkAdmin: 1, getUser: 0 });
+  });
+
+  test("a batch asks who is signed in once, and reads every row", async () => {
+    const d = counted({ ok: false, status: 403, id: LABELLER });
+    const actor = requireLabelActorSharingSignIn(d.deps);
+    expect(await actor({ shotId: SHOT_1 })).toEqual({
+      id: LABELLER,
+      kind: "labeller",
+    });
+    expect(await actor({ shotId: SHOT_1 })).toEqual({
+      id: LABELLER,
+      kind: "labeller",
+    });
+    // A row of no session is still refused: only the sign-in is shared.
+    expect(await actor({ shotId: SHOT_2 })).toBeNull();
     expect(d.calls).toEqual({ checkAdmin: 1, getUser: 0 });
   });
 

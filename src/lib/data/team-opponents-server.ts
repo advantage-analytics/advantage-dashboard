@@ -21,6 +21,11 @@ export const getTeamOpponents = cache(async function getTeamOpponents(
   viewerId: string,
 ): Promise<TeamOpponentsData> {
   const supabase = await createClient();
-  const avatarUrls = await getMemberAvatarUrls(supabase, programId);
-  return loadTeamOpponents(supabase, programId, viewerId, avatarUrls);
+  // Handed over unresolved, so the photos are read beside the matches.
+  return loadTeamOpponents(
+    supabase,
+    programId,
+    viewerId,
+    getMemberAvatarUrls(supabase, programId),
+  );
 });

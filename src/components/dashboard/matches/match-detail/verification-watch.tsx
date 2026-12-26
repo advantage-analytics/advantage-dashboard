@@ -13,7 +13,8 @@ import { verificationFor } from "@/lib/data/match-verification";
  * The report renders once on the server. A coach who opened it while it was
  * "Verification pending" would otherwise go on reading — and showing — the
  * automatic numbers after the review replaced them. So this asks again when
- * the tab comes back into view and once a minute while it is visible, and on
+ * the tab comes back into view and on a timer while it is visible (once a
+ * minute while the review is pending, every ten once it is verified), and on
  * a NEW `verified_at` calls `router.refresh()`: the server re-reads the match,
  * its points and its statistics, and every view redraws from the reviewed
  * data in place (client state — the open view, the filters — is kept).
@@ -33,6 +34,13 @@ import { verificationFor } from "@/lib/data/match-verification";
  * that did not land, is tried again on the next focus or tick.
  */
 const POLL_MS = 60_000;
+
+/**
+ * The timer for a match that is already verified. Only a republish can move
+ * it again, which is rare, and coming back to the tab still asks at once; a
+ * minute timer here was most of the traffic on the share link's endpoint.
+ */
+const VERIFIED_POLL_MS = 10 * 60_000;
 
 /**
  * How long a refresh is given to land before the same `verified_at` may ask
@@ -104,7 +112,10 @@ export function VerificationWatch() {
       }
     }
 
-    const timer = window.setInterval(check, POLL_MS);
+    const timer = window.setInterval(
+      check,
+      rendered === null ? POLL_MS : VERIFIED_POLL_MS,
+    );
     const onVisible = () => {
       if (document.visibilityState === "visible") void check();
     };

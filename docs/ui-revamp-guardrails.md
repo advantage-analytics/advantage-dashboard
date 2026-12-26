@@ -1305,6 +1305,18 @@ to put a testable seam.
 > no page read starts the catch-up. `tests/match-analysis-current.spec.ts`
 > stubs the check, so no test catches that drift: change them together.
 
+> **A reviewed exception, approved by the owner on 2026-12-26: `peekQuota()`
+> starts its reads together.** One expression changed in a frozen file,
+> `quota.ts`: the credit-balance read sat in a `Promise.all` list with an
+> `await hasPaidMatch()` written inside it, so the usage, free-match and
+> check-seconds reads beside it were not sent until that answer came back. It
+> only runs for a personal workspace once plans are windowed (January 1, 2027),
+> where it would have turned two steps into four on hours-left and upload-url.
+> The read now sits in its own async function.
+>
+> Unchanged: which reads run, their filters, what is reserved and what
+> `peekQuota()` returns. Only the moment each read is sent differs.
+
 **Never invent vendor behaviour.** If the API docs do not say it, ask. The
 payload carries a live credential to an athlete's video; a guess is not free.
 

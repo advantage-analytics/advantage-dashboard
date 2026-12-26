@@ -19,9 +19,9 @@ export type { PersonalOpponentsData } from "@/lib/data/opponents-load";
 export const getPersonalOpponents = cache(async function getPersonalOpponents(
   userId: string,
 ): Promise<PersonalOpponentsData> {
-  const [supabase, myPlayerIds] = await Promise.all([
-    createClient(),
-    getMyPlayerIdsOrThrow(),
-  ]);
-  return loadPersonalOpponents(supabase, userId, myPlayerIds);
+  // Started first and handed over unresolved, so the viewer's player ids are
+  // read beside the matches.
+  const myPlayerIds = getMyPlayerIdsOrThrow();
+  myPlayerIds.catch(() => {});
+  return loadPersonalOpponents(await createClient(), userId, myPlayerIds);
 });
