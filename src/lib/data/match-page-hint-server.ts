@@ -55,6 +55,8 @@ export interface MatchReportHint {
    * either state shows a bar in the skeleton that then goes.
    */
   checkBar: boolean;
+  /** Nothing was left to check when it was last counted, for its button. */
+  allChecked: boolean;
   /**
    * Whether the first-check notice stands above the title for someone who has
    * never opened the Check room (`showsCheckIntro`; only their browser knows).
@@ -148,6 +150,7 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
     kind: matchPageKind(analysis),
     report: {
       ...check,
+      allChecked: leftToCheck(row) === 0,
       hasVideo: row.source_provider === "splitstep" || jobs.has(row.id),
       errorsJudged: errorSplitJudged({
         sourceProvider: row.source_provider,

@@ -8,6 +8,7 @@ import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
 
 import { toCheckWords } from "../../to-check-words";
+import { checkLabel } from "../check-bar";
 import { ChangedWord } from "./clean-shot-motion";
 
 /**
@@ -32,20 +33,6 @@ export const SAVED_WORDS = "Report updated";
 /** What the button says it will do, on hover: a save is not the end. */
 const SAVE_HINT =
   "Keeps your fixes and updates the stats. You can carry on later.";
-
-/** What the button that opens checking says, in the room and on the page. */
-export function checkLabel({
-  left,
-  started,
-  pointOpen,
-}: {
-  left: number;
-  started: boolean;
-  pointOpen: boolean;
-}): string {
-  if (left === 0) return pointOpen ? "Edit point" : "Edit points";
-  return started ? "Keep checking" : "Check match";
-}
 
 /** "All checked", with its green tick. */
 export function AllChecked() {
@@ -198,7 +185,7 @@ export function CleanBar({
           {saving
             ? "Saving…"
             : !cleaning
-              ? checkLabel({ left, started, pointOpen })
+              ? checkLabel({ allChecked: left === 0, started, pointOpen })
               : saves
                 ? words === null
                   ? "Finish checking"

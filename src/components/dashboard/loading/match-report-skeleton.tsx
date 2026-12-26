@@ -56,7 +56,10 @@ export function MatchReportSkeleton({
     available,
     search: params,
     playlistCount: seen?.playlists,
-    checkBar: hint.checkBar,
+    // Whether any of it was checked is on its points, so the last visit says.
+    checkBar: hint.checkBar
+      ? { allChecked: hint.allChecked, started: seen?.checking === true }
+      : null,
   });
   // The title row's two icons: `useMatchAskHref`'s rule, then
   // `MatchReportMoreMenu`'s.

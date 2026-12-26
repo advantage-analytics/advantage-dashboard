@@ -9,6 +9,7 @@ import {
   useRecalledShape,
 } from "@/components/dashboard/loading/shape-memory";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
+import { hasSavedChecks } from "./film/check-bar";
 import { FACT_ICONS, type FactKind } from "./report-fact-icons";
 
 /**
@@ -27,6 +28,8 @@ interface SeenReport {
   facts: FactShape[];
   /** How many playlists hung under the Video row; absent when none could. */
   playlists?: number;
+  /** Some of it had been checked, so the check bar says Keep checking. */
+  checking?: boolean;
 }
 
 const SURFACE = "report-facts";
@@ -53,7 +56,8 @@ function isSeen(value: unknown): value is SeenReport[] {
         Array.isArray(seen.facts) &&
         seen.facts.length <= 6 &&
         seen.facts.every(isFact) &&
-        (seen.playlists === undefined || isCount(seen.playlists)),
+        (seen.playlists === undefined || isCount(seen.playlists)) &&
+        (seen.checking === undefined || typeof seen.checking === "boolean"),
     )
   );
 }
@@ -82,7 +86,7 @@ export function withReport(
  * sample reports have no workspace to keep it under.
  */
 export function RememberReportFacts() {
-  const { match } = useMatchData();
+  const { match, points } = useMatchData();
   const { active } = useWorkspace();
 
   useEffect(() => {
@@ -110,13 +114,18 @@ export function RememberReportFacts() {
       rememberShape(
         SURFACE,
         active.id,
-        withReport(seen, { id: match.id, facts, playlists }),
+        withReport(seen, {
+          id: match.id,
+          facts,
+          playlists,
+          checking: hasSavedChecks(match.scoringCorrected, points),
+        }),
       );
     });
     return () => {
       live = false;
     };
-  }, [active.id, match]);
+  }, [active.id, match, points]);
 
   return null;
 }
