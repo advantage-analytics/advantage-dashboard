@@ -87,6 +87,16 @@ function scoreStr(value: unknown): string | null {
   return /^nan([.-]|$)/i.test(trimmed) ? null : trimmed;
 }
 
+/** What the fit columns say of the ball off a stroke; nothing on older files. */
+export function ballFit(
+  raw: Pick<RawSplitStepStroke, "ball_fit_ok" | "bounce_source">,
+): Pick<SplitStepStroke, "ballUntracked" | "ballFitPoor"> {
+  if (raw.ball_fit_ok !== false) return {};
+  return str(raw.bounce_source) === null
+    ? { ballUntracked: true }
+    : { ballFitPoor: true };
+}
+
 function strokeType(value: unknown): StrokeType | null {
   const s = str(value)?.toLowerCase();
   return s && STROKE_TYPES.includes(s) ? (s as StrokeType) : null;
@@ -202,11 +212,7 @@ export function normalizeStroke(
     lineConfidence: num(raw.line_confidence),
     // Only a file with the fit columns can say this, so the key is set only
     // when it does: older files parse exactly as before.
-    ...(raw.ball_fit_ok !== false
-      ? {}
-      : str(raw.bounce_source) === null
-        ? { ballUntracked: true }
-        : { ballFitPoor: true }),
+    ...ballFit(raw),
   };
 }
 
