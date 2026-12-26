@@ -419,6 +419,29 @@ test("in the narrowest window the cards keep the room their keys wrap into", asy
   }
 });
 
+test("a coach's open row keeps the place of the eye that ends it", async ({
+  page,
+}) => {
+  const ends = async (query: string, state: string) => {
+    await open(page, { ...VIEWS.statistics, query }, state);
+    // The eye itself, or what is drawn at the end of the row before it.
+    const eye = page.locator(
+      state === "loaded"
+        ? '[data-player-view="statistics"] svg.size-\\[15px\\]'
+        : "[data-eye-pending] [data-pending-bar]",
+    );
+    if ((await eye.count()) === 0) return null;
+    const box = (await eye.boundingBox())!;
+    return [box.x, box.y, box.width].map(Math.round);
+  };
+  const loaded = await ends("staff=1", "loaded");
+  expect(loaded).not.toBeNull();
+  expect(await ends("staff=1", "route")).toEqual(loaded);
+  // Nobody else has one.
+  expect(await ends("", "loaded")).toBeNull();
+  expect(await ends("", "route")).toBeNull();
+});
+
 test("the points list is one the strips are measured on", async ({ page }) => {
   const view = VIEWS["video, for who may check it"];
   await open(page, view, "loaded");

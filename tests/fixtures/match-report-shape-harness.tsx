@@ -62,6 +62,7 @@ import type { WorkspaceContextValue } from "@/lib/workspace/types";
  *   ?notice=1        its owner has never opened the Check room
  *   ?summary=0       no summary was written for it
  *   ?video=0         a SwingVision match, which has none
+ *   ?staff=1         a team's match, read by its coach
  */
 const params = new URLSearchParams(window.location.search);
 const view: ReportView = parseReportView(params.get("tab"));
@@ -72,9 +73,12 @@ const hasVideo = params.get("video") !== "0";
 const hasSummary = params.get("summary") !== "0";
 /** The sample match (`matches/sample`): read-only, and nobody's own. */
 const isSample = params.get("sample") === "1";
+/** A team's match: its coach sets which views the players may open. */
+const isStaff = params.get("staff") === "1";
+const TEAM = { id: "team-1", kind: "team", name: "Team", role: "coach" };
 const OWNER = {
   createdBy: "viewer-1",
-  programId: null,
+  programId: isStaff ? TEAM.id : null,
   sourceProvider: hasVideo ? "splitstep" : "swing-vision",
 };
 
@@ -94,7 +98,7 @@ const WORKSPACE = {
     programStatus: null,
     myPlayerId: null,
   },
-  available: [],
+  available: isStaff ? [TEAM] : [],
   viewer: { id: "viewer-1", email: "viewer@example.com", name: "Viewer" },
 } as unknown as WorkspaceContextValue;
 
@@ -164,7 +168,22 @@ function Report() {
               <MatchReportFrame>
                 <MatchReportRail>
                   <MatchReportScoreboard />
-                  <MatchReportViewSwitcher />
+                  <MatchReportViewSwitcher
+                    playerViews={
+                      isStaff
+                        ? {
+                            kind: "staff",
+                            matchId: match.id,
+                            teamShows: true,
+                            overrides: {
+                              statistics: null,
+                              visualizations: null,
+                            },
+                            onChange: async () => ({ ok: true }),
+                          }
+                        : undefined
+                    }
+                  />
                   <MatchReportSpacer />
                   <MatchReportRailFooter>
                     <div className="h-8" />

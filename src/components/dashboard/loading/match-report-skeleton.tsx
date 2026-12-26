@@ -6,6 +6,7 @@ import { useRecalledReport } from "@/components/dashboard/matches/match-detail/r
 import { askableFrom } from "@/components/dashboard/matches/match-detail/use-match-ask-href";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { mayManageMatch } from "@/lib/matches/manage-match";
+import { playersSeeInsightsRefusal } from "@/lib/workspace/players-see-insights";
 import type { MatchReportHint } from "@/lib/data/match-page-hint-server";
 import { filmPaneShape } from "./film-pane-shape";
 import { IMPORTED_FACTS, MatchReportPending } from "./match-report-pending";
@@ -72,6 +73,7 @@ export function MatchReportSkeleton({
       film={film}
       noFilm={hint.hasVideo ? null : { source: match.sourceProvider }}
       playlists={hint.hasVideo ? playlists : null}
+      eye={role !== undefined && playersSeeInsightsRefusal(role) === null}
       checkFirst={hint.checkFirst}
       summary={hint.hasSummary}
       asks={asks}

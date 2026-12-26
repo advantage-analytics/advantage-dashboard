@@ -128,8 +128,11 @@ function ScoreboardPending() {
 function SwitcherPending({
   active,
   playlists,
+  eye = false,
 }: {
   active: ReportView;
+  /** Staff of the match's team: the open row ends in the players' eye. */
+  eye?: boolean;
   playlists?: PlaylistsShape | null;
 }) {
   // An open list carries the wash, and the Video row keeps its dark label.
@@ -154,6 +157,15 @@ function SwitcherPending({
               <span className="min-w-0 flex-1 truncate text-left">
                 {view.label}
               </span>
+              {/* A bar: whether players may open the view is not known. */}
+              {eye && view.value === active && view.value !== "film" && (
+                <span
+                  data-eye-pending=""
+                  className="mr-[7px] flex size-[26px] shrink-0 items-center justify-center"
+                >
+                  <PendingBar className="size-[15px] rounded-full" />
+                </span>
+              )}
             </div>
           );
         })}
@@ -1280,6 +1292,7 @@ export function MatchReportPendingFrame({
   film,
   noFilm,
   playlists,
+  eye,
   checkFirst = false,
   actionCount,
   summary,
@@ -1301,7 +1314,7 @@ export function MatchReportPendingFrame({
         <PendingRegion label="match summary">
           <ScoreboardPending />
         </PendingRegion>
-        <SwitcherPending active={view} playlists={playlists} />
+        <SwitcherPending active={view} playlists={playlists} eye={eye} />
         <MatchReportSpacer />
         {readOnly?.footer ??
           (sample ? null : (
@@ -1356,6 +1369,8 @@ export interface ReportShape {
   noFilm?: { source: string | null } | null;
   /** The rail's rows under Video; null where there are none. */
   playlists?: PlaylistsShape | null;
+  /** The viewer sets what the team's players may open (`railPlayerViewsFor`). */
+  eye?: boolean;
   /** The first-check notice stands above the title (`CheckFirstPending`). */
   checkFirst?: boolean;
   /** How many icons end the title row. */
