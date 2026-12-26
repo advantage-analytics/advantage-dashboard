@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 // Defined in a client-safe module so the shell can read the same cookie.
 import { WORKSPACE_COOKIE } from "./workspace-cookie";
 import { createClient } from "@/lib/supabase/server";
-import { getAuthUser } from "@/lib/supabase/auth-user-server";
+import { getAuthUser, getClaimedUserId } from "@/lib/supabase/auth-user-server";
 import { getInitials } from "@/lib/data/match-utils";
 import { isRecordingSource } from "@/app/onboarding/answers";
 import { USER_AVATARS_BUCKET } from "@/lib/user/avatar";
@@ -461,26 +461,38 @@ export const getWorkspaceContext = cache(
   async (): Promise<WorkspaceContextValue | null> => {
     const supabase = await createClient();
 
-    // Shared with every other loader in this render — see `getAuthUser`.
-    const user = await getAuthUser();
-    if (!user) return null;
-
     // Own row only — `users` RLS is a blanket `auth.uid() = id`, which is also
     // why other members' names need a SECURITY DEFINER lookup rather than a
     // select from here.
     // Memberships depend only on the authenticated id, not the profile row.
-    const [{ data: row }, programs, planWindow] = await Promise.all([
-      supabase
-        .from("users")
-        .select(
-          "first_name, last_name, plan, role, junior_player_name, created_at, onboarded_at, avatar_path, recording_source, individual_pilot, is_admin, video_hours_override, workspace_hint_done_at, activity_hint_done_at, sample_tour_done_at, first_report_tour_done_at, first_report_seen_at, first_match_feedback_done_at",
-        )
-        .eq("id", user.id)
-        .single(),
-      listProgramWorkspaces(supabase, user.id),
-      // Its own tolerant read — see `readPlanWindow`.
-      readPlanWindow(supabase, user.id),
+    const readFor = (userId: string) =>
+      Promise.all([
+        supabase
+          .from("users")
+          .select(
+            "first_name, last_name, plan, role, junior_player_name, created_at, onboarded_at, avatar_path, recording_source, individual_pilot, is_admin, video_hours_override, workspace_hint_done_at, activity_hint_done_at, sample_tour_done_at, first_report_tour_done_at, first_report_seen_at, first_match_feedback_done_at",
+          )
+          .eq("id", userId)
+          .single(),
+        listProgramWorkspaces(supabase, userId),
+        // Its own tolerant read — see `readPlanWindow`.
+        readPlanWindow(supabase, userId),
+      ]);
+
+    // Every dashboard page waits for this, so the reads start beside the auth
+    // check instead of after it, on the id the session token carries
+    // (`getClaimedUserId`). The auth server still decides who is signed in:
+    // the early reads count only when they were made for that user.
+    const claimedId = await getClaimedUserId();
+    const [user, early] = await Promise.all([
+      // Shared with every other loader in this render — see `getAuthUser`.
+      getAuthUser(),
+      claimedId ? readFor(claimedId).catch(() => null) : null,
     ]);
+    if (!user) return null;
+
+    const [{ data: row }, programs, planWindow] =
+      early && user.id === claimedId ? early : await readFor(user.id);
 
     const avatarPath = row?.avatar_path ?? null;
     const avatarUrl = publicUrlOrNull(
