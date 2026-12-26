@@ -33,7 +33,11 @@ concurrency:
 
 jobs:
   checkout:
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: that is now 26.04, where this Playwright
+    # (1.57) has no Chromium build to download and the install step fails.
+    # ci.yml gets by on its browser cache; this job has none. Move back to
+    # ubuntu-latest once Playwright is on a version that supports it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       STRIPE_TEST_MODE_SECRET_KEY: ${{ secrets.STRIPE_TEST_MODE_SECRET_KEY }}
