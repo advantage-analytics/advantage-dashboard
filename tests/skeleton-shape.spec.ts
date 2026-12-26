@@ -243,6 +243,8 @@ interface Mark {
   what: string;
   /** In the rail or the title row, where nothing may move at all. */
   still: boolean;
+  /** In the check bar, which ends the points list. */
+  foot: boolean;
   x: number;
   y: number;
 }
@@ -264,7 +266,8 @@ function marks(page: Page): Promise<Mark[]> {
         return;
       const still = box.left < pane || row.contains(el);
       const y = Math.round((box.top + box.height / 2) * 2) / 2;
-      found.push({ what, still, x: Math.round(box.left), y });
+      const foot = el.closest("[data-check-bar]") !== null;
+      found.push({ what, still, foot, x: Math.round(box.left), y });
     };
     const texts = document.createTreeWalker(
       document.body,
@@ -331,7 +334,9 @@ for (const [name, view] of Object.entries(VIEWS)) {
 
       const early = await marks(page);
       expect(early.length, `${said}: words to compare`).toBeGreaterThan(3);
-      const off = early.flatMap(({ what, still, x, y }) => {
+      const off = early.flatMap(({ what, still, foot, x, y }) => {
+        // The end of a list as long as the match is as far down as it is long.
+        if (foot && view.long) return [];
         const [there] = settled
           .filter((mark) => mark.what === what)
           .map((mark) => ({ dx: mark.x - x, dy: mark.y - y }))
@@ -456,6 +461,41 @@ test("what is still being counted has a bar in its place, never a blank", async 
 }) => {
   await open(page, VIEWS["video, for who may check it"], "counting");
   const bar = page.locator('[data-check-bar][aria-busy="true"]');
-  await expect(bar.locator("[data-pending-bar]")).toHaveCount(2);
-  await expect(bar.getByRole("button")).toHaveCount(0);
+  // Only the number waits: the button beside it is already the page's.
+  await expect(bar.locator("[data-pending-bar]")).toHaveCount(1);
+  await bar.getByRole("button", { name: "Check match" }).click();
+  await expect(page.locator("[data-clean-bar]")).toBeVisible();
+});
+
+test("Check match and Play are there from the first frame, as the page has them", async ({
+  page,
+}) => {
+  const view = VIEWS["video, for who may check it"];
+  const buttons = async (query: string, state: string) => {
+    await open(page, { ...view, query }, state);
+    return page.evaluate(() =>
+      [
+        document.querySelector("[data-check-bar]")?.lastElementChild,
+        // The card's own Play, not the one over the picture.
+        [
+          ...document.querySelectorAll(".surface-card button, [data-play]"),
+        ].find((el) => el.textContent?.trim() === "Play"),
+      ].map((el) => {
+        if (!el) return null;
+        const { x, y, width, height } = el.getBoundingClientRect();
+        const { backgroundColor } = getComputedStyle(el);
+        const box = [x, y, width, height].map(Math.round);
+        return [el.textContent?.trim(), ...box, backgroundColor].join(" ");
+      }),
+    );
+  };
+  const counting = await buttons("check=1", "counting");
+  expect(counting[0]).toContain("Check match");
+  expect(counting[1]).toContain("Play");
+  for (const state of ["route", "chunk"]) {
+    expect(await buttons("check=1", state), state).toEqual(counting);
+    // Nothing was left when it was last counted: the quiet way back in.
+    const [done] = await buttons("check=1&left=0", state);
+    expect(done, state).toContain("Edit points");
+  }
 });

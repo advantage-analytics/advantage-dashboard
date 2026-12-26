@@ -5,7 +5,6 @@ import { randomUUID } from "node:crypto";
 import { after } from "next/server";
 
 import { getMatchPointsFromSupabase } from "@/lib/data/match-points-server";
-import { loadVerificationPending } from "@/lib/data/match-verification-server";
 import {
   forgetCleaner,
   countImported,
@@ -26,6 +25,7 @@ import {
 } from "@/lib/services/labels/clean-save";
 import {
   addedUnheard,
+  knownWords,
   readSent,
   repeats,
   soundScore,
@@ -48,6 +48,7 @@ import {
   markSummaryBehind,
   markSummaryWriting,
   readSummary,
+  summaryAfterUndo,
   rewriteSummary,
 } from "@/lib/services/labels/check-summary";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
@@ -63,7 +64,7 @@ import {
 import { cleaningLeft } from "@/components/dashboard/matches/match-detail/film/clean/clean-flags";
 import { parseMatchScore } from "@/lib/data/labels-server";
 import { readVendorCalls } from "@/lib/services/labels/vendor-calls";
-import { sentToBeVerified } from "@/lib/services/labels/scoring-change";
+import { withAnalysts } from "@/lib/services/labels/scoring-change";
 import { recountToCheck, storeToCheck } from "@/lib/services/labels/to-check";
 import { UUID_RE } from "@/lib/admin/validation";
 
@@ -159,20 +160,19 @@ async function lockedNow(
   db: ReturnType<typeof createAdminClient>,
   matchId: string,
 ): Promise<string | null> {
-  const [{ data: match, error }, pending, sent] = await Promise.all([
+  const [{ data: match, error }, reviewing] = await Promise.all([
     db
       .from("matches")
       .select("verified")
       .eq("id", matchId)
       .maybeSingle<{ verified: boolean | null }>(),
-    loadVerificationPending(db, [matchId]),
-    sentToBeVerified(db, matchId),
+    withAnalysts(db, matchId),
   ]);
   if (error || !match) return "Match not found.";
   if (match.verified) return VERIFIED;
   // A person at Advantage is working from these points, and putting an older
   // copy back would pull them away.
-  return pending.has(matchId) || sent ? REVIEWING : null;
+  return reviewing ? REVIEWING : null;
 }
 
 /**
@@ -226,6 +226,7 @@ export async function saveCleanMatch(
       repeats(input.sourceIds) ||
       repeats(unanswered?.ids ?? []) ||
       [input.rows, unanswered?.rows ?? [], asStored].some(tooMany) ||
+      !knownWords(input.rows) ||
       !soundScore(input.startScore)
     ) {
       return refused("This check can't be saved. Reload the page.");
@@ -239,8 +240,7 @@ export async function saveCleanMatch(
       loaded,
       jobId,
       stats,
-      pending,
-      sent,
+      reviewing,
       calls,
     ] = await Promise.all([
       db
@@ -260,8 +260,7 @@ export async function saveCleanMatch(
       }),
       reportedJobId(db, matchId),
       readMatchStats(db, matchId),
-      loadVerificationPending(db, [matchId]),
-      sentToBeVerified(db, matchId),
+      withAnalysts(db, matchId),
       // The vendor's calls, read before anything is written: they are keyed
       // by the stored shots' ids, which a save may replace. The caller has
       // passed the guard, so straight off the file.
@@ -271,9 +270,7 @@ export async function saveCleanMatch(
     if (match.verified) return refused(VERIFIED);
     // An analyst's publish replaces every point: a cleaning made while the
     // match waits on one would be thrown away (`cleaningOffered`).
-    if (pending.has(matchId) || sent) {
-      return refused(REVIEWING);
-    }
+    if (reviewing) return refused(REVIEWING);
     const read = Date.now();
     if (imported > 0) {
       return refused("This match's points were imported.");
@@ -633,18 +630,12 @@ export async function undoCleanMatch(
     // The points are an older copy again: count them afresh, before the
     // answer, so the report the browser re-reads says the new number.
     await recountToCheck(db, matchId);
-    // A summary marked as behind by this check was never written again, so it
-    // is of the statistics the undo has just put back. One marked by an
-    // earlier check still is. One with no mark was written from the fixes, and
-    // so was one written part way (Update summary) and marked again since.
-    const summary = await readSummary(db, matchId);
-    const mark = summary?.mark;
-    const ofFixes = (summary?.writtenAt ?? "") >= undone.since;
-    if (mark && !ofFixes) {
-      if (mark.at >= undone.since) await clearSummaryMark(db, matchId);
-    } else if (undone.summaryDue) {
-      await writeSummaryAfter(db, matchId);
-    }
+    const owed = summaryAfterUndo(await readSummary(db, matchId), {
+      since: undone.since,
+      rebuilt: undone.summaryDue,
+    });
+    if (owed === "clear") await clearSummaryMark(db, matchId);
+    if (owed === "write") await writeSummaryAfter(db, matchId);
     return { ok: true };
   } catch (err) {
     console.error("[clean:undo]", err);

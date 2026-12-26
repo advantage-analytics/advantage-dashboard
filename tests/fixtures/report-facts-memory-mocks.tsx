@@ -17,7 +17,10 @@ const match = {
   cleanedBy: null,
   sourceProvider: "swingvision",
 };
-export const useMatchData = () => ({ match, points: Array(141).fill({}) });
+export const useMatchData = () => ({
+  match,
+  points: Array(141).fill({ cleaned: true }),
+});
 export const useMatchReport = () => ({
   meta: { savedViews: [], readOnly: false },
 });

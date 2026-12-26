@@ -5,6 +5,7 @@ import { countImported } from "@/lib/services/labels/apply-session";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
@@ -15,7 +16,7 @@ type AdminClient = ReturnType<typeof createAdminClient>;
  * changed here from then on, even if the match has not reached their To do
  * yet (which is all `loadVerificationPending` can see).
  */
-export async function sentToBeVerified(
+async function sentToBeVerified(
   db: AdminClient,
   matchId: string,
 ): Promise<boolean> {
@@ -28,6 +29,22 @@ export async function sentToBeVerified(
     .limit(1)
     .maybeSingle<{ verify: boolean | null }>();
   return data?.verify === true;
+}
+
+/**
+ * Whether a person at Advantage has the match, or is about to: it waits on an
+ * analyst, or was sent to be verified. The first is asked as the caller: with
+ * the service role it is never true (`match-verification-server.ts`).
+ */
+export async function withAnalysts(
+  db: AdminClient,
+  matchId: string,
+): Promise<boolean> {
+  const [pending, sent] = await Promise.all([
+    createClient().then((own) => loadVerificationPending(own, [matchId])),
+    sentToBeVerified(db, matchId),
+  ]);
+  return pending.has(matchId) || sent;
 }
 
 /** Points an analyst labelled by hand. A failed read counts as some. */
@@ -50,13 +67,12 @@ export async function mayChangeScoring(matchId: string): Promise<boolean> {
   try {
     if (!(await requireMatchChecker(matchId))) return false;
     const db = createAdminClient();
-    const [pending, sent, imported, labelled] = await Promise.all([
-      loadVerificationPending(db, [matchId]),
-      sentToBeVerified(db, matchId),
+    const [reviewing, imported, labelled] = await Promise.all([
+      withAnalysts(db, matchId),
       countImported(db, matchId),
       anyHandLabelled(db, matchId),
     ]);
-    return !pending.has(matchId) && !sent && imported === 0 && !labelled;
+    return !reviewing && imported === 0 && !labelled;
   } catch (error) {
     console.error("[labels:scoring] could not tell", { matchId, error });
     return false;

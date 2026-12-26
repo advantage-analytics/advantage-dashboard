@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-import { summaryStateOf } from "@/lib/data/summary-state";
+import { summaryStateOf, type SummaryMark } from "@/lib/data/summary-state";
 import {
   markSummaryBehind,
   markSummaryWriting,
   readSummary,
   rewriteSummary,
+  summaryAfterUndo,
 } from "@/lib/services/labels/check-summary";
 import type { AdminClient } from "@/lib/supabase/admin";
 
@@ -95,4 +96,29 @@ test("a save while one is being written keeps saying so, and Finish still writes
   // One asked for now has it all.
   await markSummaryWriting(db, "m");
   expect((await readSummary(db, "m"))?.due).toBe(false);
+});
+
+test("an undo writes the summary again when one may quote what it took back", () => {
+  const since = "2026-01-02T00:00:00.000Z";
+  const later = "2026-01-02T00:05:00.000Z";
+  const earlier = "2026-01-01T00:00:00.000Z";
+  const owed = (
+    mark: SummaryMark | null,
+    writtenAt: string | null = null,
+    rebuilt = true,
+  ) => summaryAfterUndo({ mark, writtenAt, due: false }, { since, rebuilt });
+  // Finish has just been pressed: that one may have read the fixes.
+  const writing = new Date().toISOString();
+  expect(owed({ at: later, writing })).toBe("write");
+  // The statistics still hold the fixes: a new one would quote them too.
+  expect(owed({ at: later, writing }, null, false)).toBe("leave");
+  // Only marked: the old one is right again, unless it was behind before.
+  expect(owed({ at: later })).toBe("clear");
+  expect(owed({ at: earlier })).toBe("leave");
+  // Written from the fixes.
+  expect(owed(null, later)).toBe("write");
+  expect(owed({ at: later }, later)).toBe("write");
+  // Of statistics that still hold the fixes, nothing is said.
+  expect(owed(null, null, false)).toBe("leave");
+  expect(owed({ at: later }, null, false)).toBe("leave");
 });

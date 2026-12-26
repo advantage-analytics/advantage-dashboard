@@ -7,6 +7,13 @@
  * Pure, no I/O, safe on both sides.
  */
 
+import {
+  LABEL_ENDINGS,
+  LABEL_SHOT_RESULTS,
+  LABEL_SIDES,
+  LABEL_SPINS,
+  LABEL_STROKES,
+} from "./edit";
 import type { LabelPoint, LabelShot } from "./session";
 import { parseLabelStartScore } from "./session-fields";
 
@@ -108,6 +115,27 @@ export function tooMany(rows: readonly WirePoint[]): boolean {
     if (gameNumber !== null && !smallCount(gameNumber)) return true;
   }
   return false;
+}
+
+/**
+ * Every side, stroke, call, spin and ending is one there is, or none: what a
+ * row is stored as is looked up by them. For rows `tooMany` let through.
+ */
+export function knownWords(rows: readonly WirePoint[]): boolean {
+  const among = (list: readonly string[], ...values: unknown[]) =>
+    values.every((value) => value == null || list.includes(value as string));
+  return rows.every(
+    (row) =>
+      among(LABEL_SIDES, row.server, row.winner, row.endedBy) &&
+      among(LABEL_ENDINGS, row.ending) &&
+      row.shots.every(
+        (shot) =>
+          among(LABEL_SIDES, shot.hitter) &&
+          among(LABEL_STROKES, shot.stroke) &&
+          among(LABEL_SHOT_RESULTS, shot.result) &&
+          among(LABEL_SPINS, shot.spin),
+      ),
+  );
 }
 
 /** The score a check began at is one, or none was given. */

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { PGlite } from "@electric-sql/pglite";
 import { expect, test } from "@playwright/test";
 
@@ -28,12 +30,15 @@ import {
 } from "@/lib/services/labels/clean-save";
 import {
   addedUnheard,
+  knownWords,
+  packRows,
   readSent,
   repeats,
   soundScore,
   tooMany,
 } from "@/lib/services/labels/clean-save-wire";
 import type { LabelPoint } from "@/lib/services/labels/session";
+import { sampleMatchData } from "@/lib/sample-match";
 import type { AdminClient } from "@/lib/supabase/admin";
 
 import { pt } from "./fixtures/film-point";
@@ -771,6 +776,53 @@ test("what no check sends is turned away; the longest match is not", () => {
   }
   expect(tooMany([row(1, 1, { setNumber: -1e15 })])).toBe(true);
   expect(tooMany([row(1, 1, { gameNumber: 1.5 })])).toBe(true);
+});
+
+test("a word that is on no list is turned away; a real point is not", () => {
+  const shot = {
+    hitter: "p1",
+    stroke: "forehand",
+    result: "in",
+    spin: "topspin",
+  };
+  const row = (more = {}, of = {}) =>
+    [
+      {
+        server: "p1",
+        winner: null,
+        endedBy: "p2",
+        ending: "winner",
+        shots: [{ ...shot, ...of }],
+        ...more,
+      },
+    ] as unknown as Parameters<typeof knownWords>[0];
+  expect(knownWords(row())).toBe(true);
+  const { points } = sampleMatchData();
+  const played = toLabelPoints(points);
+  expect(played.flatMap((point) => point.shots).length).toBeGreaterThan(200);
+  expect(knownWords(packRows(played))).toBe(true);
+  expect(knownWords(row({ server: null }, { spin: null }))).toBe(true);
+  // What an object answers to without being asked.
+  expect(knownWords(row({ server: "constructor" }))).toBe(false);
+  expect(knownWords(row({ winner: ["p1"] }))).toBe(false);
+  expect(knownWords(row({ ending: "x" }))).toBe(false);
+  expect(knownWords(row({}, { stroke: "toString" }))).toBe(false);
+  expect(knownWords(row({}, { hitter: "p3" }))).toBe(false);
+  expect(knownWords(row({}, { result: "long" }))).toBe(false);
+  expect(knownWords(row({}, { spin: "x" }))).toBe(false);
+});
+
+test("whether an analyst has the match is asked as the caller", () => {
+  // Asked with the service role, `match_label_states` never says yes.
+  const own = readFileSync("src/lib/services/labels/scoring-change.ts", "utf8");
+  expect(own).toContain("loadVerificationPending(own, [matchId])");
+  expect(own).not.toContain("loadVerificationPending(db");
+  const actions = readFileSync(
+    "src/app/dashboard/matches/(detail)/[matchId]/clean-save-actions.ts",
+    "utf8",
+  );
+  expect(actions).not.toContain("loadVerificationPending(");
+  expect(actions.split("withAnalysts(db, matchId)")).toHaveLength(3);
 });
 
 test("a score to start from is one, or none", () => {

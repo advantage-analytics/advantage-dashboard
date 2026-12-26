@@ -43,6 +43,20 @@ test("every form that works signed out asks before it does anything", () => {
   }
 });
 
+test("the sign-up on an invitation asks it of both names first", () => {
+  const source = readFileSync(
+    "src/lib/services/programs/join-actions.ts",
+    "utf8",
+  );
+  const body = source.split("export async function createAccountAndAccept(")[1];
+  const first = body.indexOf("await ");
+  for (const name of ["firstName", "lastName"]) {
+    const asks = body.indexOf(`tooLong({ name: input.${name} })`);
+    expect(asks, name).toBeGreaterThan(0);
+    expect(asks, name).toBeLessThan(first);
+  }
+});
+
 test("an answer that is not text is refused, whatever its length says", () => {
   // The browser's types are not the server's: anything can be sent.
   const sent = (team: unknown) => tooLong({ team } as { team: string });

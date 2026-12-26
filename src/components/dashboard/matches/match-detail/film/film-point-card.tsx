@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Bookmark, Flag, ListVideo, Pencil, Play } from "lucide-react";
+import { Bookmark, Flag, ListVideo, Pencil } from "lucide-react";
 
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import {
@@ -17,7 +17,10 @@ import {
 } from "@/lib/data/match-playlists-logic";
 import { NOTE_MAX_LENGTH } from "@/lib/data/point-notes-logic";
 import { reportPointOf } from "@/lib/data/match-verification";
-import { advButton } from "@/lib/ui/adv-button";
+import {
+  COVER_PLAY_CLASS,
+  CoverPlayFace,
+} from "@/components/dashboard/loading/cover-play";
 import { TEXT_ACTION_CLASS } from "@/lib/ui/text-action";
 import { cn } from "@/lib/utils";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
@@ -338,7 +341,6 @@ function PointHeader({
 /** The cover's words. */
 export const COVER_COPY = {
   allPoints: "All points",
-  play: "Play",
   playLabel: "Play the first point",
 } as const;
 
@@ -433,15 +435,9 @@ function Cover({
             type="button"
             onClick={onPlayFirst}
             aria-label={COVER_COPY.playLabel}
-            className={cn(advButton("primary", "sm"), "gap-1.5")}
+            className={COVER_PLAY_CLASS}
           >
-            <Play
-              className="size-3"
-              fill="currentColor"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-            {COVER_COPY.play}
+            <CoverPlayFace />
           </button>
         )}
       </CardHeader>
