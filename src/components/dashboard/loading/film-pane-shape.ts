@@ -3,7 +3,7 @@ import {
   type PlaylistWorkspace,
 } from "@/components/dashboard/matches/match-detail/report-playlist-rows";
 import { PLAYLIST_PARAM } from "@/components/dashboard/matches/match-detail/report-view";
-import { parsePointSet, POINT_SET_PARAM } from "@/lib/match-video/point-set";
+import { linkNamesPoint } from "@/lib/match-video/point-set";
 import type { FilmPaneShape, PlaylistsShape } from "./match-report-pending";
 
 /** Whose match it is, which is all of the match the shape turns on. */
@@ -46,10 +46,7 @@ export function filmPaneShape({
       match.programId && available?.some((w) => w.id === match.programId),
     );
   const playlist = Boolean(search?.get(PLAYLIST_PARAM));
-  const point =
-    headedForPoint ||
-    Boolean(search?.get("point")) ||
-    parsePointSet(search?.get(POINT_SET_PARAM) ?? null) !== null;
+  const point = headedForPoint || linkNamesPoint(search);
   const opening = point
     ? "point"
     : playlist

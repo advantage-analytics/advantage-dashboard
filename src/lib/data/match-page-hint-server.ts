@@ -102,7 +102,6 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   if (error) throw error;
   if (!row) return null;
 
-  // Both `cache()`-wrapped and asked again by the page: no read is added.
   const match = {
     createdBy: row.created_by,
     programId: row.program_id,
@@ -114,6 +113,8 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
     if (row.source_provider !== "splitstep" || verificationFor(row) !== null) {
       return none;
     }
+    // This and `checkAdmin` are `cache()`-wrapped and asked again by the page:
+    // no read is added.
     const viewer = (await getWorkspaceContext())?.viewer;
     if (!viewer) return none;
     const owner = ownsPersonalMatch(viewer.id, match);

@@ -3,6 +3,7 @@
 import { useParams, useSearchParams } from "next/navigation";
 import { parseReportView } from "@/components/dashboard/matches/match-detail/report-view";
 import { useRecalledReport } from "@/components/dashboard/matches/match-detail/report-facts-memory";
+import { askableFrom } from "@/components/dashboard/matches/match-detail/use-match-ask-href";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { mayManageMatch } from "@/lib/matches/manage-match";
 import type { MatchReportHint } from "@/lib/data/match-page-hint-server";
@@ -47,8 +48,9 @@ export function MatchReportSkeleton({
     playlistCount: seen?.playlists,
     checkBar: hint.checkBar,
   });
-  // `useMatchAskHref`'s rule, then `MatchReportMoreMenu`'s.
-  const asks = Boolean(match.programId) === (active.kind === "team");
+  // The title row's two icons: `useMatchAskHref`'s rule, then
+  // `MatchReportMoreMenu`'s.
+  const asks = askableFrom(match.programId, active.kind);
   const role = available.find((w) => w.id === match.programId)?.role;
   const menu = hint.checkBar || mayManageMatch(viewer.id, match, role);
   return (

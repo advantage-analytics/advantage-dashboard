@@ -22,6 +22,7 @@ import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-m
 import { createClient } from "@/lib/supabase/client";
 import type { DistanceUnit } from "@/lib/format/distance";
 import {
+  linkNamesPoint,
   parsePointSet,
   parsePointSetLabel,
   pointSetQuery,
@@ -564,10 +565,7 @@ export function FilmRoom({
   // a point: a point's link, an Ask point set or a statistic's cut.
   const pendingCut = usePendingFilmCut();
   const [headedForPoint, setHeadedForPoint] = useState(
-    () =>
-      pendingCut !== null ||
-      Boolean(searchParams?.get("point")) ||
-      parsePointSet(searchParams?.get(POINT_SET_PARAM) ?? null) !== null,
+    () => pendingCut !== null || linkNamesPoint(searchParams),
   );
   // ONE object for both `PointList` mounts — this column and the room's
   // drawer — so the two can never show different cuts.

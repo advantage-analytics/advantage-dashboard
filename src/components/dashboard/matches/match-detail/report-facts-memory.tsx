@@ -22,7 +22,7 @@ export interface FactShape {
   width: number;
 }
 
-export interface SeenReport {
+interface SeenReport {
   id: string;
   facts: FactShape[];
   /** How many playlists hung under the Video row; absent when none could. */
@@ -77,9 +77,9 @@ export function withReport(
 }
 
 /**
- * Records the facts line beside it and how many playlists the rail lists. Its own component, drawn by the signed-in
- * report alone: the shared, admin and sample reports have no workspace to
- * keep it under.
+ * Records the facts line beside it and how many playlists the rail lists. Its
+ * own component, drawn by the signed-in report alone: the shared, admin and
+ * sample reports have no workspace to keep it under.
  */
 export function RememberReportFacts() {
   const { match } = useMatchData();

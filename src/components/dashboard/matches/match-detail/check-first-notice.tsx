@@ -61,8 +61,8 @@ export function useCheckFirstCount(): number | null {
  * tour and no panel. It retires once the Check room has been opened on this
  * browser (`writeCheckIntroSeen`). That mark is the browser's, so the server
  * render draws only its place (`CheckFirstPending`), which is gone before the
- * first paint for someone who has already been in. Never on Video, whose points list ends in the same number and button
- * (`CleanPageBar`).
+ * first paint for someone who has already been in. Never on Video, whose
+ * points list ends in the same number and button (`CleanPageBar`).
  */
 export function CheckFirstNotice() {
   const { actions, meta, state } = useMatchReport();

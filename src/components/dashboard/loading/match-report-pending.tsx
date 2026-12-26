@@ -176,7 +176,7 @@ function PlaylistRowsPending({ count, manages, open }: PlaylistsShape) {
         <div
           className={cn(
             PLAYLIST_ROW,
-            "gap-2 pr-2.5 pl-2.5",
+            "gap-2 px-2.5",
             open
               ? "text-[var(--ink-700)]"
               : "bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]",
@@ -186,17 +186,12 @@ function PlaylistRowsPending({ count, manages, open }: PlaylistsShape) {
           <PendingBar className="h-2 w-5" />
         </div>
         {Array.from({ length: count }, (_, row) => (
-          <div key={row} className={cn(PLAYLIST_ROW, "pr-2.5 pl-2.5")}>
+          <div key={row} className={cn(PLAYLIST_ROW, "px-2.5")}>
             <PendingBar className={row % 2 ? "w-20" : "w-28"} />
           </div>
         ))}
         {manages && (
-          <div
-            className={cn(
-              PLAYLIST_ROW,
-              "gap-2 pr-2.5 pl-2.5 text-[var(--blue)]",
-            )}
-          >
+          <div className={cn(PLAYLIST_ROW, "gap-2 px-2.5 text-[var(--blue)]")}>
             <Plus className="size-3 shrink-0" strokeWidth={1.5} />
             <span className={text}>{PLAYLIST_ROWS_COPY.newPlaylist}</span>
           </div>
