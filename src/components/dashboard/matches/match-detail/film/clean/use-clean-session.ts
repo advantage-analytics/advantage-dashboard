@@ -194,8 +194,7 @@ import { pointsMoved, recountRows } from "./clean-scoring";
  */
 /** The mark can't come off once a save has dropped the shots under it. */
 const SHOTS_GONE = {
-  error:
-    "This was saved without its shots. Undo the last save to bring them back.",
+  error: "This was saved without its shots. Undo last check brings them back.",
 };
 
 export interface CleanSession {
@@ -212,6 +211,17 @@ export interface CleanSession {
    * always `source`'s: the page's points can be read again under open edits.
    */
   beganFrom: SourceKeys;
+  /** The stored points a save is made from, in order: they go with it too. */
+  sourceIds: readonly string[];
+  /** The backup this check began with; null until its first save. */
+  opened: string | null;
+  /** This check has saved since it was opened, and goes on from there. */
+  savedSoFar: boolean;
+  /**
+   * A save landed and the check goes on: what is stored is `rows` now, except
+   * the points it held back. The list, Undo and what is open stay as they are.
+   */
+  savedAs(rows: readonly LabelPoint[], adScoring: boolean, next: Stored): void;
   adScoring: boolean;
   /**
    * Ad or no-ad, changed: the rows are counted again and the points that
@@ -389,6 +399,42 @@ export interface CleanSession {
   /** Say something on the notice line: a refusal from outside the rows. */
   say(text: string): void;
 }
+
+/** What a save left stored (`CheckSaved`), for the next one to stand on. */
+export interface Stored {
+  sourceIds: readonly string[];
+  keys: SourceKeys;
+  opened: string | null;
+  /** Points it held back: still only in this browser. */
+  held: readonly { pointId: string }[];
+}
+
+/**
+ * What the match has stored of this check. A visit begins with the points it
+ * was opened on; each save moves this on, and nothing else, so the edits are
+ * still read against the match as it was when the checker arrived.
+ */
+interface Base {
+  keys: SourceKeys;
+  /** The scoring they are counted with. */
+  ad: boolean;
+  ids: readonly string[];
+  /** The rows as last saved; the opening ones until then. */
+  rows: readonly LabelPoint[];
+  /** The backup the check began with; null until its first save. */
+  opened: string | null;
+  held: boolean;
+  /**
+   * The opening points, once a save has moved the match past them; null
+   * before, when the page's own are them.
+   */
+  from: readonly MatchPoint[] | null;
+  /** The page's points at that save: older than it until they change. */
+  page: readonly MatchPoint[] | null;
+}
+
+const sameRows = (a: readonly LabelPoint[], b: readonly LabelPoint[]) =>
+  a === b || (a.length === b.length && a.every((row, i) => row === b[i]));
 
 /** One step of Undo: the rows, and the scoring they are counted with. */
 interface Step {
@@ -1757,12 +1803,18 @@ interface KeptCleaning {
   calls?: VendorCalls;
   history: History | RowsHistory;
   startScore: LabelStartScore | null;
-  /** The scoring `seeded` was counted with (`readHistory`). */
+  /** The scoring the match had when this was kept (`readHistory`). */
   matchAd?: boolean;
+  /** The scoring `seeded` was counted with; absent, `matchAd`. */
+  seededAd?: boolean;
+  /** Where its saves had got to; absent, it had made none. */
+  base?: Pick<Base, "rows" | "opened" | "held"> & {
+    from: readonly MatchPoint[];
+  };
 }
 
 export function useCleanSession(
-  source: readonly MatchPoint[],
+  pagePoints: readonly MatchPoint[],
   /** `Match.adScoring`, the match record's format; null falls back to the points. */
   matchAdScoring: boolean | null = null,
   /** The match whose cleaning this browser keeps; null keeps none. */
@@ -1778,13 +1830,13 @@ export function useCleanSession(
 ): CleanSession {
   // Seeded once per visit: the edits are against the points as they were
   // when the cleaner arrived.
-  const [start, setStart] = useState(() => startOf(toLabelPoints(source)));
+  const [start, setStart] = useState(() => startOf(toLabelPoints(pagePoints)));
   const { seeded, truth } = start;
   const calls = truth ? start.calls : sourceCalls;
   // The match's scoring as saved: what a change of it is against.
   const matchAd = useMemo(
-    () => matchAdScoring ?? readsAsAdScoring(source),
-    [matchAdScoring, source],
+    () => matchAdScoring ?? readsAsAdScoring(pagePoints),
+    [matchAdScoring, pagePoints],
   );
   const [history, setHistory] = useState<History>(() =>
     freshHistory(seeded, matchAd),
@@ -1796,13 +1848,42 @@ export function useCleanSession(
   // Kept as it goes, and picked up on the next visit. Nothing is written until
   // the last visit's has been read, so an empty start never overwrites it.
   const sourceKeys = useMemo(
-    () => sourceKeysOf(source, matchAd),
-    [source, matchAd],
+    () => sourceKeysOf(pagePoints, matchAd),
+    [pagePoints, matchAd],
   );
-  // The points `seeded` came from and the scoring they were counted with. The
-  // three move together, or a later check compares the match with itself.
-  const [began, setBegan] = useState({ keys: sourceKeys, ad: matchAd });
-  const { keys: beganFrom, ad: beganAd } = began;
+  /** Nothing saved yet: the page's points are what is stored. */
+  const openingBase = useCallback(
+    (from: LabelPoint[]): Base => ({
+      keys: sourceKeys,
+      ad: matchAd,
+      ids: pagePoints.map((point) => point.id),
+      rows: from,
+      opened: null,
+      held: false,
+      from: null,
+      page: null,
+    }),
+    [sourceKeys, matchAd, pagePoints],
+  );
+  // The points a save is made from and the scoring they were counted with.
+  // They move together, or a later check compares the match with itself.
+  const [base, setBase] = useState<Base>(() => openingBase(seeded));
+  // The scoring `seeded` was counted with: the check's opening one.
+  const [beganAd, setBeganAd] = useState(matchAd);
+  const { keys: beganFrom, from: heldPoints } = base;
+  // The points the list is read against: the opening ones for the whole
+  // check. The page can read the match again meanwhile, and then only who
+  // bookmarked a point is news.
+  const source = useMemo(() => {
+    if (!heldPoints || heldPoints === pagePoints) return pagePoints;
+    const now = new Map(pagePoints.map((point) => [point.id, point]));
+    return heldPoints.map((point) => {
+      const fresh = now.get(point.id);
+      return fresh && fresh.savedBy !== point.savedBy
+        ? { ...point, saved: fresh.saved, savedBy: fresh.savedBy }
+        : point;
+    });
+  }, [heldPoints, pagePoints]);
   const [looked, setLooked] = useState<string | null>(null);
   const untouchedRef = useRef(true);
   useEffect(() => {
@@ -1810,7 +1891,9 @@ export function useCleanSession(
       history.past.length === 0 && truth === null && startScore === null;
   }, [history, truth, startScore]);
   useEffect(() => {
-    if (keepAs === null) return;
+    // Once, as the match opens. A check that has ended is read again from the
+    // page, and its kept copy, not dropped yet, would bring it back.
+    if (keepAs === null || looked === keepAs) return;
     let gone = false;
     const scoringMoved = (kept: KeptCleaning) =>
       (kept.matchAd ?? matchAd) !== matchAd;
@@ -1821,8 +1904,8 @@ export function useCleanSession(
         scoringMoved(kept) &&
         (kept.truth !== null ||
           onlyRecounted(
-            kept.seeded,
-            toLabelPoints(source),
+            kept.base?.rows ?? kept.seeded,
+            toLabelPoints(pagePoints),
             matchAd,
             matchScore,
           )),
@@ -1833,9 +1916,11 @@ export function useCleanSession(
         // Counted another way since: the match's points as they are now are
         // what the edits are against.
         const moved = kept.truth === null && scoringMoved(kept);
-        const again = kept.truth
-          ? (list: LabelPoint[]) => list
-          : keptRowsReader();
+        const saves = moved ? undefined : kept.base;
+        // Rows this check has saved are read as they were: a filled ending is
+        // in the match by now, and one filled again would read as an edit.
+        const again =
+          kept.truth || saves ? (list: LabelPoint[]) => list : keptRowsReader();
         const step = (s: Step): Step => ({ ...s, rows: again(s.rows) });
         const steps = readHistory(
           kept.history,
@@ -1844,27 +1929,34 @@ export function useCleanSession(
           kept.startScore,
           matchScore,
         );
-        setStart(
-          startOf(
-            moved ? toLabelPoints(source) : again(kept.seeded),
-            kept.truth,
-            kept.calls,
-          ),
-        );
+        const from = moved ? toLabelPoints(pagePoints) : again(kept.seeded);
+        setStart(startOf(from, kept.truth, kept.calls));
         setHistory({
           past: steps.past.map(step),
           now: step(steps.now),
           future: steps.future.map(step),
         });
         setStartScore(kept.startScore);
-        setBegan({ keys: sourceKeys, ad: matchAd });
+        setBase({
+          ...openingBase(from),
+          ...(saves && { ...saves, page: null }),
+        });
+        setBeganAd(moved ? matchAd : (kept.seededAd ?? matchAd));
       }
       setLooked(keepAs);
     });
     return () => {
       gone = true;
     };
-  }, [keepAs, source, sourceKeys, matchAd, matchScore]);
+  }, [
+    keepAs,
+    looked,
+    pagePoints,
+    sourceKeys,
+    matchAd,
+    matchScore,
+    openingBase,
+  ]);
   useEffect(() => {
     if (keepAs === null || looked !== keepAs) return;
     const write = window.setTimeout(() => {
@@ -1887,7 +1979,16 @@ export function useCleanSession(
           future: history.future.slice(0, KEPT_STEPS),
         },
         startScore,
-        matchAd: beganAd,
+        matchAd: base.ad,
+        seededAd: beganAd,
+        base: base.from
+          ? {
+              rows: base.rows,
+              opened: base.opened,
+              held: base.held,
+              from: base.from,
+            }
+          : undefined,
       });
     }, 200);
     return () => window.clearTimeout(write);
@@ -1901,6 +2002,7 @@ export function useCleanSession(
     history,
     startScore,
     beganAd,
+    base,
   ]);
 
   // The point whose tick waits on its question; any other step lets it go.
@@ -2037,9 +2139,10 @@ export function useCleanSession(
       setStart(next);
       setNotice(null);
       setHistory(freshHistory(next.seeded, matchAd));
-      setBegan({ keys: sourceKeys, ad: matchAd });
+      setBase(openingBase(next.seeded));
+      setBeganAd(matchAd);
     },
-    [matchAd, sourceKeys],
+    [matchAd, openingBase],
   );
   // Saved: the next points to arrive are the saved ones, and the cleaning
   // starts over from them (set during render, so no frame shows the old
@@ -2047,20 +2150,21 @@ export function useCleanSession(
   const [savedFrom, setSavedFrom] = useState<readonly MatchPoint[] | null>(
     null,
   );
-  if (savedFrom !== null && savedFrom !== source) {
+  if (savedFrom !== null && savedFrom !== pagePoints) {
     setSavedFrom(null);
-    restart(startOf(toLabelPoints(source)));
+    restart(startOf(toLabelPoints(pagePoints)));
   } else if (
     // The match was changed somewhere else and the page read it again. With
     // nothing edited here, start from it; with edits, they keep the points
     // they were made on, and the save says the match has moved.
     savedFrom === null &&
     truth === null &&
+    base.page !== pagePoints &&
     beganFrom.exact !== sourceKeys.exact &&
     history.past.length === 0 &&
     history.future.length === 0
   ) {
-    restart(startOf(toLabelPoints(source)));
+    restart(startOf(toLabelPoints(pagePoints)));
   }
   // The scoring changed under an open session (Edit match, from the report's
   // own menu), and nothing else did: the edits stay, counted the new way, and
@@ -2068,16 +2172,18 @@ export function useCleanSession(
   // of it stays as it began, so the save is still refused, however often the
   // scoring changes after. A save's own change is the restart above.
   const recounted = useMemo(() => {
-    if (beganAd === matchAd) return null;
+    // The page still holds the points from before this check's own save: a
+    // difference in scoring is that save's.
+    if (base.ad === matchAd || base.page === pagePoints) return null;
     if (
       beganFrom.points !== sourceKeys.points ||
       beganFrom.strokes !== sourceKeys.strokes
     ) {
       return null;
     }
-    const now = toLabelPoints(source);
-    return onlyRecounted(seeded, now, matchAd, matchScore) ? now : null;
-  }, [beganAd, beganFrom, matchAd, matchScore, seeded, source, sourceKeys]);
+    const now = toLabelPoints(pagePoints);
+    return onlyRecounted(base.rows, now, matchAd, matchScore) ? now : null;
+  }, [base, beganFrom, matchAd, matchScore, pagePoints, sourceKeys]);
   if (
     recounted !== null &&
     savedFrom === null &&
@@ -2085,10 +2191,29 @@ export function useCleanSession(
     (history.past.length > 0 || history.future.length > 0)
   ) {
     setStart(startOf(recounted));
-    setBegan({ keys: sourceKeys, ad: matchAd });
-    setHistory(readHistory(history, matchAd, beganAd, startScore, matchScore));
+    setBase({ ...openingBase(recounted), opened: base.opened });
+    setBeganAd(matchAd);
+    setHistory(readHistory(history, matchAd, base.ad, startScore, matchScore));
   }
-  const saved = useCallback(() => setSavedFrom(source), [source]);
+  const atBase = useMemo(
+    () => sameRows(rows, base.rows) && adScoring === base.ad,
+    [rows, adScoring, base],
+  );
+  const saved = useCallback(() => setSavedFrom(pagePoints), [pagePoints]);
+  const savedAs = useCallback(
+    (sent: readonly LabelPoint[], ad: boolean, next: Stored) =>
+      setBase((was) => ({
+        keys: next.keys,
+        ad,
+        ids: next.sourceIds,
+        rows: sent,
+        opened: next.opened,
+        held: next.held.length > 0,
+        from: was.from ?? pagePoints,
+        page: pagePoints,
+      })),
+    [pagePoints],
+  );
   // Memoized: this hook renders on every playback tick.
   const changed = useMemo(() => {
     if (rows === seeded) return 0;
@@ -2122,6 +2247,10 @@ export function useCleanSession(
     calls,
     source,
     beganFrom,
+    sourceIds: base.ids,
+    opened: base.opened,
+    savedSoFar: base.from !== null,
+    savedAs,
     adScoring,
     scores,
     marks,
@@ -2131,7 +2260,7 @@ export function useCleanSession(
     changed: adScoring === beganAd ? changed : Math.max(1, changed),
     unsaved:
       truth === null &&
-      (rows !== seeded || adScoring !== beganAd || filledIn.length > 0),
+      (!atBase || base.held || (base.from === null && filledIn.length > 0)),
     winnerMoved,
     letCombined,
     filledIn,
@@ -2143,8 +2272,8 @@ export function useCleanSession(
       [restart],
     ),
     stopCompare: useCallback(
-      () => restart(startOf(toLabelPoints(source))),
-      [restart, source],
+      () => restart(startOf(toLabelPoints(pagePoints))),
+      [restart, pagePoints],
     ),
     setAdScoring: useCallback(
       (to, matchScore) =>

@@ -4,7 +4,12 @@ import {
   loadCleanCompare,
   loadVendorCalls,
 } from "./clean-compare-actions";
-import { saveCleanMatch, undoCleanMatch } from "./clean-save-actions";
+import {
+  readSummaryWriting,
+  saveCleanMatch,
+  undoCleanMatch,
+  updateMatchSummary,
+} from "./clean-save-actions";
 import {
   cleaningOffered,
   ownsPersonalMatch,
@@ -84,6 +89,7 @@ import {
 } from "@/components/dashboard/loading/match-report-pending";
 import { getMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { insightSummaryFor } from "@/lib/data/insight-voice";
+import { summaryStateOf } from "@/lib/data/summary-state";
 import { playedSets } from "@/lib/ui/score-format";
 import { matchLineResult } from "@/components/dashboard/matches/match-line";
 import { getMatchVideo } from "@/lib/data/match-video-server";
@@ -150,6 +156,12 @@ export async function generateMetadata({
  * short enough that a slow vendor costs the page at most this much.
  */
 const RECONCILE_BUDGET_MS = 1500;
+
+/** The summary card's Update summary (each action checks who may). */
+const UPDATE_SUMMARY = {
+  write: updateMatchSummary,
+  isWriting: readSummaryWriting,
+};
 
 export default async function MatchDetailPage({
   params,
@@ -537,6 +549,8 @@ export default async function MatchDetailPage({
         <MatchReportProvider
           matchId={matchId}
           summary={summary}
+          summaryState={summaryStateOf(insights)}
+          updateSummary={mayClean ? UPDATE_SUMMARY : undefined}
           // Compare is drawn only once a second analysed match exists to compare
           // against. `buildKpiHistory` already leaves this match out of the
           // baseline, so a non-empty one is exactly that; `kpiHistory !== null`
@@ -604,7 +618,7 @@ export default async function MatchDetailPage({
           // Compare mode reads analyst labels: admins only (the action checks).
           loadCleanCompare={checkAsAdmin ? loadCleanCompare : undefined}
           loadVendorCalls={mayClean ? loadVendorCalls : undefined}
-          // Done saves the cleaning: admins only (the action checks).
+          // Checking saves as it goes (the action checks who may).
           saveCleanMatch={mayClean ? saveCleanMatch : undefined}
           undoCleanMatch={mayClean ? undoCleanMatch : undefined}
           recordCheckMinute={mayClean ? recordCheckMinute : undefined}

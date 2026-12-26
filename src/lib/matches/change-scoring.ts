@@ -23,7 +23,7 @@ export type ChangeScoringResult =
  * Edit match: ad or no-ad, on a match already analysed. The same change Check
  * match makes (`setAdScoring`), saved the way it saves: the points counted
  * again, a leftover point moved on where that adds up, the statistics
- * rebuilt, and Undo last save able to take it back. Every refusal is
+ * rebuilt, and Undo last check able to take it back. Every refusal is
  * `saveCleanMatch`'s. Never writes the entered score.
  */
 export async function changeMatchScoring(input: {

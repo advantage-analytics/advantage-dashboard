@@ -119,7 +119,6 @@ import { useCleanRequest } from "./clean/clean-request-context";
 import type { CleanKit } from "./clean/clean-kit";
 import { isNotAPoint } from "./clean/not-a-point";
 import { FilmFramePending } from "@/components/dashboard/loading/film-frame-pending";
-import { packRows } from "@/lib/services/labels/clean-save-wire";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
 // and the track — and most visits to a match never open it. Loading it on the
@@ -1736,63 +1735,52 @@ export function FilmRoom({
     () => setRoom((r) => (r ? { ...r, clean: false } : r)),
     [],
   );
-  // Done saves what the cleaning changed, then ends it. A refusal keeps the
-  // cleaning open with every edit still there, and says why on the bar.
+  // Checking saves as it goes (`useCleanAutosave`). Ending it with nothing
+  // left also has the summary written, so that one is waited for; a refusal
+  // keeps the check open with every edit still there, and the bar says why.
   const router = useRouter();
-  const saveClean = cleanRequest.save;
-  const cleanSaves = saveClean !== null && clean !== null && clean.unsaved;
   const [cleanSave, setCleanSave] = useState<{
     busy: boolean;
     error: string | null;
-    /** A save landed this visit: the bar offers to take it back. */
+    /** A check just ended with something saved: the bar offers to undo it. */
     saved?: boolean;
+    /** How many points it changed, for Undo to name. */
+    fixes?: number;
     undoing?: boolean;
   }>({ busy: false, error: null });
+  const leaveCheck = cleanKit?.saving.leave;
+  const fixes = clean?.changed ?? 0;
   const finishCleaning = useCallback(
     async (left: boolean): Promise<string | null> => {
-      if (!saveClean || !clean || !clean.unsaved) {
+      if (!leaveCheck) return null;
+      setCleanSave({ busy: !left, error: null });
+      const ended = await leaveCheck();
+      if (ended.stay) {
         setCleanSave({ busy: false, error: null });
-        stopCleaning();
-        return null;
+        return ended.pointId;
       }
-      setCleanSave({ busy: true, error: null });
-      const result = await saveClean({
-        matchId: match.id,
-        sourceIds: clean.source.map((point) => point.id),
-        sourceKey: clean.beganFrom.exact,
-        rows: packRows(clean.rows),
-        adScoring: clean.adScoring,
-        // Nothing left to check: the match is cleaned, and says so.
-        complete: !left,
-        startScore: clean.startScore,
-      }).catch(() => ({
-        ok: false as const,
-        error: "Could not save. Check your connection and try again.",
-      }));
-      if (!result.ok) {
-        setCleanSave({ busy: false, error: result.error });
-        // The point it is about, for the room to go to.
-        return ("pointId" in result && result.pointId) || null;
-      }
-      clean.saved();
-      // The report, the list and the next cleaning read the saved points.
-      router.refresh();
       setCleanSave({
         busy: false,
-        saved: result.changed > 0 || clean.checked > 0,
-        error: result.statsRebuilt
-          ? null
-          : "Saved, but the stats could not be rebuilt.",
+        saved: ended.saved,
+        fixes,
+        error: ended.statsBehind
+          ? "Saved, but the stats could not be rebuilt."
+          : null,
       });
       stopCleaning();
       return null;
     },
-    [saveClean, clean, match.id, router, stopCleaning],
+    [leaveCheck, fixes, stopCleaning],
   );
-  // Undo last save: the match goes back to its backup from before that save,
-  // and the list starts over from those points when they arrive. Offered on
-  // a match with a saved cleaning and no edit waiting, which an undo would
-  // drop.
+  // Closing the room while checking ends the check as Finish later does.
+  const leaveRoom = useCallback(() => {
+    if (cleaning) void finishCleaning(true);
+    exitRoom();
+  }, [cleaning, finishCleaning, exitRoom]);
+  // Undo last check: the match goes back to its backup from before that check
+  // was opened, and the list starts over from those points when they arrive.
+  // Offered on a match with a saved cleaning and no edit waiting, which an
+  // undo would drop.
   const undoSaveAction = cleanRequest.undoSave;
   const cleanSource = clean?.source;
   const hasSavedChecks = useMemo(
@@ -1809,7 +1797,8 @@ export function FilmRoom({
     !clean.unsaved &&
     clean.compare === null &&
     hasSavedChecks;
-  const checkStarted = hasSavedChecks || clean?.unsaved === true;
+  const checkStarted =
+    hasSavedChecks || clean?.unsaved === true || clean?.savedSoFar === true;
   const undoCleaning = useCallback(async () => {
     if (!undoSaveAction || !clean) return;
     setCleanSave({ busy: false, error: null, undoing: true });
@@ -1835,10 +1824,11 @@ export function FilmRoom({
           active: cleaning,
           onStart: startCleaning,
           onDone: finishCleaning,
-          saves: cleanSaves,
+          status: cleanKit.saving.status,
           saving: cleanSave.busy,
           saveError: cleanSave.error,
           justSaved: cleanSave.saved === true && canUndoSave,
+          fixes: cleanSave.fixes,
           undoing: cleanSave.undoing === true,
           onUndoSave: canUndoSave ? () => void undoCleaning() : undefined,
         }
@@ -1916,7 +1906,7 @@ export function FilmRoom({
             pointFocus={pointFocus}
             onHoldPoint={holdPoint}
             onFollow={followPlayback}
-            onExit={exitRoom}
+            onExit={leaveRoom}
             onHandoff={handoff}
             originRect={originRect}
             phone
@@ -2091,7 +2081,7 @@ export function FilmRoom({
             pointFocus={pointFocus}
             onHoldPoint={holdPoint}
             onFollow={followPlayback}
-            onExit={exitRoom}
+            onExit={leaveRoom}
             onHandoff={handoff}
             originRect={originRect}
             // All points' only when the room was opened from its cover: any

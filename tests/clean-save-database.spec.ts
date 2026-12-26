@@ -3,11 +3,21 @@ import { expect, test } from "@playwright/test";
 
 import { toLabelPoints } from "@/components/dashboard/matches/match-detail/film/clean/clean-label-points";
 import { sourceKeysOf } from "@/components/dashboard/matches/match-detail/film/clean/clean-store";
-import { checkPointRows } from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
+import {
+  addShotRows,
+  callShotRows,
+  checkPointRows,
+  patchPointRows,
+  deleteShotRows,
+  insertPointRows,
+  splitRows,
+} from "@/components/dashboard/matches/match-detail/film/clean/use-clean-session";
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import { buildAppliedRows, pointInsertRow } from "@/lib/services/labels/apply";
 import type { LabelApplyBackup } from "@/lib/services/labels/apply-session";
 import {
+  holdBackRows,
+  isEmptyPlan,
   MATCH_CHANGED,
   planCleanSave,
   undoCleanSave,
@@ -84,6 +94,12 @@ async function withMatch(
     db: AdminClient;
     /** The match as the page loads it. */
     load: () => Promise<MatchPoint[]>;
+    /** The backups in storage. */
+    backups: Map<string, string>;
+    /** The notes on the match's points, as stored. */
+    notes: Row[];
+    /** What was put back on a point that came back. */
+    returned: { table: string; rows: Row[] }[];
     /** Every stored value, to compare before and after. */
     everything: () => Promise<unknown>;
     save: (
@@ -92,6 +108,8 @@ async function withMatch(
       adScoring?: boolean,
       /** Runs once the match is read, before it is written. */
       meanwhile?: () => Promise<unknown>,
+      /** The backup an open check began with. */
+      opened?: string | null,
     ) => ReturnType<typeof writeCleanSave>;
   }) => Promise<void>,
 ) {
@@ -124,6 +142,8 @@ async function withMatch(
       ).rows.map((row) => row.r as Row);
 
     const backups = new Map<string, string>();
+    const notes: Row[] = [];
+    const returned: { table: string; rows: Row[] }[] = [];
     const keys: string[] = [];
     const from = (table: string) => {
       const read = async (): Promise<Row[]> =>
@@ -151,6 +171,10 @@ async function withMatch(
       ]) {
         chain[op] = () => chain;
       }
+      chain.upsert = async (rows: Row[]) => {
+        if (rows.length > 0) returned.push({ table, rows });
+        return { error: null };
+      };
       return chain;
     };
     const db = {
@@ -171,7 +195,7 @@ async function withMatch(
         from: () => ({
           upload: async (key: string, body: Blob | string | Uint8Array) => {
             backups.set(key, await new Response(body as BodyInit).text());
-            keys.push(key);
+            if (!keys.includes(key)) keys.push(key);
             return { error: null };
           },
           download: async (key: string) =>
@@ -270,12 +294,15 @@ async function withMatch(
       pg,
       db,
       load,
+      backups,
+      notes,
+      returned,
       everything: async () => ({
         points: await select("points"),
         shots: await select("shots"),
         matches: await select("matches"),
       }),
-      save: async (source, edit, adScoring = false, meanwhile) => {
+      save: async (source, edit, adScoring = false, meanwhile, opened) => {
         const [versions, matches, points, shots] = await Promise.all(
           ["match_points_versions", "matches", "points", "shots"].map(select),
         );
@@ -298,14 +325,15 @@ async function withMatch(
           adScoringBefore: adBefore,
           bestOf: 3,
           start: null,
-          newId: () => crypto.randomUUID(),
+          newId: (browserId) => browserId,
         });
         await meanwhile?.();
         return writeCleanSave({
           db,
           matchId: MATCH,
           plan,
-          published: { points, shots, bookmarks: [] },
+          opened,
+          published: { points, shots, bookmarks: [], notes },
           read: {
             version: Number(versions[0].version),
             format: matches[0].format as LabelApplyBackup["format"] as Row,
@@ -431,3 +459,197 @@ test("a change that lands while the save is being worked out refuses it, scoring
       error: "There is nothing saved to undo.",
     });
   }));
+
+/* ── A check that saves as it goes ─────────────────────────────────────── */
+
+const fine = (rows: LabelPoint[] | { error: string }) => {
+  if ("error" in rows) throw new Error(rows.error);
+  return rows;
+};
+const NEW_SHOT = id(9001);
+const HALF = id(9002);
+const MADE = id(9003);
+const MADE_SERVE = id(9004);
+const lost = (point: string) => (rows: LabelPoint[]) =>
+  patchPointRows(rows, point, { ending: "not_a_point" });
+
+/** Every kind of edit, one after another, as one check makes them. */
+const STEPS: [string, (rows: LabelPoint[]) => LabelPoint[]][] = [
+  ["ticks", tick(UNENDED, NO_SHOTS)],
+  [
+    "calls a ball out",
+    (rows) => callShotRows(rows, shotId(5, 3), { result: "out" }),
+  ],
+  ["deletes a shot", (rows) => deleteShotRows(rows, shotId(7, 3))],
+  [
+    "adds a shot",
+    (rows) =>
+      callShotRows(fine(addShotRows(rows, id(105), null, NEW_SHOT)), NEW_SHOT, {
+        result: "out",
+        result_called: true,
+      }),
+  ],
+  [
+    "splits a point",
+    (rows) => fine(splitRows(rows, id(106), shotId(6, 3), HALF)),
+  ],
+  [
+    "adds a point",
+    (rows) =>
+      callShotRows(
+        fine(insertPointRows(rows, LAST, "after", MADE, MADE_SERVE)),
+        MADE_SERVE,
+        { result: "in", result_called: true },
+      ),
+  ],
+  ["removes a point", lost(id(104))],
+  ["ticks once more", tick(id(107), MADE)],
+];
+
+test("saved after every edit: each save lands, says nothing twice, and one Undo takes back all of it", () =>
+  withMatch(async ({ db, load, backups, everything, save }) => {
+    const first = await everything();
+    let rows = toLabelPoints(await load());
+    let opened: string | null = null;
+    for (const [what, edit] of STEPS) {
+      rows = edit(rows);
+      const now = rows;
+      const saved = await save(
+        await load(),
+        () => now,
+        false,
+        undefined,
+        opened,
+      );
+      expect(saved, what).toMatchObject({ ok: true });
+      if (!saved.ok) return;
+      opened = saved.backupKey ?? opened;
+      expect(backups.size, `${what}: still the check's one backup`).toBe(1);
+      // The rows the list still holds are the ones stored: nothing is left.
+      expect(
+        await save(await load(), () => now, false, undefined, opened),
+        `${what}: saved again`,
+      ).toMatchObject({ ok: true, changed: 0, backupKey: null });
+    }
+    expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(true);
+    expect(await everything()).toEqual(first);
+    // All of the check, so there is nothing before it to take back.
+    expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(false);
+  }));
+
+test("a point removed by one save and brought back by the next is the point it was", () =>
+  withMatch(async ({ load, notes, returned, everything, save }) => {
+    const first = (await everything()) as { points: Row[]; shots: Row[] };
+    const opening = toLabelPoints(await load());
+    const ticked = tick(id(105))(opening);
+    const begun = await save(await load(), () => ticked);
+    if (!begun.ok) throw new Error(begun.error);
+    const { backupKey } = begun;
+    // Written after the check began, so its backup does not have it yet.
+    notes.push({ id: "n1", point_id: id(104), body: "Great get" });
+    const gone = lost(id(104))(ticked);
+    expect(
+      await save(await load(), () => gone, false, undefined, backupKey),
+    ).toMatchObject({ ok: true, backupKey });
+    notes.length = 0;
+    expect((await load()).some((p) => p.id === id(104))).toBe(false);
+
+    expect(
+      await save(await load(), () => ticked, false, undefined, backupKey),
+    ).toMatchObject({ ok: true, backupKey });
+    const now = (await everything()) as { points: Row[]; shots: Row[] };
+    const of = (all: Row[], key: string) =>
+      all.filter((row) => row[key] === id(104));
+    // A serve's speed and the rest of what the list never holds, too.
+    expect(of(now.points, "id")).toEqual(of(first.points, "id"));
+    expect(of(now.shots, "point_id")).toEqual(of(first.shots, "point_id"));
+    expect(returned).toEqual([
+      {
+        table: "point_notes",
+        rows: [{ id: "n1", point_id: id(104), body: "Great get" }],
+      },
+    ]);
+  }));
+
+test("the scoring changed part way through a check goes back with the rest", () =>
+  withMatch(async ({ db, load, everything, save }) => {
+    const first = await everything();
+    let rows = tick(id(105))(toLabelPoints(await load()));
+    const begun = await save(await load(), () => rows);
+    if (!begun.ok) throw new Error(begun.error);
+    rows = tick(id(106))(rows);
+    expect(
+      await save(await load(), () => rows, true, undefined, begun.backupKey),
+    ).toMatchObject({ ok: true, backupKey: begun.backupKey });
+    expect((await undoCleanSave({ db, matchId: MATCH })).ok).toBe(true);
+    expect(await everything()).toEqual(first);
+  }));
+
+test("a save by someone else in between is not folded into the open check's backup", () =>
+  withMatch(async ({ load, backups, save }) => {
+    const mine = await save(await load(), tick(id(105)));
+    if (!mine.ok) throw new Error(mine.error);
+    await new Promise((done) => setTimeout(done, 5));
+    await save(await load(), tick(id(106)));
+    await new Promise((done) => setTimeout(done, 5));
+    const next = await save(
+      await load(),
+      tick(id(107)),
+      false,
+      undefined,
+      mine.backupKey,
+    );
+    expect(next.ok && next.backupKey).not.toBe(mine.backupKey);
+    expect(backups.size).toBe(3);
+  }));
+
+test("an unfinished point stays out and the rest is saved, both halves of a split together", () => {
+  const before = toLabelPoints(filed());
+  const published = buildAppliedRows({
+    points: before,
+    adScoring: false,
+    bestOf: 3,
+  });
+  const plan = (after: LabelPoint[]) =>
+    planCleanSave({
+      matchId: MATCH,
+      published: {
+        points: published.points.map((p) => ({
+          id: p.labelPointId,
+          ...pointInsertRow(MATCH, p),
+          flags: [],
+        })),
+        shots: published.points.flatMap((p) =>
+          p.shots.map((s, i) => ({
+            id: p.shotIds[i],
+            point_id: p.labelPointId,
+            ...s,
+          })),
+        ),
+      },
+      before,
+      after,
+      adScoring: false,
+      bestOf: 3,
+      start: null,
+      newId: (browserId) => browserId,
+    });
+  const split = fine(splitRows(before, id(104), shotId(4, 3), HALF)).map((p) =>
+    p.id === HALF ? { ...p, winner: null } : p,
+  );
+  const after = tick(id(105))(split);
+  const blocked = plan(after);
+  expect(blocked.problemPointIds).toEqual([HALF]);
+  const { rows, held } = holdBackRows(before, after, blocked.problemPointIds);
+  expect(held.sort()).toEqual([id(104), HALF].sort());
+  expect(rows.map((p) => p.id)).toEqual(before.map((p) => p.id));
+  const rest = plan(rows);
+  expect(rest.problems).toEqual([]);
+  expect(isEmptyPlan(rest)).toBe(false);
+  expect(rest.updatePoints.map((u) => u.id)).toEqual([id(105)]);
+  expect([rest.insertPoints, rest.deletePoints, rest.updateShots]).toEqual([
+    [],
+    [],
+    [],
+  ]);
+});

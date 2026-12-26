@@ -1,0 +1,121 @@
+import { summaryMarkOf, type SummaryMark } from "@/lib/data/summary-state";
+import { readPointsVersion } from "@/lib/services/labels/clean-save";
+import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
+import type { AdminClient } from "@/lib/supabase/admin";
+
+/**
+ * The summary beside a check that saves as it goes (`summary-state.ts`):
+ * marked as behind when a save moves the statistics, written again once.
+ * Best effort throughout: the points and statistics are already in.
+ */
+const LOG = "[labels:summary]";
+
+type Insights = Record<string, unknown> & { outdated?: SummaryMark };
+
+async function readInsights(
+  db: AdminClient,
+  matchId: string,
+): Promise<Insights | null> {
+  const { data, error } = await db
+    .from("matches")
+    .select("insights")
+    .eq("id", matchId)
+    .maybeSingle<{ insights: Insights | null }>();
+  if (error) throw new Error(error.message);
+  return data?.insights ?? null;
+}
+
+/** Set the mark, or take it off with null. A match with no summary has none. */
+async function setMark(
+  db: AdminClient,
+  matchId: string,
+  change: (mark: SummaryMark | null) => SummaryMark | null,
+) {
+  const insights = await readInsights(db, matchId);
+  if (!insights) return;
+  const { outdated: _was, ...rest } = insights;
+  const mark = change(summaryMarkOf(insights));
+  const { error } = await db
+    .from("matches")
+    .update({ insights: mark ? { ...rest, outdated: mark } : rest })
+    .eq("id", matchId);
+  if (error) throw new Error(error.message);
+}
+
+const quietly = async (what: string, matchId: string, run: Promise<void>) => {
+  try {
+    await run;
+  } catch (error) {
+    console.error(`${LOG} ${what}`, {
+      matchId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+};
+
+/** The statistics moved and the summary did not. The first such moment stays. */
+export function markSummaryBehind(
+  db: AdminClient,
+  matchId: string,
+  now: () => string = () => new Date().toISOString(),
+): Promise<void> {
+  return quietly(
+    "not marked behind",
+    matchId,
+    setMark(db, matchId, (mark) => ({ at: mark?.at ?? now() })),
+  );
+}
+
+/** What the match's summary is behind by, or null. Null too when unreadable. */
+export async function readSummaryMark(
+  db: AdminClient,
+  matchId: string,
+): Promise<SummaryMark | null> {
+  try {
+    return summaryMarkOf(await readInsights(db, matchId));
+  } catch {
+    return null;
+  }
+}
+
+/** The check the mark was made in was taken back: the summary is right again. */
+export function clearSummaryMark(
+  db: AdminClient,
+  matchId: string,
+): Promise<void> {
+  return quietly(
+    "mark not cleared",
+    matchId,
+    setMark(db, matchId, () => null),
+  );
+}
+
+/** Say a new summary is on its way, for the report's card. */
+export function markSummaryWriting(
+  db: AdminClient,
+  matchId: string,
+): Promise<void> {
+  const now = new Date().toISOString();
+  return quietly(
+    "not marked as being written",
+    matchId,
+    setMark(db, matchId, (mark) => ({ at: mark?.at ?? now, writing: now })),
+  );
+}
+
+/**
+ * Write the summary again. A save that lands while it is being written is not
+ * in it, so the match is marked as behind again; one that fails leaves the
+ * old summary, marked, with the report's link to try once more.
+ * `markSummaryWriting` comes first, before the caller answers.
+ */
+export async function rewriteSummary(
+  db: AdminClient,
+  matchId: string,
+): Promise<{ ok: boolean }> {
+  const version = () => readPointsVersion(db, matchId).catch(() => null);
+  const before = await version();
+  const { ok } = await requestMatchInsights({ supabase: db, matchId });
+  if (!ok || (await version()) !== before) await markSummaryBehind(db, matchId);
+  return { ok };
+}
