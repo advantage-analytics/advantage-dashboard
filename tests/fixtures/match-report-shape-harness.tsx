@@ -54,6 +54,7 @@ import type { WorkspaceContextValue } from "@/lib/workspace/types";
  *   ?state=counting  Video only: loaded, with "to check" still being counted
  *   ?check=1         the match is the viewer's own and may be checked
  *   ?notice=1        its owner has never opened the Check room
+ *   ?summary=0       no summary was written for it
  *   ?video=0         a SwingVision match, which has none
  */
 const params = new URLSearchParams(window.location.search);
@@ -62,6 +63,7 @@ const state = params.get("state") ?? "loaded";
 const canClean = params.get("check") === "1";
 const notice = params.get("notice") === "1";
 const hasVideo = params.get("video") !== "0";
+const hasSummary = params.get("summary") !== "0";
 const OWNER = {
   createdBy: "viewer-1",
   programId: null,
@@ -114,7 +116,7 @@ function Report() {
           <MatchFiltersProvider>
             <MatchReportProvider
               matchId={match.id}
-              summary={summary}
+              summary={hasSummary ? summary : null}
               isDerived
               statsPublished
               hasPlayableVideo={hasVideo}
@@ -190,6 +192,7 @@ createRoot(document.getElementById("root")!).render(
           checkBar: canClean,
           checkFirst: canClean,
           hasVideo,
+          hasSummary,
           match: { ...OWNER, scouting: false },
         }}
       />

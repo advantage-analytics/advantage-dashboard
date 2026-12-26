@@ -34,9 +34,14 @@ import {
   PLAYLIST_ROWS_COPY,
 } from "@/components/dashboard/matches/match-detail/report-playlist-rows";
 import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
-import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/report-insight-card";
+import {
+  INSIGHT_SURFACE,
+  InsightEmpty,
+} from "@/components/dashboard/matches/match-detail/report-insight-card";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/legend-swatch";
+import { SampleSendOwnMatch } from "@/components/dashboard/onboarding/sample-title";
 import { PlaceholderMomentum } from "@/components/dashboard/shared/placeholder-momentum";
+import { StatePill } from "@/components/ui/state-pill";
 import { cn } from "@/lib/utils";
 import { CheckBarPending } from "./check-bar-pending";
 import { CheckFirstPending } from "./check-first-pending";
@@ -253,24 +258,37 @@ function TitleRowPending({
   actions = Array.from({ length: actionCount }, (_, i) => (
     <PendingBar key={i} className="size-8 rounded-[var(--radius-element)]" />
   )),
+  sample = false,
 }: {
   view: ReportView;
   facts?: readonly FactShape[];
   actionCount?: number;
   /** The admin's read-only report has two of its own. */
   actions?: ReactNode;
+  /** The sample report says so beside its title. */
+  sample?: boolean;
 }) {
   const label =
     REPORT_VIEWS.find((v) => v.value === view)?.label ?? REPORT_VIEWS[0].label;
+  const title = (
+    <h1
+      className="text-title-lg whitespace-nowrap"
+      style={{ letterSpacing: "-0.3px" }}
+    >
+      {label}
+    </h1>
+  );
   return (
     <MatchReportTitleRow>
       <div className="min-w-0">
-        <h1
-          className="text-title-lg whitespace-nowrap"
-          style={{ letterSpacing: "-0.3px" }}
-        >
-          {label}
-        </h1>
+        {sample ? (
+          <div className="flex items-center gap-2.5">
+            {title}
+            <StatePill className="shrink-0">Sample match</StatePill>
+          </div>
+        ) : (
+          title
+        )}
         <FactsPending facts={facts} />
       </div>
       <MatchReportTitleActions>{actions}</MatchReportTitleActions>
@@ -658,33 +676,47 @@ export function ChartColumnPending({
  * is — and the claim and the evidence line pulse. `toggle` draws the
  * report's fold toggle; the profile's season slot has none.
  */
-export function InsightPending({ toggle = true }: { toggle?: boolean }) {
+export function InsightPending({
+  toggle = true,
+  why = false,
+}: {
+  toggle?: boolean;
+  /** It ends in "Why this", whose 12px word makes the last line taller. */
+  why?: boolean;
+}) {
   return (
     <section
       aria-label="Advantage Intelligence summary"
       className={INSIGHT_SURFACE}
     >
       <div className="flex flex-col gap-2 p-[16px_20px_12px]">
-        <div className="flex h-5 items-center">
+        <div className="flex h-[1.5em] items-center text-[13px]">
           <PendingBar className="h-3.5 w-[72%]" />
         </div>
         {/* The evidence runs to two lines on most matches; one bar left
             everything below to jump down when the card filled. */}
-        <div className="flex flex-col">
-          <div className="flex h-[18px] items-center">
+        <div className="flex flex-col text-[11px]">
+          <div className="flex h-[1.6em] items-center">
             <PendingBar className="h-2.5 w-[86%]" />
           </div>
-          <div className="flex h-[18px] items-center">
+          <div
+            className={cn("flex h-[1.6em] items-center", why && "text-[12px]")}
+          >
             <PendingBar className="h-2.5 w-[58%]" />
           </div>
         </div>
-        <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
+        <div
+          className={cn(
+            "mt-1 flex items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5",
+            !toggle && "h-6",
+          )}
+        >
           <InsightMark />
           <span className="text-micro">Advantage Intelligence</span>
           {toggle && (
             <>
               <div className="flex-1" />
-              <PendingBar className="size-6 rounded-[var(--radius-element)]" />
+              <PendingBar className="-my-1 size-6 rounded-[var(--radius-element)]" />
             </>
           )}
         </div>
@@ -770,14 +802,22 @@ export function StatisticsRowPending({
 }
 
 /** `statistics-view.tsx`: the insight card, then the widgets row. */
-export function StatisticsPanePending() {
+export function StatisticsPanePending({
+  summary = true,
+  why,
+}: {
+  /** One was written; without it the card already says there is none. */
+  summary?: boolean;
+  /** See `InsightPending`. */
+  why?: boolean;
+}) {
   return (
     <PendingRegion
       label="statistics"
       className="shrink-0"
       innerClassName="flex flex-col gap-4"
     >
-      <InsightPending />
+      {summary ? <InsightPending why={why} /> : <InsightEmpty />}
       <StatisticsRowPending />
     </PendingRegion>
   );
@@ -825,12 +865,34 @@ export function VisualizationsPanePending() {
       label="visualizations"
       innerClassName="@container flex flex-col gap-[18px]"
     >
-      <div className="flex h-[26px] items-center gap-2">
-        <PendingBar className="h-[26px] w-[70px] rounded-full" />
-        <PendingBar className="h-[26px] w-[60px] rounded-full" />
-        <span className="mx-2 h-4 w-px bg-[var(--border-medium)]" />
-        <PendingBar className="h-[26px] w-[48px] rounded-full" />
-        <PendingBar className="h-[26px] w-[80px] rounded-full" />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex h-[26px] items-center gap-2">
+          <PendingBar className="h-[26px] w-[65px] rounded-full" />
+          <PendingBar className="h-[26px] w-[60px] rounded-full" />
+          <span className="mx-2 h-4 w-px bg-[var(--border-medium)]" />
+          <PendingBar className="h-[26px] w-[45px] rounded-full" />
+          <PendingBar className="h-[26px] w-[78px] rounded-full" />
+        </div>
+        <div className="flex-1" />
+        {/* The marks' key: two players' wins, Out, Ace and the two strokes. */}
+        <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[6px]">
+          {[
+            "w-[45px]",
+            "w-[74px]",
+            "w-[18px]",
+            "w-[23px]",
+            "w-[49px]",
+            "w-[51px]",
+          ].map((width) => (
+            <span
+              key={width}
+              className="flex h-[1.5em] items-center gap-1.5 text-[11px]"
+            >
+              <PendingBar className="size-2 rounded-full" />
+              <PendingBar className={cn("h-2", width)} />
+            </span>
+          ))}
+        </div>
       </div>
       <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
         <WallCardPending />
@@ -1059,6 +1121,9 @@ export function MatchReportPendingFrame({
   playlists,
   checkFirst = false,
   actionCount,
+  summary,
+  asks,
+  sample,
   readOnly,
 }: ReportShape & {
   readOnly?: { footer: ReactNode; actions: ReactNode };
@@ -1071,11 +1136,12 @@ export function MatchReportPendingFrame({
         </PendingRegion>
         <SwitcherPending active={view} playlists={playlists} />
         <MatchReportSpacer />
-        {readOnly?.footer ?? (
-          <MatchReportRailFooter>
-            <PendingBar className="h-9 rounded-[var(--radius-element)]" />
-          </MatchReportRailFooter>
-        )}
+        {readOnly?.footer ??
+          (sample ? null : (
+            <MatchReportRailFooter>
+              <PendingBar className="h-9 rounded-[var(--radius-element)]" />
+            </MatchReportRailFooter>
+          ))}
       </MatchReportRail>
       <MatchReportPane>
         {checkFirst && view !== "film" && <CheckFirstPending />}
@@ -1083,10 +1149,13 @@ export function MatchReportPendingFrame({
           view={view}
           facts={facts}
           actionCount={actionCount}
-          actions={readOnly?.actions}
+          actions={
+            readOnly?.actions ?? (sample ? <SampleSendOwnMatch /> : undefined)
+          }
+          sample={sample}
         />
         {view === "statistics" ? (
-          <StatisticsPanePending />
+          <StatisticsPanePending summary={summary} why={asks} />
         ) : view === "shots" ? (
           <VisualizationsPanePending />
         ) : noFilm ? (
@@ -1113,6 +1182,12 @@ export interface ReportShape {
   checkFirst?: boolean;
   /** How many icons end the title row. */
   actionCount?: number;
+  /** A summary was written for the match; assumed when unknown. */
+  summary?: boolean;
+  /** The report has a way into Ask, so its summary ends in one too. */
+  asks?: boolean;
+  /** The sample match's report, which nobody shares or asks about. */
+  sample?: boolean;
 }
 
 /**

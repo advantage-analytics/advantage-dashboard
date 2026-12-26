@@ -64,6 +64,8 @@ export interface MatchReportHint {
    * whether the file is still stored, which would cost a look at the store.
    */
   hasVideo: boolean;
+  /** Whether a summary was written for it: without one the card says so. */
+  hasSummary: boolean;
   /** Whose match it is and where it came from. */
   match: {
     createdBy: string | null;
@@ -92,7 +94,7 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
   const { data: row, error } = await supabase
     .from("matches")
     .select(
-      "id, source_provider, created_by, program_id, scouting, verified, verified_at, to_check",
+      "id, source_provider, created_by, program_id, scouting, verified, verified_at, to_check, summary1:insights->player1->>summary, summary2:insights->player2->>summary",
     )
     .eq("id", matchId)
     .maybeSingle();
@@ -144,6 +146,7 @@ export const getMatchPageHint = cache(async function getMatchPageHint(
     report: {
       ...check,
       hasVideo: row.source_provider === "splitstep" || jobs.has(row.id),
+      hasSummary: Boolean(row.summary1?.trim() || row.summary2?.trim()),
       match,
     },
   };

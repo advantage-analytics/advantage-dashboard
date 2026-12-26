@@ -37,7 +37,7 @@ export function MatchReportSkeleton({
   const { matchId } = useParams<{ matchId: string }>();
   const { active, available, viewer } = useWorkspace();
   const seen = useRecalledReport(active.id, matchId);
-  if (!hint) return <MatchReportPending view={view} />;
+  if (!hint) return <MatchReportPending view={view} sample />;
   const { match } = hint;
   const { film, playlists } = filmPaneShape({
     match,
@@ -61,6 +61,8 @@ export function MatchReportSkeleton({
       noFilm={hint.hasVideo ? null : { source: match.sourceProvider }}
       playlists={hint.hasVideo ? playlists : null}
       checkFirst={hint.checkFirst}
+      summary={hint.hasSummary}
+      asks={asks}
       actionCount={Number(asks) + Number(menu)}
     />
   );
