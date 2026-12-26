@@ -191,6 +191,8 @@ async function answerPlayerStyles(page: Page, sent: Sent[]) {
   ]) {
     await page.getByRole("button", { name: trigger, exact: true }).click();
     await page.getByRole("menuitemradio", { name: option }).click();
+    // A menu fades out: opened during that, the next one's "Left" is there twice.
+    await expect(page.getByRole("menuitemradio")).toHaveCount(0);
   }
   await expect(page.getByText(/to continue$/)).toHaveCount(0);
   expect(sent.length).toBe(before);
