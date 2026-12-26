@@ -13,12 +13,14 @@
  * Pure, no I/O, safe on the client.
  */
 
+import { labelShotValues } from "@/lib/services/labels/edit";
 import {
   MARK_LABEL,
   REVIEW_ITEM_QUESTION,
 } from "@/lib/services/labels/marks-copy";
 import {
   deriveEnding,
+  landedElsewhere,
   type DerivedEnding,
 } from "@/lib/services/labels/ending-derived";
 import {
@@ -32,11 +34,16 @@ import {
   type LabelSide,
 } from "@/lib/services/labels/session";
 import { groundstrokeAtNet } from "@/lib/services/labels/marks-state";
-import { landedOnOwnSide, missCall } from "@/lib/services/labels/shot-derived";
+import {
+  deriveShotResult,
+  landedOnOwnSide,
+  missCall,
+} from "@/lib/services/labels/shot-derived";
 import { hintDismissKey, volleyKey } from "@/lib/services/labels/suggestions";
 import { lastPlayed, playedOffVideo } from "@/lib/services/labels/unseen";
 import { SINGLES_HALF_WIDTH_M } from "@/lib/services/splitstep/derivation/court";
 import { COURT_LENGTH_M } from "../film-court";
+import { isLandingPlaced } from "./clean-ends";
 
 /** The vendor's own call on a ball, before the derivation read the point. */
 export type VendorCall = "in" | "out" | "net";
@@ -102,6 +109,25 @@ function beyond(shot: LabelShot): number | null {
   );
 }
 
+/**
+ * Whether a person has said this ball was in: called it, or placed its
+ * landing where its two ends read in. The analysis often had it in already,
+ * so a placing changes no call; asking "out?" after it asks what they just
+ * said. A landing the room worked out (for a direction picked, or a volley
+ * after it) is nobody's word. With no hit position the ends say nothing, and
+ * a landing placed in was written as their call (`placeShotRows`).
+ */
+function saidIn(shot: LabelShot): boolean {
+  if (shot.resultCalled) return true;
+  if (shot.result !== "in" || !isLandingPlaced(shot)) return false;
+  if (deriveShotResult(labelShotValues(shot)) !== "in") return false;
+  if (shot.status === "added") return true;
+  return (
+    shot.seed !== null &&
+    landedElsewhere(shot, { x: shot.seed.landing_x, y: shot.seed.landing_y })
+  );
+}
+
 type EndedPoint = Pick<LabelPoint, "shots" | "ending" | "winner">;
 
 // The rule for a point nobody saw is shared with the label console.
@@ -140,7 +166,7 @@ export function endingCheck(
   const serve = live[at];
   if (serve && asked("double_fault")) {
     const after = live.length - 1 - at;
-    const open = !missed(serve.result) && !serve.resultCalled;
+    const open = !missed(serve.result) && !saidIn(serve);
     const call = calledAs(calls[serve.id]);
     const straightOff =
       after === 1 && last.result === "in" && last.hitter === point.winner;
@@ -172,21 +198,27 @@ export function endingCheck(
   // console's "Extra shot at the end?", on the same strokes: over six matches
   // checked by both (2026-12-25), the analyst took the shot out on 35 of 37.
   // Only of the analysis's own last shot: with a later one already taken out,
-  // asking again would eat back into the rally.
+  // asking again would eat back into the rally. Nor of one placed by hand
+  // where its two ends say in or out: whoever placed it saw the ball.
   if (
     isUntracked(calls[last.id]) &&
     live.length > 1 &&
     !last.resultCalled &&
+    !(
+      isLandingPlaced(last) && deriveShotResult(labelShotValues(last)) !== null
+    ) &&
     orderLabelShots(point.shots).at(-1)?.id === last.id &&
     asked("extra_shot")
   ) {
     return { kind: "extra_shot", shotId: last.id };
   }
-  if (last.result === "in" && !last.resultCalled && asked("last_ball")) {
+  if (last.result === "in" && !saidIn(last) && asked("last_ball")) {
     const call = calledAs(calls[last.id]);
     const by = beyond(last);
     const wellOut = by !== null && by >= WELL_OUT_M;
-    if (missed(call) || wellOut) {
+    // Placed past a line on a shot with no hit position, which calls nothing.
+    const placedOut = isLandingPlaced(last) && by !== null && by > 0;
+    if (missed(call) || wellOut || placedOut) {
       const short = landedOnOwnSide(last);
       return {
         kind: "last_ball",

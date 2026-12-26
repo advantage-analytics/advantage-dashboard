@@ -170,21 +170,27 @@ function isTurned(shot: LabelShot, end: End): boolean {
  * A stroke as the room holds it: `hitPlaced` once its hit was put down on the
  * court by hand. Only that says where anyone stands. A hit worked out for a
  * direction picked in the list, or carried to a volley from the landing
- * before it, is the room's own guess, and moves nobody else's.
+ * before it, is the room's own guess, and moves nobody else's. In the same
+ * way `landingPlaced`: only a landing put down by hand says the ball was in.
  */
-type RoomShot = LabelShot & { hitPlaced?: true };
+type RoomShot = LabelShot & { hitPlaced?: true; landingPlaced?: true };
 
-/** The rows with `shotId`'s hit marked as placed by hand. */
-export function withHitPlaced(
+/** The rows with `shotId`'s hit or landing marked as placed by hand. */
+export function withPlaced(
   rows: readonly LabelPoint[],
   shotId: string,
+  end: End,
 ): LabelPoint[] {
+  const mark =
+    end === "contact"
+      ? { hitPlaced: true as const }
+      : { landingPlaced: true as const };
   return rows.map((p) =>
     p.shots.some((s) => s.id === shotId)
       ? {
           ...p,
           shots: p.shots.map((s): RoomShot =>
-            s.id === shotId ? { ...s, hitPlaced: true } : s,
+            s.id === shotId ? { ...s, ...mark } : s,
           ),
         }
       : p,
@@ -192,6 +198,10 @@ export function withHitPlaced(
 }
 
 const isPlaced = (shot: RoomShot): boolean => shot.hitPlaced === true;
+
+/** Whether the shot's landing was put down on the court by hand. */
+export const isLandingPlaced = (shot: RoomShot): boolean =>
+  shot.landingPlaced === true;
 
 /** The end's place seen from the other end; back to the measured one exactly. */
 function across(shot: LabelShot, end: End): LabelShotPatch {

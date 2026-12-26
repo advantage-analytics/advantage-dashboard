@@ -123,6 +123,98 @@ test("a last ball first called out, or that landed well out", () => {
   expect(kind(called, { s3: "out" })).toBeNull();
 });
 
+test.describe("a ball placed inside the court answers for itself", () => {
+  /** Hit from the near end, so where it lands says in or out. */
+  const from = (p: LabelPoint, id: string, contactY: number): LabelPoint => ({
+    ...p,
+    shots: p.shots.map((s) =>
+      s.id === id ? { ...s, contactX: 1, contactY } : s,
+    ),
+  });
+  const place = (p: LabelPoint, id: string, x: number, y: number) =>
+    placeShotRows([p], id, "landing", { x, y })[0];
+  /** A second serve the point was played on from. */
+  const served: Spec[] = [
+    SERVES[0],
+    ["Second Serve", false, "In", 17],
+    ["Backhand", true, "In", 4],
+  ];
+  /** A last ball from the near end, landing where the analysis had it in. */
+  const rallied = from(
+    point([
+      ["First Serve", true, "In", 17],
+      ["Backhand", false, "In", 4],
+      ["Forehand", true, "In", 20],
+    ]),
+    "s3",
+    1,
+  );
+
+  test("a second serve placed in is no double fault", () => {
+    const winner = from(point(served), "s2", 0);
+    expect(kind(winner)).toBe("double_fault");
+    expect(kind(place(winner, "s2", -2.5, 16.5))).toBeNull();
+    // Put back where the analysis had it, it says nothing again.
+    const back = place(place(winner, "s2", -2.5, 16.5), "s2", 0, 17);
+    expect(kind(back)).toBe("double_fault");
+    // Placed long, it is the fault it says.
+    expect(place(winner, "s2", -2.5, 20).shots[1].result).toBe("out");
+  });
+
+  test("a second serve with no hit position: in the box answers, long does not", () => {
+    const winner = point(served);
+    expect(kind(winner)).toBe("double_fault");
+    expect(kind(place(winner, "s2", 2, 16))).toBeNull();
+    expect(kind(place(winner, "s2", 2, 20))).toBe("double_fault");
+  });
+
+  test("a last ball placed in is not asked about", () => {
+    expect(kind(rallied, { s3: "out" })).toBe("last_ball");
+    expect(kind(place(rallied, "s3", 2, 19), { s3: "out" })).toBeNull();
+  });
+
+  test("a landing worked out for a direction picked answers nothing", () => {
+    const [turned] = patchShotRows([rallied], "s3", {
+      landing_x: -3,
+      landing_y: 20,
+      result: "in",
+      result_called: false,
+    });
+    expect(turned.shots[2].landingX).toBe(-3);
+    expect(kind(turned, { s3: "out" })).toBe("last_ball");
+  });
+
+  test("a last ball with no hit position is in where it is placed in", () => {
+    const rally = point(
+      [
+        ["First Serve", true, "In"],
+        ["Backhand", false, "In"],
+        ["Forehand", true, ""],
+      ],
+      { ending: null },
+      false,
+    );
+    expect(kind(rally)).toBe("last_shot");
+    const placed = place(rally, "s3", 2, 19);
+    expect(placed.shots[2]).toMatchObject({ result: "in", resultCalled: true });
+    expect(placed.winner).toBe("p1");
+    expect(kind(placed)).toBeNull();
+    // Moved again, the last place is what counts: long, or never across.
+    const long = place(placed, "s3", 0, 25);
+    expect(long.shots[2].result).toBe("out");
+    expect(long.winner).toBe("p2");
+    const short = place(placed, "s3", 0, 5);
+    expect(short.shots[2].result).toBe("net");
+    expect(short.winner).toBe("p2");
+    expect(place(long, "s3", 2, 19)).toMatchObject({ winner: "p1" });
+    // Past the line it is still a question, as it was.
+    expect(place(rally, "s3", 7, 19).shots[2].result).toBeNull();
+    // On its own hitter's side it never crossed.
+    const near = from(rally, "s1", 0);
+    expect(place(near, "s3", 2, 5).shots[2].result).toBeNull();
+  });
+});
+
 test("a ball missed by the player given the point", () => {
   const rally: Spec[] = [
     ["First Serve", true, "In"],
@@ -510,6 +602,22 @@ test.describe("a last shot with no ball behind it", () => {
       result_called: true,
     });
     expect(kind(called, calls)).toBeNull();
+  });
+
+  test("a landing placed by hand settles it, in or out", () => {
+    const p = point(rally, {}, false);
+    const put = (from: LabelPoint, y: number) =>
+      placeShotRows([from], "s4", "landing", { x: 1, y })[0];
+    expect(kind(put(p, 18), calls)).toBeNull();
+    expect(kind(put(p, 18), { s4: "untracked_out" })).toBeNull();
+    const [hit] = placeShotRows([p], "s4", "contact", { x: 1, y: 0 });
+    expect(kind(put(hit, 18), calls)).toBeNull();
+    expect(kind(put(hit, 24.1), calls)).toBeNull();
+    expect(put(hit, 24.1).shots[3].result).toBe("out");
+    // Just long with no hit position calls nothing, so it is still asked.
+    const long = put(p, 24.1);
+    expect(kind(long, calls)).toBe("extra_shot");
+    expect(kind(long)).toBe("last_ball");
   });
 
   test("the file's own call on it is asked about once it is a real shot", () => {
