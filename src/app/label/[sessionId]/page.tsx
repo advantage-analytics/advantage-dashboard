@@ -50,6 +50,7 @@ import {
   updateLabelSessionFieldsAction,
   updateLabelShot,
   updateLabelShots,
+  saveHeldLabelWritesAction,
 } from "../actions";
 
 /**
@@ -127,6 +128,7 @@ export default async function LabelSessionPage({
       onSaveShot={updateLabelShot}
       onSaveShots={updateLabelShots}
       onSavePoint={updateLabelPoint}
+      saveHeld={saveHeldLabelWritesAction}
       operations={{
         deleteShot: deleteLabelShotAction,
         restoreShot: restoreLabelShotAction,
