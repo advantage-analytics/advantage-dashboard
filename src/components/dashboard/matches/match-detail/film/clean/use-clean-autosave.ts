@@ -26,17 +26,23 @@ import {
 } from "./use-clean-session";
 
 /**
- * Check match saves by itself: a moment after the last edit, one save at a
- * time. What has not been saved is always in this browser too
- * (`clean-store.ts`), so a save that cannot be sent loses nothing: it is
- * tried again when the connection is back, and carried on with after a
- * reload.
+ * Check match saves by itself: at most every half minute while the checker
+ * works, and at once when they stop or look away, one save at a time. What
+ * has not been saved is always in this browser too (`clean-store.ts`), so a
+ * save that cannot be sent loses nothing: it is tried again when the
+ * connection is back, and carried on with after a reload.
  */
 
-/** After the last edit. An answer and the tick after it are one save. */
-const PAUSE_MS = 2000;
-/** Edits that never pause are saved this often all the same. */
-const LONGEST_MS = 15_000;
+/**
+ * From the first edit not yet saved, however busy the checker is: each save
+ * reads the whole match and rebuilds its stats.
+ */
+const EVERY_MS = 30_000;
+/**
+ * Where a save is waited on: edits left behind, sent from the report, and an
+ * edit made after a point was turned down, whose message stands until then.
+ */
+const SOON_MS = 2000;
 /** The first wait before trying again; it doubles, to `RETRY_MAX_MS`. */
 const RETRY_MS = 4000;
 const RETRY_MAX_MS = 60_000;
@@ -45,11 +51,16 @@ const LEAVE_MS = 8000;
 
 export type SaveStatus =
   | { kind: "none" | "saved" | "saving" | "offline" | "retrying" | "changed" }
+  /** In this browser, and not sent yet. */
+  | { kind: "waiting" }
   | { kind: "refused"; error: string }
   /** All saved but this one, which is not finished. */
   | { kind: "held"; error: string; pointId: string };
 
-type Trouble = Exclude<SaveStatus, { kind: "none" | "saved" | "saving" }>;
+type Trouble = Exclude<
+  SaveStatus,
+  { kind: "none" | "saved" | "saving" | "waiting" }
+>;
 
 /** How a save went, for whoever is waiting on it. */
 type Outcome =
@@ -102,6 +113,7 @@ export function useCleanAutosave({
   // Left with something unsaved: it goes on trying from the report.
   const [away, setAway] = useState(false);
   const [tries, setTries] = useState(0);
+  const [sending, setSending] = useState(false);
   // The check is this tab's (`check-lock.ts`), and not open in another.
   const [holding, setHolding] = useState(false);
   // Edits left behind on an earlier visit, or by a tab that is gone, go by
@@ -175,6 +187,7 @@ export function useCleanAutosave({
       const leaving = (asked || (away && !cleaning)) && newest;
       tried.current = rows;
       firstEdit.current = null;
+      setSending(true);
       tell({ rows, adScoring, from, again: true });
       const packed = packRows(rows);
       const result = await save({
@@ -253,6 +266,7 @@ export function useCleanAutosave({
       while (running.current) await running.current;
       const mine = send(leaving).finally(() => {
         if (running.current === mine) running.current = null;
+        setSending(false);
       });
       running.current = mine;
       return mine;
@@ -281,6 +295,7 @@ export function useCleanAutosave({
   const stopped = trouble?.kind === "changed";
   const on = (cleaning || away || leftBehind) && pending && !stopped;
   const waits = trouble?.kind === "offline" || trouble?.kind === "retrying";
+  const soon = !cleaning || trouble !== null;
   useEffect(() => {
     if (!on) return;
     // The same rows would only be turned down, or held back, again.
@@ -288,24 +303,26 @@ export function useCleanAutosave({
     firstEdit.current ??= Date.now();
     const delay = waits
       ? Math.min(RETRY_MS * 2 ** Math.max(0, tries - 1), RETRY_MAX_MS)
-      : Math.min(PAUSE_MS, firstEdit.current + LONGEST_MS - Date.now());
+      : soon
+        ? SOON_MS
+        : firstEdit.current + EVERY_MS - Date.now();
     const timer = window.setTimeout(() => void run(), Math.max(0, delay));
     return () => window.clearTimeout(timer);
     // `stored`: an earlier save sent again leaves newer edits still to go.
-  }, [on, rows, clean?.adScoring, stored, waits, tries, trouble, run]);
-  // Back online, or about to go: no reason to wait out the pause.
+  }, [on, rows, clean?.adScoring, stored, waits, soon, tries, trouble, run]);
+  // Back online, or about to go: no reason to wait.
   useEffect(() => {
     if (!on) return;
-    const soon = () => {
+    const atOnce = () => {
       if (!running.current) void run();
     };
     const hidden = () => {
-      if (document.visibilityState === "hidden") soon();
+      if (document.visibilityState === "hidden") atOnce();
     };
-    window.addEventListener("online", soon);
+    window.addEventListener("online", atOnce);
     document.addEventListener("visibilitychange", hidden);
     return () => {
-      window.removeEventListener("online", soon);
+      window.removeEventListener("online", atOnce);
       document.removeEventListener("visibilitychange", hidden);
     };
   }, [on, run]);
@@ -416,7 +433,7 @@ export function useCleanAutosave({
     trouble && (pending || trouble.kind === "changed")
       ? trouble
       : pending
-        ? { kind: "saving" }
+        ? { kind: sending ? "saving" : "waiting" }
         : { kind: savedSoFar ? "saved" : "none" };
   return { status, leave };
 }

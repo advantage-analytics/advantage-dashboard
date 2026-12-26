@@ -94,9 +94,11 @@ function SaveWords({
         ? "Offline. Saved on this device"
         : kind === "retrying"
           ? "Couldn't save. Trying again…"
-          : kind === "saving"
-            ? "Saving…"
-            : "Saved"}
+          : kind === "waiting"
+            ? "Saved on this device"
+            : kind === "saving"
+              ? "Saving…"
+              : "Saved"}
     </span>
   );
 }

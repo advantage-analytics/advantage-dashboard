@@ -123,28 +123,36 @@ async function open(page: Page) {
   await copyRead(page);
   await page.clock.runFor(300);
 }
-/** Past the pause after an edit, and the save itself. */
-const pause = async (page: Page, ms = 2200) => {
+/** Past the half minute an edit waits, and the save itself. */
+const pause = async (page: Page, ms = 30_200) => {
   await page.clock.runFor(ms);
   await page.clock.runFor(200);
 };
 
-test("saves after a pause, once, and goes on from there with Undo intact", async ({
+test("saves half a minute after the first edit, once, and goes on with Undo intact", async ({
   page,
 }) => {
   await open(page);
   await expect(page.locator("[data-clean-action]")).toHaveText("Finish later");
   expect(await state(page)).toMatchObject({ status: { kind: "none" } });
-  await pause(page, 5000);
+  await pause(page);
   expect(await sent(page)).toHaveLength(0);
 
+  await call(page, "__takes", "1000");
   await check(page, "p1");
-  await expect(page.getByText("Saving…")).toBeVisible();
-  await page.clock.runFor(1000);
+  // Waiting is not saving, and it is safe here meanwhile.
+  await expect(
+    page.getByText("Saved on this device", { exact: true }),
+  ).toBeVisible();
+  // Edits that go on neither hurry it nor put it off.
+  await page.clock.runFor(20_000);
   await check(page, "p2");
-  await page.clock.runFor(1500);
+  await page.clock.runFor(9000);
   expect(await sent(page)).toHaveLength(0);
-  await pause(page, 600);
+  await page.clock.runFor(1100);
+  expect(await sent(page)).toHaveLength(1);
+  await expect(page.getByText("Saving…")).toBeVisible();
+  await page.clock.runFor(1100);
   await status(page, "saved");
   expect(await sent(page)).toHaveLength(1);
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
@@ -266,7 +274,7 @@ test("saved but not read back: it asks again, and edits made meanwhile stay", as
   await call(page, "__mode", "unread");
   await call(page, "__takes", "1000");
   await check(page, "p1");
-  await page.clock.runFor(2100);
+  await page.clock.runFor(30_100);
   await check(page, "p2");
   await pause(page, 1100);
   await status(page, "retrying");
@@ -429,7 +437,7 @@ test("an edit made while a save is on its way goes too when the page is left", a
   await open(page);
   await call(page, "__takes", "1000");
   await check(page, "p1");
-  await page.clock.runFor(2100);
+  await page.clock.runFor(30_100);
   expect(await sent(page)).toHaveLength(1);
   await check(page, "p2");
   await call(page, "__unmount");
@@ -451,7 +459,7 @@ test("back at it after leaving offline: only Finish asks for the summary", async
   await context.setOffline(false);
   await check(page, "p2");
   await check(page, "p3");
-  await pause(page, 4100);
+  await pause(page);
   await status(page, "saved");
   expect(await inMatch(page)).toEqual(["p1", "p2", "p3"]);
   expect((await sent(page)).map((s) => s.going!.leaving)).not.toContain(true);
@@ -463,7 +471,7 @@ test("straight back while the last save is going: it is waited for", async ({
   await open(page);
   await call(page, "__takes", "1000");
   await check(page, "p1");
-  await page.clock.runFor(2100);
+  await page.clock.runFor(30_100);
   await check(page, "p2");
   await call(page, "__unmount");
   await call(page, "__back", "checking");
@@ -559,7 +567,7 @@ test("a save that answers long after its page was left does not touch the new pa
   await open(page);
   await call(page, "__takes", "15000");
   await check(page, "p1");
-  await page.clock.runFor(2100);
+  await page.clock.runFor(30_100);
   await call(page, "__unmount");
   await call(page, "__back", "checking");
   // Not waited for past ten seconds.
@@ -677,4 +685,18 @@ test("the room closed and the page left while the last save fails: the next visi
   await page.clock.runFor(300);
   await settled(page);
   await expect.poll(() => inMatch(page)).toEqual(["p1"]);
+});
+
+test("a point turned down is asked about again soon after it is changed", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__mode", "hold");
+  await check(page, "p1");
+  await pause(page);
+  await expect(page.getByText("Point p2 isn't saved.")).toBeVisible();
+  await call(page, "__mode", "ok");
+  await check(page, "p2");
+  await pause(page, 2200);
+  await status(page, "saved");
 });

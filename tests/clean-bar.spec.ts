@@ -90,6 +90,7 @@ test("while checking it says where the saving is, and what leaving does", async 
   const action = page.locator("[data-clean-action]");
   for (const [status, words] of [
     ["saved", "Saved"],
+    ["waiting", "Saved on this device"],
     ["saving", "Saving…"],
     ["offline", "Offline. Saved on this device"],
     ["retrying", "Couldn't save. Trying again…"],
