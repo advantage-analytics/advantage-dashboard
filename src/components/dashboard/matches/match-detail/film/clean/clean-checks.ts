@@ -198,13 +198,15 @@ export function endingCheck(
   // console's "Extra shot at the end?", on the same strokes: over six matches
   // checked by both (2026-12-25), the analyst took the shot out on 35 of 37.
   // Only of the analysis's own last shot: with a later one already taken out,
-  // asking again would eat back into the rally. Nor of one whose landing was
-  // placed by hand: whoever placed it saw the ball.
+  // asking again would eat back into the rally. Nor of one placed by hand
+  // where its two ends say in or out: whoever placed it saw the ball.
   if (
     isUntracked(calls[last.id]) &&
     live.length > 1 &&
     !last.resultCalled &&
-    !isLandingPlaced(last) &&
+    !(
+      isLandingPlaced(last) && deriveShotResult(labelShotValues(last)) !== null
+    ) &&
     orderLabelShots(point.shots).at(-1)?.id === last.id &&
     asked("extra_shot")
   ) {
@@ -214,7 +216,9 @@ export function endingCheck(
     const call = calledAs(calls[last.id]);
     const by = beyond(last);
     const wellOut = by !== null && by >= WELL_OUT_M;
-    if (missed(call) || wellOut) {
+    // Placed past a line on a shot with no hit position, which calls nothing.
+    const placedOut = isLandingPlaced(last) && by !== null && by > 0;
+    if (missed(call) || wellOut || placedOut) {
       const short = landedOnOwnSide(last);
       return {
         kind: "last_ball",

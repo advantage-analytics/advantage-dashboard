@@ -606,11 +606,18 @@ test.describe("a last shot with no ball behind it", () => {
 
   test("a landing placed by hand settles it, in or out", () => {
     const p = point(rally, {}, false);
-    const put = (y: number) =>
-      placeShotRows([p], "s4", "landing", { x: 1, y })[0];
-    expect(kind(put(18), calls)).toBeNull();
-    expect(kind(put(18), { s4: "untracked_out" })).toBeNull();
-    expect(kind(put(25), calls)).not.toBe("extra_shot");
+    const put = (from: LabelPoint, y: number) =>
+      placeShotRows([from], "s4", "landing", { x: 1, y })[0];
+    expect(kind(put(p, 18), calls)).toBeNull();
+    expect(kind(put(p, 18), { s4: "untracked_out" })).toBeNull();
+    const [hit] = placeShotRows([p], "s4", "contact", { x: 1, y: 0 });
+    expect(kind(put(hit, 18), calls)).toBeNull();
+    expect(kind(put(hit, 24.1), calls)).toBeNull();
+    expect(put(hit, 24.1).shots[3].result).toBe("out");
+    // Just long with no hit position calls nothing, so it is still asked.
+    const long = put(p, 24.1);
+    expect(kind(long, calls)).toBe("extra_shot");
+    expect(kind(long)).toBe("last_ball");
   });
 
   test("the file's own call on it is asked about once it is a real shot", () => {
