@@ -60,6 +60,8 @@ take an id from the `/label` page's `links` like any other detail page.
 attaches to) a local dev server, signs in as the verifier account, and writes
 one full-page PNG per path plus `report.json` — final URL, HTTP status,
 console errors, failed requests, and the same-origin links found on the page.
+Beside each it writes the same page as it loads, `<page>.loading.png`, named
+in `loadingScreenshot` (null: no skeleton was up long enough to be seen).
 Its last stdout line is the report path. Exit 2 means setup is missing, and
 stderr has one line starting `BLOCKED-ENV:` that names it; exit 3 means sign-in
 failed. Both make your verdict `unverifiable` — do not try another way in.
@@ -108,7 +110,15 @@ The verdict is `unverifiable` only if the range touched one of them.
    (`stackedGreyBars` in the report quotes both). One grey bar per place is a
    design rule, so an entry there on a route the range touched is a
    `[finding]`.
-5. **Do not fix anything.** You report; the orchestrator acts.
+5. **Hold each loading screenshot against its settled page.** Every card,
+   header strip and bottom bar on the settled page should already have its
+   place in the loading one, at the same size and in the same spot. A part
+   that was missing, a blank where something later appears, a skeleton for
+   something that never came, or parts that moved is a `[finding]` on a route
+   the range touched. Row counts and text widths may differ. The skeleton is
+   not a finding for being grey, and a null `loadingScreenshot` is a line
+   under `## Not covered` only when the range touched that page's loading.
+6. **Do not fix anything.** You report; the orchestrator acts.
 
 A hydration-mismatch console error on a page the range did not touch is
 still reported, but under `Noted, out of scope`, not as a finding.

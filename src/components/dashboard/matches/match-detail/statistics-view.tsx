@@ -29,6 +29,7 @@ import {
   WRONG_GAME_NOTE,
 } from "@/lib/data/match-verification";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
+import { UnlessCheckFirst } from "@/components/dashboard/loading/check-first-pending";
 import { useCheckFirstCount } from "@/components/dashboard/matches/match-detail/check-first-notice";
 import { useJustVerified } from "@/components/dashboard/matches/match-detail/verification-watch";
 import { NoticeSlot } from "@/components/ui/notice-slot";
@@ -126,44 +127,50 @@ export function StatisticsView() {
     );
   }
 
+  const notes = (
+    <NoticeSlot
+      notes={[
+        // Numbers that moved under a reader never move silently: the tab
+        // that watched the check land (`VerificationWatch`) says so.
+        hasPoints && match.verification && justVerified && (
+          <div
+            className={cn(noteStripCls, "shrink-0")}
+            data-testid="verified-update-note"
+            role="status"
+          >
+            <span className={cn(noteIconCls, "inline-flex")}>
+              <VerifiedMark />
+            </span>
+            <span>{VERIFIED_UPDATE_NOTE}</span>
+          </div>
+        ),
+        unverified && (
+          <GreyNote testId="unverified-stats-note">
+            {UNVERIFIED_STATS_NOTE}
+            {meta.foldUnreconciled && ` ${WRONG_GAME_NOTE}`}
+          </GreyNote>
+        ),
+        meta.foldUnreconciled && (
+          <GreyNote testId="wrong-game-note">
+            {`${WRONG_GAME_NOTE} ${ENTERED_SCORE_NOTE}`}
+          </GreyNote>
+        ),
+        // Last: the facts line under the title already reads "Practice".
+        match.isPractice && (
+          <PracticeNotice teammate={match.opponentIsTeammate === true} />
+        ),
+      ]}
+    />
+  );
+
   return (
     <>
       {/* One grey bar at most, the most important first. While "points to
           check" is up above the title (`CheckFirstNotice`), none here. */}
-      {checkFirst === null && (
-        <NoticeSlot
-          notes={[
-            // Numbers that moved under a reader never move silently: the tab
-            // that watched the check land (`VerificationWatch`) says so.
-            hasPoints && match.verification && justVerified && (
-              <div
-                className={cn(noteStripCls, "shrink-0")}
-                data-testid="verified-update-note"
-                role="status"
-              >
-                <span className={cn(noteIconCls, "inline-flex")}>
-                  <VerifiedMark />
-                </span>
-                <span>{VERIFIED_UPDATE_NOTE}</span>
-              </div>
-            ),
-            unverified && (
-              <GreyNote testId="unverified-stats-note">
-                {UNVERIFIED_STATS_NOTE}
-                {meta.foldUnreconciled && ` ${WRONG_GAME_NOTE}`}
-              </GreyNote>
-            ),
-            meta.foldUnreconciled && (
-              <GreyNote testId="wrong-game-note">
-                {`${WRONG_GAME_NOTE} ${ENTERED_SCORE_NOTE}`}
-              </GreyNote>
-            ),
-            // Last: the facts line under the title already reads "Practice".
-            match.isPractice && (
-              <PracticeNotice teammate={match.opponentIsTeammate === true} />
-            ),
-          ]}
-        />
+      {checkFirst === undefined ? (
+        <UnlessCheckFirst>{notes}</UnlessCheckFirst>
+      ) : (
+        checkFirst === null && notes
       )}
 
       {!meta.statsPublished && hasPoints && (

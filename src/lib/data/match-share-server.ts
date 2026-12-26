@@ -1155,10 +1155,13 @@ export async function sharedMatchVerifiedAt(
   token: string,
 ): Promise<string | null | undefined> {
   if (!token || token.length > 128) return undefined;
-  const admin = lazyAdminClient();
-  const { data: link, error } = await admin
+  // One request: the match rides along on its link (the link's key is the
+  // match id). This is asked once a minute by every open share page.
+  const { data: link, error } = await lazyAdminClient()
     .from("match_share_links")
-    .select("match_id")
+    .select(
+      `match_id, match:matches(verified, verified_at, ${SHARED_SETTINGS_EMBED})`,
+    )
     .eq("token", token)
     .maybeSingle();
   if (error) {
@@ -1166,15 +1169,10 @@ export async function sharedMatchVerifiedAt(
     return undefined;
   }
   if (!link) return undefined;
-  const matchId = link.match_id as string;
-  const { data: match, error: matchError } = await admin
-    .from("matches")
-    .select(`verified, verified_at, ${SHARED_SETTINGS_EMBED}`)
-    .eq("id", matchId)
-    .maybeSingle();
-  if (matchError || !match) {
-    logShareError("read the shared match's verification", matchError, {
-      matchId,
+  const match = one(link.match);
+  if (!match) {
+    logShareError("read the shared match's verification", null, {
+      matchId: link.match_id as string,
     });
     return undefined;
   }

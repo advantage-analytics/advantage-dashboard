@@ -12,6 +12,7 @@ import {
   type BandSettingsDbRow,
 } from "@/lib/data/viz-bands";
 import { BAND_COLUMNS } from "@/lib/data/viz-bands-write";
+import { errorSplitJudged } from "@/lib/data/error-split";
 import { loadMatchDetail } from "@/lib/data/match-detail-server";
 import {
   analysisFor,
@@ -920,6 +921,58 @@ async function bandsFor(
   return rowToBandSettings((data as BandSettingsDbRow | null) ?? null);
 }
 
+/** The match's own row, read once for the hint and the report. */
+const adminReportRow = cache(async function adminReportRow(matchId: string) {
+  await requireAdminOrNotFound();
+  if (!UUID_RE.test(matchId)) return null;
+  const { data, error } = await createAdminClient()
+    .from("matches")
+    .select(
+      "created_by, program_id, source_provider, verified, verified_at, errors_judged_at, summary1:insights->player1->>summary, summary2:insights->player2->>summary",
+    )
+    .eq("id", matchId)
+    .maybeSingle();
+  if (error) throw error;
+  return data as {
+    created_by: string | null;
+    program_id: string | null;
+    source_provider: string | null;
+    verified: boolean | null;
+    verified_at: string | null;
+    errors_judged_at: string | null;
+    summary1: string | null;
+    summary2: string | null;
+  } | null;
+});
+
+/** What the report's placeholder draws by, before the match is here. */
+export interface AdminReportHint {
+  judged: boolean;
+  flight: boolean;
+  summary: boolean;
+}
+
+/**
+ * The hint for `matchId`, by the rules `getMatchPageHint` has for the match's
+ * own readers, or null for an id that is not a match. The report needs the
+ * same row, so it costs no read of its own.
+ */
+export async function getAdminReportHint(
+  matchId: string,
+): Promise<AdminReportHint | null> {
+  const row = await adminReportRow(matchId);
+  if (!row) return null;
+  return {
+    judged: errorSplitJudged({
+      sourceProvider: row.source_provider,
+      verified: verificationFor(row) !== null,
+      errorsJudgedAt: row.errors_judged_at,
+    }),
+    flight: row.source_provider === "splitstep",
+    summary: Boolean(row.summary1?.trim() || row.summary2?.trim()),
+  };
+}
+
 /**
  * The match report's data through the SERVICE-ROLE client, for an admin who
  * is in neither seat nor the program. Same loader as the dashboard
@@ -934,22 +987,10 @@ async function bandsFor(
 export const getAdminMatchReport = cache(async function getAdminMatchReport(
   matchId: string,
 ): Promise<AdminMatchReport | null> {
-  await requireAdminOrNotFound();
-  if (!UUID_RE.test(matchId)) return null;
+  // Behind the admin gate, which it asks first.
+  const row = await adminReportRow(matchId);
+  if (!row) return null;
   const db = createAdminClient();
-
-  const { data: owner, error } = await db
-    .from("matches")
-    .select("created_by, program_id, source_provider")
-    .eq("id", matchId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!owner) return null;
-  const row = owner as {
-    created_by: string | null;
-    program_id: string | null;
-    source_provider: string | null;
-  };
 
   const [detail, jobs, programMap, sessions, bands] = await Promise.all([
     loadMatchDetail(db, matchId, {

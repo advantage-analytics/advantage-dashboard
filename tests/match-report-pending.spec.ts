@@ -41,12 +41,16 @@ const loader = createLoader({
     },
   },
 });
-const { MatchReportPending } = loader.load(
+const { MatchReportPending, MatchReportPendingFrame } = loader.load(
   "src/components/dashboard/loading/match-report-pending.tsx",
 ) as {
   MatchReportPending: React.ComponentType<{
     view: View;
     facts?: { kind: string; width: number }[];
+  }>;
+  MatchReportPendingFrame: React.ComponentType<{
+    view: View;
+    readOnly?: { footer: React.ReactNode; actions: React.ReactNode };
   }>;
 };
 
@@ -127,8 +131,13 @@ test("film: a 16:9 frame in the skeleton token, never the player's dark ground",
 const kindsIn = (html: string) =>
   [...html.matchAll(/data-fact="(\w+)"/g)].map(([, kind]) => kind);
 
-test("the facts line: three nearly every match has, or the ones this match had", () => {
-  expect(kindsIn(render("statistics"))).toEqual(["points", "date", "event"]);
+test("the facts line: the four most matches have, or the ones this match had", () => {
+  expect(kindsIn(render("statistics"))).toEqual([
+    "points",
+    "date",
+    "event",
+    "court",
+  ]);
 
   const html = renderToStaticMarkup(
     React.createElement(MatchReportPending, {
@@ -167,4 +176,57 @@ test("a report is remembered once, newest first, and the oldest drops off", () =
   const fresh = withReport(seen, { id: "new", facts: [] });
   expect(fresh).toHaveLength(40);
   expect(fresh.at(-1)?.id).toBe("m-38");
+});
+
+/**
+ * The first-check notice's place is in the server's HTML for every owner who
+ * may see it; only their browser knows whether they already have. A script in
+ * the same HTML answers before the first paint. Statistics' own grey note,
+ * which stands only while that notice does not, is settled the same way.
+ */
+for (const [seen, shown] of [
+  [null, true],
+  ["1", false],
+] as const) {
+  test(`the first-check notice's place is ${shown ? "kept for who has never checked" : "gone before paint for who has"}`, async ({
+    page,
+  }) => {
+    const { CheckFirstPending, UnlessCheckFirst } = loader.load(
+      "src/components/dashboard/loading/check-first-pending.tsx",
+    ) as Record<string, React.ComponentType<{ children?: React.ReactNode }>>;
+    const html =
+      renderToStaticMarkup(React.createElement(CheckFirstPending)) +
+      renderToStaticMarkup(
+        React.createElement(UnlessCheckFirst, null, "Another note"),
+      );
+    await page.route("http://notice.test/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: html }),
+    );
+    if (seen)
+      await page.addInitScript(
+        (value) => localStorage.setItem("film-room:check-intro-seen", value),
+        seen,
+      );
+    await page.goto("http://notice.test/");
+    await expect(page.locator("[data-check-first-pending]")).toHaveCount(1);
+    expect(
+      await page
+        .locator("[data-check-first-pending]")
+        .evaluate((el) => getComputedStyle(el).display !== "none"),
+    ).toBe(shown);
+    await expect(page.getByText("Another note")).toBeVisible({
+      visible: !shown,
+    });
+  });
+}
+
+test("shots: a read-only report's wall has no Default | Saved switch to wait for", () => {
+  const pills = (readOnly?: { footer: null; actions: null }) =>
+    renderToStaticMarkup(
+      React.createElement(MatchReportPendingFrame, { view: "shots", readOnly }),
+    ).match(/h-\[26px\] w-\[\d+px\] rounded-full/g)?.length;
+  // You and Opponent, after the switch's two on a report of one's own.
+  expect(pills()).toBe(4);
+  // The admin's report, whose skeleton says only that it is read-only.
+  expect(pills({ footer: null, actions: null })).toBe(2);
 });

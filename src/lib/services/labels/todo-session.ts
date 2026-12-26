@@ -17,7 +17,7 @@
 import { isUuid } from "@/lib/admin/validation";
 import {
   buildTodoCandidates,
-  readLabelQueue,
+  readLabelQueueWithoutWorkTime,
   readTodoSource,
   type LabelQueueEntry,
   type LabelQueueSource,
@@ -148,7 +148,7 @@ export async function removeFromLabelTodo(
   const id = jobId.toLowerCase();
   try {
     const db = deps.createAdminClient();
-    const entries = await (deps.readQueue ?? readLabelQueue)(db);
+    const entries = await (deps.readQueue ?? readLabelQueueWithoutWorkTime)(db);
     const entry = entries.find((row) => row.id === id);
     if (!entry || !entry.addedAt || !isOpenToClaim(entry.session)) {
       return { error: TODO_NOT_REMOVABLE };

@@ -33,6 +33,7 @@ import type { LabelActor } from "@/lib/services/programs/admin-guard";
 import { UUID_RE } from "@/lib/admin/validation";
 import {
   requireLabelActorFor,
+  requireLabelActorSharingSignIn,
   targetId,
   type LabelActorTarget,
 } from "./label-actor";
@@ -651,7 +652,11 @@ const placesOnly = (patch: unknown): boolean =>
  */
 export async function editLabelShots(
   writes: unknown,
-  deps: LabelWriteDependencies = defaults,
+  // One sign-in check for the whole click, not one per shot.
+  deps: LabelWriteDependencies = {
+    ...defaults,
+    requireLabelActor: requireLabelActorSharingSignIn(),
+  },
 ): Promise<LabelShotEditResult[]> {
   if (
     !Array.isArray(writes) ||

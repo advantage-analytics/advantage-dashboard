@@ -22,6 +22,7 @@ import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-m
 import { createClient } from "@/lib/supabase/client";
 import type { DistanceUnit } from "@/lib/format/distance";
 import {
+  linkNamesPoint,
   parsePointSet,
   parsePointSetLabel,
   pointSetQuery,
@@ -119,6 +120,7 @@ import { useCleanRequest } from "./clean/clean-request-context";
 import type { CleanKit } from "./clean/clean-kit";
 import { isNotAPoint } from "./clean/not-a-point";
 import { FilmFramePending } from "@/components/dashboard/loading/film-frame-pending";
+import { hasCheckBar } from "./check-bar";
 
 // The room is a screenful of its own — the overlay, the drawer, the transport
 // and the track — and most visits to a match never open it. Loading it on the
@@ -175,7 +177,7 @@ export function FilmTab({
    * The Video pane's skeleton, drawn while a checker's cleaning chunk loads
    * (`FilmRoomWithClean`): the same one the page shows while this tab's own
    * chunk loads, so the pane does not change shape between the two. The
-   * match page passes `FilmPanePending`; without one the player's frame
+   * match page passes `FilmPaneLoading`; without one the player's frame
    * stands in.
    */
   pending?: ReactNode;
@@ -566,10 +568,7 @@ export function FilmRoom({
   // a point: a point's link, an Ask point set or a statistic's cut.
   const pendingCut = usePendingFilmCut();
   const [headedForPoint, setHeadedForPoint] = useState(
-    () =>
-      pendingCut !== null ||
-      Boolean(searchParams?.get("point")) ||
-      parsePointSet(searchParams?.get(POINT_SET_PARAM) ?? null) !== null,
+    () => pendingCut !== null || linkNamesPoint(searchParams),
   );
   // ONE object for both `PointList` mounts — this column and the room's
   // drawer — so the two can never show different cuts.
@@ -1634,7 +1633,8 @@ export function FilmRoom({
     setRoom({ ...snapshot, source, fromCover: coverUp });
     writeRoomParam(true);
   }, [currentTime, coverUp, writeRoomParam]);
-  useEffect(() => {
+  // Before paint: a cover on screen is one that F already opens the room on.
+  useLayoutEffect(() => {
     enterRoomRef.current = enterRoom;
   }, [enterRoom]);
 
@@ -1841,10 +1841,13 @@ export function FilmRoom({
   // The list's foot: how much is left and the way in. One element while
   // nothing it says has changed, so the list beside a playing film is not
   // drawn again for it.
-  const CheckBar =
-    canClean && !match.verification && points.length > 0
-      ? cleanKit?.ui.PageBar
-      : undefined;
+  const CheckBar = hasCheckBar({
+    canClean,
+    verified: Boolean(match.verification),
+    points: points.length,
+  })
+    ? cleanKit?.ui.PageBar
+    : undefined;
   const checkLeft = cleanKit?.counted ? (cleanKit.guide?.left ?? null) : null;
   const checkPointId = coverUp ? null : displayedPointId;
   const checkBar = useMemo(

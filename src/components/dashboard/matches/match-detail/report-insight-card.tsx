@@ -199,7 +199,7 @@ export function MatchReportInsight() {
  * (there is nothing to fold), no link, no figure, no invented sentence a
  * screen reader could read out as a finding. It is a status, and says so.
  */
-function InsightEmpty() {
+export function InsightEmpty() {
   return (
     <section
       aria-label="Advantage Intelligence summary"

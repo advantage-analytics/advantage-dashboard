@@ -1,22 +1,35 @@
 import { expect, test, type Page } from "@playwright/test";
 import ExcelJS from "exceljs";
 
-const baseURL = process.env.WIZARD_REPRODUCTION_BASE_URL;
+import { startUploadJourneyHarness } from "./fixtures/upload-journey-harness-server";
 
 /**
- * T1 runs against the actual UploadMatchFlow, not copied score-state logic.
- * The production-inaccessible harness supplies only the dashboard providers
- * normally supplied by the authenticated layout. This spec opts into a local
- * Next server because the normal suite has no browser or web-server fixture.
+ * The score grid's rules, on the actual UploadMatchFlow and not on copied
+ * score-state logic: which sets survive to the saved match, where focus goes,
+ * and when Save stops to ask.
+ *
+ * It runs over `fixtures/upload-journey-harness.tsx`, the wizard in a bundle
+ * with its server actions answered in the page, so CI runs it with no server
+ * and no keys. It used to need a dev server (`WIZARD_REPRODUCTION_BASE_URL`),
+ * which CI never had, so it was skipped and drifted from the wizard.
+ *
+ * One test did not come across: a one-set schedule line keeping newly typed
+ * sets. That mount is a schedule line in a personal workspace, which the
+ * wizard now refuses (`uploadEligibility()`: a line belongs to a program), so
+ * it needs a team workspace harness first.
  */
+let baseURL: string;
+let close: () => Promise<void>;
+
 test.describe("upload score regression reproduction", () => {
-  test.skip(
-    !baseURL,
-    "Set WIZARD_REPRODUCTION_BASE_URL to run the local browser reproduction.",
-  );
+  test.beforeAll(async () => {
+    ({ origin: baseURL, close } = await startUploadJourneyHarness());
+  });
+  test.afterAll(async () => {
+    await close?.();
+  });
 
   test.beforeEach(async ({ page }) => {
-    expect(new URL(baseURL!).hostname).toMatch(/^(localhost|127\.0\.0\.1)$/);
     await page.addInitScript(() => {
       localStorage.clear();
       const payload = btoa(
@@ -48,7 +61,7 @@ test.describe("upload score regression reproduction", () => {
   }) => {
     const submissions: unknown[] = [];
     await captureMatchSubmission(page, submissions);
-    await page.goto(`${baseURL}/wizard-reproduction?mode=new`);
+    await openWizard(page);
 
     await chooseSource(page, "SwingVision export");
     await page
@@ -80,7 +93,7 @@ test.describe("upload score regression reproduction", () => {
   }) => {
     const submissions: unknown[] = [];
     await captureMatchSubmission(page, submissions);
-    await page.goto(`${baseURL}/wizard-reproduction?mode=new`);
+    await openWizard(page);
 
     await chooseSource(page, "SwingVision export");
     await page
@@ -105,7 +118,7 @@ test.describe("upload score regression reproduction", () => {
   test("score cells keep corrections, ghost sets, tiebreaks, and the final cell focused", async ({
     page,
   }) => {
-    await page.goto(`${baseURL}/wizard-reproduction?mode=new`);
+    await openWizard(page);
     await chooseSource(page, "SwingVision export");
     await page
       .locator('input[type="file"]')
@@ -188,7 +201,7 @@ test.describe("upload score regression reproduction", () => {
   test("Tab follows the digit path through a tiebreak set, then leaves the grid", async ({
     page,
   }) => {
-    await page.goto(`${baseURL}/wizard-reproduction?mode=new`);
+    await openWizard(page);
     await chooseSource(page, "SwingVision export");
     await page
       .locator('input[type="file"]')
@@ -238,7 +251,7 @@ test.describe("upload score regression reproduction", () => {
   }) => {
     const submissions: unknown[] = [];
     await captureMatchSubmission(page, submissions);
-    await page.goto(`${baseURL}/wizard-reproduction?mode=new`);
+    await openWizard(page);
 
     await chooseSource(page, "SwingVision export");
     await page
@@ -253,7 +266,10 @@ test.describe("upload score regression reproduction", () => {
       .getByRole("button", { name: "Best of 3", exact: true })
       .first()
       .click();
-    await page.getByRole("button", { name: "Best of 1", exact: true }).click();
+    // The format menu's options are radio menu items.
+    await page
+      .getByRole("menuitemradio", { name: "Best of 1", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Remove entered set scores?" }),
     ).toBeVisible();
@@ -267,7 +283,10 @@ test.describe("upload score regression reproduction", () => {
       .getByRole("button", { name: "Best of 3", exact: true })
       .first()
       .click();
-    await page.getByRole("button", { name: "Best of 1", exact: true }).click();
+    // The format menu's options are radio menu items.
+    await page
+      .getByRole("menuitemradio", { name: "Best of 1", exact: true })
+      .click();
     await page.getByRole("button", { name: "Remove set scores" }).click();
 
     await expect(page.getByLabel("Riley Reproduction, set 1")).toHaveValue("6");
@@ -283,7 +302,7 @@ test.describe("upload score regression reproduction", () => {
   test("reducing an unpopulated format needs no confirmation", async ({
     page,
   }) => {
-    await page.goto(`${baseURL}/wizard-reproduction?mode=new`);
+    await openWizard(page);
     await chooseSource(page, "SwingVision export");
     await page
       .locator('input[type="file"]')
@@ -296,7 +315,10 @@ test.describe("upload score regression reproduction", () => {
       .getByRole("button", { name: "Best of 3", exact: true })
       .first()
       .click();
-    await page.getByRole("button", { name: "Best of 1", exact: true }).click();
+    // The format menu's options are radio menu items.
+    await page
+      .getByRole("menuitemradio", { name: "Best of 1", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Remove entered set scores?" }),
     ).toHaveCount(0);
@@ -313,7 +335,7 @@ test.describe("upload score regression reproduction", () => {
       ),
     );
     await captureMatchSubmission(page, submissions);
-    await page.goto(`${baseURL}/wizard-reproduction?mode=new`);
+    await openWizard(page);
 
     await chooseSource(page, "Advantage Intelligence");
     await page.locator('input[type="file"]').setInputFiles({
@@ -333,7 +355,7 @@ test.describe("upload score regression reproduction", () => {
       .getByRole("button", { name: /New opponent.*Casey Opponent/ })
       .click();
     await page.getByRole("button", { name: "Choose", exact: true }).click();
-    await page.getByRole("button", { name: "Ad", exact: true }).last().click();
+    await page.getByRole("menuitemradio", { name: "Ad", exact: true }).click();
     await page.getByLabel("Riley Reproduction, set 1").fill("6");
     await expect(page.getByLabel("Casey Opponent, set 1")).toBeFocused();
     await page.getByLabel("Casey Opponent, set 1").fill("4");
@@ -365,7 +387,7 @@ test.describe("upload score regression reproduction", () => {
       ),
     );
     await captureMatchSubmission(page, submissions);
-    await page.goto(`${baseURL}/wizard-reproduction?mode=new`);
+    await openWizard(page);
 
     await chooseSource(page, "Advantage Intelligence");
     await page.locator('input[type="file"]').setInputFiles({
@@ -385,7 +407,7 @@ test.describe("upload score regression reproduction", () => {
       .getByRole("button", { name: /New opponent.*Casey Opponent/ })
       .click();
     await page.getByRole("button", { name: "Choose", exact: true }).click();
-    await page.getByRole("button", { name: "Ad", exact: true }).last().click();
+    await page.getByRole("menuitemradio", { name: "Ad", exact: true }).click();
   }
 
   test("saving a score nobody won asks whether the match ended early", async ({
@@ -463,47 +485,15 @@ test.describe("upload score regression reproduction", () => {
       page.getByLabel("Casey Opponent, set 2", { exact: true }),
     ).toBeFocused();
   });
-
-  test("one-set schedule preset retains newly entered sets", async ({
-    page,
-  }) => {
-    const submissions: unknown[] = [];
-    await captureMatchSubmission(page, submissions);
-    await page.goto(`${baseURL}/wizard-reproduction?mode=preset`);
-
-    await page
-      .locator('input[type="file"]')
-      .setInputFiles(await oneSetExport());
-    await expect(page.getByText(/XLSX.*read/)).toBeVisible();
-    await page.locator("[data-wizard-continue]").click();
-    await enterSecondAndThirdSets(page, "Riley Reproduction", "Casey Opponent");
-
-    expect(
-      await observeScores(page, "Riley Reproduction", "Casey Opponent"),
-    ).toEqual({
-      player: ["6", "3", "6"],
-      opponent: ["4", "6", "2"],
-    });
-
-    await answerPlayerStyles(page);
-
-    await page.locator("[data-wizard-continue]").click();
-    await expect.poll(() => submissions.length).toBe(1);
-    expect(submissions[0]).toMatchObject({
-      score: { player1: [6, 3, 6], player2: [4, 6, 2] },
-    });
-  });
 });
 
 /**
- * T10 made both players' hand and backhand required, so the footer's
- * "Save match" stays disabled until all four are answered. Answer them the
- * way a person does — the trigger, then the row — and prove the gate held
- * first, so a run against a wizard that stopped requiring them fails here
- * instead of silently passing with a different footer.
+ * Both players' hand and backhand are required. Answer them the way a person
+ * does: the trigger, then the row. Save stays pressable while they are blank
+ * (since 2026-11-16 it marks what is missing instead of greying out), which
+ * `upload-journey-browser.spec.ts` checks.
  */
 async function answerPlayerStyles(page: Page) {
-  await expect(page.locator("[data-wizard-continue]")).toBeDisabled();
   const picks: [string, string][] = [
     ["Player hand", "Right"],
     ["Player backhand", "Two-handed"],
@@ -514,7 +504,14 @@ async function answerPlayerStyles(page: Page) {
     await page.getByRole("button", { name: trigger, exact: true }).click();
     await page.getByRole("menuitemradio", { name: option }).click();
   }
-  await expect(page.locator("[data-wizard-continue]")).toBeEnabled();
+}
+
+/** The wizard, loaded and ready for its first click. */
+async function openWizard(page: Page) {
+  await page.goto(`${baseURL}/dashboard/matches/new`);
+  await expect
+    .poll(() => page.locator("html").getAttribute("data-hydrated"))
+    .toBe("true");
 }
 
 async function chooseSource(page: Page, name: string) {
@@ -607,7 +604,7 @@ async function blockExternalBoundaries(page: Page) {
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const local = url.origin === new URL(baseURL!).origin;
+    const local = url.origin === baseURL;
     if (
       local &&
       (request.method() === "GET" || url.pathname.startsWith("/_next/"))
@@ -645,7 +642,7 @@ async function blockExternalBoundaries(page: Page) {
       return route.fulfill({
         json: [{ first_name: "Riley", last_name: "Reproduction" }],
       });
-    if (url.pathname.includes("/rest/v1/processing_usage"))
+    if (/\/rest\/v1\/(processing_usage|video_credits)$/.test(url.pathname))
       return route.fulfill({ json: [] });
     return route.abort("blockedbyclient");
   });

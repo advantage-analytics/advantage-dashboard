@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  CHECK_BAR_CLASS,
+  CheckButtonPending,
+  CheckCountPending,
+} from "@/components/dashboard/loading/check-bar-pending";
 import { advButton } from "@/lib/ui/adv-button";
 
 import { AllChecked, checkLabel } from "./clean-bar";
@@ -29,18 +34,22 @@ export function CleanPageBar({
     <div
       data-check-bar=""
       aria-busy={left === null || undefined}
-      className="flex h-14 shrink-0 items-center gap-2 border-t border-[var(--border-hairline)] pr-3 pl-4 text-[12px] text-[var(--ink-700)]"
+      className={CHECK_BAR_CLASS}
     >
       <span className="min-w-0 flex-1 truncate tabular-nums" aria-live="polite">
-        {left === null ? null : left === 0 ? (
+        {left === null ? (
+          <CheckCountPending />
+        ) : left === 0 ? (
           <AllChecked />
         ) : (
           toCheckWords(left)
         )}
       </span>
       {/* The number and the button come together: which button it is depends
-          on the number. */}
-      {left !== null && (
+          on the number. Until then a bar holds the place of each. */}
+      {left === null ? (
+        <CheckButtonPending />
+      ) : (
         <button
           type="button"
           data-check-open=""

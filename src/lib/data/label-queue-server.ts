@@ -852,13 +852,14 @@ export async function readTodoSource(
 
 /**
  * Read the queue: what an admin added to To do, plus work already past it,
- * filtered and sorted by `queue.ts`'s rules.
+ * filtered and sorted by `queue.ts`'s rules. Each held session's work time
+ * (`lastBeatAt`, `minutesWorked`) is left unfilled: see `readLabelQueue`.
  *
  * Takes the service-role client rather than making one: call it only after
  * `requireLabelViewerOrNotFound` or `requireAdminOrNotFound`, and never send
  * its entries to a labeller — project them with `toLabellerBoard` first.
  */
-export async function readLabelQueue(
+export async function readLabelQueueWithoutWorkTime(
   db: AdminClient,
   /** Already read by the caller (`loadAdminLabels`), so it is read once. */
   read?: Omit<LabelQueueSource, "photoUrl">,
@@ -870,7 +871,21 @@ export async function readLabelQueue(
     ...source,
     photoUrl: (path) => avatarUrlFor(db, path),
   });
+  return entries;
+}
 
+/**
+ * The queue with each held session's work time filled in. Only the admin's
+ * board shows it, and it is a second step that reads every work beat of every
+ * held session, so the labeller's board, a claim and a To do removal call
+ * `readLabelQueueWithoutWorkTime`.
+ */
+export async function readLabelQueue(
+  db: AdminClient,
+  /** Already read by the caller (`loadAdminLabels`), so it is read once. */
+  read?: Omit<LabelQueueSource, "photoUrl">,
+): Promise<LabelQueueEntry[]> {
+  const entries = await readLabelQueueWithoutWorkTime(db, read);
   const held = entries.flatMap((entry) =>
     entry.session ? [entry.session] : [],
   );
@@ -936,7 +951,7 @@ export interface LabellerBoardDependencies extends QueueReads {
 const labellerDefaults: LabellerBoardDependencies = {
   requireViewer: () => requireLabelViewerOrNotFound(),
   createAdminClient,
-  readQueue: readLabelQueue,
+  readQueue: readLabelQueueWithoutWorkTime,
   readHolding: readHoldingLabelSession,
 };
 
