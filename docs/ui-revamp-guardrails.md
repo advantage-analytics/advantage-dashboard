@@ -1287,6 +1287,24 @@ to put a testable seam.
 > functions, plans, player pilots and every hour before January 1.
 > `tests/school-pilot-hours.spec.ts` pins it.
 
+> **A reviewed exception, approved by the owner on 2026-12-25: a page skips
+> the vendor catch-up when no job is in flight.** One function added to a
+> frozen file, `matchJobsNeedReconcile()` in `reconcile.ts`: a single
+> service-role read that answers whether any job of the page's matches is
+> waiting on the vendor, or completed with its results never delivered.
+> `loadCurrentMatchAnalysis()` (`src/lib/data/match-analysis-current-server.ts`)
+> asks it beside the stored read, and runs `reconcileBeforePageRead` only on a
+> yes. A read that fails counts as yes.
+>
+> Unchanged: the poll, the queue refresh, the results sweep and everything they
+> write. On a yes a page does exactly what it did before.
+>
+> **Keep the check as wide as what it stands in for.** Its filter is a hand
+> copy of `POLLABLE_STATUSES` and of the results sweep's own filter. Widen
+> either and not the check, and a stuck match stays on "Stats pending" because
+> no page read starts the catch-up. `tests/match-analysis-current.spec.ts`
+> stubs the check, so no test catches that drift: change them together.
+
 **Never invent vendor behaviour.** If the API docs do not say it, ask. The
 payload carries a live credential to an athlete's video; a guess is not free.
 
