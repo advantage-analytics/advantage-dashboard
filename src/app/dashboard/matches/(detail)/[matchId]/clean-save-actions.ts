@@ -13,11 +13,11 @@ import {
   readPublished,
 } from "@/lib/services/labels/apply-session";
 import {
-  holdBackRows,
   isEmptyPlan,
   MATCH_CHANGED,
   newestCheckBackup,
   planCleanSave,
+  planHolding,
   readPointsVersion,
   undoCleanSave,
   writeCleanSave,
@@ -38,7 +38,7 @@ import {
   clearSummaryMark,
   markSummaryBehind,
   markSummaryWriting,
-  readSummaryMark,
+  readSummary,
   rewriteSummary,
 } from "@/lib/services/labels/check-summary";
 import { HAND_LABELLED_FLAG } from "@/lib/services/splitstep/derivation/flags";
@@ -68,7 +68,7 @@ export type SaveCleanMatchResult =
       /**
        * A check that saves as it goes: what its next save is made from.
        * Absent where the match could not be read back; it is saved, and the
-       * check starts again from the page's own points.
+       * same rows sent again (`unanswered`) are told so.
        */
       next?: CheckSaved;
     }
@@ -134,8 +134,26 @@ const REVIEWING =
 const refused = (error: string) =>
   ({ ok: false, error, code: "refused" }) as const;
 
-/** Points that wait on one another: a few rounds find them all. */
-const HOLD_ROUNDS = 4;
+/** Why nobody may change this match here now, or null. */
+async function lockedNow(
+  db: ReturnType<typeof createAdminClient>,
+  matchId: string,
+): Promise<string | null> {
+  const [{ data: match, error }, pending, sent] = await Promise.all([
+    db
+      .from("matches")
+      .select("verified")
+      .eq("id", matchId)
+      .maybeSingle<{ verified: boolean | null }>(),
+    loadVerificationPending(db, [matchId]),
+    sentToBeVerified(db, matchId),
+  ]);
+  if (error || !match) return "Match not found.";
+  if (match.verified) return VERIFIED;
+  // A person at Advantage is working from these points, and putting an older
+  // copy back would pull them away.
+  return pending.has(matchId) || sent ? REVIEWING : null;
+}
 
 /**
  * Check match: save the owner's (or an admin's) fixes and rebuild the
@@ -243,20 +261,24 @@ export async function saveCleanMatch(
       const known = new Set([...sourceIds, ...(sent ?? []).map((p) => p.id)]);
       const stored = loaded.filter((point) => known.has(point.id));
       const storedAd = countedAsAdScoring(match.format, stored);
-      // The same rows saved over themselves write nothing.
+      const storedRows = toLabelPoints(stored);
+      // The same rows saved over themselves write nothing. The unfinished
+      // points that save held back are held back here too.
       const landed =
         sent !== undefined &&
         isEmptyPlan(
-          planCleanSave({
-            matchId,
-            published,
-            before: toLabelPoints(stored),
-            after: sent,
-            adScoring: storedAd,
-            bestOf,
-            start,
-            newId: (id) => id,
-          }),
+          planHolding(storedRows, sent, (after) =>
+            planCleanSave({
+              matchId,
+              published,
+              before: storedRows,
+              after,
+              adScoring: storedAd,
+              bestOf,
+              start,
+              newId: (id) => id,
+            }),
+          ).plan,
         );
       if (!landed || !going) {
         return { ok: false, error: MATCH_CHANGED, code: "changed" };
@@ -289,16 +311,17 @@ export async function saveCleanMatch(
         // The browser's own, so the check can go on with the points it has.
         newId: (id) => (UUID_RE.test(id) ? id : randomUUID()),
       });
-    let cleaned = edited;
-    let plan = planOf(cleaned);
-    // One unfinished point does not keep the rest from being saved.
-    const held = new Map<string, string>();
-    for (let i = 0; going && plan.problems.length > 0; i += 1) {
-      if (i === HOLD_ROUNDS) break;
-      plan.problemPointIds.forEach((id, k) => held.set(id, plan.problems[k]));
-      cleaned = holdBackRows(before, edited, [...held.keys()]).rows;
-      plan = planOf(cleaned);
-    }
+    const {
+      rows: cleaned,
+      plan,
+      held,
+    } = going
+      ? planHolding(before, edited, planOf)
+      : {
+          rows: edited,
+          plan: planOf(edited),
+          held: new Map<string, string>(),
+        };
     // "Cleaned" is the server's to say: the browser's word that nothing is
     // left to check is only what makes it worth working out here.
     const leftInput = {
@@ -339,13 +362,15 @@ export async function saveCleanMatch(
       after(() => rewriteSummary(db, matchId));
     };
     const finishSummary = async (moved: boolean) => {
-      if (!going) {
-        if (moved) await writeSummary();
+      // A check that goes on only marks the summary as behind.
+      if (going && !(going.leaving && complete)) {
+        if (moved) await markSummaryBehind(db, matchId);
         return;
       }
-      if (moved) await markSummaryBehind(db, matchId);
-      if (!going.leaving || !complete) return;
-      if (moved || (await readSummaryMark(db, matchId))) await writeSummary();
+      // Writing it marks it too, so no mark goes first.
+      if (moved || (going && (await readSummary(db, matchId))?.due)) {
+        await writeSummary();
+      }
     };
     const notFinished = [...held].map(([pointId, error]) => ({
       pointId,
@@ -391,8 +416,9 @@ export async function saveCleanMatch(
             matchId,
             format: format ?? match.format,
             known: [...sourceIds, ...cleaned.map((p) => p.id)],
+            version: saved.version ?? null,
           }).catch((err: unknown) => {
-            // Saved all the same: the browser starts again from the page.
+            // Saved all the same: the browser asks again with the same rows.
             console.error("[clean:save] not read back", err);
             return null;
           })
@@ -415,6 +441,11 @@ export async function saveCleanMatch(
       };
     }
     const now = await next;
+    // Saved, and somebody else has written since: going on from their points
+    // would put this list's older values back over them.
+    if (now === "changed") {
+      return { ok: false, error: MATCH_CHANGED, code: "changed" };
+    }
     return {
       ok: true,
       changed: saved.changed,
@@ -435,18 +466,24 @@ async function readNext({
   matchId,
   format,
   known,
+  version,
 }: {
   db: ReturnType<typeof createAdminClient>;
   matchId: string;
   format: unknown;
   /** The points the check began from and the ones it made. */
   known: readonly string[];
-}): Promise<Pick<CheckSaved, "sourceIds" | "keys">> {
+  /** The match's version as the save left it. */
+  version: number | null;
+}): Promise<Pick<CheckSaved, "sourceIds" | "keys"> | "changed"> {
+  if (version === null) throw new Error("Could not read the match's version.");
   const points = await getMatchPointsFromSupabase(matchId, db, {
     includeBookmarks: false,
     includeLetReplayed: true,
   });
   if (!points) throw new Error("Could not read the match back.");
+  // After the points, so a write before or during that read is seen.
+  if ((await readPointsVersion(db, matchId)) !== version) return "changed";
   const ids = new Set(known);
   const source = points.filter((point) => ids.has(point.id));
   return {
@@ -514,20 +551,9 @@ export async function undoCleanMatch(
     return { ok: false, error: "Not allowed." };
   }
   const db = createAdminClient();
-  const [{ data: match, error }, pending, sent] = await Promise.all([
-    db
-      .from("matches")
-      .select("verified")
-      .eq("id", matchId)
-      .maybeSingle<{ verified: boolean | null }>(),
-    loadVerificationPending(db, [matchId]),
-    sentToBeVerified(db, matchId),
-  ]);
-  if (error || !match) return { ok: false, error: "Match not found." };
-  if (match.verified) return { ok: false, error: VERIFIED };
-  // The same lock the save holds: a person at Advantage is working from
-  // these points, and putting an older copy back would pull them away.
-  if (pending.has(matchId) || sent) return { ok: false, error: REVIEWING };
+  // The same lock the save holds.
+  const locked = await lockedNow(db, matchId);
+  if (locked) return { ok: false, error: locked };
   try {
     const undone = await undoCleanSave({ db, matchId });
     if (!undone.ok) return undone;
@@ -539,9 +565,12 @@ export async function undoCleanMatch(
     await recountToCheck(db, matchId);
     // A summary marked as behind by this check was never written again, so it
     // is of the statistics the undo has just put back. One marked by an
-    // earlier check still is. One with no mark was written from the fixes.
-    const mark = await readSummaryMark(db, matchId);
-    if (mark) {
+    // earlier check still is. One with no mark was written from the fixes, and
+    // so was one written part way (Update summary) and marked again since.
+    const summary = await readSummary(db, matchId);
+    const mark = summary?.mark;
+    const ofFixes = (summary?.writtenAt ?? "") >= undone.since;
+    if (mark && !ofFixes) {
       if (mark.at >= undone.since) await clearSummaryMark(db, matchId);
     } else if (undone.summaryDue) {
       await markSummaryWriting(db, matchId);
@@ -559,8 +588,11 @@ export type UpdateMatchSummaryResult =
 
 /**
  * The report's Update summary: a new one from the fixes so far, for a check
- * left with points still to check (`requireMatchChecker`). Answers once it is
- * written. A summary that already has every fix is not written again.
+ * left with points still to check (`requireMatchChecker`). Answers at once:
+ * writing takes most of a minute, and a browser sends its server calls one at
+ * a time, so a check's saves would wait behind it. The mark says how it went.
+ * A summary that already has every fix is not written again. Refused where a
+ * save is.
  */
 export async function updateMatchSummary(
   matchId: string,
@@ -571,16 +603,23 @@ export async function updateMatchSummary(
     return { ok: false, error: "Not allowed." };
   }
   const db = createAdminClient();
-  if (!(await readSummaryMark(db, matchId))) return { ok: true };
-  await markSummaryWriting(db, matchId);
-  const { ok } = await rewriteSummary(db, matchId);
-  return ok ? { ok: true } : failed;
+  try {
+    const locked = await lockedNow(db, matchId);
+    if (locked) return { ok: false, error: locked };
+    if (!(await readSummary(db, matchId))?.due) return { ok: true };
+    await markSummaryWriting(db, matchId);
+    after(() => rewriteSummary(db, matchId));
+    return { ok: true };
+  } catch (err) {
+    console.error("[clean:summary]", err);
+    return failed;
+  }
 }
 
 /** Whether a summary asked for is still being written (`summaryStateOf`). */
 export async function readSummaryWriting(matchId: string): Promise<boolean> {
   if (typeof matchId !== "string" || !UUID_RE.test(matchId)) return false;
   if (!(await requireMatchChecker(matchId))) return false;
-  const mark = await readSummaryMark(createAdminClient(), matchId);
-  return summaryStateOf({ outdated: mark }) === "writing";
+  const summary = await readSummary(createAdminClient(), matchId);
+  return summaryStateOf({ outdated: summary?.mark }) === "writing";
 }

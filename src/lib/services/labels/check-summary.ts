@@ -1,4 +1,8 @@
-import { summaryMarkOf, type SummaryMark } from "@/lib/data/summary-state";
+import {
+  summaryMarkOf,
+  summaryStateOf,
+  type SummaryMark,
+} from "@/lib/data/summary-state";
 import { readPointsVersion } from "@/lib/services/labels/clean-save";
 import { requestMatchInsights } from "@/lib/services/splitstep/request-insights";
 import type { AdminClient } from "@/lib/supabase/admin";
@@ -10,7 +14,11 @@ import type { AdminClient } from "@/lib/supabase/admin";
  */
 const LOG = "[labels:summary]";
 
-type Insights = Record<string, unknown> & { outdated?: SummaryMark };
+type Insights = Record<string, unknown> & {
+  outdated?: SummaryMark;
+  /** When the points this summary was written from were read. */
+  written_at?: string;
+};
 
 async function readInsights(
   db: AdminClient,
@@ -30,6 +38,7 @@ async function setMark(
   db: AdminClient,
   matchId: string,
   change: (mark: SummaryMark | null) => SummaryMark | null,
+  writtenAt?: string,
 ) {
   const insights = await readInsights(db, matchId);
   if (!insights) return;
@@ -37,7 +46,13 @@ async function setMark(
   const mark = change(summaryMarkOf(insights));
   const { error } = await db
     .from("matches")
-    .update({ insights: mark ? { ...rest, outdated: mark } : rest })
+    .update({
+      insights: {
+        ...rest,
+        ...(writtenAt && { written_at: writtenAt }),
+        ...(mark && { outdated: mark }),
+      },
+    })
     .eq("id", matchId);
   if (error) throw new Error(error.message);
 }
@@ -66,13 +81,28 @@ export function markSummaryBehind(
   );
 }
 
-/** What the match's summary is behind by, or null. Null too when unreadable. */
-export async function readSummaryMark(
+export interface SummaryRead {
+  /** What it is behind by, or null. */
+  mark: SummaryMark | null;
+  /** When it was last written from a check's fixes; null for an analysis's. */
+  writtenAt: string | null;
+  /** One should be written: none was, or it is behind and none is coming. */
+  due: boolean;
+}
+
+/** The match's summary as it stands. Null when unreadable. */
+export async function readSummary(
   db: AdminClient,
   matchId: string,
-): Promise<SummaryMark | null> {
+): Promise<SummaryRead | null> {
   try {
-    return summaryMarkOf(await readInsights(db, matchId));
+    const insights = await readInsights(db, matchId);
+    const state = summaryStateOf(insights);
+    return {
+      mark: summaryMarkOf(insights),
+      writtenAt: insights?.written_at ?? null,
+      due: !insights || state === "outdated" || state === "failed",
+    };
   } catch {
     return null;
   }
@@ -113,9 +143,24 @@ export async function rewriteSummary(
   db: AdminClient,
   matchId: string,
 ): Promise<{ ok: boolean }> {
+  const now = () => new Date().toISOString();
   const version = () => readPointsVersion(db, matchId).catch(() => null);
+  const began = now();
   const before = await version();
   const { ok } = await requestMatchInsights({ supabase: db, matchId });
-  if (!ok || (await version()) !== before) await markSummaryBehind(db, matchId);
+  const behind = (await version()) !== before;
+  await quietly(
+    "how it went not kept",
+    matchId,
+    setMark(
+      db,
+      matchId,
+      (mark) => {
+        if (!ok) return { at: mark?.at ?? now(), failed: true };
+        return behind || mark ? { at: mark?.at ?? now() } : null;
+      },
+      ok ? began : undefined,
+    ),
+  );
   return { ok };
 }

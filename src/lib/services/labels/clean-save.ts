@@ -371,12 +371,14 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
   }
 
   const deletePoints: string[] = [];
+  const notSaved = (place: string) =>
+    `${place} isn't saved. Choose how it ended.`;
   for (const id of was.points.keys()) {
     if (now.points.has(id) || !storedPoint.has(id)) continue;
     if (removable(afterRow.get(id))) deletePoints.push(id);
     else {
       const row = afterRow.get(id)!;
-      problem(row.id, (place) => `${place} isn't saved. Choose how it ended.`);
+      problem(row.id, notSaved);
     }
   }
   // A point the cleaning made (added, or split off) that cannot be written
@@ -387,7 +389,7 @@ export function planCleanSave(input: CleanSaveInput): CleanSavePlan {
       !now.points.has(row.id) &&
       !removable(row)
     ) {
-      problem(row.id, (place) => `${place} isn't saved. Choose how it ended.`);
+      problem(row.id, notSaved);
     }
   }
   const deleting = new Set(deletePoints);
@@ -655,6 +657,30 @@ export function holdBackRows(
   return { rows, held: [...held] };
 }
 
+/** Points that wait on one another: a few rounds find them all. */
+const HOLD_ROUNDS = 4;
+
+/**
+ * The plan for a check that saves as it goes: one unfinished point does not
+ * keep the rest from being saved. `held` is those points and what is missing;
+ * a plan that still has problems is one holding them back did not help.
+ */
+export function planHolding(
+  before: readonly LabelPoint[],
+  edited: LabelPoint[],
+  planOf: (after: LabelPoint[]) => CleanSavePlan,
+): { rows: LabelPoint[]; plan: CleanSavePlan; held: Map<string, string> } {
+  const held = new Map<string, string>();
+  let rows = edited;
+  let plan = planOf(rows);
+  for (let i = 0; i < HOLD_ROUNDS && plan.problems.length > 0; i += 1) {
+    plan.problemPointIds.forEach((id, k) => held.set(id, plan.problems[k]));
+    rows = holdBackRows(before, edited, [...held.keys()]).rows;
+    plan = planOf(rows);
+  }
+  return { rows, plan, held };
+}
+
 /** Nothing to write: no fact moved and no point was newly checked. */
 export function isEmptyPlan(plan: CleanSavePlan): boolean {
   return (
@@ -681,6 +707,8 @@ export type CleanSaveResult =
        * that call takes most of a minute and nobody should wait on it.
        */
       summaryDue: boolean;
+      /** `readPointsVersion` right after the write; null when unreadable. */
+      version?: number | null;
       /** How long each step took, in milliseconds, for the log. */
       ms?: Record<string, number>;
     }
@@ -699,7 +727,7 @@ export const MATCH_CHANGED =
   "This match's points changed since you started checking. Reload the page and check it again.";
 
 /** The match's rows and what hangs off its points, as stored. */
-interface HeldRows {
+export interface HeldRows {
   points: Row[];
   shots: Row[];
   bookmarks: Row[];
@@ -799,37 +827,34 @@ const HANGS_ON = [
 ] as const;
 
 /**
- * The open check's backup with what this save is about to lose added to it:
- * notes, tags and the rest on the points it removes that were not there when
- * the check began, and the scoring as it was before the check changed it.
- * Null when it already holds all of it.
+ * The open check's backup, with what hangs off the points this save removes
+ * as it is now: what was put on them since the check began is added, and what
+ * its owner took off since is not brought back. Also the scoring as it was
+ * before the check changed it. Null when it already holds all of it.
  */
-function withLosses(
+export function withLosses(
   backup: LabelApplyBackup,
   published: HeldRows,
   deletePoints: readonly string[],
   formatRead: Row | null | undefined,
 ): LabelApplyBackup | null {
-  const going = new Set(deletePoints);
+  // One the check itself added is not in the backup, and never comes back.
+  const known = new Set(backup.points.map((p) => p.id as string));
+  const going = new Set(deletePoints.filter((id) => known.has(id)));
+  const goes = (row: Row) => going.has(row.point_id as string);
+  const said = (rows: readonly Row[]) =>
+    rows
+      .map((row) => JSON.stringify(row))
+      .sort()
+      .join();
   let next: LabelApplyBackup | null = null;
   for (const [, field] of HANGS_ON) {
     const had = (backup[field] ?? []) as Row[];
-    const known = new Set(had.map((row) => JSON.stringify(row)));
-    const lost = ((published[field] ?? []) as Row[]).filter(
-      (row) =>
-        going.has(row.point_id as string) && !known.has(JSON.stringify(row)),
-    );
-    if (lost.length === 0) continue;
-    // One changed since the check began takes its older self's place.
-    const keysOf = (row: Row) =>
-      HANGS_ON.find(([, f]) => f === field)![2]
-        .split(",")
-        .map((column) => String(row[column]))
-        .join("|");
-    const newer = new Set(lost.map(keysOf));
+    const now = ((published[field] ?? []) as Row[]).filter(goes);
+    if (said(had.filter(goes)) === said(now)) continue;
     next = {
       ...(next ?? backup),
-      [field]: [...had.filter((row) => !newer.has(keysOf(row))), ...lost],
+      [field]: [...had.filter((row) => !goes(row)), ...now],
     };
   }
   if (formatRead !== undefined && backup.format === undefined) {
@@ -1120,6 +1145,9 @@ export async function writeCleanSave(params: {
     };
   }
 
+  // The match as this save left it, read before the slow part: whoever saves
+  // next has to read all of it after this one, so theirs is a later version.
+  const version = await readPointsVersion(db, matchId).catch(() => null);
   lap("write");
   if (open) {
     const revived = new Set(
@@ -1136,6 +1164,7 @@ export async function writeCleanSave(params: {
     changed: plan.changed,
     cleaned: plan.cleaned,
     backupKey,
+    version,
     ms,
   };
   // Checks alone move no statistic: nothing to rebuild, no new summary.

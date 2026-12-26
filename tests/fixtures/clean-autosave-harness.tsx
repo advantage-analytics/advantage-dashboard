@@ -27,27 +27,29 @@ import type { MatchPoint } from "@/lib/data/match-points-server";
 interface Served {
   points: MatchPoint[];
 }
-type Mode = "ok" | "down" | "lost" | "hold";
+type Mode = "ok" | "down" | "lost" | "hold" | "unread";
 
 const stored = () => JSON.parse(localStorage.getItem("served")!) as Served;
 let session: CleanSession;
 let status: SaveStatus;
 let mode: Mode = "ok";
+/** How long the server takes. */
+let takes = 50;
 const sent: SaveCleanMatchInput[] = [];
 let ended: unknown = null;
-let leaveCheck: () => Promise<unknown> = async () => null;
+let leaveCheck: (closing?: boolean) => Promise<unknown> = async () => null;
 
 async function save(input: SaveCleanMatchInput): Promise<SaveCleanMatchResult> {
   sent.push(input);
   const ticked = new Set(
-    session.rows.filter((row) => row.checkedAt).map((row) => row.id),
+    input.rows.filter((row) => row.checkedAt).map((row) => row.id),
   );
   // The check itself is stored too (`self_cleaned`), as the server does.
   const made = session.points.map((point) => ({
     ...point,
     cleaned: ticked.has(point.id),
   }));
-  await new Promise((done) => setTimeout(done, 50));
+  await new Promise((done) => setTimeout(done, takes));
   if (mode === "down") throw new Error("down");
   const now = stored().points;
   const landed =
@@ -59,6 +61,7 @@ async function save(input: SaveCleanMatchInput): Promise<SaveCleanMatchResult> {
   localStorage.setItem("wrote", JSON.stringify(input.rows));
   localStorage.setItem("served", JSON.stringify({ points: made }));
   if (mode === "lost") throw new Error("no answer");
+  if (mode === "unread") return { ok: true, changed: 1, statsRebuilt: true };
   return {
     ok: true,
     changed: 1,
@@ -92,8 +95,8 @@ function Room() {
   useLayoutEffect(() => {
     session = now;
     status = auto.status;
-    leaveCheck = async () => {
-      const result = await auto.leave();
+    leaveCheck = async (closing) => {
+      const result = await auto.leave(closing);
       if (!result.stay) setCleaning(false);
       return result;
     };
@@ -132,6 +135,20 @@ Object.assign(window, {
   __mode: (next: Mode) => {
     mode = next;
   },
+  __takes: (ms: string) => {
+    takes = Number(ms);
+  },
+  /** The room is closed, whatever its last save says. */
+  __close: () => {
+    void leaveCheck(true).then((result) => {
+      ended = result;
+    });
+  },
+  /** The points ticked in the match as stored. */
+  __stored: () =>
+    stored()
+      .points.filter((point) => point.cleaned)
+      .map((point) => point.id),
   __sent: () => sent,
   __state: () => ({
     status,

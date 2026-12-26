@@ -20,7 +20,9 @@ import {
   isEmptyPlan,
   MATCH_CHANGED,
   planCleanSave,
+  planHolding,
   undoCleanSave,
+  withLosses,
   writeCleanSave,
 } from "@/lib/services/labels/clean-save";
 import type { LabelPoint } from "@/lib/services/labels/session";
@@ -603,7 +605,8 @@ test("a save by someone else in between is not folded into the open check's back
     expect(backups.size).toBe(3);
   }));
 
-test("an unfinished point stays out and the rest is saved, both halves of a split together", () => {
+/** The filed match, and the plan of its rows edited. */
+function filedPlan() {
   const before = toLabelPoints(filed());
   const published = buildAppliedRows({
     points: before,
@@ -634,6 +637,11 @@ test("an unfinished point stays out and the rest is saved, both halves of a spli
       start: null,
       newId: (browserId) => browserId,
     });
+  return { before, plan };
+}
+
+test("an unfinished point stays out and the rest is saved, both halves of a split together", () => {
+  const { before, plan } = filedPlan();
   const split = fine(splitRows(before, id(104), shotId(4, 3), HALF)).map((p) =>
     p.id === HALF ? { ...p, winner: null } : p,
   );
@@ -652,4 +660,52 @@ test("an unfinished point stays out and the rest is saved, both halves of a spli
     [],
     [],
   ]);
+});
+
+test("a save says which version it left, and a later write is another", () =>
+  withMatch(async ({ pg, load, save }) => {
+    const version = async () =>
+      Number(
+        (
+          await pg.query<{ v: string }>(
+            "select version v from match_points_versions",
+          )
+        ).rows[0].v,
+      );
+    const mine = await save(await load(), tick(id(105)));
+    if (!mine.ok) throw new Error(mine.error);
+    expect(Number(mine.version)).toBe(await version());
+    await save(await load(), tick(id(106)));
+    expect(await version()).toBeGreaterThan(Number(mine.version));
+  }));
+
+test("rows saved with a point held back are what is stored, held back again", () => {
+  const { before, plan } = filedPlan();
+  const split = fine(splitRows(before, id(104), shotId(4, 3), HALF)).map((p) =>
+    p.id === HALF ? { ...p, winner: null } : p,
+  );
+  // As stored when the answer was lost: everything but the split.
+  expect(isEmptyPlan(plan(split))).toBe(false);
+  const again = planHolding(before, split, plan);
+  expect(isEmptyPlan(again.plan)).toBe(true);
+  expect([...again.held.keys()]).toEqual([HALF]);
+});
+
+test("a removed point's backup holds what was on it then, not what its owner took off", () => {
+  const note = (key: string, point: string) => ({ id: key, point_id: point });
+  const backup = {
+    points: [{ id: "a" }, { id: "b" }],
+    bookmarks: [],
+    notes: [note("deleted", "a"), note("other", "b")],
+  } as unknown as LabelApplyBackup;
+  const published = {
+    points: [],
+    shots: [],
+    bookmarks: [],
+    notes: [note("new", "a"), note("on-added", "added")],
+  };
+  expect(
+    withLosses(backup, published, ["a", "added"], undefined)?.notes,
+  ).toEqual([note("other", "b"), note("new", "a")]);
+  expect(withLosses(backup, published, [], undefined)).toBeNull();
 });

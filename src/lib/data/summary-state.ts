@@ -13,9 +13,11 @@ export interface SummaryMark {
   at: string;
   /** When a new one was asked for, while it is being written. */
   writing?: string;
+  /** The last one asked for could not be written. */
+  failed?: boolean;
 }
 
-export type SummaryState = "current" | "outdated" | "writing";
+export type SummaryState = "current" | "outdated" | "writing" | "failed";
 
 /** One asked for longer ago than this is not coming. */
 export const WRITING_MS = 3 * 60 * 1000;
@@ -33,5 +35,6 @@ export function summaryStateOf(
   const mark = summaryMarkOf(insights);
   if (!mark) return "current";
   const asked = mark.writing ? Date.parse(mark.writing) : NaN;
-  return now - asked < WRITING_MS ? "writing" : "outdated";
+  if (now - asked < WRITING_MS) return "writing";
+  return mark.failed ? "failed" : "outdated";
 }

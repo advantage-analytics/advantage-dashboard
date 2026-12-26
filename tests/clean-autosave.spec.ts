@@ -67,6 +67,7 @@ const call = <T>(page: Page, name: string, arg?: string) =>
   ) as Promise<T>;
 const state = (page: Page) => call<State>(page, "__state");
 const sent = (page: Page) => call<SaveCleanMatchInput[]>(page, "__sent");
+const inMatch = (page: Page) => call<string[]>(page, "__stored");
 const check = (page: Page, id: string) => call<void>(page, "__check", id);
 const status = (page: Page, kind: string) =>
   expect.poll(async () => (await state(page)).status.kind).toBe(kind);
@@ -164,8 +165,109 @@ test("a save that landed but was never answered is not taken for someone else's"
   await call(page, "__mode", "ok");
   await check(page, "p2");
   await pause(page, 4100);
+  await pause(page);
   await status(page, "saved");
-  expect((await sent(page)).at(-1)!.going!.unanswered).toHaveLength(3);
+  // The same one again, named as unanswered, and then what came after it.
+  const [first, again, newer] = await sent(page);
+  expect(again.rows).toEqual(first.rows);
+  expect(again.going!.unanswered).toEqual(first.rows);
+  expect(newer.going!.unanswered).toBeUndefined();
+  expect(await inMatch(page)).toEqual(["p1", "p2"]);
+});
+
+test("an unanswered save, edits, then a failed one: still nobody else's change", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__mode", "lost");
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "retrying");
+  await call(page, "__mode", "down");
+  await check(page, "p2");
+  await pause(page, 4100);
+  await status(page, "retrying");
+  await call(page, "__mode", "ok");
+  await pause(page, 8100);
+  await pause(page);
+  await status(page, "saved");
+  expect(await inMatch(page)).toEqual(["p1", "p2"]);
+});
+
+test("a reload before the answer came keeps the edits made since", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__mode", "lost");
+  await check(page, "p1");
+  await pause(page);
+  await status(page, "retrying");
+  await check(page, "p2");
+  await page.clock.runFor(400);
+  await page.reload();
+  await expect(page.getByText("1 to check")).toBeVisible();
+  await pause(page);
+  await pause(page);
+  await status(page, "saved");
+  expect(await inMatch(page)).toEqual(["p1", "p2"]);
+});
+
+test("saved but not read back: it asks again, and edits made meanwhile stay", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__mode", "unread");
+  await call(page, "__takes", "1000");
+  await check(page, "p1");
+  await page.clock.runFor(2100);
+  await check(page, "p2");
+  await pause(page, 1100);
+  await status(page, "retrying");
+  await call(page, "__mode", "ok");
+  await call(page, "__takes", "50");
+  await pause(page, 4100);
+  await pause(page);
+  await status(page, "saved");
+  expect((await state(page)).checked).toBe(2);
+  expect(await inMatch(page)).toEqual(["p1", "p2"]);
+});
+
+test("an edit made while Finish later saves is saved too", async ({ page }) => {
+  await open(page);
+  await call(page, "__takes", "1000");
+  await check(page, "p1");
+  await page.getByRole("button", { name: "Finish later" }).click();
+  await page.clock.runFor(500);
+  await check(page, "p2");
+  await page.clock.runFor(700);
+  await page.clock.runFor(1200);
+  await expect.poll(() => inMatch(page)).toEqual(["p1", "p2"]);
+  await expect
+    .poll(async () => (await state(page)).ended)
+    .toMatchObject({
+      saved: true,
+    });
+});
+
+test("closed with all checked and no connection: finished when it is back", async ({
+  page,
+  context,
+}) => {
+  await open(page);
+  await context.setOffline(true);
+  for (const id of ["p1", "p2", "p3"]) await check(page, id);
+  await call(page, "__close");
+  await expect(page.locator("[data-clean-bar]")).toHaveAttribute(
+    "data-clean-bar",
+    "watching",
+  );
+  await context.setOffline(false);
+  await pause(page, 100);
+  await expect.poll(async () => (await sent(page)).length).toBe(1);
+  expect((await sent(page))[0]).toMatchObject({
+    complete: true,
+    going: { leaving: true },
+  });
 });
 
 test("changed somewhere else: it stops, writes nothing and offers Reload", async ({
@@ -272,4 +374,20 @@ test("going to another page sends what is waiting", async ({ page }) => {
   await call(page, "__unmount");
   await expect.poll(async () => (await sent(page)).length).toBe(1);
   expect((await sent(page))[0].going!.leaving).toBe(true);
+});
+
+test("an edit made while a save is on its way goes too when the page is left", async ({
+  page,
+}) => {
+  await open(page);
+  await call(page, "__takes", "1000");
+  await check(page, "p1");
+  await page.clock.runFor(2100);
+  expect(await sent(page)).toHaveLength(1);
+  await check(page, "p2");
+  await call(page, "__unmount");
+  await page.clock.runFor(1100);
+  await expect.poll(async () => (await sent(page)).length).toBe(2);
+  await page.clock.runFor(1100);
+  await expect.poll(() => inMatch(page)).toEqual(["p1", "p2"]);
 });

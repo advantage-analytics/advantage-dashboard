@@ -20,6 +20,7 @@ import {
 } from "@/components/dashboard/matches/match-detail/insight-text";
 import { useMatchAskHref } from "@/components/dashboard/matches/match-detail/use-match-ask-href";
 import {
+  FOOT_LINE,
   InsightFoot,
   InsightMark,
 } from "@/components/dashboard/matches/match-detail/insight-mark";
@@ -306,9 +307,6 @@ function InsightExpanded({
   );
 }
 
-/** `.text-micro` is unlayered; the foot's words sit on the mark's 16px line. */
-const FOOT_LINE = { lineHeight: "16px" } as const;
-
 /** How often a summary being written is asked after. */
 const WRITING_POLL_MS = 5000;
 
@@ -324,7 +322,8 @@ function SummaryBehind() {
   const { matchId, summaryState, updateSummary } = meta;
   const router = useRouter();
   const [asking, startAsking] = useTransition();
-  const [failed, setFailed] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const failed = refused || summaryState === "failed";
   const elsewhere = summaryState === "writing" && !asking;
   useEffect(() => {
     if (!elsewhere || !updateSummary) return;
@@ -370,8 +369,9 @@ function SummaryBehind() {
               const { ok } = await updateSummary
                 .write(matchId)
                 .catch(() => ({ ok: false }));
-              setFailed(!ok);
-              if (ok) router.refresh();
+              setRefused(!ok);
+              // Still asking until the page says it is being written.
+              if (ok) startAsking(() => router.refresh());
             })
           }
           className={`${TEXT_ACTION_BOXED_CLASS} inline-flex h-6 shrink-0 items-center gap-1 rounded-[var(--radius-element)] px-1.5`}

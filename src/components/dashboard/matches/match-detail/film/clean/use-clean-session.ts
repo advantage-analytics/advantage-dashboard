@@ -222,6 +222,10 @@ export interface CleanSession {
    * the points it held back. The list, Undo and what is open stay as they are.
    */
   savedAs(rows: readonly LabelPoint[], adScoring: boolean, next: Stored): void;
+  /** The save that has had no answer yet, kept with the edits. */
+  unanswered: Unanswered | null;
+  /** A save is on its way (or null: it was answered, or cannot have landed). */
+  sending(what: Unanswered | null): void;
   adScoring: boolean;
   /**
    * Ad or no-ad, changed: the rows are counted again and the points that
@@ -400,6 +404,14 @@ export interface CleanSession {
   say(text: string): void;
 }
 
+/** A save whose answer has not come: it may be what is stored now. */
+export interface Unanswered {
+  rows: readonly LabelPoint[];
+  adScoring: boolean;
+  /** Sent again as it was until it is answered; else only named to the next. */
+  again: boolean;
+}
+
 /** What a save left stored (`CheckSaved`), for the next one to stand on. */
 export interface Stored {
   sourceIds: readonly string[];
@@ -431,6 +443,7 @@ interface Base {
   from: readonly MatchPoint[] | null;
   /** The page's points at that save: older than it until they change. */
   page: readonly MatchPoint[] | null;
+  unanswered: Unanswered | null;
 }
 
 const sameRows = (a: readonly LabelPoint[], b: readonly LabelPoint[]) =>
@@ -1811,6 +1824,8 @@ interface KeptCleaning {
   base?: Pick<Base, "rows" | "opened" | "held"> & {
     from: readonly MatchPoint[];
   };
+  /** A save with no answer yet, and the points it was made from. */
+  unanswered?: Unanswered & { keys: SourceKeys };
 }
 
 export function useCleanSession(
@@ -1862,6 +1877,7 @@ export function useCleanSession(
       held: false,
       from: null,
       page: null,
+      unanswered: null,
     }),
     [sourceKeys, matchAd, pagePoints],
   );
@@ -1895,8 +1911,9 @@ export function useCleanSession(
     // page, and its kept copy, not dropped yet, would bring it back.
     if (keepAs === null || looked === keepAs) return;
     let gone = false;
+    // With a save unanswered, the scoring may have moved by that save.
     const scoringMoved = (kept: KeptCleaning) =>
-      (kept.matchAd ?? matchAd) !== matchAd;
+      !kept.unanswered && (kept.matchAd ?? matchAd) !== matchAd;
     void readCleaning<KeptCleaning>(
       keepAs,
       sourceKeys,
@@ -1909,6 +1926,7 @@ export function useCleanSession(
             matchAd,
             matchScore,
           )),
+      (kept) => kept.unanswered !== undefined,
     ).then((kept) => {
       if (gone) return;
       // Cleaning that began before the read came back wins.
@@ -1920,11 +1938,13 @@ export function useCleanSession(
         // Rows this check has saved are read as they were: a filled ending is
         // in the match by now, and one filled again would read as an edit.
         const again =
-          kept.truth || saves ? (list: LabelPoint[]) => list : keptRowsReader();
+          kept.truth || saves || kept.unanswered
+            ? (list: LabelPoint[]) => list
+            : keptRowsReader();
         const step = (s: Step): Step => ({ ...s, rows: again(s.rows) });
         const steps = readHistory(
           kept.history,
-          matchAd,
+          kept.unanswered ? (kept.matchAd ?? matchAd) : matchAd,
           kept.matchAd,
           kept.startScore,
           matchScore,
@@ -1940,6 +1960,13 @@ export function useCleanSession(
         setBase({
           ...openingBase(from),
           ...(saves && { ...saves, page: null }),
+          // From the points it was made from, which the server compares with
+          // what is stored now.
+          ...(kept.unanswered && {
+            keys: kept.unanswered.keys,
+            ad: kept.matchAd ?? matchAd,
+            unanswered: kept.unanswered,
+          }),
         });
         setBeganAd(moved ? matchAd : (kept.seededAd ?? matchAd));
       }
@@ -1988,6 +2015,9 @@ export function useCleanSession(
               held: base.held,
               from: base.from,
             }
+          : undefined,
+        unanswered: base.unanswered
+          ? { ...base.unanswered, keys: beganFrom }
           : undefined,
       });
     }, 200);
@@ -2211,8 +2241,14 @@ export function useCleanSession(
         held: next.held.length > 0,
         from: was.from ?? pagePoints,
         page: pagePoints,
+        unanswered: null,
       })),
     [pagePoints],
+  );
+  const sending = useCallback(
+    (what: Unanswered | null) =>
+      setBase((was) => ({ ...was, unanswered: what })),
+    [],
   );
   // Memoized: this hook renders on every playback tick.
   const changed = useMemo(() => {
@@ -2251,6 +2287,8 @@ export function useCleanSession(
     opened: base.opened,
     savedSoFar: base.from !== null,
     savedAs,
+    unanswered: base.unanswered,
+    sending,
     adScoring,
     scores,
     marks,

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, CloudOff } from "lucide-react";
 
+import { RAIL_TONE_CLASS } from "@/components/admin/labels/label-rail-tone";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { advButton } from "@/lib/ui/adv-button";
 import { cn } from "@/lib/utils";
@@ -197,7 +198,10 @@ export function CleanBar({
   return (
     <div
       data-clean-bar={cleaning ? "cleaning" : "watching"}
-      className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-[14px] text-[12px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] [--rail-amber:rgba(252,211,77,1)]"
+      className={cn(
+        RAIL_TONE_CLASS.dark,
+        "flex h-14 shrink-0 items-center gap-2 pr-3 pl-[14px] text-[12px] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]",
+      )}
     >
       <span className="flex min-w-0 flex-1" aria-live="polite">
         {error ? (

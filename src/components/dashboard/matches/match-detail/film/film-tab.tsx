@@ -1751,10 +1751,10 @@ export function FilmRoom({
   const leaveCheck = cleanKit?.saving.leave;
   const fixes = clean?.changed ?? 0;
   const finishCleaning = useCallback(
-    async (left: boolean): Promise<string | null> => {
+    async (left: boolean, closing = false): Promise<string | null> => {
       if (!leaveCheck) return null;
       setCleanSave({ busy: !left, error: null });
-      const ended = await leaveCheck();
+      const ended = await leaveCheck(closing);
       if (ended.stay) {
         setCleanSave({ busy: false, error: null });
         return ended.pointId;
@@ -1772,9 +1772,10 @@ export function FilmRoom({
     },
     [leaveCheck, fixes, stopCleaning],
   );
-  // Closing the room while checking ends the check as Finish later does.
+  // Closing the room while checking ends the check as Finish later does: a
+  // save that cannot go yet is tried again from the report.
   const leaveRoom = useCallback(() => {
-    if (cleaning) void finishCleaning(true);
+    if (cleaning) void finishCleaning(true, true);
     exitRoom();
   }, [cleaning, finishCleaning, exitRoom]);
   // Undo last check: the match goes back to its backup from before that check

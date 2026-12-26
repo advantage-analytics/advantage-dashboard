@@ -9,14 +9,12 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import {
-  packRows,
-  type WirePoint,
-} from "@/lib/services/labels/clean-save-wire";
+import { packRows } from "@/lib/services/labels/clean-save-wire";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
 import type { SaveCleanMatch } from "./clean-request-context";
-import type { CleanSession } from "./use-clean-session";
+import { dropCleaning } from "./clean-store";
+import type { CleanSession, Unanswered } from "./use-clean-session";
 
 /**
  * Check match saves by itself: a moment after the last edit, one save at a
@@ -45,7 +43,15 @@ export type SaveStatus =
 type Trouble = Exclude<SaveStatus, { kind: "none" | "saved" | "saving" }>;
 
 /** How a save went, for whoever is waiting on it. */
-type Outcome = { ok: true; held: string | null } | { ok: false };
+type Outcome =
+  | {
+      ok: true;
+      held: string | null;
+      /** What it saved: the list may have been edited since. */
+      rows: readonly LabelPoint[];
+      adScoring: boolean;
+    }
+  | { ok: false };
 
 /** What the checker did, not what the list filled in as it opened. */
 const edited = (clean: CleanSession) =>
@@ -74,24 +80,36 @@ export function useCleanAutosave({
   // Left with something unsaved: it goes on trying from the report.
   const [away, setAway] = useState(false);
   const [tries, setTries] = useState(0);
-  const now = useRef({ clean, save, left, cleaning, onAway });
+  const now = useRef({ clean, save, left, cleaning, away, onAway });
   useLayoutEffect(() => {
-    now.current = { clean, save, left, cleaning, onAway };
+    now.current = { clean, save, left, cleaning, away, onAway };
   });
+  /** The page was left: what a save changes is no longer drawn, or kept. */
+  const gone = useRef(false);
   const running = useRef<Promise<Outcome> | null>(null);
   /** The rows the last save was made of, whatever came of it. */
   const tried = useRef<readonly LabelPoint[] | null>(null);
-  const unanswered = useRef<WirePoint[] | null>(null);
   const statsBehind = useRef(false);
   const firstEdit = useRef<number | null>(null);
 
+  /** The session as a save leaves it, for the next one: at once, drawn or not. */
+  const moveOn = useCallback((change: Partial<CleanSession>) => {
+    const { clean } = now.current;
+    if (clean) now.current = { ...now.current, clean: { ...clean, ...change } };
+  }, []);
+
   const send = useCallback(
-    async (leaving: boolean): Promise<Outcome> => {
-      const { clean, save, left } = now.current;
+    async (asked: boolean): Promise<Outcome> => {
+      const { clean, save, left, away } = now.current;
       if (!clean || !save) return { ok: false };
       // Another one took these edits while this waited its turn.
-      if (!leaving && !edited(clean)) {
-        return { ok: true, held: null };
+      if (!asked && !edited(clean)) {
+        return {
+          ok: true,
+          held: null,
+          rows: clean.rows,
+          adScoring: clean.adScoring,
+        };
       }
       const fail = (next: Trouble): Outcome => {
         setTrouble(next);
@@ -101,54 +119,75 @@ export function useCleanAutosave({
         return { ok: false };
       };
       if (!navigator.onLine) return fail({ kind: "offline" });
-      const { rows, adScoring } = clean;
+      // One with no answer goes again as it was: newer edits sent in its
+      // place would leave nothing to tell it by, had it landed.
+      const before = clean.unanswered;
+      const { rows, adScoring } = before?.again ? before : clean;
+      const newest = rows === clean.rows && adScoring === clean.adScoring;
+      const leaving = (asked || away) && newest;
       tried.current = rows;
       firstEdit.current = null;
-      const wire = packRows(rows);
+      const tell = (unanswered: Unanswered | null) => {
+        moveOn({ unanswered });
+        clean.sending(unanswered);
+      };
+      tell({ rows, adScoring, again: true });
       const result = await save({
         matchId,
         sourceIds: [...clean.sourceIds],
         sourceKey: clean.beganFrom.exact,
-        rows: wire,
+        rows: packRows(rows),
         adScoring,
         startScore: clean.startScore,
         // Nothing left to check: the match is checked, and says so.
-        complete: left === 0,
+        complete: left === 0 && newest,
         going: {
           opened: clean.opened,
           leaving,
-          ...(unanswered.current && { unanswered: unanswered.current }),
+          ...(before && { unanswered: packRows(before.rows) }),
         },
       }).catch(() => null);
-      if (!result) {
-        // It may have landed all the same: the next one asks.
-        unanswered.current = wire;
+      // No answer, or saved and not read back: the same one asks again.
+      if (!result || (result.ok && !result.next)) {
         return fail({ kind: navigator.onLine ? "retrying" : "offline" });
       }
       if (!result.ok) {
+        if (result.code) tell(null);
+        else tell({ rows, adScoring, again: false });
         if (result.code === "changed") return fail({ kind: "changed" });
         if (result.code === "refused") {
           return fail({ kind: "refused", error: result.error });
         }
         return fail({ kind: "retrying" });
       }
-      unanswered.current = null;
       statsBehind.current = !result.statsRebuilt;
-      const { next } = result;
-      const held = next?.held[0] ?? null;
+      const next = result.next!;
+      const held = next.held[0] ?? null;
+      const latest = now.current.clean ?? clean;
+      moveOn({
+        sourceIds: next.sourceIds,
+        beganFrom: next.keys,
+        opened: next.opened,
+        savedSoFar: true,
+        unanswered: null,
+        unsaved:
+          held !== null ||
+          latest.rows !== rows ||
+          latest.adScoring !== adScoring,
+      });
+      if (gone.current && !now.current.clean?.unsaved) {
+        // All in the match now, and no list left to say so to its copy.
+        void dropCleaning(matchId);
+      }
       // Before anything else runs: the next save stands on this one.
       flushSync(() => {
         setTries(0);
         setTrouble(held ? { kind: "held", ...held } : null);
-        if (next) clean.savedAs(rows, adScoring, next);
+        clean.savedAs(rows, adScoring, next);
       });
-      if (!next) {
-        clean.saved();
-        now.current.onAway();
-      }
-      return { ok: true, held: held?.pointId ?? null };
+      return { ok: true, held: held?.pointId ?? null, rows, adScoring };
     },
-    [matchId],
+    [matchId, moveOn],
   );
 
   /** One at a time: a save made while another runs waits for it. */
@@ -164,8 +203,24 @@ export function useCleanAutosave({
     [send],
   );
 
+  /** Save until nothing newer waits: edits go on while one is on its way. */
+  const drain = useCallback(async (): Promise<Outcome> => {
+    for (;;) {
+      const outcome = await run(true);
+      const { clean } = now.current;
+      if (
+        !outcome.ok ||
+        !clean ||
+        (clean.rows === outcome.rows && clean.adScoring === outcome.adScoring)
+      ) {
+        return outcome;
+      }
+    }
+  }, [run]);
+
   const pending = clean !== null && save !== null && edited(clean);
   const rows = clean?.rows;
+  const stored = clean?.beganFrom.exact;
   const stopped = trouble?.kind === "changed";
   const on = (cleaning || away) && pending && !stopped;
   const waits = trouble?.kind === "offline" || trouble?.kind === "retrying";
@@ -179,7 +234,8 @@ export function useCleanAutosave({
       : Math.min(PAUSE_MS, firstEdit.current + LONGEST_MS - Date.now());
     const timer = window.setTimeout(() => void run(), Math.max(0, delay));
     return () => window.clearTimeout(timer);
-  }, [on, rows, clean?.adScoring, waits, tries, trouble, run]);
+    // `stored`: an earlier save sent again leaves newer edits still to go.
+  }, [on, rows, clean?.adScoring, stored, waits, tries, trouble, run]);
   // Back online, or about to go: no reason to wait out the pause.
   useEffect(() => {
     if (!on) return;
@@ -214,53 +270,61 @@ export function useCleanAutosave({
   /**
    * Stop checking. With nothing left the last save also writes the summary,
    * so it is waited for, and `stay` says it did not happen, with the point it
-   * is about; otherwise the checker is let go, saved or not.
+   * is about; otherwise the checker is let go, saved or not. So it is where
+   * the room itself is closing: there is nothing to stay in.
    */
-  const leave = useCallback(async (): Promise<
-    | { stay: false; saved: boolean; statsBehind: boolean }
-    | { stay: true; pointId: string | null }
-  > => {
-    const { clean, save, left } = now.current;
-    const quiet = { stay: false, saved: false, statsBehind: false } as const;
-    if (!clean || !save || clean.compare) return quiet;
-    const finish = left === 0;
-    if (!clean.savedSoFar && !edited(clean) && !(finish && clean.unsaved)) {
-      return quiet;
-    }
-    if (finish || edited(clean)) {
-      const saving = run(true);
-      const outcome = finish
-        ? await saving
-        : await Promise.race([
-            saving,
-            new Promise<Outcome>((done) =>
-              window.setTimeout(() => done({ ok: false }), LEAVE_MS),
-            ),
-          ]);
-      const undone = !outcome.ok || outcome.held !== null;
-      if (undone && finish) {
-        return { stay: true, pointId: outcome.ok ? outcome.held : null };
+  const leave = useCallback(
+    async (
+      closing = false,
+    ): Promise<
+      | { stay: false; saved: boolean; statsBehind: boolean }
+      | { stay: true; pointId: string | null }
+    > => {
+      const { clean, save, left } = now.current;
+      const quiet = { stay: false, saved: false, statsBehind: false } as const;
+      if (!clean || !save || clean.compare) return quiet;
+      const finish = left === 0;
+      if (!clean.savedSoFar && !edited(clean) && !(finish && clean.unsaved)) {
+        return quiet;
       }
-      if (undone) {
-        setAway(!outcome.ok);
-        if (outcome.ok) now.current.onAway();
-        return { stay: false, saved: false, statsBehind: false };
+      if (finish || edited(clean)) {
+        const saving = drain();
+        const stays = finish && !closing;
+        const outcome = stays
+          ? await saving
+          : await Promise.race([
+              saving,
+              new Promise<Outcome>((done) =>
+                window.setTimeout(() => done({ ok: false }), LEAVE_MS),
+              ),
+            ]);
+        const undone = !outcome.ok || outcome.held !== null;
+        if (undone && stays) {
+          return { stay: true, pointId: outcome.ok ? outcome.held : null };
+        }
+        if (undone) {
+          setAway(!outcome.ok);
+          if (outcome.ok) now.current.onAway();
+          return quiet;
+        }
       }
-    }
-    settle();
-    return { stay: false, saved: true, statsBehind: statsBehind.current };
-  }, [run, settle]);
+      settle();
+      return { stay: false, saved: true, statsBehind: statsBehind.current };
+    },
+    [drain, settle],
+  );
 
   // The page is left for another one: what is waiting goes now, and a
   // finished check still gets its summary.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
       const { clean, cleaning, left } = now.current;
       if (!clean || clean.compare || !cleaning) return;
-      if (edited(clean) || (clean.savedSoFar && left === 0)) void run(true);
-    },
-    [run],
-  );
+      if (edited(clean) || (clean.savedSoFar && left === 0)) void drain();
+    };
+  }, [drain]);
   // Compare starts the list over from the analyst's match, and leaving it
   // starts again from the page's points, which must be the saved ones.
   const comparing = clean?.compare != null;

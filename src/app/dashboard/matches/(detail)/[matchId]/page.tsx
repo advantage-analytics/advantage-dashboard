@@ -550,7 +550,12 @@ export default async function MatchDetailPage({
           matchId={matchId}
           summary={summary}
           summaryState={summaryStateOf(insights)}
-          updateSummary={mayClean ? UPDATE_SUMMARY : undefined}
+          // Where a save is refused, so is this (`updateMatchSummary`).
+          updateSummary={
+            mayClean && !match.verification && cleaningOffered(match)
+              ? UPDATE_SUMMARY
+              : undefined
+          }
           // Compare is drawn only once a second analysed match exists to compare
           // against. `buildKpiHistory` already leaves this match out of the
           // baseline, so a non-empty one is exactly that; `kpiHistory !== null`

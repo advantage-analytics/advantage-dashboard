@@ -41,13 +41,16 @@ export function InsightMark({ label }: { label?: string }) {
  * so the space above and below the mark is the same 11px. The name is set on
  * the mark's own 16px line: on `.text-micro`'s 15.4px one its capitals sat a
  * pixel above the middle of the mark. `.text-micro` is unlayered, so that
- * line height goes inline.
+ * line height goes inline (`FOOT_LINE`), for this name and for whatever a
+ * card writes beside it.
  */
+export const FOOT_LINE = { lineHeight: "16px" } as const;
+
 export function InsightFoot({ children }: { children?: ReactNode }) {
   return (
     <div className="mt-1 -mb-3 flex h-[39px] items-center gap-[7px] border-t border-[var(--border-hairline)]">
       <InsightMark />
-      <span className="text-micro" style={{ lineHeight: "16px" }}>
+      <span className="text-micro" style={FOOT_LINE}>
         Advantage Intelligence
       </span>
       {children}
