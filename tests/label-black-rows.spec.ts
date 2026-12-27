@@ -2086,7 +2086,7 @@ test.describe("a let serve in the row's summary", () => {
   });
 });
 
-test.describe("a serve's result menu, where lets are replayed", () => {
+test.describe("a serve's result menu", () => {
   type MenuOption = {
     value: string;
     label: string;
@@ -2099,7 +2099,6 @@ test.describe("a serve's result menu, where lets are replayed", () => {
       BlackShotRow: (props: Record<string, unknown>) => React.ReactElement;
       shotResultMenu: (
         shot: LabelShot,
-        playOnLets: boolean | undefined,
       ) => { derived: string | null; options: MenuOption[] } | null;
       shotResultPatch: (
         value: string | null,
@@ -2112,7 +2111,6 @@ test.describe("a serve's result menu, where lets are replayed", () => {
       RESULT_NONE: string;
     };
   }
-  const replayed = { playOnLets: false };
   const shotOf = (id: string) => rally().shots.find((s) => s.id === id)!;
 
   test("the menu: the landing's result, a hairline, the other calls, then Let", () => {
@@ -2122,7 +2120,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
       "Replayed. Not a fault, so the next serve is still a first serve.",
     );
     // Landed on the server's own side: Net, from `deriveShotResult`.
-    const menu = shotResultMenu(shotOf("w-fault"), false);
+    const menu = shotResultMenu(shotOf("w-fault"));
     expect(menu!.derived).toBe("net");
     expect(menu!.options).toEqual([
       {
@@ -2145,25 +2143,15 @@ test.describe("a serve's result menu, where lets are replayed", () => {
     // A calculated item: No result is not offered.
     expect(menu!.options.map((o) => o.label)).not.toContain("No result");
 
-    // Lets played on, or nothing said: the same menu without Let.
-    for (const playOnLets of [true, undefined]) {
-      expect(
-        shotResultMenu(shotOf("w-fault"), playOnLets)!.options.map(
-          (o) => o.value,
-        ),
-      ).toEqual(["net", "in", "out"]);
-    }
     // A rally stroke: "Result", and never a Let.
-    const rallyMenu = shotResultMenu(shotOf("w-lit"), false);
+    const rallyMenu = shotResultMenu(shotOf("w-lit"));
     expect(rallyMenu!.options.map((o) => o.value)).toEqual([
       rallyMenu!.derived,
       ...["in", "out", "net"].filter((v) => v !== rallyMenu!.derived),
     ]);
     expect(rallyMenu!.options.every((o) => o.group === "Result")).toBe(true);
     // No stroke type yet: no menu.
-    expect(
-      shotResultMenu({ ...shotOf("w-lit"), stroke: null }, false),
-    ).toBeNull();
+    expect(shotResultMenu({ ...shotOf("w-lit"), stroke: null })).toBeNull();
   });
 
   test("an out landing says how far past its line", () => {
@@ -2176,7 +2164,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
       landingX: 4.415,
       landingY: 5,
     };
-    expect(shotResultMenu(wide, false)!.options[0]).toEqual({
+    expect(shotResultMenu(wide)!.options[0]).toEqual({
       value: "out",
       label: "Out",
       description: "From where it landed · 0.3 m wide",
@@ -2184,7 +2172,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
     });
     // 1.2 m past the near baseline.
     const long = { ...wide, landingX: 0, landingY: -1.2 };
-    expect(shotResultMenu(long, false)!.options[0].description).toBe(
+    expect(shotResultMenu(long)!.options[0].description).toBe(
       "From where it landed · 1.2 m long",
     );
   });
@@ -2193,7 +2181,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
     const { shotResultMenu, RESULT_UNPLACED, RESULT_NONE } = row();
     expect(RESULT_UNPLACED).toBe("Its landing is not placed yet");
     for (const result of [null, "let" as const, "in" as const]) {
-      const bare = shotResultMenu({ ...shotOf("w-serve"), result }, false);
+      const bare = shotResultMenu({ ...shotOf("w-serve"), result });
       expect(bare!.derived).toBeNull();
       expect(bare!.options).toEqual([
         {
@@ -2238,7 +2226,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
       const html = renderToStaticMarkup(
         React.createElement(BlackShotsWell, {
           point,
-          edit: wellEdit({ ...replayed, selectedShotId: "w-serve" }),
+          edit: wellEdit({ selectedShotId: "w-serve" }),
           playingShotId: null,
         }),
       );
@@ -2254,20 +2242,6 @@ test.describe("a serve's result menu, where lets are replayed", () => {
     // (`playedOnResult`).
     expect(render(null, true)).toContain("In");
     expect(render(null, true)).not.toContain("No result");
-  });
-
-  test("a let already stored keeps its row where lets are played on, so it can be undone", () => {
-    const { shotResultMenu } = row();
-    const stored = { ...shotOf("w-fault"), result: "let" as const };
-    for (const playOnLets of [true, undefined]) {
-      const menu = shotResultMenu(stored, playOnLets);
-      expect(menu!.options.map((o) => o.value)).toEqual([
-        "net",
-        "in",
-        "out",
-        "let",
-      ]);
-    }
   });
 
   test("retyping a let serve to a rally stroke takes the calculated result with it", () => {
@@ -2297,7 +2271,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
   });
 
   test("a selected row's result is its Result select; unselected, a word a keyboard can open", () => {
-    const html = renderWell({ ...replayed, selectedShotId: "w-fault" });
+    const html = renderWell({ selectedShotId: "w-fault" });
     const serve = shotRow(html, "w-fault");
     expect(serve).toContain("data-result-menu");
     expect(serve).not.toContain('data-calculated="result"');
@@ -2328,17 +2302,11 @@ test.describe("a serve's result menu, where lets are replayed", () => {
     expect(other).toContain('aria-label="Shot 2 result: In"');
 
     // Selected with no landing: the trigger still says the stored result.
-    const bare = shotRow(
-      renderWell({ ...replayed, selectedShotId: "w-serve" }),
-      "w-serve",
-    );
+    const bare = shotRow(renderWell({ selectedShotId: "w-serve" }), "w-serve");
     expect(text(bare.slice(bare.indexOf("data-result-menu")))).toContain("In");
 
     // A rally stroke is a Result select too.
-    const lit = shotRow(
-      renderWell({ ...replayed, selectedShotId: "w-lit" }),
-      "w-lit",
-    );
+    const lit = shotRow(renderWell({ selectedShotId: "w-lit" }), "w-lit");
     expect(lit).toContain("data-result-menu");
     expect(lit).not.toContain('data-calculated="result"');
     expect(tag(lit, 'aria-label="Shot 4 result"')).toContain(
@@ -2347,9 +2315,9 @@ test.describe("a serve's result menu, where lets are replayed", () => {
     expect(lit.match(/data-select-editor/g)).toHaveLength(4);
   });
 
-  test("lets played on (or not said): every typed row still has its Result select, without Let", () => {
-    for (const overrides of [{ playOnLets: true }, {}]) {
-      const html = renderWell({ ...overrides, selectedShotId: "w-fault" });
+  test("every typed row has its Result select", () => {
+    {
+      const html = renderWell({ selectedShotId: "w-fault" });
       for (const id of ["w-fault", "w-serve", "w-return", "w-lit"]) {
         const r = shotRow(html, id);
         expect(r, id).toContain("data-result-menu");
@@ -2368,7 +2336,6 @@ test.describe("a serve's result menu, where lets are replayed", () => {
       BlackShotsWell({
         point: rally(),
         edit: wellEdit({
-          ...replayed,
           selectedShotId: "w-fault",
           onPatchShot: (id: string, patch: unknown) =>
             patches.push([id, patch]),
@@ -2404,9 +2371,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
       renderToStaticMarkup(
         React.createElement(BlackShotsWell, {
           point: withResult(result),
-          edit: wellEdit(
-            selected ? { ...replayed, selectedShotId: "w-fault" } : replayed,
-          ),
+          edit: wellEdit(selected ? { selectedShotId: "w-fault" } : {}),
         }),
       );
     // Only the word differs between a let and an in: same classes on the
@@ -2425,7 +2390,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
     expect(cell(render("let", false))).toBe(cell(render("in", false)));
 
     // A fault keeps its dimmed ink.
-    const fault = shotRow(renderWell(replayed), "w-fault");
+    const fault = shotRow(renderWell({}), "w-fault");
     expect(tag(fault, "data-result-menu")).toContain("text-white/35");
     expect(fault).not.toContain("data-shot-marks");
 
@@ -2449,7 +2414,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
           number: 1,
           pointNumber: 7,
           resultMenuOpen,
-          edit: wellEdit({ ...replayed, selectedShotId: "w-fault" }),
+          edit: wellEdit({ selectedShotId: "w-fault" }),
         }),
       );
     const open = render(true);
@@ -2475,7 +2440,7 @@ test.describe("a serve's result menu, where lets are replayed", () => {
         number: 1,
         pointNumber: 7,
         resultMenuOpen: true,
-        edit: wellEdit({ ...replayed, selectedShotId: "w-lit" }),
+        edit: wellEdit({ selectedShotId: "w-lit" }),
       }),
     );
     expect(deselected).not.toContain('data-menu-open=""');
@@ -2613,7 +2578,6 @@ test.describe("a landing filled from the next air stroke", () => {
     const { shotResultMenu } = createLoader().load(WELL) as {
       shotResultMenu: (
         shot: LabelShot,
-        playOnLets: boolean | undefined,
         filledFrom?: number | null,
       ) => { options: { description?: string }[] } | null;
     };
@@ -2624,10 +2588,10 @@ test.describe("a landing filled from the next air stroke", () => {
       landingX: null,
       landingY: null,
     };
-    expect(shotResultMenu(shot, false, 5)!.options[0].description).toBe(
+    expect(shotResultMenu(shot, 5)!.options[0].description).toBe(
       "Shot 5 met it in the air, so its landing calls nothing",
     );
-    expect(shotResultMenu(shot, false)!.options[0].description).toBe(
+    expect(shotResultMenu(shot)!.options[0].description).toBe(
       "Its landing is not placed yet",
     );
   });

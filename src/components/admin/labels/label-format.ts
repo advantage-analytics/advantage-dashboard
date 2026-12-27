@@ -15,6 +15,7 @@ import {
   isMissedResult,
   isLetServe,
   isServeStroke,
+  knownSpin,
   type LabelEnding,
   type LabelPoint,
   type LabelShot,
@@ -71,7 +72,7 @@ export function spinLabel(
 ): string | null {
   return shotSpinLabel({
     shotType: stroke ? STROKE_LABEL[stroke] : null,
-    spinType: spin,
+    spinType: knownSpin({ stroke, spin }),
   });
 }
 

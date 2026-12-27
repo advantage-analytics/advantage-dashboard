@@ -213,7 +213,6 @@ export function ConsoleDemo({ mode }: { mode: Mode }) {
     hands: HANDS,
     scores: scores.points,
     adScoring: true,
-    playOnLets: false,
     tone: "dark",
   };
 

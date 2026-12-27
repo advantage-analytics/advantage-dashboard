@@ -20,6 +20,9 @@ type SavePoint = NonNullable<ConsoleProps["onSavePoint"]>;
 /** The page's one request for many held edits (`saveHeldLabelWritesAction`). */
 export type SaveHeldWrites = (writes: HeldWrite[]) => Promise<unknown[]>;
 
+/** The kept edits as Undo reads them (`HeldWrites`). */
+export type UnsentEdits = Pick<HeldWrites, "newest" | "saves" | "takeBack">;
+
 /**
  * Asked for by the console alone, and never a change to the rows: they go
  * as they always did, and nothing kept is sent for them.
@@ -186,6 +189,16 @@ export function useHeldSaves({
     [token],
   );
 
+  /** What Undo can take back here, before it is sent. */
+  const unsent = useMemo<UnsentEdits>(
+    () => ({
+      newest: () => QUEUES.get(token)?.newest() ?? null,
+      saves: () => QUEUES.get(token)?.saves() ?? 0,
+      takeBack: () => QUEUES.get(token)?.takeBack(),
+    }),
+    [token],
+  );
+
   const queueNow = useCallback(() => QUEUES.get(token) ?? null, [token]);
   const saves = useMemo(
     () =>
@@ -204,6 +217,7 @@ export function useHeldSaves({
     ...saves,
     /** Absent when nothing is held, so the console waits as it always did. */
     saveNow: enabled ? saveNow : undefined,
+    unsent: enabled ? unsent : undefined,
     dropHeld,
     /** Edits are kept here and not yet on their way. */
     waiting,

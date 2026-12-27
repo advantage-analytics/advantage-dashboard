@@ -70,7 +70,7 @@ import {
 } from "@/lib/services/labels/marks";
 import type { LabelPointEndingSynced } from "@/lib/services/labels/ending-session";
 import {
-  effectiveShotResult,
+  playedOnResult,
   positionPatch,
 } from "@/lib/services/labels/shot-derived";
 import {
@@ -85,6 +85,8 @@ import {
 } from "@/lib/services/labels/volley-link";
 import { gameKey, labelScores } from "@/lib/services/labels/score";
 import {
+  contactMissingOn,
+  hasEveryCoordinate,
   acceptAsIs,
   drawsGhosts,
   firstServeAfterLet,
@@ -93,6 +95,7 @@ import {
 import {
   advanceAfterAnswer,
   replayWindow,
+  shotToEdit,
   type ReplayWindow,
   stepKeyOf,
 } from "@/lib/services/labels/review-flow";
@@ -102,8 +105,6 @@ import {
 } from "@/lib/services/labels/review-target";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
-  amberFirstItem,
-  greyJumpFirstItem,
   openReviewItems,
   reviewStep,
   type ReviewStep,
@@ -185,6 +186,12 @@ import {
   type PointCombineSaved,
 } from "@/lib/services/labels/point-combine";
 import { letReplayPoint } from "@/lib/services/labels/let-replay";
+import {
+  nextShotToFill,
+  shotProgress,
+} from "@/lib/services/labels/shot-details";
+import { advButton } from "@/lib/ui/adv-button";
+import { cn } from "@/lib/utils";
 import type { LabelCombinePointsResult } from "@/lib/services/labels/point-combine-session";
 import {
   applyShotReset,
@@ -275,6 +282,7 @@ import {
   decidedGames,
   foldedPointIds,
   gameServeRepeats,
+  pickedServerRun,
   serveRepeatKey,
   serveRepeatToSettle,
 } from "@/lib/services/labels/game-serve-order";
@@ -285,6 +293,7 @@ import type { LabelConfirm } from "./label-confirm";
 import { LabelConfirmDialog } from "./label-confirm-dialog";
 import {
   ERRORS_WAIT_AMBER,
+  ERRORS_WAIT_GREY,
   ERRORS_WAIT_POINTS,
   LabelErrorCount,
   LabelErrorPrompt,
@@ -315,14 +324,8 @@ import {
 import { runReplay, type ReplayHandle } from "./review-replay";
 import { labelFilmStops } from "./label-film-stops";
 import { KEY_OWNER_SELECTOR } from "./label-layout";
-import { labelHands, placementLabel, sideNames } from "./label-format";
+import { sideNames, spinRows } from "./label-format";
 import {
-  directionOptions,
-  directionPatch,
-  serveSideByOrder,
-} from "@/components/dashboard/matches/match-detail/film/clean/clean-direction";
-import {
-  hitterFarAt,
   landingAcross,
   turnedAfterPlacing,
 } from "@/components/dashboard/matches/match-detail/film/clean/clean-ends";
@@ -347,7 +350,13 @@ import {
   stepFlag,
   type FlagList,
   type FlagStop,
+  greyFlagsWait,
+  walkStops,
 } from "@/lib/services/labels/flag-nav";
+import {
+  tickAmberFirst,
+  type WaitingTick,
+} from "@/lib/services/labels/grey-wait";
 import {
   matchTiebreakSet,
   enteredScore,
@@ -390,6 +399,8 @@ import type {
 } from "@/lib/services/labels/undo-session";
 import {
   applyUndoDiff,
+  changedRows,
+  rowsAhead,
   editedShotId,
   shotToLandOn,
   undoLanding,
@@ -410,7 +421,16 @@ import type {
 import type { LabelWorkBeatResult } from "@/lib/services/labels/work-beats-session";
 import { useWorkBeat } from "./use-work-beat";
 import { LabelVideoPlayer, type LabelVideoHandle } from "./label-video";
-import { INITIAL_SAVE_STATUS, saveStatusReducer } from "./save-status";
+import {
+  INITIAL_SAVE_STATUS,
+  saveStatusReducer,
+  type SaveStatus,
+} from "./save-status";
+import type { UnsentEdits } from "./use-held-saves";
+import {
+  HELD_TAKEN_BACK,
+  type HeldWrite,
+} from "@/lib/services/labels/held-writes";
 import {
   createVideoClock,
   parsePlayingRowKey,
@@ -581,9 +601,14 @@ interface ArmedSlot {
   afterShotId: string;
 }
 
-/** Publish, Submit and Reopen, in the rail's dark header. */
-const STATUS_BUTTON =
-  "h-[26px] shrink-0 cursor-pointer rounded-[8px] bg-white/[0.1] px-2.5 text-[12px] font-medium whitespace-nowrap text-white transition-[background-color,scale] duration-200 hover:bg-white/[0.16] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none active:scale-[0.97] disabled:cursor-default disabled:bg-white/[0.05] disabled:text-white/40 disabled:active:scale-100 motion-reduce:active:scale-100";
+const uncheckedPoint = (point: LabelPoint) =>
+  point.status !== "deleted" && point.checkedAt === null;
+
+/** Publish, Submit and Reopen, in the rail's footer. */
+const STATUS_BUTTON = cn(
+  advButton("outline", "sm"),
+  "border-transparent bg-white/10 text-white hover:bg-white/[0.16]",
+);
 
 /** One frozen `follow`, so re-following while following changes no identity. */
 const FOLLOW: PointFocus = { mode: "follow" };
@@ -641,6 +666,9 @@ function removeFrom(set: Dispatch<SetStateAction<ReadonlySet<string>>>) {
     });
 }
 
+/** How soon after a skip the film may still be on the shot it left. */
+const SKIP_LANDS_MS = 600;
+
 /**
  * `/admin/labels/[sessionId]` — the labelling console: film, court and points
  * rail.
@@ -681,7 +709,8 @@ function removeFrom(set: Dispatch<SetStateAction<ReadonlySet<string>>>) {
  *   same call (ending-session.ts); the server's `point` is the last word over
  *   the optimistic rows here.
  * - Outside a control: Enter unfolds the open point, Space plays or pauses,
- *   ← / → step points, ] / [ step the amber marks and ' / ; the grey ones.
+ *   ← / → step points, ] / [ step the amber flags, then the grey ones,
+ *   then the errors to mark.
  *   ↑ / ↓ walk the open point's strokes and ⌘ Enter checks the point — or
  *   unchecks it, when it is checked — both from inside a stroke's row too.
  *   Escape lets go of the selected stroke, then folds the open point.
@@ -689,7 +718,7 @@ function removeFrom(set: Dispatch<SetStateAction<ReadonlySet<string>>>) {
  *   plays or pauses from anywhere but a text field, an open menu or a dialog.
  * - One view (`label-black-view.tsx`), over the whole window. What was entered
  *   at upload is read and corrected in the board's match dialog, which is also
- *   where `exit` leads. Publish, Submit and Reopen sit in the rail's header.
+ *   where `exit` leads. Publish, Submit and Reopen sit in the rail's footer.
  */
 export function LabelConsole({
   session,
@@ -715,6 +744,7 @@ export function LabelConsole({
   onFirstRunSeen,
   saveNow,
   savesWaiting = false,
+  unsent,
 }: {
   session: LabelSession;
   video: LabelVideo | null;
@@ -782,6 +812,8 @@ export function LabelConsole({
   saveNow?: () => Promise<boolean>;
   /** Edits are kept in this browser and not yet on their way. */
   savesWaiting?: boolean;
+  /** Edits not sent yet: Undo takes those back here, with no request. */
+  unsent?: UnsentEdits;
 }) {
   const labeller = viewerKind === "labeller";
   // A practice copy is graded, never published: its button submits.
@@ -966,11 +998,26 @@ export function LabelConsole({
     pointId: string;
     key: string;
     force?: boolean;
+    /** The answer was to a data flag: the film stays put after the last. */
+    data?: boolean;
+    /** Placed on this stroke: it waits until the stroke has everything. */
+    shotId?: string;
   } | null>(null);
   const [saveStatus, dispatchSave] = useReducer(
     saveStatusReducer,
     INITIAL_SAVE_STATUS,
   );
+  // The edits made in this visit, newest last, with the points each was made on
+  // as they stood: what an Undo of one not sent yet goes back to (`stepHere`).
+  const heldSteps = useRef<HeldStep[]>([]);
+  const lastSave = useRef(saveStatus.last);
+  lastSave.current = saveStatus.last;
+  function noteStep(edit: HeldStep["edit"], before: LabelPoint[]) {
+    heldSteps.current = [
+      ...heldSteps.current.slice(-199),
+      { edit, before, saved: lastSave.current },
+    ];
+  }
   const [confirm, setConfirm] = useState<LabelConfirm | null>(initialConfirm);
   // The end the last court click placed: what "Off screen, so this is an
   // estimate" speaks for until the labeller picks another stroke or end.
@@ -1104,18 +1151,28 @@ export function LabelConsole({
   // Let go when the labeller clicks or selects in another point, or drives
   // the film a point on (`stepFilm`).
   const lastFlagPointId = useRef<string | null>(null);
-  // The list that jump was walking, amber or grey: a point answered or checked
-  // while it is still the one landed on goes on to the next in that list.
+  // The list that jump was walking, amber or grey: an Undo on that walk lands
+  // on its question again, and ⌘ Enter goes on to the next flag. The flag keys
+  // and the header's counts start it; going anywhere else by hand ends it, and
+  // ⌘ Enter goes to the next unticked point again (the user, 2026-12-26). An
+  // answer never leaves its point.
   const flagWalk = useRef<FlagList | null>(null);
+  function leaveFlagWalk() {
+    lastFlagPointId.current = null;
+    flagWalk.current = null;
+  }
   // The stroke the last step landed on (`landOnStep`). Once its question is
   // answered and nothing is left to ask, the court lets go of the stroke;
   // a shot key pressed then is still about it (`keyShot`), not the serve.
   const landedShotId = useRef<string | null>(null);
+  const spinSet = useRef<(shotId: string, spin: LabelShot["spin"]) => void>(
+    () => {},
+  );
 
   // A row click makes its point current, seeks to its first stroke and holds
   // the rail, or re-follows when the point is the one already playing.
   function togglePoint(pointId: string) {
-    lastFlagPointId.current = null;
+    leaveFlagWalk();
     cancelReplay();
     setReviewMode(false);
     setArmedSlot(null);
@@ -1131,7 +1188,7 @@ export function LabelConsole({
   // a point on lets a replay go and lets go of the hold — the console follows
   // the film again, the current point with it.
   function stepFilm(direction: -1 | 1) {
-    lastFlagPointId.current = null;
+    leaveFlagWalk();
     cancelReplay();
     followPlayback();
     player.current?.step(direction);
@@ -1167,7 +1224,7 @@ export function LabelConsole({
     if (owner) holdPoint(owner.id);
     // A stroke of another point than the flag last landed on is the labeller
     // moving off it: the flag keys step from the current point again.
-    if (owner?.id !== lastFlagPointId.current) lastFlagPointId.current = null;
+    if (owner?.id !== lastFlagPointId.current) leaveFlagWalk();
     const shot = findShot(points, shotId);
     // A position cell names its end: the court opens on that end's half.
     const start = placementOf(points, shotId, drawsGhosts(marks));
@@ -1236,11 +1293,17 @@ export function LabelConsole({
       );
 
       noteEdit(pointId);
+      noteStep(patch, [before]);
       dispatchSave({ type: "start" });
       await restoring.current.get(pointId);
       const sent = onSavePoint(pointId, patch);
       if (now) void saveNow?.();
       const result = await settle(sent);
+      if (takenBack(result)) {
+        follow.back();
+        dispatchSave({ type: "takenBack" });
+        return false;
+      }
       const refused = "error" in result;
       const { draw } = follow.land(
         refused
@@ -1401,6 +1464,11 @@ export function LabelConsole({
       const sent = saving ?? onSaveShot(shotId, patch);
       if (now) void saveNow?.();
       const result = await settle(sent);
+      if (takenBack(result)) {
+        follow.back();
+        dispatchSave({ type: "takenBack" });
+        return null;
+      }
       if ("error" in result) {
         // Put back exactly the fields this edit changed, and its status.
         const prior = labelShotValues(before);
@@ -1522,6 +1590,17 @@ export function LabelConsole({
               .turns(points.map((p) => (p.id === applied.id ? applied : p)))
               .filter((turn) => !written.has(turn.shotId))
           : [];
+      if (owner && !options?.joins) {
+        const moved = new Set([owner.id]);
+        for (const turn of turned) {
+          const id = pointOfShot(points, turn.shotId)?.id;
+          if (id) moved.add(id);
+        }
+        noteStep(
+          patch,
+          points.filter((point) => moved.has(point.id)),
+        );
+      }
       if (
         (followers.length === 0 && turned.length === 0) ||
         !applied ||
@@ -1605,6 +1684,11 @@ export function LabelConsole({
     noteEdit(expanded?.id);
     dispatchSave({ type: "start" });
     const result = await settle(call());
+    if (takenBack(result)) {
+      follow?.back();
+      dispatchSave({ type: "takenBack" });
+      return null;
+    }
     if ("error" in result) {
       const landed = follow?.land();
       setPoints((rows) => {
@@ -1630,7 +1714,8 @@ export function LabelConsole({
   // replace their rows, removed ones leave, and the rail's order is restored.
   // An undone split or combine moves strokes between two points; both come
   // back whole. Scores, marks and locks recompute from the merged rows as
-  // after any edit. Pressed while a write is in flight, whose answer would
+  // after any edit. The rows it goes back to are drawn at once where they are
+  // known (`drawAhead`), and the answer takes their place. Pressed while a write is in flight, whose answer would
   // land on rows that are gone, it waits for that write (`waitingSteps`).
   // False once the server has said nothing is left, until the next write.
   const [undoing, setUndoing] = useState(false);
@@ -1670,23 +1755,40 @@ export function LabelConsole({
   const editTrail = useRef<EditPlace[]>([]);
   const redoTrail = useRef<EditPlace[]>([]);
   const fixing = useRef(0);
+  const redoingHere = useRef(false);
   const landing = useRef<{
     pointId: string;
     shotId: string | null;
-    unmarked: boolean;
+    wasMarked: boolean;
   } | null>(null);
+  // The rows on screen, which an edit about to be made will change.
+  const rowsNow = useRef(points);
+  rowsNow.current = points;
   /** An edit of the labeller's begins; the console's own fixes are not one. */
   function noteEdit(pointId: string | undefined, shotId?: string) {
     // A new change made by hand while an Undo waits: that Undo was for the
     // one before, and would now take back this one. A gesture's own second
     // write comes after its first is answered, outside any event.
     // (React's own scheduling is a "message".)
+    if (redoingHere.current) {
+      // The same edit again: what else was undone can still be redone.
+      if (pointId) {
+        editTrail.current = [
+          ...editTrail.current.slice(-199),
+          { pointId, shotId, before: rowsNow.current },
+        ];
+      }
+      return;
+    }
     const event = globalThis.event;
     if (fixing.current === 0 && event && event.type !== "message") {
       setWaitingSteps([]);
     }
     if (!pointId || fixing.current > 0) return;
-    editTrail.current = [...editTrail.current.slice(-199), { pointId, shotId }];
+    editTrail.current = [
+      ...editTrail.current.slice(-199),
+      { pointId, shotId, before: rowsNow.current },
+    ];
     redoTrail.current = [];
   }
   /** Go to the shot these answers changed, once its point's rows are drawn. */
@@ -1703,31 +1805,74 @@ export function LabelConsole({
     );
     from.current = trail;
     if (pointId === null) return;
-    to.current = [...to.current, { pointId, shotId }];
+    to.current = [...to.current, { pointId, shotId, before: points }];
     const was = points.find((point) => point.id === pointId);
     const now = changed.findLast((point) => point.id === pointId);
     landing.current = {
       pointId,
       shotId: shotToLandOn(was, now, shotId ?? editedShotId(was, now)),
-      unmarked: Boolean(was?.errorKind) && !now?.errorKind,
+      wasMarked: Boolean(was?.errorKind),
     };
+  }
+  // An Undo or a Redo is drawn, and the server has not answered it yet.
+  const drawnAhead = useRef(false);
+  /**
+   * Draw what an Undo or a Redo goes back to at once, and go to its shot: the
+   * rows drawn, or null where they are not known (`rowsAhead`).
+   */
+  function drawAhead(
+    from: React.RefObject<EditPlace[]>,
+    to: React.RefObject<EditPlace[]>,
+  ): LabelPoint[] | null {
+    const ahead = rowsAhead(from.current, points);
+    if (!ahead) return null;
+    drawnAhead.current = true;
+    landOn(from, to, changedRows(points, ahead));
+    setPoints(ahead);
+    setPlacement(NO_PLACEMENT);
+    setPlacedEnd(null);
+    return ahead;
+  }
+  /**
+   * The server's rows in place of the ones drawn ahead of them. Nothing edited
+   * since, they give way whole, so a wrong guess leaves nothing behind.
+   */
+  function settleAhead(ahead: LabelPoint[] | null, answered: LabelPoint[]) {
+    drawnAhead.current = false;
+    if (!ahead) return;
+    const kept = new Set(answered.map((point) => point.id));
+    const gone = points.filter((p) => !kept.has(p.id)).map((p) => p.id);
+    const touched = changedRows(points, answered);
+    setPoints((rows) =>
+      rows === ahead ? answered : applyUndoDiff(rows, touched, gone),
+    );
   }
   async function undoLast() {
     if (!canUndo || historyBusy || !operations?.undo) return;
     const touched: LabelPoint[] = [];
     setUndoing(true);
+    const trails = [editTrail.current, redoTrail.current];
+    const ahead = drawAhead(editTrail, redoTrail);
+    let answered = points;
     dispatchSave({ type: "start" });
     let result = await settle(operations.undo(session.id));
     let taken = 0;
     while (!("error" in result)) {
       const { changed, removedPointIds } = result;
       touched.push(...changed);
-      setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
+      if (ahead) answered = applyUndoDiff(answered, changed, removedPointIds);
+      else setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
       taken += 1;
       if (taken >= gestureSteps || result.remaining === 0) break;
       result = await settle(operations.undo(session.id));
     }
-    landOn(editTrail, redoTrail, touched);
+    settleAhead(ahead, answered);
+    // Refused, or it was another edit's: the places are as they were.
+    const place = trails[0].at(-1);
+    if (ahead && !touched.some((point) => point.id === place?.pointId)) {
+      [editTrail.current, redoTrail.current] = trails;
+    }
+    if (!ahead) landOn(editTrail, redoTrail, touched);
     setUndoing(false);
     // What is left of a gesture an undo stopped part-way is undone next.
     setGestureSteps(Math.max(1, "error" in result ? gestureSteps - taken : 1));
@@ -1736,8 +1881,10 @@ export function LabelConsole({
       dispatchSave({ type: "failure", message: result.error });
       return;
     }
-    setPlacement(NO_PLACEMENT);
-    setPlacedEnd(null);
+    if (!ahead) {
+      setPlacement(NO_PLACEMENT);
+      setPlacedEnd(null);
+    }
     dispatchSave({ type: "success", at: Date.now() });
     // After the success above, which counts as a write settling.
     setUndoEmpty(result.undone === null || result.remaining === 0);
@@ -1759,9 +1906,17 @@ export function LabelConsole({
   // The console's own fixes (below) wait after an Undo or Redo for the
   // labeller's next write to the rows, read off the same count.
   const [autoHeld, setAutoHeld] = useState(false);
-  if (autoHeld && saveStatus.pending > fieldSaves && !undoing && !redoing) {
-    setAutoHeld(false);
-  }
+  // The saves still open after an Undo or Redo made here: edits kept from
+  // before it, which are not the next write.
+  const [openBefore, setOpenBefore] = useState(0);
+  if (openBefore > saveStatus.pending) setOpenBefore(saveStatus.pending);
+  const wroteSince =
+    saveStatus.pending > fieldSaves + openBefore && !undoing && !redoing;
+  if (autoHeld && wroteSince) setAutoHeld(false);
+  // Edits taken back before they were sent, oldest first: the server never had
+  // them, so Redo makes them again. Any other write to the rows ends that.
+  const [redoHere, setRedoHere] = useState<HeldWrite[]>([]);
+  if (redoHere.length > 0 && wroteSince) setRedoHere([]);
   // Whether the last thing the labeller did was a write to the rows, which a
   // fix then belongs to. A score, an Undo or the page's opening is not on the
   // journal, so a fix after one of those is a step of its own.
@@ -1778,23 +1933,36 @@ export function LabelConsole({
   const canRedo =
     historyOpen &&
     Boolean(operations?.redo) &&
-    (redoable > 0 || undoing || waitingSteps.includes("undo"));
+    (redoable > 0 ||
+      redoHere.length > 0 ||
+      undoing ||
+      waitingSteps.includes("undo"));
   async function redoNext() {
     if (!canRedo || historyBusy || !operations?.redo) return;
     const touched: LabelPoint[] = [];
     setRedoing(true);
+    const trails = [redoTrail.current, editTrail.current];
+    const ahead = drawAhead(redoTrail, editTrail);
+    let answered = points;
     dispatchSave({ type: "start" });
     let result = await settle(operations.redo(session.id));
     let taken = 0;
     while (!("error" in result)) {
       const { changed, removedPointIds } = result;
       touched.push(...changed);
-      setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
+      if (ahead) answered = applyUndoDiff(answered, changed, removedPointIds);
+      else setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
       taken += 1;
       if (taken >= redoSteps || result.remaining === 0) break;
       result = await settle(operations.redo(session.id));
     }
-    landOn(redoTrail, editTrail, touched);
+    settleAhead(ahead, answered);
+    // Refused, or it was another edit's: the places are as they were.
+    const place = trails[0].at(-1);
+    if (ahead && !touched.some((point) => point.id === place?.pointId)) {
+      [redoTrail.current, editTrail.current] = trails;
+    }
+    if (!ahead) landOn(redoTrail, editTrail, touched);
     setRedoing(false);
     setRedoSteps(Math.max(1, "error" in result ? redoSteps - taken : 1));
     setGestureSteps(Math.max(1, taken));
@@ -1802,12 +1970,109 @@ export function LabelConsole({
       dispatchSave({ type: "failure", message: result.error });
       return;
     }
-    setPlacement(NO_PLACEMENT);
-    setPlacedEnd(null);
+    if (!ahead) {
+      setPlacement(NO_PLACEMENT);
+      setPlacedEnd(null);
+    }
     dispatchSave({ type: "success", at: Date.now() });
     setRedoable(result.remaining);
     if (result.redone !== null) setUndoEmpty(false);
     setAutoHeld(true);
+  }
+
+  /**
+   * Undo or Redo of an edit that was never sent, with no request: true when it
+   * was one. Undo only while everything unsaved is kept here and nothing has
+   * been answered since the edit was made, so the rows it was made on are the
+   * rows to go back to. Anything else is the server's to take back.
+   */
+  function stepHere(step: HistoryStep): boolean {
+    if (!historyOpen || undoing || redoing || fixesRunning > 0) return false;
+    if (step === "redo") {
+      const again = redoable === 0 ? redoHere.at(-1) : undefined;
+      if (!again) return false;
+      void redoStepHere(again);
+      return true;
+    }
+    const write = unsent?.newest();
+    const made = heldSteps.current.at(-1);
+    if (
+      !unsent ||
+      !write ||
+      !made ||
+      !isStepOf(made, write) ||
+      made.saved !== saveStatus.last ||
+      unsent.saves() !== saveStatus.pending - fieldSaves
+    ) {
+      return false;
+    }
+    void undoStepHere(write, made.before);
+    return true;
+  }
+  async function undoStepHere(write: HeldWrite, before: LabelPoint[]) {
+    setUndoing(true);
+    const shotId = heldShotId(write);
+    const place = editTrail.current.at(-1);
+    const pointId =
+      "pointId" in write ? write.pointId : pointOfShot(points, shotId!)?.id;
+    heldSteps.current.pop();
+    unsent?.takeBack();
+    setOpenBefore(unsent?.saves() ?? 0);
+    setAutoHeld(true);
+    const back = new Map(before.map((point) => [point.id, point]));
+    setPoints((rows) => rows.map((point) => back.get(point.id) ?? point));
+    editTrail.current = editTrail.current.slice(0, -1);
+    if (pointId) {
+      redoTrail.current = [
+        ...redoTrail.current,
+        { ...(place ?? { pointId }), before: points },
+      ];
+      landing.current = {
+        pointId,
+        shotId,
+        wasMarked: Boolean(points.find((p) => p.id === pointId)?.errorKind),
+      };
+    }
+    setRedoHere((writes) => [...writes, write]);
+    setPlacement(NO_PLACEMENT);
+    setPlacedEnd(null);
+    await stepDone();
+    setUndoing(false);
+  }
+  async function redoStepHere(write: HeldWrite) {
+    setRedoing(true);
+    setOpenBefore(
+      (unsent?.saves() ?? 0) +
+        (write.kind === "shots" ? write.writes.length : 1),
+    );
+    setAutoHeld(true);
+    setRedoHere((writes) => writes.slice(0, -1));
+    const shotId = heldShotId(write);
+    const pointId =
+      "pointId" in write ? write.pointId : pointOfShot(points, shotId!)?.id;
+    redoTrail.current = redoTrail.current.slice(0, -1);
+    redoingHere.current = true;
+    switch (write.kind) {
+      case "shot":
+        void patchShot(write.shotId, write.patch);
+        break;
+      case "shots": {
+        const [own, ...rest] = write.writes;
+        void patchShot(own.shotId, own.patch, { turns: () => rest });
+        break;
+      }
+      case "point":
+        void patchPoint(write.pointId, write.patch);
+        break;
+      case "checked":
+        writeChecked(write.pointId, write.value);
+    }
+    redoingHere.current = false;
+    setPlacement(NO_PLACEMENT);
+    setPlacedEnd(null);
+    if (pointId) landing.current = { pointId, shotId, wasMarked: false };
+    await stepDone();
+    setRedoing(false);
   }
 
   /**
@@ -1816,12 +2081,11 @@ export function LabelConsole({
    */
   function pressHistory(step: HistoryStep, held = false) {
     if (!(step === "undo" ? canUndo : canRedo)) return;
+    if (waitingSteps.length === 0 && stepHere(step)) return;
     if (historyBusy || waitingSteps.length > 0) {
-      if (!held) {
-        setWaitingSteps((steps) => [...steps, step]);
-        // What it waits for may be kept here, and not on its way.
-        void saveNow?.();
-      }
+      // What it waits for may be kept here, and not on its way: sent by
+      // `runWaitingStep`, unless it can be taken back here after all.
+      if (!held) setWaitingSteps((steps) => [...steps, step]);
       return;
     }
     void (step === "undo" ? undoLast() : redoNext());
@@ -1829,23 +2093,30 @@ export function LabelConsole({
   // The steps that waited, one at a time as each save lands. A tick later, so
   // a gesture's next write, sent as its last one is answered, goes first.
   function runWaitingStep() {
+    if (historyBusy) {
+      if (saveStatus.last.kind !== "error" && stepHere(waitingSteps[0])) {
+        setWaitingSteps((steps) => steps.slice(1));
+      } else void saveNow?.();
+      return;
+    }
     const step = nextHistoryStep(waitingSteps, {
       allowed: historyOpen,
       failed: saveStatus.last?.kind === "error",
       undoEmpty,
-      redoable,
+      redoable: redoable + redoHere.length,
     });
     setWaitingSteps((steps) => (step ? steps.slice(1) : []));
-    if (step) void (step === "undo" ? undoLast() : redoNext());
+    if (step && !stepHere(step))
+      void (step === "undo" ? undoLast() : redoNext());
   }
   const runWaitingRef = useRef(runWaitingStep);
   runWaitingRef.current = runWaitingStep;
-  const stepIsDue = waitingSteps.length > 0 && !historyBusy;
+  const stepIsDue = waitingSteps.length > 0 && !undoing && !redoing;
   useEffect(() => {
     if (!stepIsDue) return;
     const timer = setTimeout(() => runWaitingRef.current(), 0);
     return () => clearTimeout(timer);
-  }, [stepIsDue]);
+  }, [stepIsDue, historyBusy, waitingSteps.length]);
 
   async function addAllMissingShots() {
     if (!operations?.addMissingShots || missingShotAdds.length === 0) return;
@@ -2094,13 +2365,16 @@ export function LabelConsole({
   }
 
   /** Dismiss a suggestion: its key joins the point's `dismissed`. */
-  function dismissSuggestion(pointId: string, key: string) {
+  async function dismissSuggestion(
+    pointId: string,
+    key: string,
+  ): Promise<boolean> {
     const before = points.find((point) => point.id === pointId);
-    if (!before || !operations) return;
-    if (applyDismiss(before, key) === before) return;
+    if (!before || !operations) return false;
+    if (applyDismiss(before, key) === before) return false;
     // A dismiss on the open point may close its step: the next one lands.
     if (pointId === currentPointId) noteAnswered();
-    void runOperation(
+    const saved = await runOperation(
       (rows) => replacePoint(rows, pointId, (p) => applyDismiss(p, key)),
       () => operations.dismissSuggestion(pointId, key),
       // Merged, never replaced: an answer dismisses several keys at once, and
@@ -2120,6 +2394,7 @@ export function LabelConsole({
             : p.dismissed.filter((k) => k !== key),
         })),
     );
+    return saved !== null;
   }
 
   /**
@@ -2249,7 +2524,22 @@ export function LabelConsole({
     rows?: readonly LabelPoint[],
   ) {
     keepPicked([gameKey(game)]);
-    return setGameServer(game, server, rows);
+    if (rows) return setGameServer(game, server, rows);
+    // The games after it take their turns from it, in the same write: drawn
+    // one step behind, the console's own fixes read a match half switched.
+    const folds = tiebreakFolds(
+      points,
+      adScoring,
+      matchTiebreakSetNumber,
+      startScore,
+      enteredScore(sessionFields.finalScore, session.matchScore),
+    );
+    return answerServeRepeat(
+      pickedServerRun(points, game, server, {
+        picked: pickedServers,
+        skipPointIds: foldedPointIds(folds),
+      }),
+    );
   }
   // And the points whose players they switched, so no fix switches them back.
   const [switchedPoints, keepSwitched] = useKeptKeys(
@@ -2934,26 +3224,34 @@ export function LabelConsole({
    * first stroke. An end-of-point question (`step.replay`) plays the
    * last ball and pauses just after it, the court armed on the landing of
    * the ball it asks about throughout, so one click answers; the replay's
-   * seek is the only one made (`selectShot`'s is skipped).
+   * seek is the only one made (`selectShot`'s is skipped). `still` leaves the
+   * film where it is: the point's last data flag was just answered, and it
+   * plays out (the user, 2026-12-26).
    */
-  function landOnStep(point: LabelPoint, step: ReviewStep | null) {
-    stopReplay();
+  function landOnStep(
+    point: LabelPoint,
+    step: ReviewStep | null,
+    still = false,
+  ) {
+    if (!still) stopReplay();
     landedShotId.current = step?.target.shotId ?? null;
     const active = document.activeElement as HTMLElement | null;
     if (active?.closest?.(JUMP_BLURS_SELECTOR)) active.blur();
     const target = step?.target ?? null;
     const film =
-      step?.replay && liveMarks
+      step?.replay && liveMarks && !still
         ? replayWindow(point, step.replay, points, drawsGhosts(liveMarks))
         : null;
     if (target?.slot) {
       setArmedSlot({ pointId: point.id, afterShotId: target.slot.afterShotId });
       setPlacement(NO_PLACEMENT);
       const after = findShot(points, target.slot.afterShotId);
-      if (after?.videoTime != null) player.current?.seekTo(after.videoTime);
+      if (!still && after?.videoTime != null) {
+        player.current?.seekTo(after.videoTime);
+      }
     } else if (target?.shotId && target.place) {
       selectShot(target.shotId, target.place, {
-        seek: film === null,
+        seek: film === null && !still,
         review: true,
       });
     } else if (target?.shotId) {
@@ -2963,7 +3261,7 @@ export function LabelConsole({
       setArmedSlot(null);
       setPlacement(NO_PLACEMENT);
       const shot = findShot(points, target.shotId);
-      if (film === null && shot?.videoTime != null) {
+      if (!still && film === null && shot?.videoTime != null) {
         player.current?.seekTo(shot.videoTime);
       }
     } else {
@@ -2972,17 +3270,20 @@ export function LabelConsole({
       // or the block would keep asking where it was hit.
       setArmedSlot(null);
       setPlacement(NO_PLACEMENT);
-      if (film === null) seekToPointStart(point);
+      if (!still && film === null) seekToPointStart(point);
     }
     if (film) playFilmWindow(film);
   }
 
   /** A stretch of film played once, as a landing's replay. */
-  function playFilmWindow(film: ReplayWindow) {
+  /** `here`: the film is at its start already, and plays on with no seek. */
+  function playFilmWindow(film: ReplayWindow, here = false) {
     if (!player.current) return;
     const handle = player.current;
     replay.current = runReplay(film, {
-      seekTo: (at) => handle.seekTo(at),
+      seekTo: (at) => {
+        if (!here) handle.seekTo(at);
+      },
       play: () => handle.play(),
       pause: () => handle.pause(),
       clock,
@@ -3001,8 +3302,8 @@ export function LabelConsole({
    * clicks the court or an answer once and the console moves on. With no
    * step the point opens as it would otherwise. Nothing else sets `arm` — a
    * row opened by a click or "Find the gap" leaves the court and focus as
-   * they were. `list` is the header list the jump came from: from the grey
-   * one, a point in both asks its placement first (`greyJumpFirstItem`).
+   * they were. A point's flags are asked down the rally, amber and grey alike
+   * (the user, 2026-12-26).
    */
   const jumpToPointId = useRef<string | null>(null);
   /** What the next commit brings into view: a question, or a shot's row. */
@@ -3010,7 +3311,7 @@ export function LabelConsole({
   const jumpToRowTimer = useRef<number | undefined>(undefined);
   function findGap(
     pointId: string | null,
-    { arm = false, list = "score" }: { arm?: boolean; list?: FlagList } = {},
+    { arm = false }: { arm?: boolean } = {},
   ) {
     const live = points.filter((point) => point.status !== "deleted");
     const target = pointId ?? live[live.length - 1]?.id ?? null;
@@ -3028,16 +3329,6 @@ export function LabelConsole({
     // Read as the panel will read it: an open point's queue still applies.
     const queued =
       reviewQueue?.pointId === target ? reviewQueue.keep : undefined;
-    const first =
-      arm && point && liveMarks
-        ? (list === "data" ? greyJumpFirstItem : amberFirstItem)(
-            point,
-            liveMarks,
-            points,
-            queued,
-          )
-        : undefined;
-    setAskFirst(first === undefined ? null : { pointId: target, item: first });
     if (arm && editable && point && liveMarks) {
       landOnStep(
         point,
@@ -3048,7 +3339,6 @@ export function LabelConsole({
           names,
           drawsGhosts(liveMarks),
           queued,
-          first,
         ),
       );
     } else {
@@ -3660,22 +3950,41 @@ export function LabelConsole({
    * Check or uncheck a point — ⌘ Enter, the row's tick and "Looks right" all
    * come here. A check takes the rows as true: the open questions a check
    * alone leaves standing are answered first (`acceptAsIs`), the strokes'
-   * ending saved before the tick, and no tick if that save fails.
+   * ending saved before the tick, and no tick if that save fails. While the
+   * grey flags wait it never takes a grey one nobody was shown
+   * (`tickAmberFirst`).
    */
   async function setChecked(pointId: string, value: boolean) {
     const point = points.find((p) => p.id === pointId);
+    const waits = value && point ? waitingTick(point) : null;
+    if (waits?.kind === "settle") {
+      const saves = waits.dismiss.map((key) => dismissSuggestion(pointId, key));
+      if (waits.patch) saves.push(patchPoint(pointId, waits.patch, true));
+      // One press, so one Undo.
+      const landed = (await Promise.all(saves)).filter(Boolean).length;
+      if (landed > 1) setGestureSteps(landed);
+      return;
+    }
     if (value && point && marks) {
       const { patch, dismiss } = acceptAsIs(point, marks);
-      for (const key of dismiss) dismissSuggestion(pointId, key);
+      for (const key of dismiss) void dismissSuggestion(pointId, key);
       if (patch && !(await patchPoint(pointId, patch, true))) return;
     }
     writeChecked(pointId, value);
+  }
+
+  /** What a tick on `point` does; null once its grey ones are not held. */
+  function waitingTick(point: LabelPoint): WaitingTick | null {
+    return greyHeld && liveMarks
+      ? tickAmberFirst(point, liveMarks, points)
+      : null;
   }
 
   function writeChecked(pointId: string, value: boolean) {
     const before = points.find((p) => p.id === pointId);
     if (!before || !operations || before.status === "deleted") return;
     setFoldedPointId(value && pointId === currentPointId ? pointId : null);
+    noteStep({ pointId, value }, [before]);
     void runOperation(
       (rows) =>
         replacePoint(rows, pointId, (p) => ({
@@ -3831,7 +4140,12 @@ export function LabelConsole({
     selectShot,
     holdOnEditorFocus,
     patchPoint,
-    patchShot: requestPatchShot,
+    patchShot: (shotId: string, patch: LabelShotPatch) => {
+      requestPatchShot(shotId, patch);
+      const spin = Object.keys(patch).length === 1 ? patch.spin : null;
+      // Once the menu has closed and given its cell the focus back.
+      if (spin) setTimeout(() => spinSet.current(shotId, spin));
+    },
     // A review answer's own shot write: awaited, so the ending it leads to
     // is written after it.
     saveShot: patchShot,
@@ -3851,7 +4165,7 @@ export function LabelConsole({
     goToFlag: (pointId: string, list: FlagList = "score") => {
       lastFlagPointId.current = pointId;
       flagWalk.current = list;
-      findGap(pointId, { arm: true, list });
+      findGap(pointId, { arm: true });
     },
     pullGamePoints: (key: string) => pullGamePoints(key),
     combineGames,
@@ -3868,11 +4182,9 @@ export function LabelConsole({
   const unfoldOpenPoint = useRef<() => void>(() => {});
   const toggleOpenPointCheck = useRef<() => void>(() => {});
   const unforcedKey = useRef<() => boolean>(() => false);
-  // `]` and `[`: the next and previous amber flag, as the header's amber list
-  // does; `'` and `;`, the two keys under them, the same for the grey list.
-  const stepToFlag = useRef<
-    (direction: 1 | -1, kind: "score" | "data") => void
-  >(() => {});
+  // `]` and `[`: the next and previous flag (`walkStops`): amber, then grey,
+  // then the errors to mark.
+  const stepToFlag = useRef<(direction: 1 | -1) => void>(() => {});
   // ↑ and ↓: the previous and next stroke of the open point.
   const stepShot = useRef<(direction: 1 | -1) => void>(() => {});
   // F B V O S and 1–4: the selected stroke's Stroke or Spin (stroke-keys.ts).
@@ -3883,7 +4195,6 @@ export function LabelConsole({
   // ⇧A: add one before the selected one, else before the open point's first
   // (a serve the vendor missed).
   // C: the selected stroke's call — in, out, net.
-  // D: its direction, the next one across the court.
   // X: split the point at the selected stroke.
   // H: the selected stroke's hitter to the other player, as its row's menu.
   // T: the selected stroke's time = the frame the film stands on.
@@ -3894,7 +4205,6 @@ export function LabelConsole({
   const addShotBeforeKey = useRef<() => boolean>(() => false);
   const deleteShotKey = useRef<() => boolean>(() => false);
   const callKey = useRef<() => boolean>(() => false);
-  const directionKey = useRef<() => boolean>(() => false);
   const splitKey = useRef<() => boolean>(() => false);
   // ⇧X: the open point joined with its neighbour, as X splits it.
   const combineKey = useRef<() => boolean>(() => false);
@@ -3943,6 +4253,7 @@ export function LabelConsole({
               matchTiebreakSet: matchTiebreakSetNumber,
             },
             Boolean(operations?.switchPlayersByEnd),
+            pickedServers,
           )
         : NO_SLOT_STOPS,
     [
@@ -3956,6 +4267,7 @@ export function LabelConsole({
       sessionFields.videoEndsEarly,
       matchTiebreakSetNumber,
       startScore,
+      pickedServers,
     ],
   );
   // The two lists the rail's header steps: what to fix first — the
@@ -3992,21 +4304,25 @@ export function LabelConsole({
     session.matchScore,
     slotJumpStops,
   ]);
+  // Points with an amber flag are walked before those with only grey ones;
+  // inside a point both are asked down the rally. "Mark errors" on the publish
+  // question goes past both.
+  const [errorsOpened, setErrorsOpened] = useState(false);
+  const greyHeld = operable && !errorsOpened;
   // The header's two totals (label-flag-summary.tsx `count`), saved on the
   // session whenever they change, so the Labels list reads the work left
-  // without building marks: amber is the amber flagged points and the score
-  // that doesn't add up — not the slots between rows, which the header's
-  // total leaves out too — grey the grey flagged points. A point in both
+  // without building marks: amber is the amber flagged points, the score that
+  // doesn't add up and the slots between rows; grey the grey flagged points. A point in both
   // lists (`openFlags`) is one in each.
   const openCounts = useMemo(
     () =>
       liveMarks
         ? {
-            amber: flagStops.score.length - slotJumpStops.length,
+            amber: flagStops.score.length,
             grey: flagStops.data.length,
           }
         : null,
-    [liveMarks, flagStops, slotJumpStops],
+    [liveMarks, flagStops],
   );
   // Saved for the Labels list, but not with a request of their own while the
   // heartbeat runs: the next beat carries them (`takeOpenCounts`), and what
@@ -4081,14 +4397,16 @@ export function LabelConsole({
   // Forced or unforced, asked once nothing is left to fix first
   // (`errorMarkingReady`): until then the header's count waits, greyed out, and
   // E marks one in passing. Only "Mark errors" on the publish question goes
-  // past the amber, since a final score that never matches keeps one open for
-  // good. A third list after the amber one: `]` and `[` carry on into it.
+  // past the flags, since a final score that never matches keeps one open for
+  // good. The last of three lists: `]` and `[` carry on into it.
   const errorsToMark = useMemo(() => errorStops(points), [points]);
   const errorTotal = useMemo(
     () => points.filter(isMarkableError).length,
     [points],
   );
-  const [errorsOpened, setErrorsOpened] = useState(false);
+  // The pointer over the court while watching, and the stroke a press took.
+  const [courtHover, setCourtHover] = useState(false);
+  const [courtPress, setCourtPress] = useState<string | null>(null);
   const [errorPromptClosed, setErrorPromptClosed] = useState(false);
   const [errorsFinished, setErrorsFinished] = useState(false);
   const [readyClosed, setReadyClosed] = useState(false);
@@ -4097,7 +4415,7 @@ export function LabelConsole({
   );
   const [errorWalking, setErrorWalking] = useState(false);
   const errorsReady = errorMarkingReady(
-    flagStops.score.length,
+    flagStops.score.length + flagStops.data.length,
     sessionWarnings,
   );
   const errorsShown =
@@ -4163,25 +4481,6 @@ export function LabelConsole({
     if (film) playFilmWindow(film);
   }
 
-  /**
-   * On to the next flag of the list being walked, once `pointId` is done with.
-   * False when it is not the point the walk landed on, or none is left.
-   */
-  function walkOnFrom(pointId: string): boolean {
-    const list = flagWalk.current;
-    if (list === null || lastFlagPointId.current !== pointId) return false;
-    const next = stepFlag(
-      flagStops[list].filter((stop) => stop.pointId !== pointId),
-      points,
-      pointId,
-      1,
-    );
-    if (!next) return false;
-    lastFlagPointId.current = next.pointId;
-    findGap(next.pointId, { arm: true, list });
-    return true;
-  }
-
   /** The asked error answered: marked, and on to the next one still to mark. */
   function answerError(kind: LabelErrorKind) {
     if (!expanded) return;
@@ -4201,13 +4500,62 @@ export function LabelConsole({
     }
   }
 
-  /** The selected stroke's point, while it is the open one (E and U). */
-  function openPointOfSelectedShot(): LabelPoint | null {
-    if (placement.shotId === null) return null;
-    const owner = pointOfShot(points, placement.shotId);
-    if (!owner || (expanded && owner.id !== expanded.id)) return null;
-    return owner;
+  /**
+   * Watching: a point open and no stroke in hand, so the list and the court
+   * follow the film. ↑ ↓ skip the film a shot and Enter starts an edit; with a
+   * stroke selected, or a gap armed, ↑ ↓ select (the user, 2026-12-26).
+   */
+  const watching = placement.shotId === null && armedSlot === null;
+  // The missed stroke of the open point, which E and U take whichever of its
+  // strokes is selected, or none.
+  const openErrorShotId =
+    armedSlot === null && expanded && expanded.id === unfoldedPointId
+      ? errorKindShotId(expanded)
+      : null;
+  // Forced or unforced, asked on every open point that ends in an unmarked
+  // error, watched or being edited, checked or not (the user, 2026-12-26). Its
+  // own flags first: they can change how it ended. Never held against the
+  // check.
+  const passedErrorShotId =
+    operable &&
+    expanded &&
+    expanded.errorKind == null &&
+    ![...flagStops.score, ...flagStops.data].some(
+      (stop) => stop.pointId === expanded.id,
+    )
+      ? openErrorShotId
+      : null;
+
+  /** The open point's error marked: the film plays on, nothing moves. */
+  function markPassedError(kind: LabelErrorKind) {
+    if (expanded) void patchPoint(expanded.id, { error_kind: kind });
   }
+
+  /**
+   * A spin just set, by key or menu: with that stroke's details all in, the
+   * next one lacking any is selected (`nextShotToFill`; the user,
+   * 2026-12-26). Not while a question is asked about the stroke, or a flag
+   * walk is asking the point's: the answer is what moves on then.
+   */
+  function goOnFromSpin(shotId: string, spin: LabelShot["spin"]) {
+    if (!expanded || confirm) return;
+    if (step && (reviewMode || step.target.shotId === shotId)) return;
+    const next = nextShotToFill(
+      {
+        ...expanded,
+        shots: expanded.shots.map((s) =>
+          s.id === shotId ? { ...s, spin } : s,
+        ),
+      },
+      shotId,
+      drawsGhosts(marks),
+    );
+    if (next === null) return;
+    // A cell left focused in the old row would keep the keys for itself.
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    selectShot(next);
+  }
+  spinSet.current = goOnFromSpin;
 
   /** "Start", "Mark 50 errors", "Mark errors": the first one still to mark. */
   function startMarkingErrors() {
@@ -4218,47 +4566,222 @@ export function LabelConsole({
     goToError(first.pointId);
   }
 
+  /** A flag jump: lands on the point's question, and walks that list on. */
+  function landOnFlag(flag: { pointId: string; list: FlagList }) {
+    lastFlagPointId.current = flag.pointId;
+    flagWalk.current = flag.list;
+    findGap(flag.pointId, { arm: true });
+  }
+
+  /**
+   * Opens a point, brings the list to it and plays it with no stroke in hand,
+   * so the court and its rows follow the rally (the user, 2026-12-26).
+   */
+  function playPoint(point: LabelPoint): boolean {
+    if (!watchFrom(point, null)) return false;
+    leaveFlagWalk();
+    // The errors' walk is over: its last question is not this point's.
+    setAskedErrorPointId(null);
+    setErrorsFinished(false);
+    jumpToPointId.current = point.id;
+    return true;
+  }
+
+  /** The shot the film was last sent to, until it has had time to land. */
+  const skippedTo = useRef<{ shotId: string; at: number } | null>(null);
+
+  /** Where the film is on the labels' clock: a trimmed file starts later. */
+  function filmTime(): number | null {
+    const at = player.current?.currentTime() ?? null;
+    return at === null ? null : at + fileOffset;
+  }
+
+  /** The open point's shot the film is on (`shotToEdit`). */
+  function watchedShot(shots: readonly LabelShot[]): LabelShot | null {
+    const sent = skippedTo.current;
+    const landing =
+      sent && performance.now() - sent.at < SKIP_LANDS_MS ? sent.shotId : null;
+    return shotToEdit(
+      shots,
+      landing ??
+        (playing && playing.pointId === expanded?.id ? playing.shotId : null),
+      filmTime(),
+    );
+  }
+
+  /**
+   * The stroke Delete, Split, Reset, Add and Time act on: the selected one;
+   * else the one a flag asks about, or, watching, the one lit in the list.
+   * Null with none lit: a film standing outside the open point names no
+   * stroke of it (the user, 2026-12-27).
+   */
+  function shotInHand(): string | null {
+    if (placement.shotId !== null) return placement.shotId;
+    if (!watching || !expanded || unfoldedPointId !== expanded.id) return null;
+    const strokes = liveShotsInOrder(expanded, drawsGhosts(marks));
+    const asked = flagKeyShot(
+      strokes,
+      reviewMode ? (step?.target.shotId ?? null) : null,
+    );
+    if (asked) return asked.id;
+    const sent = skippedTo.current;
+    const landing =
+      sent !== null && performance.now() - sent.at < SKIP_LANDS_MS;
+    return landing || playing?.pointId === expanded.id
+      ? (watchedShot(strokes)?.id ?? null)
+      : null;
+  }
+
+  /**
+   * Watching again, from where the film is to the point's end. A film past
+   * the point, or not at it yet, is left as it is.
+   */
+  function watchOn(point: LabelPoint) {
+    setReviewMode(false);
+    setPlacedEnd(null);
+    holdPoint(point.id);
+    const strokes = liveShotsInOrder(point, drawsGhosts(marks));
+    const film =
+      strokes.length > 0
+        ? replayWindow(
+            point,
+            {
+              fromShotId: strokes[0].id,
+              toShotId: strokes[strokes.length - 1].id,
+            },
+            points,
+            drawsGhosts(marks),
+          )
+        : null;
+    const at = filmTime();
+    if (!film || at === null || at < film.start || at >= film.stop) return;
+    playFilmWindow({ ...film, start: at }, true);
+  }
+
+  /**
+   * Plays a point to its end: from one of its shots as it is hit, or from just
+   * before its first.
+   */
+  function watchFrom(point: LabelPoint, shotId: string | null): boolean {
+    const strokes = liveShotsInOrder(point, drawsGhosts(marks));
+    const first = strokes.find((shot) => shot.id === shotId) ?? strokes[0];
+    if (!first) return false;
+    stopReplay();
+    setReviewMode(false);
+    setPlacedEnd(null);
+    setArmedSlot(null);
+    setPlacement(NO_PLACEMENT);
+    setRestPointId(point.id);
+    setFoldedPointId(null);
+    // Held, so the point stays open when its film stops at the next one's
+    // start; the hold keeps the list still, so a new point asks for the jump.
+    holdPoint(point.id);
+    const film = replayWindow(
+      point,
+      { fromShotId: first.id, toShotId: strokes[strokes.length - 1].id },
+      points,
+      drawsGhosts(marks),
+    );
+    const from = first.id === shotId ? first.videoTime : null;
+    skippedTo.current =
+      from === null ? null : { shotId: first.id, at: performance.now() };
+    if (film) playFilmWindow(from === null ? film : { ...film, start: from });
+    else seekToPointStart(point);
+    return true;
+  }
+
   useEffect(() => {
     unfoldOpenPoint.current = () => {
       if (confirm || !expanded) return;
-      setFoldedPointId(null);
+      // Folded, it opens; open and watched, the shot on the film is edited.
+      if (unfoldedPointId !== expanded.id) {
+        setFoldedPointId(null);
+        return;
+      }
+      if (!watching) return;
+      const shot = watchedShot(liveShotsInOrder(expanded, drawsGhosts(marks)));
+      if (shot) selectShot(shot.id);
     };
     toggleOpenPointCheck.current = () => {
       if (!operable || confirm || !expanded) return;
       const checks = expanded.checkedAt === null;
-      void setChecked(expanded.id, checks);
-      if (!checks) return;
-      // On a walk through the flags, the next one in the same list.
-      if (walkOnFrom(expanded.id)) return;
-      // On to the next point, its first stroke in hand.
+      const waits = checks ? waitingTick(expanded) : null;
+      // On a flag walk: the next flag past this point, its own being answered
+      // by the tick.
+      const walking =
+        flagWalk.current !== null && lastFlagPointId.current === expanded.id;
+      const past = (stop: { pointId: string }) => stop.pointId !== expanded.id;
+      const flag = walking
+        ? stepFlag(
+            walkStops(
+              {
+                score: flagStops.score.filter(past),
+                data: flagStops.data.filter(past),
+              },
+              greyHeld,
+            ),
+            points,
+            expanded.id,
+            1,
+          )
+        : null;
+      // A ticked point keeps its tick: the press only goes on. Its own tick
+      // is what takes it back.
+      if (checks) void setChecked(expanded.id, true);
+      // Its grey questions are next, on this same point.
+      if (waits?.kind === "settle") return;
+      if (flag) {
+        landOnFlag(flag);
+        return;
+      }
+      // On to the next point, its film playing: it is about to be watched
+      // either way.
       const at = points.findIndex((p) => p.id === expanded.id);
-      const next = points.slice(at + 1).find((p) => p.status !== "deleted");
-      const first = next && liveShotsInOrder(next, drawsGhosts(marks))[0];
-      if (first) selectShot(first.id);
+      // Past the ones already ticked: a press there would untick them.
+      // Past the end, the first one left behind.
+      const next =
+        points.slice(at + 1).find(uncheckedPoint) ??
+        points.slice(0, at).find(uncheckedPoint);
+      if (!next || !playPoint(next)) return;
+      // `]` steps on from the point just ticked, so a flag on this next one is
+      // not passed over.
+      lastFlagPointId.current = expanded.id;
     };
-    stepToFlag.current = (direction, kind) => {
+    stepToFlag.current = (direction) => {
       if (confirm) return;
       const from = flagStepOrigin(
         lastFlagPointId.current,
         currentPointId,
         points,
       );
-      // With no amber stop open, `]` and `[` carry on into the errors to mark.
-      if (kind === "score" && flagStops.score.length === 0) {
+      const stops = walkStops(flagStops, greyHeld);
+      if (stops.length === 0) {
         const error = errorsShown
           ? stepFlag(errorsToMark, points, from, direction)
           : null;
         if (error) goToError(error.pointId);
         return;
       }
-      const flag = stepFlag(flagStops[kind], points, from, direction);
+      const flag = stepFlag(stops, points, from, direction);
       if (!flag) return;
-      lastFlagPointId.current = flag.pointId;
-      flagWalk.current = kind;
-      findGap(flag.pointId, { arm: true, list: kind });
+      landOnFlag(flag);
     };
     stepShot.current = (direction) => {
       if (confirm || !expanded) return;
+      if (watching) {
+        // The film skips to the shot and plays on from it; none is selected,
+        // so the list and the court keep following.
+        const timed = liveShotsInOrder(expanded, drawsGhosts(marks)).filter(
+          (shot) => shot.videoTime !== null,
+        );
+        const folded = unfoldedPointId !== expanded.id;
+        const on = folded ? null : watchedShot(timed);
+        const to = on ? timed[timed.indexOf(on) + direction] : timed[0];
+        if (!to) return;
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        watchFrom(expanded, to.id);
+        return;
+      }
       const shots = liveShotsInOrder(expanded, drawsGhosts(marks));
       if (shots.length === 0) return;
       // A folded point opens on the key: ↓ lands on its first stroke and ↑
@@ -4282,16 +4805,17 @@ export function LabelConsole({
     };
     addShotKey.current = () => {
       if (!operable || confirm || !expanded) return false;
-      const selected =
-        placement.shotId !== null &&
-        expanded.shots.some(
-          (shot) => shot.id === placement.shotId && shot.status !== "deleted",
-        )
-          ? placement.shotId
-          : null;
+      const inHand = shotInHand();
+      const live = expanded.shots.some(
+        (shot) => shot.id === inHand && shot.status !== "deleted",
+      )
+        ? inHand
+        : null;
+      const selected = placement.shotId === null ? null : live;
       // With nothing selected, A fills the point's open "Missing shot?" slot
-      // (most missing strokes are a return, not the last ball); the well's
-      // "Add shot" button still adds at the end of the rally.
+      // (most missing strokes are a return, not the last ball); with none
+      // open, after the stroke being watched. The well's "Add shot" button
+      // still adds at the end of the rally.
       const slot =
         selected === null && liveMarks
           ? openMissingShot(expanded, liveMarks)
@@ -4300,14 +4824,15 @@ export function LabelConsole({
         selected ??
         (slot && !("error" in planAddedShot(expanded, slot.afterShotId))
           ? slot.afterShotId
-          : null);
+          : live);
       addShot(expanded.id, afterShotId);
       return true;
     };
     addShotBeforeKey.current = () => {
       if (!operable || confirm || !expanded) return false;
       const live = expanded.shots.filter((shot) => shot.status !== "deleted");
-      const at = live.findIndex((shot) => shot.id === placement.shotId);
+      const inHand = shotInHand();
+      const at = live.findIndex((shot) => shot.id === inHand);
       // After an untimed stroke the new one is untimed too, and untimed rows
       // fall back to a random row id: it would not land before this one.
       if (at > 0 && live[at - 1].videoTime === null) {
@@ -4319,34 +4844,47 @@ export function LabelConsole({
       addShot(expanded.id, at > 0 ? live[at - 1].id : ADD_SHOT_AT_START);
       return true;
     };
+    // A key pressed while watching goes on with an edit: its stroke is
+    // selected, the film left where it is.
+    const keepInHand = (shotId: string) => {
+      if (placement.shotId === null) {
+        selectShot(shotId, undefined, { seek: false });
+      }
+    };
     deleteShotKey.current = () => {
-      if (!operable || confirm || placement.shotId === null) return false;
-      const owner = pointOfShot(points, placement.shotId);
-      const shot = owner?.shots.find((s) => s.id === placement.shotId);
+      const shotId = shotInHand();
+      if (!operable || confirm || shotId === null) return false;
+      const owner = pointOfShot(points, shotId);
+      const shot = owner?.shots.find((s) => s.id === shotId);
       if (!owner || !shot || shot.status === "deleted") return false;
       // Never a stroke left selected in another point than the open one.
       if (expanded && owner.id !== expanded.id) return false;
-      const number =
-        liveShotsInOrder(owner, drawsGhosts(marks)).findIndex(
-          (s) => s.id === shot.id,
-        ) + 1;
+      const live = liveShotsInOrder(owner, drawsGhosts(marks));
+      const at = live.findIndex((s) => s.id === shot.id);
+      const number = at + 1;
       (document.activeElement as HTMLElement | null)?.blur?.();
       rowOperations.onAskDeleteShot(
         shot.id,
         Math.max(1, number),
         owner.pointIndex + 1,
       );
+      // Delete again takes the next one: the shot that moves up into its
+      // place, or at the rally's end the one before (the user, 2026-12-26).
+      const next = at === -1 ? undefined : (live[at + 1] ?? live[at - 1]);
+      if (next) selectShot(next.id, undefined, { review: reviewMode });
       return true;
     };
     // R / ⇧R: the tray's Reset shot and the pencil / point menu's Reset
     // point, at once like them.
     resetShotKey.current = () => {
-      if (!operable || confirm || placement.shotId === null) return false;
-      const owner = pointOfShot(points, placement.shotId);
-      const shot = owner?.shots.find((s) => s.id === placement.shotId);
+      const shotId = shotInHand();
+      if (!operable || confirm || shotId === null) return false;
+      const owner = pointOfShot(points, shotId);
+      const shot = owner?.shots.find((s) => s.id === shotId);
       if (!owner || !shot || shot.status === "deleted") return false;
       if (expanded && owner.id !== expanded.id) return false;
       if (!canResetShot(shot)) return false;
+      keepInHand(shot.id);
       const number =
         liveShotsInOrder(owner, drawsGhosts(marks)).findIndex(
           (s) => s.id === shot.id,
@@ -4370,16 +4908,15 @@ export function LabelConsole({
       return true;
     };
     // The stroke a shot key acts on: the selected one while it is the open
-    // point's; else the stroke the flag's question is about, while its
-    // review lasts (`flagKeyShot` — a step with nothing to place lands with
-    // no stroke selected, `landOnStep`), or the one its last question was
-    // about once all are answered; else the open point's first. Either
-    // is selected first so the next key lands on it too. N, the call that
-    // ends a point, takes the point's last stroke instead of its first
-    // (`unselected`). A selection left behind in another point — the film
-    // played or was clicked on into this one — never takes a key meant for
-    // the point on screen. `accept`, when given, turns down a stroke before
-    // it is selected, so a key with nothing to write moves nothing.
+    // point's; else the stroke the flag's question is about (`flagKeyShot`: a
+    // step with nothing to place lands with no stroke selected, `landOnStep`);
+    // else, watching, the one the film is on, lit in the list and drawn on the
+    // court (the user, 2026-12-26). At a gap a jump armed, the open point's
+    // first, or its last for the call that ends a point (`unselected`). Either
+    // is selected first, so the next key lands on it too. A selection left behind in another
+    // point never takes a key meant for the point on screen. `accept`, when
+    // given, turns down a stroke before it is selected, so a key with nothing
+    // to write moves nothing.
     const keyShot = (
       accept: (shot: LabelShot) => boolean = () => true,
       unselected: "first" | "last" = "first",
@@ -4393,11 +4930,18 @@ export function LabelConsole({
         return live;
       }
       const strokes = liveShotsInOrder(expanded, drawsGhosts(marks));
+      const asked = flagKeyShot(
+        strokes,
+        reviewMode ? (step?.target.shotId ?? null) : null,
+      );
+      // Watched: the shot the film is on, the one lit in the list.
       const first =
-        flagKeyShot(
-          strokes,
-          reviewMode ? (step?.target.shotId ?? landedShotId.current) : null,
-        ) ?? (unselected === "last" ? strokes.at(-1) : strokes[0]);
+        asked ??
+        (watching
+          ? watchedShot(strokes)
+          : unselected === "last"
+            ? strokes.at(-1)
+            : strokes[0]);
       if (!first || !accept(first)) return null;
       (document.activeElement as HTMLElement | null)?.blur?.();
       selectShot(first.id, undefined, { seek: false });
@@ -4440,11 +4984,15 @@ export function LabelConsole({
       if (!operable || confirm) return false;
       const shot = keyShot((s) => s.stroke !== null, "last");
       if (!shot) return false;
-      const was = effectiveShotResult(shot);
+      const owner = pointOfShot(points, shot.id);
+      // From the call its row shows (`playedOnResult`), not the one its ends
+      // read: an Out whose landing reads net would go In, and Out again.
+      const live = owner ? liveShotsInOrder(owner, drawsGhosts(marks)) : [];
+      const next = live[live.findIndex((s) => s.id === shot.id) + 1];
+      const was = playedOnResult(shot, next, owner?.ending);
       const result = nextCall(was);
       // Back in play, the strokes a miss or a let took out come back with it,
       // when they are all that follows (`deadBallRun`).
-      const owner = pointOfShot(points, shot.id);
       const run =
         owner && result === "in" && (isMissedResult(was) || isLetServe(shot))
           ? deadBallRun(owner.shots, shot.id, drawsGhosts(marks))
@@ -4452,42 +5000,15 @@ export function LabelConsole({
       callThenRestore(shot.id, { result, result_called: true }, owner, run);
       return true;
     };
-    // D: the selected stroke's direction, the next one across the court. The
-    // landing moves with it, and a stroke with no hit placed takes the one
-    // the game so far gives it (clean-direction.ts).
-    directionKey.current = () => {
-      if (!operable || confirm) return false;
-      const picked = keyShot((s) => s.stroke !== null);
-      const owner = picked && pointOfShot(points, picked.id);
-      if (!picked || !owner) return false;
-      const ghosts = drawsGhosts(marks);
-      const shot = withFilledLanding(
-        picked,
-        nextLiveStroke(owner, picked.id, ghosts),
-      );
-      const hands = labelHands(points, session.enteredHands);
-      const guess = {
-        pointShots: liveShotsInOrder(owner, ghosts),
-        serveSide: serveSideByOrder(points, owner.id),
-        hitterFar: hitterFarAt(points, picked.id, startScore),
-      };
-      const ways = directionOptions(shot, hands, guess);
-      const way =
-        ways[
-          (ways.indexOf(placementLabel(shot, hands) ?? "") + 1) % ways.length
-        ];
-      const patch = way ? directionPatch(shot, way, hands, guess) : null;
-      if (patch) requestPatchShot(picked.id, patch);
-      return true;
-    };
     // X: split the point at the selected stroke, as its tray's Split does.
-    // Only a stroke the labeller chose: never one the key would pick.
+    // Watching, at the stroke that is lit.
     splitKey.current = () => {
-      if (!operable || confirm) return false;
-      const owner = openPointOfSelectedShot();
-      if (!owner || placement.shotId === null) return false;
-      if (!canSplitAtShot(owner, placement.shotId)) return false;
-      rowOperations.onSplitPoint(owner.id, placement.shotId);
+      const shotId = shotInHand();
+      if (!operable || confirm || shotId === null) return false;
+      const owner = pointOfShot(points, shotId);
+      if (!owner || (expanded && owner.id !== expanded.id)) return false;
+      if (!canSplitAtShot(owner, shotId)) return false;
+      rowOperations.onSplitPoint(owner.id, shotId);
       return true;
     };
     // The pair a combine row at the open point asks about, whatever Y is on;
@@ -4524,14 +5045,15 @@ export function LabelConsole({
       requestPatchShot(shot.id, { hitter });
       return true;
     };
-    // T writes only the stroke already selected — never one it would pick
-    // (`keyShot`) — and only in the open point: the frame on screen is that
+    // T writes the stroke in hand (`shotInHand`), selected or being watched,
+    // and only in the open point: the frame on screen is that
     // stroke's frame, read off the player on the file's clock and put back
     // on the analysis clock with `fileOffset` (`frameTimePatch`).
     timeKey.current = () => {
-      if (!editable || confirm || placement.shotId === null) return false;
-      const owner = pointOfShot(points, placement.shotId);
-      const shot = owner?.shots.find((s) => s.id === placement.shotId);
+      const shotId = shotInHand();
+      if (!editable || confirm || shotId === null) return false;
+      const owner = pointOfShot(points, shotId);
+      const shot = owner?.shots.find((s) => s.id === shotId);
       if (!owner || !shot || shot.status === "deleted") return false;
       if (expanded && owner.id !== expanded.id) return false;
       const patch = frameTimePatch(
@@ -4539,52 +5061,43 @@ export function LabelConsole({
         player.current?.currentTime() ?? null,
         fileOffset,
       );
+      keepInHand(shot.id);
       if (patch) requestPatchShot(shot.id, patch);
       return true;
     };
-    // E writes only on the stroke already selected — never one it would pick
-    // (`keyShot`) — and only in the open point, and only while that stroke is
-    // the one the tray's error toggle sits on (`errorKindKeyPatch`):
-    // forced when unmarked, then unforced, then forced. Anywhere else the key
-    // is not taken. The write is the toggle's own point patch.
+    // E marks the open point's error, whichever stroke is selected: forced
+    // when unmarked, then unforced, then forced (`errorKindKeyPatch`). A
+    // stroke left selected in another point changes nothing. While the rail
+    // walks the errors, E says forced outright and moves on.
     errorKindKey.current = () => {
-      if (!operable || confirm || placement.shotId === null) return false;
-      // While the rail is asking, E says forced outright and moves on.
+      if (!operable || confirm) return false;
       if (askedErrorShotId !== null) {
         answerError("forced");
         return true;
       }
-      const owner = openPointOfSelectedShot();
-      if (!owner) return false;
-      const patch = errorKindKeyPatch(owner, placement.shotId);
-      if (!patch) return false;
-      void patchPoint(owner.id, patch);
-      return true;
+      if (!expanded || openErrorShotId === null) return false;
+      const patch = errorKindKeyPatch(expanded, openErrorShotId);
+      if (patch) void patchPoint(expanded.id, patch);
+      return patch !== null;
     };
-    // U, on the stroke E answers on: unforced outright, and on while asked.
+    // U, where E answers: unforced outright, and on while asked.
     unforcedKey.current = () => {
-      if (!operable || confirm || placement.shotId === null) return false;
+      if (!operable || confirm) return false;
       if (askedErrorShotId !== null) {
         answerError("unforced");
         return true;
       }
-      const owner = openPointOfSelectedShot();
-      if (!owner || errorKindShotId(owner) !== placement.shotId) return false;
-      if (owner.errorKind !== "unforced") {
-        void patchPoint(owner.id, { error_kind: "unforced" });
-      }
+      if (!expanded || openErrorShotId === null) return false;
+      if (expanded.errorKind !== "unforced") markPassedError("unforced");
       return true;
     };
     // L on a serve marks it a let, and again gives it back the result its
-    // landing reads (`letKeyPatch`), as the Serve result menu does: only
-    // where that menu offers Let. A rally stroke does not take the
-    // key, and is never selected by it.
+    // landing reads (`letKeyPatch`), as the Serve result menu does. A rally
+    // stroke does not take the key, and is never selected by it.
     letKey.current = () => {
       if (!operable || confirm) return false;
-      const patchFor = (shot: LabelShot) =>
-        letKeyPatch(shot, session.playOnLets);
-      const shot = keyShot((s) => patchFor(s) !== null);
-      const patch = shot && patchFor(shot);
+      const shot = keyShot((s) => letKeyPatch(s) !== null);
+      const patch = shot && letKeyPatch(shot);
       if (!shot || !patch) return false;
       // L again takes a let back. Unless the serve is still one hit again (a
       // first serve its landing reads out), the swings the let removed
@@ -4635,6 +5148,7 @@ export function LabelConsole({
     refuseKey.current = () => {
       if (!operable || confirm || !expanded) return false;
       const slot = armedHere();
+      const hint = slot ? null : askedHint();
       const key = slot
         ? liveMarks?.suggestions.find(
             (s) =>
@@ -4642,14 +5156,15 @@ export function LabelConsole({
               s.pointId === slot.pointId &&
               s.afterShotId === slot.afterShotId,
           )?.key
-        : (askedHint()?.dismissKey ??
-          // Else the missing-shot row Y would fill, whose No wears the key.
-          (liveMarks
+        : hint
+          ? hint.dismissKey
+          : // Else the missing-shot row Y would fill, whose No wears the key.
+            liveMarks
             ? missingShotAt(expanded, liveMarks, placement.shotId)?.key
-            : undefined));
+            : undefined;
       if (!key) {
         // Nothing asked on the point itself: the row between points Y takes.
-        const row = slot || askedHint() ? null : acceptRow.current?.refuse;
+        const row = slot || hint ? null : acceptRow.current?.refuse;
         if (!row) return false;
         row();
         return true;
@@ -4667,10 +5182,11 @@ export function LabelConsole({
         action.run();
         return true;
       }
-      // No question with an answer: the missing-shot row wearing the key.
-      const missing = liveMarks
-        ? missingShotAt(expanded, liveMarks, placement.shotId)
-        : null;
+      // No question on a shot: the missing-shot row wearing the key.
+      const missing =
+        liveMarks && !hint
+          ? missingShotAt(expanded, liveMarks, placement.shotId)
+          : null;
       if (missing) {
         addShot(expanded.id, missing.afterShotId);
         return true;
@@ -4723,24 +5239,29 @@ export function LabelConsole({
           "stroke" in change ? strokeChangePatch(shot, change.stroke) : change,
         );
       }
+      // The spin it already has is an answer too.
+      const spin =
+        change && "spin" in change
+          ? change.spin
+          : spinRows(shot.stroke)["1234".indexOf(key)];
+      // A key pressed while watching picked its shot: the edit stays on it.
+      if (!watching && spin && (change === null || "spin" in change)) {
+        goOnFromSpin(shot.id, spin);
+      }
       return true;
     };
     undoLastRef.current = (held) => pressHistory("undo", held);
     redoNextRef.current = (held) => pressHistory("redo", held);
     cancelReplayRef.current = cancelReplay;
-    // Esc on a selected stroke: the stroke goes, and the whole point plays
-    // from its first stroke with the rail and the court following the film,
-    // as with nothing selected. The point stays open; a second Esc folds it.
+    // Esc on a selected stroke: back to watching. The stroke goes, and the
+    // film plays on from where it is, never back to that stroke (the user,
+    // 2026-12-26). The point stays open; a second Esc folds it.
     letGoOfShot.current = (shotId) => {
       const owner = pointOfShot(points, shotId);
       cancelReplay();
       setArmedSlot(null);
       setPlacement(NO_PLACEMENT);
-      if (!owner) return;
-      setFoldedPointId(null);
-      followPlayback();
-      seekToPointStart(owner);
-      player.current?.play();
+      if (owner) watchOn(owner);
     };
     stepFilmRef.current = stepFilm;
     // Only while the walk is on: a labeller who has moved on keeps their place,
@@ -4863,32 +5384,29 @@ export function LabelConsole({
               ? event.shiftKey
                 ? () => combineKey.current()
                 : () => splitKey.current()
-              : lower === "d" && !event.shiftKey
-                ? () => directionKey.current()
-                : lower === "h" && !event.shiftKey
-                  ? () => hitterKey.current()
-                  : lower === "t" && !event.shiftKey
-                    ? () => timeKey.current()
-                    : isErrorKindKey(key) && !event.shiftKey
-                      ? () => errorKindKey.current()
-                      : isUnforcedKey(key) && !event.shiftKey
-                        ? () => unforcedKey.current()
-                        : isLetKey(key) && !event.shiftKey
-                          ? () => letKey.current()
-                          : lower === REFUSE_KEY.toLowerCase() &&
-                              !event.shiftKey
-                            ? () => refuseKey.current()
-                            : lower === ACCEPT_KEY.toLowerCase()
+              : lower === "h" && !event.shiftKey
+                ? () => hitterKey.current()
+                : lower === "t" && !event.shiftKey
+                  ? () => timeKey.current()
+                  : isErrorKindKey(key) && !event.shiftKey
+                    ? () => errorKindKey.current()
+                    : isUnforcedKey(key) && !event.shiftKey
+                      ? () => unforcedKey.current()
+                      : isLetKey(key) && !event.shiftKey
+                        ? () => letKey.current()
+                        : lower === REFUSE_KEY.toLowerCase() && !event.shiftKey
+                          ? () => refuseKey.current()
+                          : lower === ACCEPT_KEY.toLowerCase()
+                            ? event.shiftKey
+                              ? () => otherKey.current()
+                              : () => acceptKey.current()
+                            : lower === "r"
                               ? event.shiftKey
-                                ? () => otherKey.current()
-                                : () => acceptKey.current()
-                              : lower === "r"
-                                ? event.shiftKey
-                                  ? () => resetPointKey.current()
-                                  : () => resetShotKey.current()
-                                : key === "Delete" || key === "Backspace"
-                                  ? () => deleteShotKey.current()
-                                  : null;
+                                ? () => resetPointKey.current()
+                                : () => resetShotKey.current()
+                              : key === "Delete" || key === "Backspace"
+                                ? () => deleteShotKey.current()
+                                : null;
       if (
         consoleKey &&
         !event.metaKey &&
@@ -4929,9 +5447,7 @@ export function LabelConsole({
           key !== "ArrowLeft" &&
           key !== "ArrowRight" &&
           key !== "[" &&
-          key !== "]" &&
-          key !== ";" &&
-          key !== "'") ||
+          key !== "]") ||
         event.defaultPrevented ||
         event.metaKey ||
         event.ctrlKey ||
@@ -4953,9 +5469,7 @@ export function LabelConsole({
       event.preventDefault();
       if (key === "Enter") unfoldOpenPoint.current();
       else if (key === "]" || key === "[") {
-        stepToFlag.current(key === "]" ? 1 : -1, "score");
-      } else if (key === "'" || key === ";") {
-        stepToFlag.current(key === "'" ? 1 : -1, "data");
+        stepToFlag.current(key === "]" ? 1 : -1);
       } else if (key === " ") {
         cancelReplayRef.current();
         player.current?.togglePlay();
@@ -5037,11 +5551,21 @@ export function LabelConsole({
    * to what is placed next; a mark dragged (`dragged`) keeps its stroke, and
    * so does the landing of the point's last stroke.
    */
-  function place(end: PlacementTarget, point: CourtPoint, dragged: boolean) {
-    if (placement.shotId === null) return;
-    const shot = findShot(points, placement.shotId);
+  function place(
+    end: PlacementTarget,
+    point: CourtPoint,
+    moved: boolean,
+    on: PlacementState = placement,
+  ) {
+    if (on.shotId === null) return;
+    const shot = findShot(points, on.shotId);
     if (!shot) return;
-    const from = setPlacementTarget(placement, end, shot.contactY);
+    // Placed while watching: the edit starts here and stays on this stroke,
+    // with the point playing on to its end (the user, 2026-12-26).
+    const watched = placement.shotId === null;
+    const dragged = moved || watched;
+    if (watched) holdPoint(expanded?.id ?? null);
+    const from = setPlacementTarget(on, end, shot.contactY);
     // A hit moved across the net keeps its ball going over it.
     const across = end === "contact" ? landingAcross(shot, point.y) : null;
     const owner = pointOfShot(points, shot.id);
@@ -5053,14 +5577,20 @@ export function LabelConsole({
       strokes,
     );
     if (!next) return;
-    const state = dragged || next.state.shotId === null ? from : next.state;
-    stopReplay();
+    // A data flag placed while the point plays leaves it playing, to its end.
+    if (step?.item.tone !== "data" && !watched) stopReplay();
     // The stroke after this one, and whether its contact moves with this
     // landing (volley-link.ts).
     const following = owner
       ? nextLiveStroke(owner, shot.id, drawsGhosts(marks))
       : null;
     const patch = playedOnPatch({ ...across, ...next.patch }, shot, following);
+    const state =
+      dragged || next.state.shotId === null
+        ? from
+        : end === "landing" && owner
+          ? afterLanding(owner, shot, patch, from, next.state)
+          : next.state;
     const contactMoves =
       end === "landing" &&
       landingTakesContact(
@@ -5078,11 +5608,12 @@ export function LabelConsole({
     // next stroke's contact (`nextPlacement`) stands until the advance lands.
     if (placesBothEnds(withFilledLanding(shot, following), next.patch)) {
       if (step?.target.shotId === shot.id) {
-        if (reviewMode) noteAnswered();
+        if (reviewMode) noteAnswered(shot.id);
         else closeQueuedItem();
       } else if (reviewMode && inlineAnchor?.strokeId === shot.id) {
-        notePlaced();
+        notePlaced(shot.id);
       }
+      if (!reviewMode && !dragged) resumeQuestions(shot.id);
     }
     // A landing that moved the court on to the next stroke says so.
     const nextNumber =
@@ -5099,6 +5630,9 @@ export function LabelConsole({
       notice && state.shotId ? { shotId: state.shotId, text: notice } : null,
     );
     setPlacement(state);
+    // Gone on to another stroke, the film goes too, as it does by a spin. In
+    // review mode the next question's landing takes it there.
+    if (!reviewMode && state.shotId !== shot.id) filmToStroke(state.shotId);
     setPlacedEnd({ shotId: shot.id, target: end });
     void patchShot(shot.id, patch, {
       landingOnly: landingOnly || across !== null,
@@ -5111,16 +5645,62 @@ export function LabelConsole({
     });
   }
 
+  /** The film to a stroke's contact, playing or paused as it was. */
+  function filmToStroke(shotId: string | null) {
+    const at = shotId === null ? null : findShot(points, shotId)?.videoTime;
+    if (at == null) return;
+    cancelReplay();
+    player.current?.seekTo(at);
+  }
+
+  /**
+   * Where a landing click goes, by the spin's own rule (`goOnFromSpin`; the
+   * user, 2026-12-26): it stays while its stroke lacks a detail, then goes to
+   * the next one lacking any, else to the very next (`onward`), so a rally
+   * with nothing missing is still clicked through.
+   */
+  function afterLanding(
+    owner: LabelPoint,
+    shot: LabelShot,
+    patch: LabelShotPatch,
+    from: PlacementState,
+    onward: PlacementState,
+  ): PlacementState {
+    const ghosts = drawsGhosts(marks);
+    const { filled, next } = shotProgress(
+      {
+        ...owner,
+        shots: owner.shots.map((s) =>
+          s.id === shot.id ? applyLabelShotPatch(s, patch) : s,
+        ),
+      },
+      shot.id,
+      ghosts,
+    );
+    if (!filled) {
+      return contactMissingOn(shot)
+        ? setPlacementTarget(from, "contact", shot.contactY)
+        : from;
+    }
+    // Inside a point's questions, the next one is what lands.
+    return reviewMode || next === null || next === onward.shotId
+      ? onward
+      : placementOf(points, next, ghosts);
+  }
+
   /** A click on the net: the ball came down there, and it is called Net. */
-  function placeInNet(x: number) {
-    if (placement.shotId === null) return;
-    const shot = findShot(points, placement.shotId);
+  function placeInNet(x: number, on: PlacementState = placement) {
+    if (on.shotId === null) return;
+    const shot = findShot(points, on.shotId);
     if (!shot) return;
-    stopReplay();
-    if (reviewMode && step?.target.shotId === shot.id) noteAnswered();
+    const watched = placement.shotId === null;
+    if (watched) holdPoint(expanded?.id ?? null);
+    if (step?.item.tone !== "data" && !watched) stopReplay();
+    if (reviewMode && step?.target.shotId === shot.id) noteAnswered(shot.id);
     else if (step?.target.shotId === shot.id) closeQueuedItem();
+    if (!reviewMode) resumeQuestions(shot.id);
     setPlacementNoticeState(null);
-    setPlacement(setPlacementTarget(placement, "landing", shot.contactY));
+    setPlacement(setPlacementTarget(on, "landing", shot.contactY));
     setPlacedEnd({ shotId: shot.id, target: "landing" });
     requestPatchShot(shot.id, {
       landing_x: Math.round(x * 100) / 100,
@@ -5179,11 +5759,6 @@ export function LabelConsole({
   );
   // The open point's review step (`reviewStep`), asked in the court panel.
   // Memoised: the console re-renders on every film tick while it plays.
-  // What a jump from the grey list asks first on the point it opened.
-  const [askFirst, setAskFirst] = useState<{
-    pointId: string;
-    item: ReviewItemId;
-  } | null>(null);
   // The open point's queue: the items it had open when it became the open
   // point, less the ones the labeller has answered here. Any edit settles
   // every counted mark on a point (marks-state.ts `markState`), so without
@@ -5204,9 +5779,6 @@ export function LabelConsole({
     expanded && reviewQueue?.pointId === expanded.id
       ? reviewQueue.keep
       : undefined;
-  // Only while the jump's review lasts: a row click or a click away leaves it.
-  const fromGreyJump =
-    reviewMode && askFirst !== null && askFirst.pointId === expanded?.id;
   const step = useMemo(
     () =>
       expanded && liveMarks
@@ -5217,18 +5789,9 @@ export function LabelConsole({
             names,
             drawsGhosts(liveMarks),
             keep,
-            // Read again at every step, not kept from the landing: answering
-            // one gap moves "Shot placement" on to the next, which may sit
-            // past an amber question it must not jump ahead of.
-            (fromGreyJump ? greyJumpFirstItem : amberFirstItem)(
-              expanded,
-              liveMarks,
-              points,
-              keep,
-            ),
           )
         : null,
-    [expanded, liveMarks, points, names, keep, fromGreyJump],
+    [expanded, liveMarks, points, names, keep],
   );
   const stepKey = expanded ? stepKeyOf(expanded.id, step) : "";
   // "n of m": the count the point's review opened with, latched in render.
@@ -5251,19 +5814,52 @@ export function LabelConsole({
         : queue,
     );
   }
+  /**
+   * A data flag resolved on a stroke the labeller chose themself: the point's
+   * next question lands. Off to another point only where `]` brought them to
+   * this one. A stroke nothing is asked about moves nothing.
+   */
+  function resumeQuestions(shotId: string) {
+    if (!greyHeld || !expanded || !liveMarks) return;
+    // The point's flag names its first gap only: filling a later one is an
+    // answer too, and goes back to that first.
+    const shot = findShot(points, shotId);
+    const gap = shot !== null && !hasEveryCoordinate(shot);
+    const asked = openReviewItems(expanded, liveMarks, points, keep).some(
+      (item) =>
+        item.tone === "data" &&
+        (gap ||
+          item.members.some(
+            ({ mark, state }) =>
+              state === "open" &&
+              "shotId" in mark.params &&
+              mark.params.shotId === shotId,
+          )),
+    );
+    if (!asked) return;
+    setReviewMode(true);
+    notePlaced(shotId, true);
+  }
   /** A write made here that may close the step: remember what it was about. */
-  function noteAnswered() {
+  function noteAnswered(shotId?: string) {
     if (!expanded || !step) return;
-    pendingAdvance.current = { pointId: expanded.id, key: stepKey };
+    pendingAdvance.current = {
+      pointId: expanded.id,
+      key: stepKey,
+      data: step.item.tone === "data",
+      shotId,
+    };
     closeQueuedItem();
   }
   /** A stroke with no step about it placed: move on, whatever is next. */
-  function notePlaced() {
+  function notePlaced(shotId: string, data = step?.item.tone === "data") {
     if (!expanded) return;
     pendingAdvance.current = {
       pointId: expanded.id,
       key: stepKey,
       force: true,
+      data,
+      shotId,
     };
   }
   // Back on the shot an Undo or a Redo changed, its point's row opened and the
@@ -5273,7 +5869,7 @@ export function LabelConsole({
   const landRef = useRef(landAfterUndo);
   landRef.current = landAfterUndo;
   useEffect(() => {
-    if (!undoing && !redoing) landRef.current();
+    if ((!undoing && !redoing) || drawnAhead.current) landRef.current();
   }, [undoing, redoing, points]);
   function landAfterUndo() {
     const to = landing.current;
@@ -5282,7 +5878,12 @@ export function LabelConsole({
     if (!to || !point || point.status === "deleted") return;
     // The mark taken back is asked for again, whether or not it was the last
     // one: by now the walk has ended, with its stroke let go (`undoLast`).
-    if (to.unmarked && errorsShown) {
+    if (
+      to.wasMarked &&
+      !point.errorKind &&
+      errorsShown &&
+      (askedErrorPointId !== null || errorsFinished)
+    ) {
       goToError(point.id);
       return;
     }
@@ -5290,7 +5891,7 @@ export function LabelConsole({
     const list = reviewMode ? flagWalk.current : null;
     if (point.id !== expanded?.id) {
       lastFlagPointId.current = point.id;
-      findGap(point.id, list ? { arm: true, list } : {});
+      findGap(point.id, { arm: list !== null });
       // Its question is about that shot, and is playing it already.
       if (list && landedShotId.current === to.shotId) return;
     }
@@ -5304,16 +5905,14 @@ export function LabelConsole({
   // rows (the optimistic apply, in the same commit as the click), the open
   // point's step is read again. Another question still open on the point
   // lands straight away (`landOnStep`: its stroke or slot, the court armed,
-  // its replay); nothing open goes on to the next flag of the list being
-  // walked (`walkOnFrom`), and with none left stays on the corrected point,
-  // the court back on the whole point with no stroke selected. Never from a
+  // its replay). With nothing open it stays: leaving the point is the
+  // labeller's, by ⌘ Enter or `]`. A point `]` landed on then shows the whole
+  // point on the court, no stroke selected. Never from a
   // refresh the labeller did not cause (`pendingAdvance` is null then),
   // never once they have selected something of their own (review mode off),
   // and never under a confirm or an open menu.
   const landOnStepRef = useRef(landOnStep);
   landOnStepRef.current = landOnStep;
-  const walkOnRef = useRef(walkOnFrom);
-  walkOnRef.current = walkOnFrom;
   useEffect(() => {
     const pending = pendingAdvance.current;
     if (!pending || !expanded || pending.pointId !== expanded.id) return;
@@ -5323,6 +5922,18 @@ export function LabelConsole({
         : "advance"
       : advanceAfterAnswer(pending.key, stepKey);
     if (verdict === "stay") return;
+    // A landing placed waits for the rest of its stroke, a serve's spin above
+    // all, as it does with no question asked (`afterLanding`).
+    if (
+      reviewMode &&
+      pending.shotId !== undefined &&
+      expanded.shots.some(
+        (s) => s.id === pending.shotId && s.status !== "deleted",
+      ) &&
+      !shotProgress(expanded, pending.shotId, drawsGhosts(liveMarks)).filled
+    ) {
+      return;
+    }
     pendingAdvance.current = null;
     if (!reviewMode || confirm) return;
     if (
@@ -5332,13 +5943,28 @@ export function LabelConsole({
     ) {
       return;
     }
-    if (verdict === "advance") landOnStepRef.current(expanded, step);
-    // Nothing left to ask on the point, nor in the list: the court lets go of
-    // the stroke the last answer placed (or moved on to) and shows the whole
-    // point.
-    else if (!walkOnRef.current(expanded.id)) {
+    if (verdict === "advance") {
+      // A data flag answered, a question about no stroke, or an amber one on a
+      // stroke already passed, shows without taking the film back.
+      const order = liveShotsInOrder(expanded, drawsGhosts(liveMarks));
+      const placeOf = (shotId: string | null | undefined) =>
+        order.findIndex((shot) => shot.id === shotId);
+      const from = placeOf(landedShotId.current);
+      const to = placeOf(step?.target.shotId ?? step?.target.slot?.afterShotId);
+      const still =
+        pending.data === true &&
+        (to === -1 ||
+          (step?.item.tone !== "data" && (from === -1 || to < from)));
+      landOnStepRef.current(expanded, step, still);
+    }
+    // Nothing left to ask on a point `]` landed on: the court lets go of the
+    // stroke the last answer placed (or moved on to) and shows the whole point.
+    // Going point by point, the stroke stays in hand: they carry on from it.
+    else if (lastFlagPointId.current === expanded.id) {
       setArmedSlot(null);
       setPlacement(NO_PLACEMENT);
+    } else if (pending.shotId && placement.shotId !== pending.shotId) {
+      filmToStroke(placement.shotId);
     }
     // `step` and `expanded` move with `stepKey`; the key is the comparison.
     // `points` is here for a forced advance, whose key does not move.
@@ -5378,22 +6004,45 @@ export function LabelConsole({
     placement.target === "contact"
       ? placementNoticeState.text
       : null;
+  // Watching, the pointer over the court places the lit stroke: held from the
+  // press to its release, so a film moving on never takes the click with it.
+  const reachedShotId =
+    courtPress ??
+    (courtHover && watching && playing?.pointId === expanded?.id
+      ? (playing?.shotId ?? null)
+      : null);
+  const reached =
+    reachedShotId === null || placing
+      ? null
+      : placementOf(points, reachedShotId, drawsGhosts(marks));
+  const reach =
+    reached && isPlacing(expanded, reached, editable) ? reached : null;
+  const courtPlacement = placing ? panelPlacement : reach;
+  const courtReach = {
+    onPointerEnter: () => setCourtHover(true),
+    onPointerLeave: () => setCourtHover(false),
+    onPointerDownCapture: () => setCourtPress(reach?.shotId ?? null),
+    // On the way up, not down: the court reads the release first, with the
+    // stroke the press took still its own.
+    onPointerUp: () => setCourtPress(null),
+    onPointerCancel: () => setCourtPress(null),
+  };
   const courtPanel =
-    placing && expanded ? (
+    courtPlacement && expanded ? (
       <LabelPlaceCourt
         points={points}
         point={expanded}
         names={names}
-        placement={panelPlacement}
+        placement={courtPlacement}
         startScore={startScore}
         ghosts={drawsGhosts(liveMarks)}
         placedEnd={placedEnd}
         notice={courtNotice}
         landingOnly={landingOnly}
-        onLandingLink={toggleLandingLink}
-        onEstimate={setEstimate}
-        onPlace={place}
-        onNet={placeInNet}
+        onLandingLink={placing ? toggleLandingLink : undefined}
+        onEstimate={placing ? setEstimate : undefined}
+        onPlace={(end, at, dragged) => place(end, at, dragged, courtPlacement)}
+        onNet={(x) => placeInNet(x, courtPlacement)}
       />
     ) : (
       <LabelCourtPanel
@@ -5414,27 +6063,35 @@ export function LabelConsole({
           afterShotId: askedErrorShotId,
           node: (
             <LabelErrorQuestion
-              index={errorTotal - errorsToMark.length + 1}
-              total={errorTotal}
+              count={{
+                index: errorTotal - errorsToMark.length + 1,
+                total: errorTotal,
+              }}
               onAnswer={answerError}
             />
           ),
         }
-      : expanded && inlineAnchor
+      : expanded && passedErrorShotId !== null
         ? {
             pointId: expanded.id,
-            afterShotId: inlineAnchor.shotId,
-            note: true,
-            node: (
-              <ReviewNote
-                step={step}
-                anchor={inlineAnchor}
-                placement={placement}
-                count={step ? stepCount(keptOpened, step) : null}
-              />
-            ),
+            afterShotId: passedErrorShotId,
+            node: <LabelErrorQuestion onAnswer={markPassedError} />,
           }
-        : null;
+        : expanded && inlineAnchor
+          ? {
+              pointId: expanded.id,
+              afterShotId: inlineAnchor.shotId,
+              note: true,
+              node: (
+                <ReviewNote
+                  step={step}
+                  anchor={inlineAnchor}
+                  placement={placement}
+                  count={step ? stepCount(keptOpened, step) : null}
+                />
+              ),
+            }
+          : null;
   // Every edit must have landed first: one still in flight would be refused
   // once the session is complete, and its value put back.
   const publishes =
@@ -5447,6 +6104,15 @@ export function LabelConsole({
     !labeller &&
     (status === "complete" || status === "submitted") &&
     operations?.reopenSession !== undefined;
+  // Blue once nothing is left, as Check match's Finish is; quiet till then.
+  const nothingLeft =
+    liveMarks !== null &&
+    total > 0 &&
+    checked === total &&
+    flagStops.score.length === 0 &&
+    flagStops.data.length === 0 &&
+    errorsToMark.length === 0 &&
+    !fixComing;
   const statusActions =
     publishes || reopens ? (
       <>
@@ -5473,7 +6139,8 @@ export function LabelConsole({
             {...(labeller || practice
               ? { "data-submit-review": "" }
               : { "data-mark-complete": "" })}
-            className={STATUS_BUTTON}
+            data-publish-ready={nothingLeft || undefined}
+            className={nothingLeft ? advButton("primary", "sm") : STATUS_BUTTON}
             disabled={savingNow || statusSaving !== null}
             onClick={askComplete}
           >
@@ -5493,7 +6160,13 @@ export function LabelConsole({
     flagStops.data.length === 0 &&
     askedErrorShotId === null &&
     !fixComing &&
+    // With nothing left the footer's own Publish is the blue one.
+    !nothingLeft &&
     !readyClosed;
+  // Labellers check every point in order; an admin may only do the flags.
+  // The points left to check come before the errors left over: each asks its
+  // own as it is watched (the user, 2026-12-26).
+  const nextPointHint = labeller && operable && checked < total;
   const rail = (
     <LabelBlackRail
       scores={scores}
@@ -5560,7 +6233,11 @@ export function LabelConsole({
           : undefined
       }
       slotStops={slotJumpStops}
+      greyHeld={greyHeld}
+      amberLeft={greyHeld && greyFlagsWait(flagStops.score)}
+      nextPointHint={nextPointHint}
       holdNewFlags={fixComing}
+      pickedServers={pickedServers}
       onMoveGameBoundary={operable ? railHandlers.moveGameBoundary : undefined}
       onSetGameType={operable ? railHandlers.setGameType : undefined}
       onPullGame={operable ? railHandlers.pullGamePoints : undefined}
@@ -5593,19 +6270,28 @@ export function LabelConsole({
             onNext={() => {
               if (nextError) goToError(nextError.pointId);
             }}
-            keyed={flagStops.score.length === 0}
+            prompt={
+              !nextPointHint &&
+              flagStops.score.length === 0 &&
+              flagStops.data.length === 0
+            }
             waiting={
               errorsShown
                 ? null
                 : flagStops.score.length > 0
                   ? ERRORS_WAIT_AMBER
-                  : ERRORS_WAIT_POINTS
+                  : flagStops.data.length > 0
+                    ? ERRORS_WAIT_GREY
+                    : ERRORS_WAIT_POINTS
             }
           />
         ) : null
       }
       errorStrip={
-        errorsShown && errorsReady && !errorPromptClosed ? (
+        errorsShown &&
+        errorsReady &&
+        checked === total &&
+        !errorPromptClosed ? (
           <LabelErrorPrompt
             count={errorsToMark.length}
             onStart={startMarkingErrors}
@@ -5616,10 +6302,11 @@ export function LabelConsole({
             unchecked={total - checked}
             total={total}
             unmarked={errorsToMark.length}
-            practice={practice}
-            pending={statusSaving === "publish"}
-            disabled={savingNow}
-            onPublish={askComplete}
+            onNextUnchecked={() => {
+              const next = points.find(uncheckedPoint);
+              if (next) playPoint(next);
+            }}
+            onMarkErrors={startMarkingErrors}
             onDismiss={() => setReadyClosed(true)}
           />
         ) : errorsFinished && errorsToMark.length === 0 && errorTotal > 0 ? (
@@ -5645,7 +6332,11 @@ export function LabelConsole({
       <LabelBlackView
         initialRailWidth={initialRailWidth}
         video={videoPlayer}
-        court={courtPanel}
+        court={
+          <div className="contents" {...courtReach}>
+            {courtPanel}
+          </div>
+        }
         placing={placing}
       >
         {rail}
@@ -6135,6 +6826,45 @@ function removeShot(
       : point,
   );
 }
+
+/** One edit, and the points it was made on as they stood before it. */
+interface HeldStep {
+  /** The patch it sends, or the check it sets: how its write is known. */
+  edit: object | { pointId: string; value: boolean };
+  before: LabelPoint[];
+  /** The last answer when it was made: another since, and rows have moved. */
+  saved: SaveStatus["last"];
+}
+
+/** Whether `write` is the one `step` was noted for. */
+function isStepOf({ edit }: HeldStep, write: HeldWrite): boolean {
+  switch (write.kind) {
+    case "shots":
+      return write.writes[0].patch === edit;
+    case "checked":
+      return (
+        "pointId" in edit &&
+        "value" in edit &&
+        edit.pointId === write.pointId &&
+        edit.value === write.value
+      );
+    default:
+      return write.patch === edit;
+  }
+}
+
+const heldShotId = (write: HeldWrite): string | null =>
+  write.kind === "shot"
+    ? write.shotId
+    : write.kind === "shots"
+      ? write.writes[0].shotId
+      : null;
+
+const takenBack = (result: object): boolean =>
+  "error" in result && result.error === HELD_TAKEN_BACK;
+
+/** Once every save a step opened or closed has been counted. */
+const stepDone = () => new Promise<void>((done) => setTimeout(done, 0));
 
 /** An action's answer, with a thrown request turned into an error answer. */
 async function settle<T extends object>(

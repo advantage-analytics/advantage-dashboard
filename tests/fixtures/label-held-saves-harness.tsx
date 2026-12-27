@@ -70,6 +70,13 @@ createRoot(document.getElementById("root")!).render(
           remaining: 0,
           redoable: 0,
         }),
+        redo: call("redo", {
+          ok: true,
+          redone: null,
+          changed: [],
+          removedPointIds: [],
+          remaining: 0,
+        }),
       } as unknown as Props["operations"]
     }
   />,

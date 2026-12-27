@@ -616,7 +616,8 @@ test.describe("the console reads them live", () => {
     // Two flags on one point: one point, and amber — the serve-side marks
     // are the score again since 2026-11-19 (marks.ts `DATA_MARK_CODES`).
     expect(p2).toContain('data-mark-tone="score"');
-    expect(html).toContain('aria-label="1 point to fix"');
+    // And the game the two points leave short: a flag of its own.
+    expect(html).toContain('aria-label="2 flags to fix"');
     expect(
       markSummary(
         unchecked.points,
@@ -633,7 +634,8 @@ test.describe("the console reads them live", () => {
     // No amber chip; a grey one, for the rows' own hints, is not a flag.
     expect(agreed).not.toContain('data-mark-tone="score"');
     expect(agreed).not.toContain('data-row="suggested-point"');
-    expect(agreed).toContain('aria-label="Nothing left to check"');
+    // Only the unfinished game.
+    expect(agreed).toContain('aria-label="1 flag to fix"');
   });
 });
 

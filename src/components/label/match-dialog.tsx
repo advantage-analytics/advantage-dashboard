@@ -100,10 +100,7 @@ const LINE = "flex h-10 w-full items-center gap-3 px-3 text-[13px]";
 
 /** "Nothing left to fix, and both sets match the score." */
 function readyText(summary: LabelMatchSummary): string {
-  const { gaps, look, setsMatched: sets } = summary;
-  if (gaps > 0) {
-    return `No flags left to fix. ${gaps === 1 ? "1 gap" : `${gaps} gaps`} still to check.`;
-  }
+  const { look, setsMatched: sets } = summary;
   const match =
     sets === 0
       ? ""

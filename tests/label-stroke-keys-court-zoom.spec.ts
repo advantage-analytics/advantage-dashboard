@@ -18,7 +18,10 @@ import {
   withServeHitter,
 } from "@/components/admin/labels/stroke-keys";
 import { spinOptions } from "@/components/admin/labels/label-format";
-import { effectiveShotResult } from "@/lib/services/labels/shot-derived";
+import {
+  effectiveShotResult,
+  playedOnResult,
+} from "@/lib/services/labels/shot-derived";
 import { applyLabelShotPatch } from "@/lib/services/labels/edit";
 import type { LabelPoint } from "@/lib/services/labels/session";
 import { labelPoint, labelShot } from "./fixtures/label-session";
@@ -286,7 +289,7 @@ test.describe("A adds a shot, C changes the call", () => {
     );
     const shotFn = shotBody.slice(0, shotBody.indexOf("\n    };\n"));
     expect(shotFn).toContain(
-      "if (!operable || confirm || placement.shotId === null) return false;",
+      "if (!operable || confirm || shotId === null) return false;",
     );
     expect(shotFn).toContain("if (!canResetShot(shot)) return false;");
     expect(shotFn).toContain("rowOperations.onAskResetShot(");
@@ -312,9 +315,9 @@ test.describe("A adds a shot, C changes the call", () => {
     expect(source).toContain("? () => timeKey.current()");
     const body = source.slice(source.indexOf("    timeKey.current = () => {"));
     const fn = body.slice(0, body.indexOf("\n    };\n"));
-    // Read-only, a confirm open or nothing selected: no write, key not taken.
+    // Read-only, a confirm open or no stroke in hand: no write, key not taken.
     expect(fn).toContain(
-      "if (!editable || confirm || placement.shotId === null) return false;",
+      "if (!editable || confirm || shotId === null) return false;",
     );
     // Never a stroke left selected in another point than the open one, and
     // never a deleted one.
@@ -324,7 +327,7 @@ test.describe("A adds a shot, C changes the call", () => {
     expect(fn).toContain(
       "if (expanded && owner.id !== expanded.id) return false;",
     );
-    // Never `keyShot`: T does not pick a stroke for itself.
+    // Never `keyShot`: with none lit, T does not fall back to the first.
     expect(fn).not.toContain("keyShot()");
     // The player's file time, back on the analysis clock, through the shot
     // edit every cell writes with.
@@ -339,14 +342,14 @@ test.describe("A adds a shot, C changes the call", () => {
     expect(video).toContain("return videoRef.current?.currentTime ?? null;");
   });
 
-  test("A adds after the selected live stroke, else in the open Missing shot slot, else after the point's last; C changes the call", () => {
+  test("A adds after the selected live stroke, else in the open Missing shot slot, else after the one being watched; C changes the call", () => {
     // Nothing selected: the point's open "Missing shot?" slot when its add
     // would write, the end of the rally (null) otherwise.
     expect(source).toContain(
       "selected === null && liveMarks\n          ? openMissingShot(expanded, liveMarks)",
     );
     expect(source).toMatch(
-      /selected \?\?\n\s+\(slot && !\("error" in planAddedShot\(expanded, slot\.afterShotId\)\)\n\s+\? slot\.afterShotId\n\s+: null\);/,
+      /selected \?\?\n\s+\(slot && !\("error" in planAddedShot\(expanded, slot\.afterShotId\)\)\n\s+\? slot\.afterShotId\n\s+: live\);/,
     );
     expect(source).toContain("addShot(expanded.id, afterShotId);");
     // The well's own "Add shot" button still names no place: the end.
@@ -358,7 +361,7 @@ test.describe("A adds a shot, C changes the call", () => {
       "onClick={() => operations.onAddShot(point.id, null)}",
     );
     expect(source).toMatch(
-      /shot\.id === placement\.shotId && shot\.status !== "deleted",\n\s+\)\n\s+\? placement\.shotId\n\s+: null;/,
+      /shot\.id === inHand && shot\.status !== "deleted",\n\s+\)\n\s+\? inHand\n\s+: null;/,
     );
     // Same reach as the stroke keys: never from a field, a menu or a dialog,
     // never with a modifier, never on a held key.
@@ -382,8 +385,10 @@ test.describe("A adds a shot, C changes the call", () => {
     expect(source).toContain(
       'const shot = keyShot((s) => s.stroke !== null, "last");',
     );
-    expect(source).toContain(
-      ') ?? (unselected === "last" ? strokes.at(-1) : strokes[0]);',
+    // Watching, the one the film is on, whatever the key: the court and the
+    // list show that one. It is selected, so the edit goes on there.
+    expect(source).toMatch(
+      /asked \?\?\s*\(watching\s*\? watchedShot\(strokes\)\s*: unselected === "last"\s*\? strokes\.at\(-1\)\s*: strokes\[0\]\)/,
     );
     expect(source).toContain(
       "if (anchor.shots.some((shot) => shot.id === placement.shotId)) {",
@@ -408,10 +413,10 @@ test.describe("A adds a shot, C changes the call", () => {
     // With none selected, a flag's own stroke comes before the point's
     // first: "Extra shot at the end?" lands on the last shot with nothing selected,
     // and its keys must not go to the serve.
-    // Once the question is answered the court lets the stroke go; a key
-    // pressed then (a spin, say) is still about the stroke it landed on.
+    // Once the question is answered the point plays on, and a key pressed
+    // then is about the stroke it has reached.
     expect(source).toContain(
-      "reviewMode ? (step?.target.shotId ?? landedShotId.current) : null,",
+      "reviewMode ? (step?.target.shotId ?? null) : null,",
     );
     expect(source).toContain(
       "landedShotId.current = step?.target.shotId ?? null;",
@@ -437,14 +442,12 @@ test.describe("A adds a shot, C changes the call", () => {
       "afterAdd(shotId, () => operations.removeShotsAfter(shotId))",
     );
     expect(source).toContain("!addsInFlight.current.has(shotId) &&");
-    // X splits the point at the selected stroke, D turns its direction.
+    // X splits the point at the selected stroke; no key turns its direction.
     expect(source).toMatch(
       /lower === "x"\s+\? event\.shiftKey\s+\? \(\) => combineKey\.current\(\)\s+: \(\) => splitKey\.current\(\)/,
     );
-    expect(source).toContain(
-      "rowOperations.onSplitPoint(owner.id, placement.shotId);",
-    );
-    expect(source).toContain("? () => directionKey.current()");
+    expect(source).toContain("rowOperations.onSplitPoint(owner.id, shotId);");
+    expect(source).not.toContain("directionKey");
     expect(isStrokeKey("x")).toBe(false);
     // H gives the stroke to the other player, through the menu's own path,
     // so a serve still asks whether the rest of the point follows.
@@ -586,20 +589,26 @@ test.describe("E: forced or unforced, on the stroke that ended the point in an e
       source.indexOf("    errorKindKey.current = () => {"),
     );
     const fn = body.slice(0, body.indexOf("\n    };\n"));
-    // Read-only, a confirm open, nothing selected: the key is not taken.
-    expect(fn).toContain(
-      "if (!operable || confirm || placement.shotId === null) return false;",
+    // Read-only or a confirm open: the key is not taken.
+    expect(fn).toContain("if (!operable || confirm) return false;");
+    // The open point's error, whichever of its strokes is selected.
+    expect(source).toMatch(
+      /const openErrorShotId =\s*armedSlot === null && expanded && expanded\.id === unfoldedPointId/,
     );
-    // Only the open point's stroke, and never one it picks for itself.
-    expect(fn).toContain("openPointOfSelectedShot()");
-    expect(source).toContain(
-      "if (!owner || (expanded && owner.id !== expanded.id)) return null;",
+    expect(fn).toContain(
+      "if (!expanded || openErrorShotId === null) return false;",
     );
     expect(fn).not.toContain("keyShot()");
     // The pair's own rule and its own write: the point patch.
-    expect(fn).toContain("errorKindKeyPatch(");
-    expect(fn).toContain("if (!patch) return false;");
-    expect(fn).toContain("void patchPoint(owner.id, patch);");
+    expect(fn).toContain("errorKindKeyPatch(expanded, openErrorShotId)");
+    expect(fn).toContain("void patchPoint(expanded.id, patch);");
+    // The question stays through other edits, on a checked point too.
+    const asks = source.slice(
+      source.indexOf("  const passedErrorShotId ="),
+      source.indexOf("  function markPassedError("),
+    );
+    expect(asks).not.toContain("checkedAt");
+    expect(asks).not.toContain("placement.shotId");
   });
 });
 
@@ -610,21 +619,19 @@ test.describe("L: a serve's let", () => {
   );
   const serve = (fields: Parameters<typeof labelShot>[2] = {}) =>
     labelShot("l-serve", "l-point", { stroke: "first_serve", ...fields });
-  // Lets replayed: `playOnLets` false.
-  const REPLAYED = false;
 
   test("L marks a serve a let, and again gives back the landing's result", () => {
     // A let is the labeller's call; the landing's reading given back is not.
-    expect(letKeyPatch(serve(), REPLAYED)).toEqual({
+    expect(letKeyPatch(serve())).toEqual({
       result: "let",
       result_called: true,
     });
-    expect(letKeyPatch(serve({ result: "out" }), REPLAYED)).toEqual({
+    expect(letKeyPatch(serve({ result: "out" }))).toEqual({
       result: "let",
       result_called: true,
     });
     // Unplaced: the let goes back to no result.
-    expect(letKeyPatch(serve({ result: "let" }), REPLAYED)).toEqual({
+    expect(letKeyPatch(serve({ result: "let" }))).toEqual({
       result: null,
       result_called: false,
     });
@@ -635,25 +642,16 @@ test.describe("L: a serve's let", () => {
       landingX: 0,
       landingY: 2,
     });
-    expect(letKeyPatch(placed, REPLAYED)).toEqual({
+    expect(letKeyPatch(placed)).toEqual({
       result: "net",
       result_called: false,
     });
   });
 
-  test("a rally stroke, or a serve played on, takes no let", () => {
+  test("a rally stroke takes no let", () => {
     for (const stroke of ["forehand", "backhand_volley", null] as const) {
-      expect(
-        letKeyPatch(serve({ stroke }), REPLAYED),
-        String(stroke),
-      ).toBeNull();
+      expect(letKeyPatch(serve({ stroke })), String(stroke)).toBeNull();
     }
-    expect(letKeyPatch(serve(), true)).toBeNull();
-    // A let stored before the rule changed can still be undone.
-    expect(letKeyPatch(serve({ result: "let" }), true)).toEqual({
-      result: null,
-      result_called: false,
-    });
   });
 
   test("C goes round in, out, net as the labeller's own call", () => {
@@ -669,6 +667,25 @@ test.describe("L: a serve's let", () => {
     expect(fn).toContain("if (!operable || confirm) return false;");
     expect(fn).toContain("{ result, result_called: true }");
     expect(fn).not.toContain("labeller)");
+  });
+
+  test("C starts from the call the row shows, not the one its ends read", () => {
+    // The vendor's Out, landing just short of the net: the ends read net.
+    const shot = {
+      stroke: "backhand" as const,
+      result: "out" as const,
+      status: "kept" as const,
+      contactX: 1,
+      contactY: -1.6,
+      landingX: -0.9,
+      landingY: 11.6,
+    };
+    expect(effectiveShotResult(shot)).toBe("net");
+    expect(playedOnResult(shot, null)).toBe("out");
+    expect(nextCall(playedOnResult(shot, null))).toBe("net");
+    const at = source.indexOf("    callKey.current = () => {");
+    const fn = source.slice(at, source.indexOf("\n    };\n", at));
+    expect(fn).toContain("playedOnResult(shot, next, owner?.ending)");
   });
 
   test("⇧Y gives the question's other answer, never at an armed slot", () => {
@@ -703,7 +720,7 @@ test.describe("L: a serve's let", () => {
       source.indexOf("    refuseKey.current = () => {"),
     );
     const fn = body.slice(0, body.indexOf("\n    };\n"));
-    expect(fn).toContain("askedHint()?.dismissKey ??");
+    expect(fn).toContain("? hint.dismissKey");
     // Else the "Missing shot?" row Y would fill.
     expect(fn).toContain(
       "missingShotAt(expanded, liveMarks, placement.shotId)?.key",
@@ -711,9 +728,7 @@ test.describe("L: a serve's let", () => {
     // An armed "Missing shot?" slot is what is asked, so N is its Dismiss.
     expect(fn).toContain("const slot = armedHere();");
     // With nothing asked on the point, N is the No of the row Y takes.
-    expect(fn).toContain(
-      "slot || askedHint() ? null : acceptRow.current?.refuse;",
-    );
+    expect(fn).toContain("slot || hint ? null : acceptRow.current?.refuse;");
     expect(fn).toContain("if (!row) return false;");
   });
 
@@ -739,7 +754,7 @@ test.describe("L: a serve's let", () => {
     const body = source.slice(source.indexOf("    letKey.current = () => {"));
     const fn = body.slice(0, body.indexOf("\n    };\n"));
     expect(fn).toContain("if (!operable || confirm) return false;");
-    expect(fn).toContain("keyShot((s) => patchFor(s) !== null)");
+    expect(fn).toContain("keyShot((s) => letKeyPatch(s) !== null)");
     expect(fn).toContain("callThenRestore(shot.id, patch, owner, run);");
     // `keyShot` turns a stroke down before it selects it.
     expect(source).toContain("if (!first || !accept(first)) return null;");
@@ -1447,4 +1462,34 @@ test.describe("a click on a placed end selects it", () => {
       "onSelectShot={placing ? onSelectShot : undefined}",
     );
   });
+});
+
+test("Delete, Split, Reset, Add and Time act on the stroke being watched", () => {
+  const source = readFileSync(
+    "src/components/admin/labels/label-console.tsx",
+    "utf8",
+  );
+  const inHand = source.slice(source.indexOf("  function shotInHand("));
+  const body = inHand.slice(0, inHand.indexOf("\n  }\n"));
+  // The selected stroke first; watching, only one that is lit: a film outside
+  // the open point deletes nothing.
+  expect(body).toContain(
+    "if (placement.shotId !== null) return placement.shotId;",
+  );
+  expect(body).toMatch(
+    /landing \|\| playing\?\.pointId === expanded\.id\s*\? \(watchedShot\(strokes\)\?\.id \?\? null\)\s*: null/,
+  );
+  for (const key of [
+    "deleteShotKey",
+    "splitKey",
+    "resetShotKey",
+    "addShotKey",
+    "addShotBeforeKey",
+    "timeKey",
+  ]) {
+    const from = source.slice(source.indexOf(`    ${key}.current = () => {`));
+    expect(from.slice(0, from.indexOf("\n    };\n")), key).toContain(
+      "shotInHand()",
+    );
+  }
 });

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -105,6 +106,18 @@ const cursorSvg = (tag: string) =>
   decodeURIComponent(tag.replace(/&#x27;/g, "'").replace(/&quot;/g, '"'));
 const subtitle = (html: string) =>
   /data-court-subtitle="[^"]*"[^>]*>([^<]*)</.exec(html)?.[1];
+
+test("a stroke the site removed draws no marks as the film passes it", () => {
+  // The list leaves it out, so the court does too, and it clears nothing.
+  const source = readFileSync(
+    "src/components/admin/labels/label-court-panel.tsx",
+    "utf8",
+  );
+  expect(source).toMatch(
+    /const shots = useMemo\(\s*\(\) => \(point \? liveShots\(point, ghosts\) : NO_SHOTS\),/,
+  );
+  expect(source).toContain("courtMarksAt(shots, clock.get())");
+});
 
 test.describe("the landing's link on the court", () => {
   /** P1 with its second stroke met in the air at (1, 6), its first unplaced. */

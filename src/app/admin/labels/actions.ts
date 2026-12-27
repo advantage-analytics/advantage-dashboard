@@ -789,7 +789,7 @@ export async function setLabelPointsUnseenAction(
   pointIds: string[],
   unseen: boolean,
 ): Promise<LabelUnseenResult> {
-  return withLabelOp(unseen ? "Can’t see" : "Bring shots back", () =>
+  return withLabelOp(unseen ? "Can't see" : "Bring shots back", () =>
     setLabelPointsUnseen(sessionId, pointIds, unseen),
   );
 }

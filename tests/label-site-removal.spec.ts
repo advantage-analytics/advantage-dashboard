@@ -523,7 +523,7 @@ test.describe("a ghost in the black well", () => {
     }
   });
 
-  test("shown: the faint row under the line, its reason and Restore", () => {
+  test("the line names the stroke, with Hide and Undo; shown, the faint row says why", () => {
     const point = point4();
     const html = renderWell(
       point,
@@ -531,31 +531,24 @@ test.describe("a ghost in the black well", () => {
       editContext({ openGhostIds: new Set([GHOST]) }),
     );
     const line = block(html, `data-shot-ghost="${GHOST}"`);
-    expect(text(line)).toBe("1 shot removed: Lee hit the fault back Hide");
+    expect(text(line)).toBe(
+      "1 shot removed: Lee forehand, after the fault Hide Undo",
+    );
     expect(tag(line, "data-ghost-toggle")).toContain('aria-expanded="true"');
 
     const row = block(html, `data-shot-ghost-row="${GHOST}"`);
     const open = tag(row, "data-shot-ghost-row");
     expect(open).toContain('data-row="ghost-shot-row"');
-    // The stroke row's own tracks (`SHOT_TRACKS`), the reason and Restore
-    // spanning the direction and result tracks, so the columns line up with
-    // the stroke row's by construction. At the rail's narrowest the span
-    // holds Restore whole and the reason's words are what give.
-    const { SHOT_FLOORS_PX, GHOST_TAIL_MIN_PX } = createLoader().load(WELL) as {
-      SHOT_FLOORS_PX: readonly number[];
-      GHOST_TAIL_MIN_PX: number;
-    };
-    expect(GHOST_TAIL_MIN_PX).toBe(150);
-    expect(GHOST_TAIL_MIN_PX).toBe(SHOT_FLOORS_PX[5] + 8 + SHOT_FLOORS_PX[6]);
+    // The reason spans the direction and result tracks of the stroke row's
+    // own columns, so the rest line up with it by construction.
     const reason = tag(row, "data-ghost-reason");
     expect(reason).toContain("col-[6/-1]");
     expect(reason).toContain("min-w-0");
-    expect(tag(row, "data-restore-site-removal")).toContain("shrink-0");
     // The number's dash, then the faint values.
     expect(text(row)).toMatch(/^– /);
     expect(text(row)).toContain("Lee Forehand Topspin");
     expect(text(row)).not.toContain("24.60");
-    expect(text(row)).toContain("Hit after the fault Restore");
+    expect(text(row)).toContain("Hit after the fault");
     for (const value of ["Lee", "Forehand", "Topspin"]) {
       const at = row.indexOf(`>${value}<`);
       expect(at, value).toBeGreaterThan(-1);
@@ -564,15 +557,17 @@ test.describe("a ghost in the black well", () => {
       expect(cell, value).not.toContain("line-through");
     }
 
-    const restore = tag(row, "data-restore-site-removal");
-    expect(restore).toContain('aria-label="Restore the shot"');
-    expect(row).toContain("lucide-undo-2");
+    // Undo is on the line, open or not: one click either way.
+    expect(tag(line, "data-undo-delete")).toContain(
+      'aria-label="Put back the removed shot"',
+    );
+    expect(row).not.toContain("<button");
     // Still no number and no stroke row of its own.
     expect(numberOf(html, "s-p4-serve")).toBe("2");
     expect(row).not.toContain('data-row="shot"');
   });
 
-  test("Show, Hide and Restore are the console's requests", () => {
+  test("Show, Hide and Undo are the console's requests", () => {
     const toggled: string[] = [];
     const restored: string[] = [];
     const { BlackGhostShot } = createLoader().load(WELL) as {
@@ -600,7 +595,7 @@ test.describe("a ghost in the black well", () => {
     };
     click("data-ghost-toggle");
     expect(toggled).toEqual([GHOST]);
-    click("data-restore-site-removal");
+    click("data-undo-delete");
     expect(restored).toEqual([GHOST]);
   });
 

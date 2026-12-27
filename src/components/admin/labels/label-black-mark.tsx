@@ -541,11 +541,11 @@ export function acceptedHint(
 
 /**
  * The one hint the console's well draws, so a point asks one thing at a time:
- * the next takes its place once this one is answered. A question with an
- * answer comes first, the selected stroke's before any other, then the amber
- * ones before the grey; a note with no answer comes
- * last, and a grey one waits for the point's missing-shot rows too
- * (`slotOpen`). Y, ⇧Y and N answer exactly this row. Check match draws them
+ * the next takes its place once this one is answered. The selected stroke's
+ * comes first, since the flag keys select the stroke they ask about; then one
+ * with an answer, then the earliest in the rally, amber and grey alike. A grey
+ * note with no answer waits for the point's missing-shot rows (`slotOpen`)
+ * unless its stroke is selected. Y, ⇧Y and N answer exactly this row. Check match draws them
  * all and asks `acceptedHint`.
  */
 export function shownHint(
@@ -563,10 +563,8 @@ export function shownHint(
     const answers = hint.actions.length > 0;
     const selected = hint.afterShotId === selectedShotId;
     return [
-      answers && selected ? 0 : 1,
-      answers ? 0 : 1,
-      isStrokeDataCode(hint.code) ? 1 : 0,
       selected ? 0 : 1,
+      answers ? 0 : 1,
       order.get(hint.afterShotId!) ?? 0,
     ];
   };
@@ -578,6 +576,7 @@ export function shownHint(
           order.has(hint.afterShotId) &&
           !(
             slotOpen &&
+            hint.afterShotId !== selectedShotId &&
             hint.actions.length === 0 &&
             isStrokeDataCode(hint.code)
           ),

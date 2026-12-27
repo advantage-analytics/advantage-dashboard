@@ -4,10 +4,11 @@
  * A plain edit (a stroke's field, a point's field, a point's check) is drawn
  * at once, kept in this browser, and sent with the others as ONE request: a
  * minute after the last edit, five minutes after the first if they never
- * pause, and at once when anything needs them on the server (Undo, Publish, a
- * row added, deleted, split or moved, leaving the page, hiding the tab). Each
- * edit is still its own step on the server's journal, in the order it was
- * made, so Undo takes them back one at a time as it always did.
+ * pause, and at once when anything needs them on the server (Publish, a row
+ * added, deleted, split or moved, leaving the page, hiding the tab). Each edit
+ * is still its own step on the server's journal, in the order it was made, so
+ * Undo takes them back one at a time as it always did. One not sent yet is
+ * taken back here (`takeBack`), and the server never hears of it.
  *
  * An edit's answer arrives when its request does, so what the server alone
  * settles (a shot's status, a refused write put back) shows then.
@@ -34,6 +35,8 @@ export type HeldWrite =
 /** What stood in the way of a save that was waited on. */
 export const HELD_UNSENT =
   "Your earlier changes could not be saved. Check your connection and try again.";
+/** The answer of a write Undo took back before it was sent. */
+export const HELD_TAKEN_BACK = "Taken back before it was sent.";
 const HELD_REFUSED = "Could not save that change.";
 
 /** Where the unsent writes are kept between page loads. */
@@ -62,6 +65,12 @@ export interface HeldWrites {
    */
   flush: () => Promise<boolean>;
   state: () => HeldState;
+  /** The newest write, while it has never been sent; null otherwise. */
+  newest: () => HeldWrite | null;
+  /** How many saves the console has open for what is kept: one a stroke. */
+  saves: () => number;
+  /** Take `newest` out, answered `HELD_TAKEN_BACK`. */
+  takeBack: () => void;
   /** Give up what is kept: each write is answered as refused, and none is sent. */
   drop: (error: string) => void;
   /** Stop the timers. What is kept stays in the store. */
@@ -72,6 +81,8 @@ interface Item {
   write: HeldWrite;
   /** Its place in the order the edits were made. */
   seq: number;
+  /** It has been in a request, whether or not that arrived. */
+  sent: boolean;
   resolve: (answer: unknown) => void;
 }
 
@@ -134,6 +145,7 @@ export function createHeldWrites({
     const batch = queue
       .filter((item) => item.seq <= through)
       .slice(0, HELD_AT_ONCE);
+    for (const item of batch) item.sent = true;
     try {
       const answers = await send(batch.map((item) => item.write));
       for (const item of batch) {
@@ -190,6 +202,7 @@ export function createHeldWrites({
       queue.push({
         write,
         seq,
+        sent: false,
         resolve: resolve as (answer: unknown) => void,
       });
     });
@@ -208,10 +221,30 @@ export function createHeldWrites({
     return answer;
   }
 
+  const newest = () => {
+    const item = queue.at(-1);
+    return item && !item.sent ? item : null;
+  };
+
   return {
     hold,
     flush,
     state,
+    newest: () => newest()?.write ?? null,
+    saves: () =>
+      queue.reduce(
+        (sum, { write }) =>
+          sum + (write.kind === "shots" ? write.writes.length : 1),
+        0,
+      ),
+    takeBack: () => {
+      const item = newest();
+      if (!item) return;
+      queue.pop();
+      if (queue.length === 0) clearTimers();
+      changed();
+      item.resolve(answerFor(item.write, { error: HELD_TAKEN_BACK }));
+    },
     drop: (error) => {
       clearTimers();
       const dropped = queue.splice(0, queue.length);

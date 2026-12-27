@@ -61,6 +61,42 @@ export interface ScoreStop {
 /** A stop `[` / `]` can land on: a flagged point, or the score. */
 export type FlagStop = OpenFlag | ScoreStop;
 
+/** The header's two lists as stops (`FlagList`), for the keys to walk. */
+export type FlagStops = Record<FlagList, readonly FlagStop[]>;
+
+/** A point's own amber flag, not a question about a set or between rows. */
+const isAmberPoint = (stop: FlagStop) => "items" in stop && !stop.data;
+
+/**
+ * Whether the grey flags wait: while any point has an amber one. Only points
+ * hold them back, since checking a point always settles it. The score that
+ * does not match the record, or a question between rows, can stay open for
+ * good, and would keep the grey flags hidden all match.
+ */
+export function greyFlagsWait(amber: readonly FlagStop[]): boolean {
+  return amber.some(isAmberPoint);
+}
+
+/**
+ * The stops `]` and `[` walk now: every amber one while the grey flags wait,
+ * then the grey ones with whatever amber is left. Empty once both are, when
+ * the keys go on to the errors to mark. `held` is false once the labeller
+ * opened the grey flags early, or where nobody can answer the amber ones.
+ * An amber stop comes first on
+ * a point that has both.
+ */
+export function walkStops(
+  stops: FlagStops,
+  held: boolean,
+): { list: FlagList; stop: FlagStop; pointId: string }[] {
+  const left = (list: FlagList) =>
+    stops[list].map((stop) => ({ list, stop, pointId: stop.pointId }));
+  const amber = left("score");
+  return held && greyFlagsWait(amber.map(({ stop }) => stop))
+    ? amber
+    : [...amber, ...left("data")];
+}
+
 /** "Set 1 ends 5–5, record 6–4": the score stop's words. */
 export function scoreStopLabel(mismatch: LabelScoreMismatch): string {
   return `Set ${mismatch.setShown ?? mismatch.setNumber} ends ${mismatch.labelled}, record ${mismatch.entered}`;
@@ -171,6 +207,8 @@ export function slotParts(
 export function consoleSlotStops(
   input: Parameters<typeof courtEndStops>[0],
   switchPlayers: boolean,
+  /** The games whose server the labeller picked (`askedServeRepeats`). */
+  picked?: ReadonlySet<string>,
 ): ScoreStop[] {
   const entered = enteredScore(input.finalScore, input.matchScore);
   const parts = slotParts(
@@ -188,6 +226,7 @@ export function consoleSlotStops(
       input.startScore,
       entered,
       parts,
+      picked,
     ),
     ...(switchPlayers ? courtEndStops(input, parts) : []),
   ];
@@ -237,8 +276,7 @@ export function courtEndStops(
  * player as the game beside it, and a sit-down long enough
  * to be a set break the rows do not have. Read off the rows alone,
  * so there on a session labelled without marks too. `]` and `[` land on
- * each; the header's total stays the points and the score, and its jump's
- * tooltip says how many slots there are beside them.
+ * each, and the header counts each as an amber flag.
  */
 export function slotStops(
   points: readonly LabelPoint[],
@@ -257,6 +295,8 @@ export function slotStops(
     start,
     entered,
   ),
+  /** The games whose server the labeller picked (`askedServeRepeats`). */
+  picked?: ReadonlySet<string>,
 ): ScoreStop[] {
   const numberOf = new Map(points.map((p) => [p.id, p.pointIndex + 1]));
   const stop = (pointId: string | undefined, label: string): ScoreStop[] =>
@@ -278,7 +318,7 @@ export function slotStops(
     ),
     ...folds.flatMap((fold) => stop(fold.pointIds[0], tiebreakFoldTitle(fold))),
     ...tiebreakServeStops(tiebreakServeOrders(points)),
-    ...askedServeRepeats(repeats).flatMap((repeat) =>
+    ...askedServeRepeats(repeats, picked).flatMap((repeat) =>
       stop(repeat.pointId, "Same server two games in a row"),
     ),
     // No slot of its own in the rail: the clock says a set ended where the
@@ -425,7 +465,7 @@ export function stepFlag<F extends Pick<OpenFlag, "pointId">>(
 }
 
 /**
- * Where `]` / `[` and `'` / `;` step from: the last flag a jump landed on,
+ * Where `]` / `[` step from: the last flag a jump landed on,
  * while the labeller has not moved off it and its point is still there,
  * else the current point. A film playing on past the flag leaves the next
  * jump going on from the flag, not from wherever the film got to.

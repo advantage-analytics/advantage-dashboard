@@ -15,11 +15,7 @@ import {
 } from "@/lib/services/labels/marks";
 import { REVIEW_ITEM_QUESTION } from "@/lib/services/labels/marks-copy";
 import { flagStopLabel, openFlags } from "@/lib/services/labels/flag-nav";
-import {
-  greyJumpFirstItem,
-  openReviewItems,
-  reviewStep,
-} from "@/lib/services/labels/review-step";
+import { openReviewItems, reviewStep } from "@/lib/services/labels/review-step";
 import {
   acceptAsIs,
   markSummary,
@@ -227,9 +223,8 @@ test.describe("a Volley? question beside an amber question", () => {
     ).toEqual([[true, [8]]]);
   });
 
-  test("a grey jump asks it first, at its stroke, with a one-click volley", () => {
-    expect(greyJumpFirstItem(atNet, amber, [atNet])).toBe(8);
-    const asked = reviewStep(atNet, amber, [atNet], names, true, undefined, 8)!;
+  test("on the earlier stroke it is asked first, with a one-click volley", () => {
+    const asked = reviewStep(atNet, amber, [atNet], names, true)!;
     expect(asked.item.id).toBe(8);
     expect(asked.target.shotId).toBe("a");
     const volley = asked.answers.find((a) => a.id === "volley-forehand")!;
@@ -288,49 +283,29 @@ test.describe("a placement gap beside an amber question", () => {
     ).toEqual([[false, [5]]]);
   });
 
-  test("a jump from the grey list asks the gap first, and then the amber question", () => {
+  test("the gap on the first stroke is asked, and then the amber question on the last", () => {
     const names = { p1: "Ann", p2: "Bea" };
-    const first = greyJumpFirstItem(gapped, amber, [gapped]);
-    expect(first).toBe(7);
-    const asked = reviewStep(
-      gapped,
-      amber,
-      [gapped],
-      names,
-      true,
-      undefined,
-      first,
-    )!;
+    const asked = reviewStep(gapped, amber, [gapped], names, true)!;
     expect(asked.item.id).toBe(7);
     expect(asked.target.shotId).toBe("a");
     expect(asked.then).toBe("Then: pick the winner");
-    // Any other way in goes down the rally: the gap is on the first stroke,
-    // the winner question on the last.
-    expect(reviewStep(gapped, amber, [gapped], names, true)!.item.id).toBe(7);
     // With the gap answered, the amber question is next.
     const placed = {
       ...gapped,
       dismissed: ["placement:a"],
     };
-    expect(greyJumpFirstItem(placed, amber, [placed])).toBeUndefined();
-    expect(
-      reviewStep(placed, amber, [placed], names, true, undefined, first)!.item
-        .id,
-    ).toBe(5);
+    expect(reviewStep(placed, amber, [placed], names, true)!.item.id).toBe(5);
   });
 
-  test("a settled amber question the queue still asks counts as amber", () => {
+  test("a settled amber question the queue still asks waits its turn", () => {
     const names = { p1: "Ann", p2: "Bea" };
     // An edit has settled the counted mark, so the flag now reads grey.
     const edited = { ...gapped, status: "edited" as const };
     expect(reviewFlag(edited, amber, [edited])!.tone).toBe("data");
     // With nothing queued it is grey alone; with item 5 queued the gap still
     // comes first, and the court and the panel read the same step.
-    expect(greyJumpFirstItem(edited, amber, [edited])).toBeUndefined();
-    const first = greyJumpFirstItem(edited, amber, [edited], [5, 7]);
-    expect(first).toBe(7);
     expect(
-      reviewStep(edited, amber, [edited], names, true, [5, 7], first)!.item.id,
+      reviewStep(edited, amber, [edited], names, true, [5, 7])!.item.id,
     ).toBe(7);
   });
 
@@ -356,14 +331,8 @@ test.describe("a placement gap beside an amber question", () => {
       [6, "score"],
       [7, "data"],
     ]);
-    // The grey jump keeps the rally's order: the gap comes second.
-    expect(greyJumpFirstItem(middle, order, [middle])).toBeUndefined();
     const asked = reviewStep(middle, order, [middle], names, true)!;
     expect([asked.item.id, asked.target.shotId]).toEqual([6, "a"]);
-  });
-
-  test("a point only in the grey list keeps its order", () => {
-    expect(greyJumpFirstItem(gapped, marksOf({}), [gapped])).toBeUndefined();
   });
 
   test("with nothing amber it is one grey flag, and the chip asks it", () => {

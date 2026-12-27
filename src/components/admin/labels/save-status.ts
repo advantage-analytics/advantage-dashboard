@@ -11,6 +11,8 @@
  *   saved    the last write to settle succeeded — "Saved · just now"
  *   error    the last write to settle failed — "Not saved · <reason>"; the
  *            console has already put the old value back
+ *   note     no write at all: why the last press did nothing, in a few words.
+ *            It never takes the place of an error
  *
  * The last write to settle decides between saved and error, whichever started
  * first: each edit reverts on its own failure, so what is on screen after a
@@ -28,12 +30,16 @@ export interface SaveStatus {
   last:
     | { kind: "idle" }
     | { kind: "saved"; at: number }
+    | { kind: "note"; text: string }
     | { kind: "error"; message: string };
 }
 
 export type SaveEvent =
   | { type: "start" }
   | { type: "success"; at: number }
+  | { type: "note"; text: string }
+  /** Undone before it was sent: nothing was saved, and nothing failed. */
+  | { type: "takenBack" }
   | { type: "failure"; message: string };
 
 export const INITIAL_SAVE_STATUS: SaveStatus = {
@@ -53,6 +59,12 @@ export function saveStatusReducer(
         pending: Math.max(0, state.pending - 1),
         last: { kind: "saved", at: event.at },
       };
+    case "note":
+      return state.last.kind === "error"
+        ? state
+        : { ...state, last: { kind: "note", text: event.text } };
+    case "takenBack":
+      return { ...state, pending: Math.max(0, state.pending - 1) };
     case "failure":
       return {
         pending: Math.max(0, state.pending - 1),
@@ -62,7 +74,8 @@ export function saveStatusReducer(
 }
 
 export type SaveStatusView =
-  { tone: "idle" } | { tone: "saving" | "saved" | "error"; text: string };
+  | { tone: "idle" }
+  | { tone: "saving" | "saved" | "note" | "error"; text: string };
 
 /** Under a minute reads "just now"; after that, whole minutes, then hours. */
 function ago(ms: number): string {
@@ -91,6 +104,8 @@ export function saveStatusView(
         tone: "saved",
         text: `Saved · ${ago(Math.max(0, now - status.last.at))}`,
       };
+    case "note":
+      return { tone: "note", text: status.last.text };
     case "error":
       return { tone: "error", text: `Not saved · ${status.last.message}` };
   }

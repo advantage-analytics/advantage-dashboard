@@ -18,7 +18,6 @@ import {
   Scale,
   Redo2,
   Undo2,
-  X,
 } from "lucide-react";
 import { reducedMotionNow } from "@/components/dashboard/matches/match-detail/film/film-motion";
 import type { FollowAffordance } from "@/components/dashboard/matches/match-detail/film/film-timeline";
@@ -80,7 +79,7 @@ import {
 } from "@/lib/services/labels/set-scores";
 import { cn } from "@/lib/utils";
 import { LabelFollowPill } from "./label-follow-pill";
-import { useRowInView } from "./use-row-in-view";
+import { useRowPlace } from "./use-row-in-view";
 import { LabelFlagSummary } from "./label-flag-summary";
 import { acceptedHint, pointHints } from "./label-black-mark";
 import { BlackTextAction, gameSlot, KeyCaps } from "./label-black-parts";
@@ -168,7 +167,7 @@ import type { SaveStatus } from "./save-status";
  */
 
 const HEADER_BUTTON =
-  "flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-white/70 transition-[color,background-color,scale] duration-200 hover:bg-white/[0.08] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none active:scale-[0.96] active:duration-100 motion-reduce:active:scale-100";
+  "flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-white transition-[background-color,scale] duration-200 [&>svg]:opacity-70 [&>svg]:transition-opacity [&>svg]:duration-200 hover:bg-white/[0.08] hover:[&>svg]:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none active:scale-[0.96] active:duration-100 motion-reduce:active:scale-100";
 
 export function LabelBlackRail({
   player1Name,
@@ -230,7 +229,11 @@ export function LabelBlackRail({
   onSwitchPlayersByEnd,
   onMoveGameBoundary,
   slotStops,
+  greyHeld = false,
+  amberLeft = false,
+  nextPointHint = false,
   holdNewFlags = false,
+  pickedServers,
   onSetGameType,
   openGhostIds = NO_IDS,
   onToggleGhost,
@@ -323,7 +326,7 @@ export function LabelBlackRail({
    * fold offers it and the shift and pull slots leave it alone.
    */
   matchTiebreakSet?: number | null;
-  /** `session.playOnLets`: false offers `Let` on a serve row's result. */
+  /** `session.playOnLets`: shown with the match's format. */
   playOnLets?: boolean;
   /** `LabelVideo.startTimeSeconds`: rows print times on the file's clock. */
   fileOffset?: number;
@@ -390,8 +393,27 @@ export function LabelBlackRail({
    * the header's count and jumps. Absent: none.
    */
   slotStops?: readonly ScoreStop[];
+  /**
+   * A tick on a point with both answers its amber questions and leaves the
+   * grey ones to a second (`tickAmberFirst`).
+   */
+  greyHeld?: boolean;
+  /**
+   * A point is still amber (`greyFlagsWait`): the list wears amber chips only,
+   * but for the open point, and the grey count waits. Inside a point both are
+   * asked down the rally, so one visit finishes it.
+   */
+  amberLeft?: boolean;
+  /**
+   * A labeller with points still to check: the header names ⌘↵, the key for
+   * every point, and `]` waits in the flag count's tooltip until only flags
+   * are left (the user, 2026-12-26).
+   */
+  nextPointHint?: boolean;
   /** The console is about to answer some of them itself: draw no new ones. */
   holdNewFlags?: boolean;
+  /** The games whose server the labeller picked, by `gameKey`. */
+  pickedServers?: ReadonlySet<string>;
   onSetGameType?: (game: LabelGame, type: LabelGameType) => void;
   /** Ghosts shown as their faint row (the console's state). */
   openGhostIds?: ReadonlySet<string>;
@@ -453,7 +475,7 @@ export function LabelBlackRail({
   if (!openMoved && expandedPointId !== openAtMount) setOpenMoved(true);
   // The "Now playing" pill is the way back to a row out of sight; with the
   // playing point's row on screen it has nothing to point at.
-  const playingRowInView = useRowInView(
+  const playingRowPlace = useRowPlace(
     scrollerRef,
     affordance?.inCut ? playingPointId : null,
   );
@@ -565,6 +587,8 @@ export function LabelBlackRail({
       onRemoveShotsAfter: editable ? onRemoveShotsAfter : undefined,
       onRestoreShots: editable ? onRestoreShots : undefined,
       openGhostIds,
+      greyHeld,
+      amberLeft,
       onToggleGhost,
       points,
       hands,
@@ -572,7 +596,6 @@ export function LabelBlackRail({
       adScoring,
       matchTiebreakSet,
       startScore,
-      playOnLets,
       tone,
       fileOffset,
       permissions,
@@ -592,6 +615,8 @@ export function LabelBlackRail({
       onRemoveShotsAfter,
       onRestoreShots,
       openGhostIds,
+      greyHeld,
+      amberLeft,
       onToggleGhost,
       points,
       hands,
@@ -599,7 +624,6 @@ export function LabelBlackRail({
       adScoring,
       matchTiebreakSet,
       startScore,
-      playOnLets,
       tone,
       fileOffset,
       permissions,
@@ -628,7 +652,6 @@ export function LabelBlackRail({
       adScoring,
       matchTiebreakSet,
       startScore,
-      playOnLets,
       tone,
       fileOffset,
       permissions,
@@ -671,7 +694,6 @@ export function LabelBlackRail({
       adScoring,
       matchTiebreakSet,
       startScore,
-      playOnLets,
       tone,
       fileOffset,
       permissions,
@@ -803,8 +825,11 @@ export function LabelBlackRail({
   const serveRepeatBefore = useHeld(
     holdNewFlags,
     useMemo(
-      () => gameServeRepeatBeforePoints(askedServeRepeats(serveRepeats)),
-      [serveRepeats],
+      () =>
+        gameServeRepeatBeforePoints(
+          askedServeRepeats(serveRepeats, pickedServers),
+        ),
+      [serveRepeats, pickedServers],
     ),
   );
   // The games whose points have the players at each other's end, by the
@@ -957,13 +982,12 @@ export function LabelBlackRail({
     const id = expandedPointId;
     const point = points.find((p) => p.id === id);
     if (!point || point.status === "deleted") return null;
-    if (
-      acceptedHint(pointHints(point, marks, names, edit), point, selectedShotId)
-    ) {
+    const hints = pointHints(point, marks, names, edit);
+    if (acceptedHint(hints, point, selectedShotId)) return null;
+    // Nor beside the "Missing?" row N would dismiss: one row asks at a time.
+    if (marks && missingShotAt(point, marks, selectedShotId)) {
       return null;
     }
-    // Nor beside the "Missing?" row N would dismiss: one row asks at a time.
-    if (marks && missingShotAt(point, marks, selectedShotId)) return null;
     const fold = foldBefore.get(id);
     const makeTiebreak = operations?.onFoldTiebreak;
     if (fold && makeTiebreak) {
@@ -1107,6 +1131,9 @@ export function LabelBlackRail({
       : null;
   useShotRowMotion(scrollerRef);
   const editStartScore = () => setStartEditing(true);
+  // What `]` walks first: the amber count's own stops.
+  const amberStops =
+    scoreMarks.length + (setScoreStop ? 1 : 0) + (slotStops?.length ?? 0);
 
   // The ⋯'s two occasional actions, each absent when it has nothing to do.
   const bulkAdd = missingShots > 0 ? onAddMissingShots : undefined;
@@ -1144,9 +1171,9 @@ export function LabelBlackRail({
               onGoToPoint={onGoToPoint}
               scoreStop={setScoreStop}
               extraStops={slotStops}
+              prompt={editable && !nextPointHint && amberStops > 0}
             />
           ) : null}
-          {errorCount}
           {marks !== null ? (
             <LabelFlagSummary
               kind="data"
@@ -1155,10 +1182,21 @@ export function LabelBlackRail({
               points={points}
               fromPointId={expandedPointId ?? playingPointId}
               onGoToPoint={onGoToPoint}
+              waiting={amberLeft}
+              prompt={editable && !nextPointHint && amberStops === 0}
             />
           ) : null}
+          {errorCount}
+          {nextPointHint ? (
+            <span
+              data-next-point-hint=""
+              className="hidden shrink-0 items-center gap-1.5 text-[11px] whitespace-nowrap text-white/55 @min-[420px]:inline-flex"
+            >
+              Next point
+              <KeyCaps keys="⌘↵" />
+            </span>
+          ) : null}
           <span className="flex-1" />
-          <LabelSaveStatus status={saveStatus} tone={tone} />
           {onUndo ? (
             <ChromeTooltip
               label="Undo"
@@ -1176,7 +1214,7 @@ export function LabelBlackRail({
                 onClick={onUndo}
                 className={cn(
                   HEADER_BUTTON,
-                  "disabled:cursor-default disabled:text-white/25 disabled:hover:bg-transparent disabled:active:scale-100",
+                  "disabled:cursor-default disabled:hover:bg-transparent disabled:active:scale-100 disabled:[&>svg]:opacity-25",
                 )}
               >
                 <Undo2
@@ -1204,7 +1242,7 @@ export function LabelBlackRail({
                 onClick={onRedo}
                 className={cn(
                   HEADER_BUTTON,
-                  "disabled:cursor-default disabled:text-white/25 disabled:hover:bg-transparent disabled:active:scale-100",
+                  "disabled:cursor-default disabled:hover:bg-transparent disabled:active:scale-100 disabled:[&>svg]:opacity-25",
                 )}
               >
                 <Redo2
@@ -1232,7 +1270,7 @@ export function LabelBlackRail({
                   aria-expanded={sessionMenuOpen}
                   className={cn(
                     HEADER_BUTTON,
-                    "aria-expanded:bg-white/[0.08] aria-expanded:text-white",
+                    "aria-expanded:bg-white/[0.08] aria-expanded:[&>svg]:opacity-100",
                   )}
                 >
                   <MoreHorizontal
@@ -1298,19 +1336,6 @@ export function LabelBlackRail({
                   aria-hidden="true"
                 />
               </button>
-            </ChromeTooltip>
-          ) : null}
-          {statusActions}
-          {exit ? (
-            <ChromeTooltip label={exit.label} side="bottom" align="end">
-              <IntentLink
-                href={exit.href}
-                data-label-black-exit=""
-                aria-label={exit.label}
-                className={HEADER_BUTTON}
-              >
-                <X className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-              </IntentLink>
             </ChromeTooltip>
           ) : null}
         </div>
@@ -1562,13 +1587,41 @@ export function LabelBlackRail({
             </div>
           </div>
 
-          {affordance && !playingRowInView ? (
+          {affordance && playingRowPlace !== "in" ? (
             <LabelFollowPill
               affordance={affordance}
               onFollow={onFollow}
+              side={
+                playingRowPlace === null
+                  ? null
+                  : playingRowPlace === "below"
+                    ? "bottom"
+                    : "top"
+              }
               tone={tone}
             />
           ) : null}
+        </div>
+
+        {/* Check match's bar, on its last line too: where the saving is, then
+            the way out and Publish (the user, 2026-12-26). */}
+        <div
+          data-label-rail-footer=""
+          className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-[14px] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_10%,transparent)]"
+        >
+          <span className="flex min-w-0 flex-1">
+            <LabelSaveStatus status={saveStatus} tone={tone} />
+          </span>
+          {exit ? (
+            <IntentLink
+              href={exit.href}
+              data-label-black-exit=""
+              className="inline-flex h-7 shrink-0 items-center rounded-[var(--radius-button)] px-2.5 text-[12px] font-medium whitespace-nowrap text-white/70 transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            >
+              {editable ? "Finish later" : exit.label}
+            </IntentLink>
+          ) : null}
+          {statusActions}
         </div>
       </div>
     </TooltipProvider>

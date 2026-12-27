@@ -1,38 +1,50 @@
-import {
-  bounceEventTime,
-  markOpacity,
-  type TimedShot,
-} from "@/components/dashboard/matches/match-detail/film/film-court";
+import { markOpacity } from "@/components/dashboard/matches/match-detail/film/film-court";
+import { REACHED_EPSILON_SECONDS } from "@/components/dashboard/matches/match-detail/film/film-timeline";
 import type { LabelShot } from "@/lib/services/labels/session";
 
 /**
  * Which of the open point's marks the labelling court draws right now, and how
- * strongly: the Video tab's rule (`film-court.ts`), applied to label strokes.
- * Pure.
+ * strongly. Pure.
  *
- * A mark's opacity is a function of film time alone: a contact reaches full
- * strength at its stroke's `videoTime`, the landing when the ball is estimated
- * to come down (`bounceEventTime`); each holds `MARK_HOLD_SECONDS`, fades over
- * `MARK_FADE_SECONDS` and is then omitted. Both times are on the analysis clock
- * (video-clock.ts), so no offset is applied. Position is `LabelCourt`'s own
- * (court-geometry.ts), never the Video tab's `toCourtPercent`, whose frame
- * differs.
+ * One stroke at a time, whole (the user, 2026-12-26): at its contact the hit,
+ * the landing and the line between show together, and just before the next
+ * contact they fade for the next stroke's (`leavesAt`). The Video tab
+ * (`film-court.ts`) differs on both: its landing waits for the bounce, and its
+ * marks overlap. With no contact to follow, or a long wait for one, they hold
+ * `MARK_HOLD_SECONDS`, fade over `MARK_FADE_SECONDS` and are then omitted.
+ * Times are on the analysis clock (video-clock.ts), so no offset is applied.
+ * Position is `LabelCourt`'s own (court-geometry.ts), never the Video tab's
+ * `toCourtPercent`, whose frame differs.
  */
 
 interface CourtMarkOpacity {
   shotId: string;
   /** `markOpacity` of the film time against the stroke's own `videoTime`. */
   contactOpacity: number;
-  /** The same against the estimated landing time. */
+  /** The same: a stroke's two ends come and go together. */
   landingOpacity: number;
 }
 
-/** `bounceEventTime` reads only the two times; a label stroke has no shot. */
-const timedAt = (contactTime: number) => ({ contactTime }) as TimedShot;
+/** How long before the next contact a stroke's marks fade out. */
+export const LEAVE_LEAD_SECONDS = 0.25;
+/** The same as a share of a quick exchange, so its marks are still seen. */
+const LEAVE_LEAD_SHARE = 0.25;
+/**
+ * A leaving mark's opacity: not 0, which `LabelCourt` draws nothing for, so it
+ * eases out instead of vanishing.
+ */
+export const LEAVING_OPACITY = 0.01;
+
+/** When a stroke's marks start to fade for the next; never with none. */
+function leavesAt(contactTime: number, next: number | null): number {
+  if (next === null) return Infinity;
+  const lead = (next - contactTime) * LEAVE_LEAD_SHARE;
+  return next - Math.min(LEAVE_LEAD_SECONDS, lead);
+}
 
 /**
  * The marks on show at `filmTime`, one entry per live, timed stroke of the
- * open point in `videoTime` order — a stroke with both ends at 0 is left
+ * open point in `videoTime` order — a stroke at 0 is left
  * out, as are tombstones and strokes without a time. `null` (the video has
  * not moved yet) draws nothing.
  */
@@ -51,13 +63,16 @@ export function courtMarksAt(
   const out: CourtMarkOpacity[] = [];
   timed.forEach((shot, i) => {
     const next = timed[i + 1]?.videoTime ?? null;
-    const contactOpacity = markOpacity(filmTime, shot.videoTime);
-    const landingOpacity = markOpacity(
-      filmTime,
-      bounceEventTime(timedAt(shot.videoTime), next),
-    );
-    if (contactOpacity === 0 && landingOpacity === 0) return;
-    out.push({ shotId: shot.id, contactOpacity, landingOpacity });
+    if (next !== null && filmTime >= next - REACHED_EPSILON_SECONDS) return;
+    const own = markOpacity(filmTime, shot.videoTime);
+    if (own === 0) return;
+    const opacity =
+      filmTime >= leavesAt(shot.videoTime, next) ? LEAVING_OPACITY : own;
+    out.push({
+      shotId: shot.id,
+      contactOpacity: opacity,
+      landingOpacity: opacity,
+    });
   });
   return out;
 }

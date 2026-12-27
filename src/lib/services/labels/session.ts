@@ -107,6 +107,21 @@ export const SERVE_SPINS = [
 ] as const satisfies readonly LabelSpin[];
 
 /**
+ * A stroke's spin, or null for one its stroke cannot have. The analysis calls
+ * about one serve in eleven backspin; labellers who looked made it flat, kick
+ * or slice with no clear winner, so it reads as not set, never as a guess
+ * (2026-12-26).
+ */
+export function knownSpin(
+  shot: Pick<LabelShot, "stroke" | "spin">,
+): LabelSpin | null {
+  return isServeStroke(shot.stroke) &&
+    !(SERVE_SPINS as readonly (LabelSpin | null)[]).includes(shot.spin)
+    ? null
+    : shot.spin;
+}
+
+/**
  * `label_shots.tags`, the CHECK vocabulary: what kind of shot a stroke was,
  * beyond its stroke and spin. A list (a lob can also pass the net player),
  * and not a value field: the vendor never reads one, so a tag never moves a
@@ -465,8 +480,7 @@ export interface LabelSession {
   /**
    * Whether a let serve is played on in this match (`matches.format
    * .play_on_lets`): true only when the column holds a literal `true`, so a
-   * null or missing format reads as false — lets replayed, the default. Only
-   * when false does a serve's result menu offer `Let`.
+   * null or missing format reads as false — lets replayed, the default.
    */
   playOnLets: boolean;
   /**

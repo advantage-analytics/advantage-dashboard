@@ -154,3 +154,23 @@ export function advanceAfterAnswer(
   if (after === before) return "stay";
   return after === "" ? "done" : "advance";
 }
+
+/**
+ * The shot Enter edits on the point being watched: the one on the film, else
+ * the last one hit by `now`, else the first.
+ */
+export function shotToEdit<T extends { id: string; videoTime: number | null }>(
+  shots: readonly T[],
+  playingShotId: string | null,
+  now: number | null,
+): T | null {
+  return (
+    shots.find((shot) => shot.id === playingShotId) ??
+    shots.findLast(
+      (shot) =>
+        now !== null && shot.videoTime !== null && shot.videoTime <= now,
+    ) ??
+    shots[0] ??
+    null
+  );
+}

@@ -36,6 +36,7 @@ import {
   type LabelPoint,
   type LabelSide,
 } from "@/lib/services/labels/session";
+import { amberFirst, waitingCodes } from "@/lib/services/labels/grey-wait";
 import { pointChanged } from "@/lib/services/labels/marks-state";
 import { pointResetScope } from "@/lib/services/labels/reset";
 import { TIEBREAK_TARGET } from "@/lib/services/labels/score";
@@ -236,8 +237,21 @@ export const BlackPointRow = memo(function BlackPointRow({
 
   // The chip is a fresh object each time it is read: the body compares it
   // by what it says (`flagKey`), so the same chip never re-renders the row.
-  const flag = rowMarks?.flag ?? null;
+  const drawn = rowMarks?.flag ?? null;
+  // The open point keeps its own, or its data flags would be asked with none.
+  const flag =
+    edit.amberLeft && !open && drawn?.tone === "data" && drawn.text !== null
+      ? null
+      : drawn;
   const flagKey = JSON.stringify(flag);
+  // A tick leaves it unticked (`tickAmberFirst`), and its tooltip says so.
+  const greyLeft = Boolean(
+    edit.greyHeld &&
+    marks &&
+    point.checkedAt === null &&
+    amberFirst(point, marks, edit.points) &&
+    waitingCodes(point, marks, edit.points).size > 0,
+  );
   const canReset =
     changed &&
     Boolean(operations) &&
@@ -258,6 +272,7 @@ export const BlackPointRow = memo(function BlackPointRow({
       detail={detail}
       flag={flag}
       flagKey={flagKey}
+      greyLeft={greyLeft}
       changed={changed}
       canReset={canReset}
     >
@@ -281,6 +296,8 @@ interface PointRowBodyProps {
   flag: MarkChipProps | null;
   /** `flag`, spelled out: what the row is compared by in its place. */
   flagKey: string;
+  /** Holds a grey question that waits for the amber ones. */
+  greyLeft: boolean;
   changed: boolean;
   canReset: boolean;
   children?: React.ReactNode;
@@ -316,6 +333,7 @@ const PointRowBody = memo(function PointRowBody({
   sentence,
   detail,
   flag,
+  greyLeft,
   changed,
   canReset,
   children,
@@ -469,7 +487,13 @@ const PointRowBody = memo(function PointRowBody({
         </span>
 
         <ChromeTooltip
-          label={checked ? "Uncheck point" : "Mark point checked"}
+          label={
+            checked
+              ? "Uncheck point"
+              : greyLeft
+                ? "Data flags come next"
+                : "Mark point checked"
+          }
           side="top"
         >
           <button

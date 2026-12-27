@@ -189,6 +189,7 @@ export function LabelSessionConsole({
         operations={held.operations}
         saveNow={held.saveNow}
         savesWaiting={held.waiting}
+        unsent={held.unsent}
         {...(details ? { onShowDetails: () => setDetailsOpen(true) } : {})}
       />
       {detailsOpen && details ? (

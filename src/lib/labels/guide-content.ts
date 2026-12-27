@@ -14,7 +14,7 @@
  * labeller can tell the guide they read from the one in front of them.
  */
 
-export const GUIDE_VERSION = "2026-12-24";
+export const GUIDE_VERSION = "2026-12-27";
 
 /** The page's sections in order: each its anchor, heading and first line. */
 export const GUIDE_SECTIONS = {
@@ -22,7 +22,7 @@ export const GUIDE_SECTIONS = {
     id: "steps",
     heading: "Clean a match",
     intro:
-      "Work in this order. The match is done when no amber flags are left and the score matches.",
+      "Work in this order. The match is done when every point is checked, no amber flags are left and the score matches.",
   },
   rules: { id: "rules", heading: "Rules", intro: null },
   questions: {
@@ -34,13 +34,14 @@ export const GUIDE_SECTIONS = {
   changes: {
     id: "changes",
     heading: "Make a change",
-    intro: "For anything the console didn’t ask about.",
+    intro:
+      "For anything the console didn’t ask about. {↑ ↓} jumps between shots, and a change keeps that shot selected. {esc} goes back to watching, from where the video is.",
   },
   court: {
     id: "court",
     heading: "Place a shot",
     intro:
-      "The court beside the video shows where the selected shot was hit and where it landed. After you add a shot, click where it was hit, then where it landed. Hold {Shift} while you click to place the other one instead.",
+      "The court beside the video shows where the highlighted shot was hit and where it landed. Click the court to change it, even while the point plays. After you add a shot, click where it was hit, then where it landed. Hold {Shift} while you click to place the other one instead.",
   },
   shortcuts: {
     id: "shortcuts",
@@ -56,24 +57,24 @@ export const GUIDE_STEPS: readonly { title: string; body: string }[] = [
     body: "A game that starts in the wrong place moves every score after it, so start there.",
   },
   {
-    title: "Clear the amber flags",
-    body: "These are the points most likely to have the wrong winner or ending. {]} goes to the next one.",
+    title: "Check every point, in order",
+    body: "Watch the point, fix what’s wrong, then press {⌘ enter}. It is checked and the next one plays. Points with no flag count too: two players swapped on a shot raises none.",
   },
   {
-    title: "Look at the grey flags",
-    body: "These are less likely to be wrong, and rarely change the score. {'} goes to the next one.",
+    title: "Answer its flags as you go",
+    body: "Amber flags are on the points most likely to have the wrong winner or ending, so watch those closely. A point’s amber and grey flags are asked in the order of the rally. Grey ones are less likely to be wrong, and rarely change the score. Some amber flags sit between points, such as a game that isn’t finished.",
   },
   {
-    title: "Mark the errors",
-    body: "The blue flag opens once the amber flags are done. Press {E} for forced or {U} for unforced on each one.",
+    title: "Go back to what’s left",
+    body: "{]} goes to the next flag still open. After it, {⌘ enter} goes to the flag after that, until you click another point.",
   },
   {
-    title: "Watch the whole match",
-    body: "No flags doesn’t mean it’s right: two players swapped on a shot raises none. Press {⌘ enter} on each point that is right.",
+    title: "Mark its error as you go",
+    body: "A point that ends in an error asks forced or unforced until you answer. Press {E} for forced or {U} for unforced, then check the point. The blue flag at the top goes to any you skipped.",
   },
   {
     title: "Publish",
-    body: "Publish is at the top of the point list. The player sees the match straight away, and you can’t edit it after that unless an admin sends it back.",
+    body: "Publish is at the bottom of the point list. It turns blue once every point is checked, every flag is answered and every error is marked. The player sees the match straight away, and you can’t edit it after that unless an admin sends it back.",
   },
 ];
 
@@ -205,13 +206,16 @@ export const GUIDE_CHANGE_GROUPS: readonly {
 }[] = [
   {
     heading: "A shot",
-    where: "Select it first, with ↑ ↓ or a click.",
+    where: "Press its key on the highlighted shot, even as it plays.",
     rows: [
       { want: "Change in, out or net", keys: "C" },
       { want: "Switch who hit it", keys: "H" },
       { want: "Add a shot after it", keys: "A" },
       { want: "Mark a serve as a let", keys: "L" },
       { want: "Start a new point here", keys: "X" },
+      { want: "Delete it", keys: "⌫" },
+      { want: "Undo every change to it", keys: "R" },
+      { want: "Set its time to this frame", keys: "T" },
     ],
   },
   {

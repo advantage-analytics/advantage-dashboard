@@ -184,8 +184,8 @@ test.describe("mark copy", () => {
 
   test("the header has one total's words", () => {
     expect(toCheckLabel(0)).toBe("Nothing left to check");
-    expect(toCheckLabel(1)).toBe("1 point to fix");
-    expect(toCheckLabel(332)).toBe("332 points to fix");
+    expect(toCheckLabel(1)).toBe("1 flag to fix");
+    expect(toCheckLabel(332)).toBe("332 flags to fix");
     expect(dataFlagsLabel(1)).toBe("1 point worth a look");
     expect(dataFlagsLabel(39)).toBe("39 points worth a look");
   });

@@ -43,6 +43,43 @@ export function applyUndoDiff(
 export interface EditPlace {
   pointId: string;
   shotId?: string;
+  /** Every row as it stood before the edit: what `rowsAhead` draws. */
+  before?: LabelPoint[];
+}
+
+/** An id the server has not answered yet (label-console.tsx). */
+const isPending = (id: string) => id.startsWith("pending");
+
+/**
+ * The rows an Undo or a Redo of the newest edit goes to, drawn while the
+ * server is still asked: its answer is what stands. Null where they are not
+ * known: an edit from before a reload, one of several made from the same rows
+ * (a tick that answers questions first), or rows holding an unanswered id.
+ */
+export function rowsAhead(
+  trail: readonly EditPlace[],
+  now: readonly LabelPoint[],
+): LabelPoint[] | null {
+  const before = trail.at(-1)?.before;
+  if (!before || trail.at(-2)?.before === before) return null;
+  if (
+    before.some(
+      (point) =>
+        isPending(point.id) || point.shots.some((shot) => isPending(shot.id)),
+    )
+  ) {
+    return null;
+  }
+  return changedRows(now, before).length > 0 ? before : null;
+}
+
+/** The rows of `next` that are not the very ones in `rows`. */
+export function changedRows(
+  rows: readonly LabelPoint[],
+  next: readonly LabelPoint[],
+): LabelPoint[] {
+  const same = new Set(rows);
+  return next.filter((point) => !same.has(point));
 }
 
 /**

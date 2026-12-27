@@ -20,13 +20,16 @@ import {
 import type { LabelPoint } from "@/lib/services/labels/session";
 import {
   applyUndoDiff,
+  changedRows,
   editedShotId,
+  rowsAhead,
   shotToLandOn,
   undoLanding,
 } from "@/lib/services/labels/undo-diff";
 import {
   fakeLabelClient,
   labelPoint,
+  labelSessionFixture,
   labelShotRow,
 } from "./fixtures/label-session";
 
@@ -683,4 +686,54 @@ test("the shots a placed hit turns leave no trail: Undo goes back to the hit's o
   expect(turned.slice(0, turned.indexOf("]);"))).toMatch(
     /\?\? all\[0\]\),\s+true,/,
   );
+});
+
+test.describe("an Undo drawn before the server answers (rowsAhead)", () => {
+  const [a, b] = labelSessionFixture().points;
+  const edited = { ...a, winner: "p2" as const };
+  const now = [edited, b];
+
+  test("the rows as they stood before the newest edit", () => {
+    const before = [a, b];
+    expect(rowsAhead([{ pointId: a.id, before }], now)).toBe(before);
+    expect(changedRows(now, before)).toEqual([a]);
+  });
+
+  test("null where they are not known, and the server is waited for", () => {
+    const before = [a, b];
+    expect(rowsAhead([], now)).toBeNull();
+    expect(rowsAhead([{ pointId: a.id }], now)).toBeNull();
+    // Several edits made from the same rows: which one goes back is not known.
+    const same = { pointId: a.id, before };
+    expect(rowsAhead([same, same], now)).toBeNull();
+    // Nothing would change, or an id was never answered.
+    expect(rowsAhead([{ pointId: a.id, before: now }], now)).toBeNull();
+    const pending = [{ ...a, id: "pending-point-1" }, b];
+    expect(rowsAhead([{ pointId: a.id, before: pending }], now)).toBeNull();
+  });
+
+  test("the console draws it, and the answer takes its place whole", () => {
+    const source = readFileSync(
+      "src/components/admin/labels/label-console.tsx",
+      "utf8",
+    );
+    expect(source).toContain("const ahead = drawAhead(editTrail, redoTrail);");
+    expect(source).toContain("const ahead = drawAhead(redoTrail, editTrail);");
+    expect(source).toContain(
+      "rows === ahead ? answered : applyUndoDiff(rows, touched, gone)",
+    );
+  });
+});
+
+test("an action's name can always be sent as a header", async () => {
+  // "Can’t see" with a curly apostrophe threw in fetch, so it never saved.
+  const sent = await withLabelOp("Can’t see – 1", async () => opHeaders());
+  expect(sent?.["x-label-action"]).toBe("Can't see  1");
+  expect(() => new Headers(sent)).not.toThrow();
+  for (const file of ["admin/labels", "label"]) {
+    const source = readFileSync(`src/app/${file}/actions.ts`, "utf8");
+    for (const [call] of source.matchAll(/withLabelOp\([^)]*?=>/g)) {
+      expect(call).toMatch(/^[\x00-\x7f]*$/);
+    }
+  }
 });

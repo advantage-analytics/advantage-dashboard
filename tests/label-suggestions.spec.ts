@@ -14,7 +14,10 @@ import {
   serveInLandingOut,
 } from "@/lib/services/labels/marks-state";
 import { planAddedShot } from "@/lib/services/labels/operations";
-import { reviewStep } from "@/lib/services/labels/review-step";
+import {
+  openReviewItems,
+  reviewStepTarget,
+} from "@/lib/services/labels/review-step";
 import { effectiveShotResult } from "@/lib/services/labels/shot-derived";
 import type {
   LabelPoint,
@@ -541,25 +544,18 @@ test.describe("a point with several open slots", () => {
       ),
     ).toBe("checked-as-is");
 
-    // The review flag asks it: item 1, at the first open slot. Asked first
-    // here, since the rally's order puts the serve's question ahead of it.
+    // The review flag asks it: item 1, at the first open slot. The
+    // serve's own questions come first in rally order.
     const marks: LabelMarks = {
       points: { [point.id]: [mark] },
       shots: {},
       suggestions: FOUR_SLOTS,
       serveSides: {},
     };
-    const s = reviewStep(
-      point,
-      marks,
-      [point],
-      { p1: "Lee", p2: "Vargas" },
-      true,
-      undefined,
-      1,
-    );
-    expect(s?.item.id).toBe(1);
-    expect(s?.target.slot).toEqual({
+    const item = openReviewItems(point, marks, [point]).find(
+      ({ id }) => id === 1,
+    )!;
+    expect(reviewStepTarget(item, point, marks, true).slot).toEqual({
       afterShotId: "s5",
       hitter: "p2",
       kind: null,

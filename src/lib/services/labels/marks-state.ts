@@ -784,6 +784,9 @@ export const PLACED_FIRST_STROKES = 4;
 /** How many strokes from the end of a point must carry their coordinates. */
 export const PLACED_LAST_STROKES = 2;
 
+const placedByPosition = (i: number, length: number) =>
+  i < PLACED_FIRST_STROKES || i >= length - PLACED_LAST_STROKES;
+
 /**
  * "Shot placement": the first four strokes and the last two must carry their
  * coordinates, so how a point opened and ended can be read in full. A serve's
@@ -822,9 +825,7 @@ export function placementMissing(
   const approaches = new Set(approachShotIndices(live));
   for (const [i, shot] of live.entries()) {
     if (approaches.has(i)) continue;
-    if (i >= PLACED_FIRST_STROKES && i < live.length - PLACED_LAST_STROKES) {
-      continue;
-    }
+    if (!placedByPosition(i, live.length)) continue;
     if (point.dismissed?.includes(placementKey(shot.id))) continue;
     const next = live[i + 1]?.stroke;
     const noLanding =
@@ -856,7 +857,26 @@ export function placementMissing(
   return null;
 }
 
-const hasEveryCoordinate = (shot: LabelShot) =>
+/**
+ * The strokes whose missing hit or landing is asked for: the first four, the
+ * last two and every approach (`placementMissing`,
+ * `approachPlacementMissing`). A gap in the middle of a rally can be placed,
+ * and nothing waits on it.
+ */
+export function placementAskedShots(
+  point: Pick<LabelPoint, "shots">,
+  ghosts: boolean,
+): ReadonlySet<string> {
+  const live = liveShotsInOrder(point, ghosts).filter((s) => !isLetServe(s));
+  const approaches = new Set(approachShotIndices(live));
+  return new Set(
+    live.flatMap((shot, i) =>
+      placedByPosition(i, live.length) || approaches.has(i) ? [shot.id] : [],
+    ),
+  );
+}
+
+export const hasEveryCoordinate = (shot: LabelShot) =>
   shot.contactX !== null &&
   shot.contactY !== null &&
   shot.landingX !== null &&
@@ -1854,7 +1874,7 @@ export function strokeHintKey(mark: LabelMark): string | undefined {
 }
 
 /** The `dismissed` key a per-item Dismiss stores for `mark`, if it has one. */
-function memberDismissKey(mark: LabelMark): string | undefined {
+export function memberDismissKey(mark: LabelMark): string | undefined {
   const byStroke = strokeHintKey(mark);
   if (byStroke) return byStroke;
   switch (mark.code) {

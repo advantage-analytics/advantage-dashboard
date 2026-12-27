@@ -176,31 +176,22 @@ export function isLetKey(key: string): boolean {
 }
 
 /**
- * Whether the Serve result menu offers Let on `shot`: a serve, with lets
- * replayed (`playOnLets` false) or already marked one (stored before the rule
- * changed, so it can still be undone).
+ * Whether the Serve result menu offers Let on `shot`: any serve. Not read off
+ * the match's "Let serves" setting: that is often the team's default, and the
+ * film showed lets replayed in matches set to play on (2026-12-26).
  */
-export function serveOffersLet(
-  shot: LabelShot,
-  playOnLets: boolean | undefined,
-): boolean {
-  return (
-    isServeStroke(shot.stroke) && (playOnLets === false || isLetServe(shot))
-  );
+export function serveOffersLet(shot: LabelShot): boolean {
+  return isServeStroke(shot.stroke);
 }
 
 /**
  * L on `shot`: a serve marked a let, or a let given back the result its
  * landing reads (`deriveShotResult`, the Result menu's calculated item; a
  * serve's landing is a bounce, so no stroke after it meets it in the air).
- * Null where the menu offers no Let (`serveOffersLet`) — a rally stroke, a
- * serve played on. A let is a serve's alone (edit.ts `letResultError`).
+ * Null where the menu offers no Let (`serveOffersLet`): a rally stroke. A let is a serve's alone (edit.ts `letResultError`).
  */
-export function letKeyPatch(
-  shot: LabelShot,
-  playOnLets: boolean,
-): LabelShotPatch | null {
-  if (!serveOffersLet(shot, playOnLets)) return null;
+export function letKeyPatch(shot: LabelShot): LabelShotPatch | null {
+  if (!serveOffersLet(shot)) return null;
   // A let is the labeller's call; the landing's reading given back is not.
   return isLetServe(shot)
     ? { result: deriveShotResult(labelShotValues(shot)), result_called: false }

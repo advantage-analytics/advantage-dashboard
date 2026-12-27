@@ -6,6 +6,7 @@ import {
   HELD_LONGEST_MS,
   HELD_PAUSE_MS,
   HELD_RETRY_MS,
+  HELD_TAKEN_BACK,
   readHeldWrites,
   type HeldClock,
   type HeldWrite,
@@ -281,4 +282,28 @@ test.describe("the request that writes them", () => {
     expect(answers[1]).toHaveLength(2);
     expect((answers[1] as object[])[0]).toEqual(answers[0]);
   });
+});
+
+test("the newest unsent write can be taken back, and is never sent", async () => {
+  const { held, sent, advance } = queueWith();
+  void held.hold(shot("a"));
+  const b = held.hold(shot("b"));
+  expect(held.newest()).toEqual(shot("b"));
+  held.takeBack();
+  expect(await b).toEqual({ error: HELD_TAKEN_BACK });
+  expect(held.newest()).toEqual(shot("a"));
+  await advance(HELD_PAUSE_MS);
+  expect(sent).toEqual([[shot("a")]]);
+});
+
+test("a write that has been in a request is not taken back", async () => {
+  const { held, net } = queueWith();
+  net.down = true;
+  void held.hold(shot("a"));
+  await held.flush();
+  expect(held.state().held).toBe(1);
+  expect(held.newest()).toBeNull();
+  held.takeBack();
+  expect(held.state().held).toBe(1);
+  held.stop();
 });

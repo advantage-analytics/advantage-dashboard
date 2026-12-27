@@ -40,6 +40,13 @@ interface Span {
   height: number;
 }
 
+/** The point drawn under the open one, which a combine may join to it. */
+interface NextPoint {
+  id: string;
+  el: HTMLElement;
+  height: number;
+}
+
 interface WellLayout {
   rows: HTMLElement;
   height: number;
@@ -49,6 +56,7 @@ interface WellLayout {
   /** The lit block's elements, and where they stand. */
   block: HTMLElement[];
   span: Span | null;
+  next: NextPoint | null;
 }
 
 /** Whether a new layout is a move worth showing, rather than an edit. */
@@ -70,6 +78,15 @@ export function movesRows(
  */
 export function revealFrom(above: number): string {
   return above > 0 ? "inset(100% 0 0 0)" : "inset(0 0 100% 0)";
+}
+
+function pointUnder(scroller: HTMLElement, rows: Element): NextPoint | null {
+  const well = rows.parentElement;
+  const id = well?.dataset.shotsWell;
+  const points = [...scroller.querySelectorAll<HTMLElement>("[data-point-id]")];
+  const el = points[points.findIndex((p) => p.dataset.pointId === id) + 1];
+  if (!id || !el?.dataset.pointId) return null;
+  return { id: el.dataset.pointId, el, height: el.offsetHeight };
 }
 
 function readWell(scroller: HTMLElement): WellLayout | null {
@@ -108,6 +125,7 @@ function readWell(scroller: HTMLElement): WellLayout | null {
           height: last.offsetTop + last.offsetHeight - selected.offsetTop,
         }
       : null,
+    next: pointUnder(scroller, rows),
   };
 }
 
@@ -139,17 +157,86 @@ function shutGone(before: WellLayout, after: WellLayout) {
       gone = after.shotIds.has(id) ? null : shutter(after.rows, top);
     } else if (!el.matches(BLOCK_PART)) gone = null;
     if (!gone || after.tops.has(el)) continue;
-    const copy = el.cloneNode(true) as HTMLElement;
-    for (const node of [copy, ...copy.querySelectorAll("*")]) {
-      for (const { name } of [...node.attributes]) {
-        if (name === "id" || name.startsWith("data-")) {
-          node.removeAttribute(name);
-        }
+    gone.append(stillCopy(el));
+  }
+}
+
+/** A row's picture: nothing that finds, names or animates the row itself. */
+function stillCopy(el: Element): HTMLElement {
+  const copy = el.cloneNode(true) as HTMLElement;
+  for (const node of [copy, ...copy.querySelectorAll("*")]) {
+    for (const { name } of [...node.attributes]) {
+      if (name === "id" || name.startsWith("data-")) {
+        node.removeAttribute(name);
       }
     }
-    copy.classList.remove("film-shot-row-in");
-    gone.append(copy);
   }
+  copy.classList.remove("film-shot-row-in");
+  return copy;
+}
+
+/** How long a combine takes, and how far its rows come up. */
+const JOIN: KeyframeAnimationOptions = { duration: 250, easing: EASE };
+const JOIN_RISE = 24;
+/** The joined shots stay lit a moment, so the eye finds what was added. */
+const JOIN_LIT: KeyframeAnimationOptions = {
+  duration: 900,
+  easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)", // --ease-primary
+};
+
+/** The line a point leaves once it is combined into the one above. */
+function tombstoneOf(scroller: HTMLElement, pointId: string) {
+  return scroller.querySelector<HTMLElement>(
+    `[data-combined][data-tombstone-id="${CSS.escape(pointId)}"]`,
+  );
+}
+
+/**
+ * A let joins the point below to the open one: that point goes up into it and
+ * its shots come up behind, lit for a moment. Nothing waits for it.
+ */
+function joinRows(
+  before: WellLayout,
+  after: WellLayout,
+  joined: readonly HTMLElement[],
+  tombstone: HTMLElement,
+) {
+  const box = document.createElement("div");
+  box.setAttribute(GONE_ROW, "");
+  box.setAttribute("aria-hidden", "true");
+  box.inert = true;
+  box.className = "pointer-events-none absolute inset-x-0";
+  box.style.top = `${before.height}px`;
+  box.append(stillCopy(before.next!.el));
+  after.rows.append(box);
+  const leave = box.animate(
+    [
+      { opacity: 1, transform: "translateY(0)" },
+      { opacity: 0, transform: `translateY(-${JOIN_RISE}px)` },
+    ],
+    { ...JOIN, duration: 150, fill: "forwards" },
+  );
+  leave.onfinish = () => box.remove();
+  leave.oncancel = () => box.remove();
+  for (const el of joined) {
+    el.animate(
+      [
+        { opacity: 0, transform: `translateY(${JOIN_RISE}px)` },
+        { opacity: 1, transform: "translateY(0)" },
+      ],
+      { ...JOIN, delay: 60, fill: "backwards" },
+    );
+    lightUp(el);
+  }
+  tombstone.animate([{ opacity: 0 }, { opacity: 1 }], {
+    ...JOIN,
+    delay: 150,
+    fill: "backwards",
+  });
+}
+
+function lightUp(el: HTMLElement) {
+  el.animate([{ backgroundColor: "rgb(255 255 255 / 0.14)" }, {}], JOIN_LIT);
 }
 
 /** What a deleted row and its tray shut in, as one. */
@@ -203,8 +290,16 @@ function fadeChangedWords(
   return now;
 }
 
-/** Everything drawn under the well, down to the scroller's foot. */
-function slideBelow(well: HTMLElement, scroller: HTMLElement, by: number) {
+/**
+ * Everything drawn under the well, down to the scroller's foot; all but
+ * `still`, which plays its own part.
+ */
+function slideBelow(
+  well: HTMLElement,
+  scroller: HTMLElement,
+  by: number,
+  still: Element | null = null,
+) {
   const foot = scroller.getBoundingClientRect().bottom + Math.abs(by);
   for (
     let el: Element | null = well;
@@ -216,7 +311,7 @@ function slideBelow(well: HTMLElement, scroller: HTMLElement, by: number) {
       next && next.getBoundingClientRect().top < foot;
       next = next.nextElementSibling
     ) {
-      slide(next, by);
+      if (next !== still) slide(next, by);
     }
   }
 }
@@ -241,9 +336,25 @@ export function useShotRowMotion(
     const after = readWell(scroller);
     last.current = after;
     if (!before || !after || !movesRows(before, after)) return;
-    if (reducedMotionNow() || typeof after.rows.animate !== "function") return;
+    if (typeof after.rows.animate !== "function") return;
+    const tombstone =
+      before.next && before.next.id !== after.next?.id
+        ? tombstoneOf(scroller, before.next.id)
+        : null;
+    const joined = tombstone
+      ? ([...after.tops.keys()] as HTMLElement[]).filter(
+          (el) =>
+            el.dataset.shotId !== undefined &&
+            !before.shotIds.has(el.dataset.shotId),
+        )
+      : [];
+    if (reducedMotionNow()) {
+      for (const el of joined) lightUp(el);
+      return;
+    }
 
     shutGone(before, after);
+    if (tombstone) joinRows(before, after, joined, tombstone);
     // Shorter now: the last rows start below its foot and must still show.
     if (before.height > after.height) {
       after.rows.animate(
@@ -260,7 +371,7 @@ export function useShotRowMotion(
       if (before.tops.has(el)) {
         above = moved(el);
         if (above !== 0) slide(el, above);
-      } else {
+      } else if (!joined.includes(el as HTMLElement)) {
         el.animate(
           [
             { opacity: 0, clipPath: revealFrom(above) },
@@ -272,7 +383,11 @@ export function useShotRowMotion(
     }
     const grown = before.height - after.height;
     const well = after.rows.parentElement;
-    if (grown !== 0 && well) slideBelow(well, scroller, grown);
+    // The rows under a point that joined start from where it stood.
+    const shut = tombstone ? before.next!.height - tombstone.offsetHeight : 0;
+    if (grown + shut !== 0 && well) {
+      slideBelow(well, scroller, grown + shut, tombstone);
+    }
 
     const glider = after.rows.querySelector<HTMLElement>(`[${SHOT_GLIDER}]`);
     if (!glider || !before.span || !after.span) return;

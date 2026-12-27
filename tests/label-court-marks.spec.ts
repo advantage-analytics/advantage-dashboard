@@ -3,11 +3,11 @@ import { expect, test } from "@playwright/test";
 import {
   courtMarksAt,
   courtMarksKey,
+  LEAVE_LEAD_SECONDS,
+  LEAVING_OPACITY,
   parseCourtMarksKey,
 } from "@/components/admin/labels/label-court-marks";
 import {
-  BOUNCE_REVEAL_SECONDS,
-  BOUNCE_REVEAL_SHARE,
   MARK_FADE_SECONDS,
   MARK_HOLD_SECONDS,
 } from "@/components/dashboard/matches/match-detail/film/film-court";
@@ -30,14 +30,15 @@ function stroke(
   });
 }
 
-// A serve at 10 s and a return at 12 s: the serve's ball comes down 0.6 of the
-// way between them, the return's — the last stroke — 0.75 s after it.
 const SERVE = 10;
 const RETURN = 12;
 const RALLY = [stroke("a", SERVE), stroke("b", RETURN)];
-const SERVE_LANDS = SERVE + (RETURN - SERVE) * BOUNCE_REVEAL_SHARE; // 11.2
-const RETURN_LANDS = RETURN + BOUNCE_REVEAL_SECONDS; // 12.75
 const GONE = MARK_HOLD_SECONDS + MARK_FADE_SECONDS; // 4.5
+const both = (shotId: string, opacity: number) => ({
+  shotId,
+  contactOpacity: opacity,
+  landingOpacity: opacity,
+});
 
 test("before a stroke's contact it is omitted; before the video moves, everything is", () => {
   expect(courtMarksAt(RALLY, SERVE - 0.5)).toEqual([]);
@@ -45,52 +46,40 @@ test("before a stroke's contact it is omitted; before the video moves, everythin
   expect(courtMarksAt(RALLY, Number.NaN)).toEqual([]);
   // Admitted a hair early, the same slack a seek gets.
   expect(courtMarksAt(RALLY, SERVE - REACHED_EPSILON_SECONDS / 2)).toEqual([
-    { shotId: "a", contactOpacity: 1, landingOpacity: 0 },
+    both("a", 1),
   ]);
 });
 
-test("within the hold the contact is 1 — and the landing waits for the bounce, not the contact", () => {
-  expect(courtMarksAt(RALLY, SERVE)).toEqual([
-    { shotId: "a", contactOpacity: 1, landingOpacity: 0 },
+test("the hit and the landing show together at the contact, and hand over to the next stroke", () => {
+  expect(courtMarksAt(RALLY, SERVE)).toEqual([both("a", 1)]);
+  const leaves = RETURN - LEAVE_LEAD_SECONDS;
+  expect(courtMarksAt(RALLY, leaves - 0.05)).toEqual([both("a", 1)]);
+  // Still drawn, so it eases out rather than vanishing.
+  expect(courtMarksAt(RALLY, leaves + 0.01)).toEqual([
+    both("a", LEAVING_OPACITY),
   ]);
-  expect(courtMarksAt(RALLY, SERVE + 1)).toEqual([
-    { shotId: "a", contactOpacity: 1, landingOpacity: 0 },
-  ]);
-  expect(courtMarksAt(RALLY, SERVE_LANDS - 0.2)[0].landingOpacity).toBe(0);
-  expect(courtMarksAt(RALLY, SERVE_LANDS)).toEqual([
-    { shotId: "a", contactOpacity: 1, landingOpacity: 1 },
-  ]);
-  // The return's contact arrives while the serve is still fully on show.
-  expect(courtMarksAt(RALLY, RETURN)).toEqual([
-    { shotId: "a", contactOpacity: 1, landingOpacity: 1 },
-    { shotId: "b", contactOpacity: 1, landingOpacity: 0 },
-  ]);
+  expect(courtMarksAt(RALLY, RETURN)).toEqual([both("b", 1)]);
+});
+
+test("never two strokes at once, and a quick volley's is still seen", () => {
+  const quick = [stroke("a", 10), stroke("b", 10.4)];
+  expect(courtMarksAt(quick, 10.29)).toEqual([both("a", 1)]);
+  for (let t = 9.9; t < 12; t += 0.01) {
+    expect(courtMarksAt(quick, t).length, String(t)).toBeLessThanOrEqual(1);
+  }
 });
 
 test("past the hold a mark fades in steps; after hold + fade the stroke is omitted", () => {
-  // 3 s after the serve: 1 s into its 2.5 s fade.
-  const fading = courtMarksAt(RALLY, SERVE + MARK_HOLD_SECONDS + 1);
-  expect(fading[0]).toEqual({
-    shotId: "a",
-    contactOpacity: 0.6,
-    landingOpacity: 1,
-  });
-  // The contact is gone but the landing, 1.2 s younger, is still fading.
-  const halfGone = courtMarksAt(RALLY, SERVE + GONE + 0.1);
-  expect(halfGone[0].shotId).toBe("a");
-  expect(halfGone[0].contactOpacity).toBe(0);
-  expect(halfGone[0].landingOpacity).toBeGreaterThan(0);
-  // Both ends gone: the serve is no longer listed at all, the return still is.
-  const serveGone = courtMarksAt(RALLY, SERVE_LANDS + GONE + 0.1);
-  expect(serveGone.map((m) => m.shotId)).toEqual(["b"]);
-  expect(courtMarksAt(RALLY, RETURN_LANDS + GONE + 0.1)).toEqual([]);
-});
-
-test("the last stroke's ball lands BOUNCE_REVEAL_SECONDS after it", () => {
-  const before = courtMarksAt(RALLY, RETURN_LANDS - 0.2);
-  expect(before.find((m) => m.shotId === "b")?.landingOpacity).toBe(0);
-  const landed = courtMarksAt(RALLY, RETURN_LANDS);
-  expect(landed.find((m) => m.shotId === "b")?.landingOpacity).toBe(1);
+  // The point's last stroke, and a fault long before its second serve.
+  for (const shots of [
+    [stroke("a", SERVE)],
+    [stroke("a", SERVE), stroke("b", SERVE + 20)],
+  ]) {
+    expect(courtMarksAt(shots, SERVE + MARK_HOLD_SECONDS + 1)).toEqual([
+      both("a", 0.6),
+    ]);
+    expect(courtMarksAt(shots, SERVE + GONE + 0.1)).toEqual([]);
+  }
 });
 
 test("tombstones and untimed strokes are invisible, and input order does not matter", () => {
@@ -100,27 +89,22 @@ test("tombstones and untimed strokes are invisible, and input order does not mat
     stroke("untimed", null),
     stroke("early", SERVE),
   ];
-  expect(courtMarksAt(shots, RETURN).map((m) => m.shotId)).toEqual([
-    "early",
-    "late",
-  ]);
-  // The tombstone does not count as the serve's "next contact" either: the
-  // serve's landing is 0.6 of the way to the live return.
-  expect(courtMarksAt(shots, SERVE_LANDS - 0.2)[0].landingOpacity).toBe(0);
-  expect(courtMarksAt(shots, SERVE_LANDS)[0].landingOpacity).toBe(1);
+  // The tombstone is not the serve's next contact either.
+  expect(courtMarksAt(shots, SERVE + 1)).toEqual([both("early", 1)]);
+  expect(courtMarksAt(shots, RETURN)).toEqual([both("late", 1)]);
 });
 
 test("the key is a snapshot: equal for equal marks, and parses back", () => {
-  const marks = courtMarksAt(RALLY, SERVE + MARK_HOLD_SECONDS + 1);
+  const marks = courtMarksAt([RALLY[0]], SERVE + MARK_HOLD_SECONDS + 1);
   expect(courtMarksKey(marks)).toBe(courtMarksKey([...marks]));
   expect(parseCourtMarksKey(courtMarksKey(marks))).toEqual(marks);
   expect(courtMarksKey([])).toBe("");
   expect(parseCourtMarksKey("")).toEqual([]);
   // A step in opacity is a different key; a tick within a step is not.
-  expect(courtMarksKey(courtMarksAt(RALLY, SERVE + 2.1))).not.toBe(
-    courtMarksKey(courtMarksAt(RALLY, SERVE + 2.6)),
+  expect(courtMarksKey(courtMarksAt([RALLY[0]], SERVE + 2.1))).not.toBe(
+    courtMarksKey(courtMarksAt([RALLY[0]], SERVE + 2.6)),
   );
-  expect(courtMarksKey(courtMarksAt(RALLY, SERVE + 0.3))).toBe(
-    courtMarksKey(courtMarksAt(RALLY, SERVE + 0.7)),
+  expect(courtMarksKey(courtMarksAt([RALLY[0]], SERVE + 0.3))).toBe(
+    courtMarksKey(courtMarksAt([RALLY[0]], SERVE + 0.6)),
   );
 });

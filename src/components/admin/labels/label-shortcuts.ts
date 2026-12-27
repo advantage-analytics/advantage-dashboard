@@ -48,22 +48,44 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
       {
         keys: ["⌘", "enter"],
         action: "Check the point",
-        note: "And go to the next one, or the next flag when you jumped to one",
+        note: "And play the next unchecked one, or the next flag after ]",
       },
-      { keys: ["↑", "↓"], action: "Previous or next shot" },
-      { keys: ["←", "→"], action: "Previous or next point" },
+      {
+        keys: ["↑", "↓"],
+        action: "Previous or next shot",
+        note: "While you watch, the video plays on from it",
+      },
+      {
+        keys: ["enter"],
+        action: "Edit the shot that’s playing",
+        note: "On a closed point, opens it",
+      },
+      {
+        keys: ["esc"],
+        action: "Back to watching",
+        note: "The video plays on. Again closes the point",
+      },
+      {
+        keys: ["←", "→"],
+        action: "Previous or next point",
+      },
       { keys: ["space"], action: "Play or pause" },
       { keys: ["C"], action: "Change the call", note: "In, out, net" },
       {
         keys: ["A"],
         action: "Add a shot",
-        note: "After the selected one, or in the Missing shot? gap",
+        note: "After this one, or in the Missing shot? gap",
       },
-      { keys: ["⌫"], action: "Delete the shot" },
+      {
+        keys: ["⌫"],
+        action: "Delete the shot",
+        note: "And select the next one, or the one before at the end",
+      },
       { keys: ["⌘", "Z"], action: "Undo" },
     ],
   },
   {
+    // On the selected shot, or the one playing.
     label: "The shot",
     more: true,
     items: [
@@ -93,9 +115,8 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
       {
         keys: ["1", "2", "3", "4"],
         action: "Spin",
-        note: "Topspin, flat, backspin, sidespin",
+        note: "Topspin, flat, backspin, sidespin. Then on to the next shot missing something",
       },
-      { keys: ["D"], action: "Change the direction" },
       {
         keys: ["H"],
         action: "Switch hitter",
@@ -134,21 +155,13 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
     items: [
       {
         keys: ["]"],
-        action: "Next point to fix",
-        note: "With none open, the next error to mark",
+        action: "Next flag",
+        note: "Amber first, then grey, then the errors to mark",
       },
       {
         keys: ["["],
-        action: "Previous point to fix",
-        note: "With none open, the previous error to mark",
-      },
-      { keys: ["'"], action: "Next point worth a look" },
-      { keys: [";"], action: "Previous point worth a look" },
-      { keys: ["enter"], action: "Open the playing point" },
-      {
-        keys: ["esc"],
-        action: "Let go of the shot",
-        note: "Plays the whole point. Again to fold it",
+        action: "Previous flag",
+        note: "Amber first, then grey, then the errors to mark",
       },
       {
         keys: ["esc"],

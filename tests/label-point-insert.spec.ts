@@ -653,11 +653,14 @@ test.describe("a suggested point on the black rail", () => {
   test("its No wears N, but not beside the open point's missing shot", () => {
     const session = unchecked();
     const shots = session.points.find((p) => p.id === P2)!.shots;
-    const wearsN = (suggestions: LabelSuggestion[]) => {
+    const wearsN = (
+      suggestions: LabelSuggestion[],
+      points = marksOf().points,
+    ) => {
       const html = renderConsole({
         session,
         video: null,
-        marks: { ...marksOf(), suggestions },
+        marks: { ...marksOf(), points, suggestions },
         initialExpandedPointId: P2,
         operations: countingOperations().operations,
         ...SAVES,
@@ -673,6 +676,8 @@ test.describe("a suggested point on the black rail", () => {
       hitter: "p1",
       videoTime: null,
     };
+    expect(wearsN([SUGGESTION, missing], {})).toBe(false);
+    // Nor while the point is amber: its missing shot is asked all the same.
     expect(wearsN([SUGGESTION, missing])).toBe(false);
   });
 

@@ -51,6 +51,11 @@ export interface EndingFollow {
     last: boolean;
     draw: (rows: LabelPoint[]) => LabelPoint[];
   };
+  /**
+   * The edit was undone before it was sent, the newest on its point: as if it
+   * had never begun. Its rows are the caller's to put back.
+   */
+  back: () => void;
 }
 
 type EndingPatch = Pick<LabelPointPatch, "ending" | "ended_by" | "winner">;
@@ -132,7 +137,11 @@ export class EndingFollows {
   ): EndingFollow {
     const same = (rows: LabelPoint[]) => rows;
     if (!before) {
-      return { apply: same, land: () => ({ last: true, draw: same }) };
+      return {
+        apply: same,
+        land: () => ({ last: true, draw: same }),
+        back: () => {},
+      };
     }
     const { id } = before;
     const track = this.tracks.get(id) ?? {
@@ -142,6 +151,7 @@ export class EndingFollows {
       moved: false,
     };
     this.tracks.set(id, track);
+    const was = { drawn: track.drawn, moved: track.moved };
     track.open += 1;
     if (patch) track.moved = true;
 
@@ -178,6 +188,11 @@ export class EndingFollows {
               )
             : same,
         };
+      },
+      back: () => {
+        track.open -= 1;
+        Object.assign(track, was);
+        if (track.open === 0) this.tracks.delete(id);
       },
     };
   }

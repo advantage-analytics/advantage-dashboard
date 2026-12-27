@@ -37,14 +37,17 @@ const KEY_CAP_TONE = {
 } as const;
 
 /** Typed marks that hang below the line: lifted to sit mid-key. */
-const HANGS = new Set(["]", "[", "/", ";"]);
+const HANGS = new Set(["]", "[", "/"]);
+
+/** Keys drawn as one word. */
+const NAMED_KEYS: Record<string, string[]> = { "⇧": ["Shift"], esc: ["Esc"] };
 
 /**
  * A shortcut as keycaps, one per key: "⇧A" is Shift, then A. The one chip of
  * the label console and Check match, so a key looks the same in both. A
  * hairline all round draws the key; the fill alone blurred into the rail.
  * Shift on its own is spelled out: with no letter after it, its arrow reads as
- * the up key.
+ * the up key. So is "esc": the key is one word, not three letters.
  */
 export function KeyCaps({
   keys,
@@ -60,7 +63,7 @@ export function KeyCaps({
       aria-hidden="true"
       className={cn("inline-flex shrink-0 gap-[2px]", className)}
     >
-      {(keys === "⇧" ? ["Shift"] : [...keys]).map((key, i) => (
+      {(NAMED_KEYS[keys] ?? [...keys]).map((key, i) => (
         <kbd
           key={i}
           className={cn(

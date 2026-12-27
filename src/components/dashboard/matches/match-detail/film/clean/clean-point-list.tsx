@@ -2609,7 +2609,7 @@ function CleanShotRow({
   const direction = placed && placed !== UNMEASURED ? placed : null;
   // An empty call the next shot settles: it played the ball, so it was in.
   const result = playedOnResult(shot, next, point.ending);
-  const results = shotResultMenu(shot, false);
+  const results = shotResultMenu(shot);
   const cell = { picked, lit, number, onReach: select };
   return (
     <div

@@ -400,8 +400,11 @@ test.describe("a typed position and a picked spin", () => {
     };
     // The same vendor value, on the row the Video tab would draw it on.
     for (const spin of ["topspin", "flat", "backspin", "sidespin"]) {
+      // Backspin on a serve is no serve spin: here it is still to be set.
       expect(spinLabel("second_serve", spin)).toBe(
-        shotSpinLabel({ shotType: "Second Serve", spinType: spin }),
+        spin === "backspin"
+          ? null
+          : shotSpinLabel({ shotType: "Second Serve", spinType: spin }),
       );
       expect(spinLabel("backhand", spin)).toBe(
         shotSpinLabel({ shotType: "Backhand", spinType: spin }),

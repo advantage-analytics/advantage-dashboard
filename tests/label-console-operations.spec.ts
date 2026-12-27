@@ -173,6 +173,7 @@ function railProps(props: Props): Props {
   let rail: Props = {};
   dialogs = [];
   const { LabelConsole } = createLoader({
+    globals: { setTimeout },
     stubs: {
       "@/components/ui/confirm-dialog": { ConfirmDialog: PrintProps },
       "@/components/admin/labels/label-black-rail": {
