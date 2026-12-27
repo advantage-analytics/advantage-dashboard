@@ -122,34 +122,30 @@ export function LabelPointsSkeleton() {
           className="flex h-[46px] shrink-0 items-center gap-[10px] pr-[10px] pl-[14px] shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_8%,transparent)]"
         >
           <PendingBar tone="dark" className="h-3 w-14" />
-          {/* The two flag counts, then Undo · Redo · ⋯ and the points checked. */}
-          {["score", "data"].map((kind) => (
-            <span
-              key={kind}
-              data-flag-count-pending=""
-              className="flex w-[30px] shrink-0 justify-center"
-            >
-              <PendingBar tone="dark" className="h-2.5 w-[21px]" />
-            </span>
-          ))}
+          {/* One flag count, then the ⋯ and the points checked: what a match
+              being checked and a published one both show. The second flag
+              count, Undo and Redo arrive in space left empty for them. */}
+          <span
+            data-flag-count-pending=""
+            className="flex w-[30px] shrink-0 justify-center"
+          >
+            <PendingBar tone="dark" className="h-2.5 w-[21px]" />
+          </span>
           <span className="flex-1" />
-          {["undo", "redo", "more"].map((name) => (
-            <span
-              key={name}
-              className="flex size-[26px] shrink-0 items-center justify-center"
-            >
-              <PendingBar tone="dark" className="size-3.5" />
-            </span>
-          ))}
-          <PendingBar tone="dark" className="h-2.5 w-10" />
+          <span
+            data-header-button-pending=""
+            className="flex size-[26px] shrink-0 items-center justify-center"
+          >
+            <PendingBar tone="dark" className="size-3.5" />
+          </span>
+          {/* "38 / 138" and "138 / 138" both land within 4px of it. */}
+          <PendingBar tone="dark" className="h-2.5 w-[50px]" />
         </div>
         <div className="min-h-0 flex-1 overflow-hidden">
-          <div className="flex h-[33px] shrink-0 items-center pt-2 pr-[14px] pl-[22px]">
-            {/* The game's grip, then its name in the rows' text column. */}
-            <span data-grip-pending="" className="w-6 shrink-0">
-              <PendingBar tone="dark" className="h-2.5 w-1.5" />
-            </span>
-            <PendingBar tone="dark" className="h-2 w-24" />
+          {/* The game's name starts 32px further in where the band has a grip,
+              so the bar holds the part both cover. */}
+          <div className="flex h-[33px] shrink-0 items-center pt-2 pr-[14px] pl-[46px]">
+            <PendingBar tone="dark" className="h-2 w-[62px]" />
             <span className="flex-1" />
             <PendingBar tone="dark" className="h-2 w-40" />
           </div>
