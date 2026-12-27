@@ -226,7 +226,16 @@ export function FilmTrack({
         className,
       )}
     >
-      {segments.map((seg, i) => {
+      {/* Before the film's length is known there are no runs to measure: one
+          plain line holds their place. */}
+      {duration > 0 ? null : (
+        <span
+          aria-hidden="true"
+          data-track-pending=""
+          className="absolute inset-x-0 h-[3px] rounded-[var(--radius-pill)] bg-white/[0.22]"
+        />
+      )}
+      {(duration > 0 ? segments : []).map((seg, i) => {
         const leftPad = i === 0 ? 0 : 2.5;
         const rightPad = i === last ? 0 : 2.5;
         // The watched share of this run, from `--film-t` — repainted every
