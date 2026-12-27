@@ -17,6 +17,7 @@ import type {
 import {
   AcceptKeyChip,
   BlackTextAction,
+  endsEarlyAnswer,
   gameSlot,
   playersSwitchDetail,
 } from "./label-black-parts";
@@ -29,8 +30,10 @@ import {
  * "Move here" pulls the next game's leading points in (`onPull`), or, when
  * the rule says the game is more likely missing a point than holding the next
  * game's (`add_point`), "Add point" inserts one after the last row
- * (`onAddPoint`, the console's insert). No Dismiss: the band keeps reading
- * "Unfinished" until the rows change. Drawn with marks on or off.
+ * (`onAddPoint`, the console's insert). The session's last game also takes
+ * "Video ends early" (`onVideoEndsEarly`): its set adds up, so no other row
+ * offers it. No Dismiss: the band keeps reading "Unfinished" until the rows
+ * change. Drawn with marks on or off.
  */
 
 export interface UnderflowSlot {
@@ -100,6 +103,7 @@ export const BlackGameUnderflow = memo(function BlackGameUnderflow({
   slot,
   onPull,
   onAddPoint,
+  onVideoEndsEarly,
   acceptKey = false,
 }: {
   /** The row the accept key (Y) answers: its answer wears the key. */
@@ -109,6 +113,8 @@ export const BlackGameUnderflow = memo(function BlackGameUnderflow({
   onPull?: (gameKey: string) => void;
   /** Insert a point after the short game's last row. */
   onAddPoint?: (afterPointId: string) => void;
+  /** The last game's other answer: the recording stops before its end. */
+  onVideoEndsEarly?: () => void;
 }) {
   const { underflow, plan } = slot;
   const words = underflowWords(slot);
@@ -149,7 +155,14 @@ export const BlackGameUnderflow = memo(function BlackGameUnderflow({
     rootData: { "data-game-key": key },
     title: words.title,
     reason: words.reason,
-    action: button,
+    action: onVideoEndsEarly ? (
+      <span className="flex items-center gap-1">
+        {button}
+        {endsEarlyAnswer(onVideoEndsEarly, "quiet")}
+      </span>
+    ) : (
+      button
+    ),
     actionLabel: words.action,
     details,
   });

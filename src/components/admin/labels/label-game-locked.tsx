@@ -12,7 +12,11 @@ import type {
   LabelPoint,
   LabelStartScore,
 } from "@/lib/services/labels/session";
-import { BlackTextAction, gameSlot } from "./label-black-parts";
+import {
+  BlackTextAction,
+  endsEarlyAnswer,
+  gameSlot,
+} from "./label-black-parts";
 import type { SideNames } from "./label-format";
 
 /**
@@ -179,6 +183,7 @@ export const BlackGameLocked = memo(function BlackGameLocked({
   names,
   onCheck,
   onAddPoint,
+  onVideoEndsEarly,
 }: {
   slot: LockedGameSlot;
   names: SideNames;
@@ -186,6 +191,8 @@ export const BlackGameLocked = memo(function BlackGameLocked({
   onCheck?: (gameKey: string, pointIds: readonly string[]) => void;
   /** Insert a point after the game's last row. */
   onAddPoint?: (afterPointId: string) => void;
+  /** The last game's other answer: the recording stops before its end. */
+  onVideoEndsEarly?: () => void;
 }) {
   const words = lockedGameWords(slot, names);
   const key = gameKey(slot.band);
@@ -219,10 +226,11 @@ export const BlackGameLocked = memo(function BlackGameLocked({
     </BlackTextAction>
   ) : null;
   const actions =
-    check || add ? (
+    check || add || onVideoEndsEarly ? (
       <span className="flex items-center gap-1">
         {check}
         {add}
+        {onVideoEndsEarly ? endsEarlyAnswer(onVideoEndsEarly, "quiet") : null}
       </span>
     ) : null;
   return gameSlot({

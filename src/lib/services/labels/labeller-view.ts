@@ -14,15 +14,10 @@
  */
 
 import { homeShotSuggestions, type LabelMarks } from "./marks";
-import { openFlags, scoreStop, slotStops, stepFlag } from "./flag-nav";
+import { consoleSlotStops, openFlags, scoreStop, stepFlag } from "./flag-nav";
 import { labelScores } from "./score";
 import { withLiveScoreMarks } from "./score-marks";
-import {
-  enteredScore,
-  matchTiebreakSet,
-  lastGameOwed,
-  sessionScoreMismatch,
-} from "./set-scores";
+import { matchTiebreakSet, sessionScoreMismatch } from "./set-scores";
 import type { LabelSession, LabelSide } from "./session";
 
 /** The labeller's words for each side, in every place the console prints one. */
@@ -52,7 +47,7 @@ export function labellerSession(session: LabelSession): LabelSession {
  * The first amber stop in rail order — what `]` would land on from nowhere:
  * an open score flag (`openFlags`, not the grey `data` ones), the set whose
  * score doesn't add up (`scoreStop`), or an amber slot between rows
- * (`slotStops`). Read as the console reads them on first render: the marks
+ * (`consoleSlotStops`). Read as the console reads them on first render: the marks
  * with the live score marks merged in, and the score and slot lists off the
  * session's own fields. Null with nothing open — the console then opens on
  * its own default.
@@ -63,22 +58,21 @@ export function firstAmberStop(
 ): string | null {
   const { points, adScoring, startScore } = session;
   const scores = labelScores(points, adScoring, startScore);
-  const slots = slotStops(
+  const scored = {
     points,
-    adScoring,
-    matchTiebreakSet(session.matchScore, session.bestOf),
+    games: scores.games,
+    finalScore: session.finalScore,
+    matchScore: session.matchScore,
+    videoEndsEarly: session.videoEndsEarly,
     startScore,
-    enteredScore(session.finalScore, session.matchScore),
-    undefined,
-    undefined,
-    lastGameOwed({
-      points,
-      games: scores.games,
-      finalScore: session.finalScore,
-      matchScore: session.matchScore,
-      videoEndsEarly: session.videoEndsEarly,
-      startScore,
-    }),
+  };
+  const slots = consoleSlotStops(
+    {
+      ...scored,
+      adScoring,
+      matchTiebreakSet: matchTiebreakSet(session.matchScore, session.bestOf),
+    },
+    false,
   );
   const stops: { pointId: string }[] = [...slots];
   if (marks) {
@@ -93,17 +87,7 @@ export function firstAmberStop(
       startScore,
     );
     stops.push(...openFlags(points, live).filter((flag) => !flag.data));
-    const stop = scoreStop(
-      sessionScoreMismatch({
-        points,
-        games: scores.games,
-        finalScore: session.finalScore,
-        matchScore: session.matchScore,
-        videoEndsEarly: session.videoEndsEarly,
-        startScore,
-      }),
-      points,
-    );
+    const stop = scoreStop(sessionScoreMismatch(scored), points);
     if (stop) stops.push(stop);
   }
   return stepFlag(stops, points, null, 1)?.pointId ?? null;

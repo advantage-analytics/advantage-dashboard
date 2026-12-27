@@ -84,7 +84,12 @@ import { LabelFollowPill } from "./label-follow-pill";
 import { useRowPlace } from "./use-row-in-view";
 import { LabelFlagSummary } from "./label-flag-summary";
 import { acceptedHint, pointHints } from "./label-black-mark";
-import { BlackTextAction, gameSlot, KeyCaps } from "./label-black-parts";
+import {
+  BlackTextAction,
+  endsEarlyAnswer,
+  gameSlot,
+  KeyCaps,
+} from "./label-black-parts";
 import {
   gameDropPoints,
   gameStartPoint,
@@ -1524,6 +1529,11 @@ export function LabelBlackRail({
                         names={names}
                         onCheck={onGoToPoint ? checkLocked : undefined}
                         onAddPoint={onAddPoint}
+                        onVideoEndsEarly={
+                          editable && gameKey(locked.band) === owedGame
+                            ? onVideoEndsEarly
+                            : undefined
+                        }
                       />
                     ) : null}
                     {fold && allows(edit, "tiebreakFold") ? (
@@ -1613,6 +1623,11 @@ export function LabelBlackRail({
                         slot={short}
                         onPull={onPullGame}
                         onAddPoint={onAddPoint}
+                        onVideoEndsEarly={
+                          editable && gameKey(short.underflow) === owedGame
+                            ? onVideoEndsEarly
+                            : undefined
+                        }
                         acceptKey={accepts === "short"}
                       />
                     ) : null}
@@ -1790,20 +1805,9 @@ export function setScoreSlot({
     reason: reached
       ? `The match record says ${mismatch.entered}. A game is missing or credited to the wrong player`
       : `The match record says set ${set} was ${mismatch.entered}`,
-    action: onVideoEndsEarly ? (
-      <BlackTextAction
-        answer
-        ink="amber"
-        data-set-score-ends-early=""
-        aria-label={`${label}: ${SCORE_MISMATCH_ANSWERS.endsEarly.description}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onVideoEndsEarly();
-        }}
-      >
-        {label}
-      </BlackTextAction>
-    ) : null,
+    action: onVideoEndsEarly
+      ? endsEarlyAnswer(onVideoEndsEarly, "amber")
+      : null,
     actionLabel: label,
     details: [SCORE_MISMATCH_ANSWERS.endsEarly.description],
   });

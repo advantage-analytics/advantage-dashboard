@@ -4,6 +4,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { KeyLegend } from "@/components/ui/kbd";
+import { SCORE_MISMATCH_ANSWERS } from "@/lib/services/labels/marks-copy";
 import { cn } from "@/lib/utils";
 import { railAmber } from "./label-rail-tone";
 
@@ -241,6 +242,31 @@ export function playersSwitchDetail(count: number): string {
   return count === 1
     ? "Players switch on 1 point"
     : `Players switch on ${count} points`;
+}
+
+/**
+ * "Video ends early": the answer of a row that says points are missing when
+ * the recording stops before them. A plain function, as `gameSlot` is.
+ */
+export function endsEarlyAnswer(
+  onVideoEndsEarly: () => void,
+  ink: "amber" | "quiet",
+) {
+  const { label, description } = SCORE_MISMATCH_ANSWERS.endsEarly;
+  return (
+    <BlackTextAction
+      answer
+      ink={ink}
+      data-video-ends-early=""
+      aria-label={`${label}: ${description}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        onVideoEndsEarly();
+      }}
+    >
+      {label}
+    </BlackTextAction>
+  );
 }
 
 /**

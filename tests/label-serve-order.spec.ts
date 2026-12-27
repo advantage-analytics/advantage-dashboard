@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { ReactNode } from "react";
 
 import {
   gameDropPoints,
@@ -35,7 +36,8 @@ import {
   withLiveScoreMarks,
 } from "@/lib/services/labels/score-marks";
 import { labelSessionFixture } from "./fixtures/label-session";
-import { createLoader } from "./fixtures/vm-modules";
+import { findWhere } from "./fixtures/react-tree";
+import { createLoader, renderFunction } from "./fixtures/vm-modules";
 import type {
   LabelGameType,
   LabelPoint,
@@ -675,6 +677,21 @@ test.describe("the last game, short of points the entered score counts", () => {
     expect(underflowAfterPoints(rows, true, null, null).size).toBe(0);
     const slot = underflowAfterPoints(rows, true, null, null, "1·2").get("p9");
     expect(slot?.plan).toEqual({ kind: "add_point" });
+    // The set adds up, so no other row says it: "Video ends early" is here.
+    const { BlackGameUnderflow } = load("label-game-underflow");
+    let early = 0;
+    const row = (extra: object) =>
+      renderFunction<Record<string, unknown>>(BlackGameUnderflow)({
+        slot,
+        onAddPoint: () => {},
+        ...extra,
+      });
+    const answer = (tree: ReactNode) =>
+      findWhere(tree, (p) => "data-video-ends-early" in p);
+    expect(answer(row({}))).toBeNull();
+    const button = answer(row({ onVideoEndsEarly: () => (early += 1) }));
+    (button!.props.onClick as (e: object) => void)({ stopPropagation() {} });
+    expect(early).toBe(1);
     // Its start fixed by hand, the "doesn't add up" slot asks instead.
     const locked = rows.map((row) => ({ ...row, gameStartLocked: true }));
     expect(lockedSlotsAtPoints(locked, games, true).size).toBe(0);
