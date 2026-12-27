@@ -201,6 +201,8 @@ export interface EditContext {
    */
   onRemoveShotsAfter?: (pointId: string, shotId: string) => void;
   onRestoreShots?: (pointId: string, shotIds: string[]) => void;
+  /** A point is still amber, so no point row wears a grey chip. */
+  amberLeft?: boolean;
   /** Ghosts folded open to their faint row. */
   openGhostIds?: ReadonlySet<string>;
   onToggleGhost?: (id: string) => void;
@@ -226,11 +228,6 @@ export interface EditContext {
    * "move on" reads the first game from it. Null or absent: at 0–0.
    */
   startScore?: LabelStartScore | null;
-  /**
-   * `session.playOnLets`. False (and absent) means lets are replayed, so a
-   * serve row's result offers `Let`; true, the result is the landing's alone.
-   */
-  playOnLets?: boolean;
   /** The ground the rail's rows are drawn on (`label-rail-tone.ts`); absent, dark. */
   tone?: RailTone;
   /**

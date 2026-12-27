@@ -47,7 +47,6 @@ test.describe("labelMatchSummary", () => {
     expect(summary).toMatchObject({
       fix: 0,
       look: 0,
-      gaps: 0,
       rows: [],
       scoreOff: null,
       setsMatched: 2,

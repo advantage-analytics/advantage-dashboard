@@ -13,12 +13,12 @@ import {
   type RefObject,
 } from "react";
 import {
+  Keyboard,
   PanelRightClose,
   MoreHorizontal,
   Scale,
   Redo2,
   Undo2,
-  X,
 } from "lucide-react";
 import { reducedMotionNow } from "@/components/dashboard/matches/match-detail/film/film-motion";
 import type { FollowAffordance } from "@/components/dashboard/matches/match-detail/film/film-timeline";
@@ -75,15 +75,21 @@ import {
 } from "@/lib/services/labels/court-end";
 import {
   enteredScore,
+  lastGameOwed,
   sessionScoreMismatch,
   type LabelScoreMismatch,
 } from "@/lib/services/labels/set-scores";
 import { cn } from "@/lib/utils";
 import { LabelFollowPill } from "./label-follow-pill";
-import { useRowInView } from "./use-row-in-view";
+import { useRowPlace } from "./use-row-in-view";
 import { LabelFlagSummary } from "./label-flag-summary";
 import { acceptedHint, pointHints } from "./label-black-mark";
-import { BlackTextAction, gameSlot, KeyCaps } from "./label-black-parts";
+import {
+  BlackTextAction,
+  endsEarlyAnswer,
+  gameSlot,
+  KeyCaps,
+} from "./label-black-parts";
 import {
   gameDropPoints,
   gameStartPoint,
@@ -168,7 +174,7 @@ import type { SaveStatus } from "./save-status";
  */
 
 const HEADER_BUTTON =
-  "flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-white/70 transition-[color,background-color,scale] duration-200 hover:bg-white/[0.08] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none active:scale-[0.96] active:duration-100 motion-reduce:active:scale-100";
+  "flex size-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-white transition-[background-color,scale] duration-200 [&>svg]:opacity-70 [&>svg]:transition-opacity [&>svg]:duration-200 hover:bg-white/[0.08] hover:[&>svg]:opacity-100 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none active:scale-[0.96] active:duration-100 motion-reduce:active:scale-100";
 
 export function LabelBlackRail({
   player1Name,
@@ -230,7 +236,10 @@ export function LabelBlackRail({
   onSwitchPlayersByEnd,
   onMoveGameBoundary,
   slotStops,
+  amberLeft = false,
+  nextPointHint = false,
   holdNewFlags = false,
+  pickedServers,
   onSetGameType,
   openGhostIds = NO_IDS,
   onToggleGhost,
@@ -323,7 +332,7 @@ export function LabelBlackRail({
    * fold offers it and the shift and pull slots leave it alone.
    */
   matchTiebreakSet?: number | null;
-  /** `session.playOnLets`: false offers `Let` on a serve row's result. */
+  /** `session.playOnLets`: shown with the match's format. */
   playOnLets?: boolean;
   /** `LabelVideo.startTimeSeconds`: rows print times on the file's clock. */
   fileOffset?: number;
@@ -390,8 +399,22 @@ export function LabelBlackRail({
    * the header's count and jumps. Absent: none.
    */
   slotStops?: readonly ScoreStop[];
+  /**
+   * A point is still amber (`greyFlagsWait`): the list wears amber chips only,
+   * but for the open point, and the grey count waits. Inside a point both are
+   * asked down the rally, so one visit finishes it.
+   */
+  amberLeft?: boolean;
+  /**
+   * A labeller with points still to check: the header names ⌘↵, the key for
+   * every point, and `]` waits in the flag count's tooltip until only flags
+   * are left (the user, 2026-12-26).
+   */
+  nextPointHint?: boolean;
   /** The console is about to answer some of them itself: draw no new ones. */
   holdNewFlags?: boolean;
+  /** The games whose server the labeller picked, by `gameKey`. */
+  pickedServers?: ReadonlySet<string>;
   onSetGameType?: (game: LabelGame, type: LabelGameType) => void;
   /** Ghosts shown as their faint row (the console's state). */
   openGhostIds?: ReadonlySet<string>;
@@ -453,7 +476,7 @@ export function LabelBlackRail({
   if (!openMoved && expandedPointId !== openAtMount) setOpenMoved(true);
   // The "Now playing" pill is the way back to a row out of sight; with the
   // playing point's row on screen it has nothing to point at.
-  const playingRowInView = useRowInView(
+  const playingRowPlace = useRowPlace(
     scrollerRef,
     affordance?.inCut ? playingPointId : null,
   );
@@ -482,6 +505,20 @@ export function LabelBlackRail({
       videoEndsEarly,
       startScore,
     ],
+  );
+  // The last game, when the entered score counts it as won and its points stop
+  // short: asked about like any other short game. Marks or none, as the slots.
+  const owedGame = useMemo(
+    () =>
+      lastGameOwed({
+        points,
+        games: scores.games,
+        finalScore,
+        matchScore,
+        videoEndsEarly,
+        startScore,
+      }),
+    [points, scores, finalScore, matchScore, videoEndsEarly, startScore],
   );
   const heldMismatch = useHeld(
     holdNewFlags,
@@ -565,6 +602,7 @@ export function LabelBlackRail({
       onRemoveShotsAfter: editable ? onRemoveShotsAfter : undefined,
       onRestoreShots: editable ? onRestoreShots : undefined,
       openGhostIds,
+      amberLeft,
       onToggleGhost,
       points,
       hands,
@@ -572,7 +610,6 @@ export function LabelBlackRail({
       adScoring,
       matchTiebreakSet,
       startScore,
-      playOnLets,
       tone,
       fileOffset,
       permissions,
@@ -592,6 +629,7 @@ export function LabelBlackRail({
       onRemoveShotsAfter,
       onRestoreShots,
       openGhostIds,
+      amberLeft,
       onToggleGhost,
       points,
       hands,
@@ -599,7 +637,6 @@ export function LabelBlackRail({
       adScoring,
       matchTiebreakSet,
       startScore,
-      playOnLets,
       tone,
       fileOffset,
       permissions,
@@ -628,7 +665,6 @@ export function LabelBlackRail({
       adScoring,
       matchTiebreakSet,
       startScore,
-      playOnLets,
       tone,
       fileOffset,
       permissions,
@@ -671,7 +707,6 @@ export function LabelBlackRail({
       adScoring,
       matchTiebreakSet,
       startScore,
-      playOnLets,
       tone,
       fileOffset,
       permissions,
@@ -803,8 +838,11 @@ export function LabelBlackRail({
   const serveRepeatBefore = useHeld(
     holdNewFlags,
     useMemo(
-      () => gameServeRepeatBeforePoints(askedServeRepeats(serveRepeats)),
-      [serveRepeats],
+      () =>
+        gameServeRepeatBeforePoints(
+          askedServeRepeats(serveRepeats, pickedServers),
+        ),
+      [serveRepeats, pickedServers],
     ),
   );
   // The games whose points have the players at each other's end, by the
@@ -870,9 +908,10 @@ export function LabelBlackRail({
               adScoring,
               matchTiebreakSet,
               startScore,
+              owedGame,
             )
           : NO_UNDERFLOW,
-      [editable, points, adScoring, matchTiebreakSet, startScore],
+      [editable, points, adScoring, matchTiebreakSet, startScore, owedGame],
     ),
   );
   // Variant D: the overflow's question on the bands, its answers bound here.
@@ -926,9 +965,15 @@ export function LabelBlackRail({
     useMemo(
       () =>
         editable
-          ? lockedSlotsAtPoints(points, scores.games, adScoring, startScore)
+          ? lockedSlotsAtPoints(
+              points,
+              scores.games,
+              adScoring,
+              startScore,
+              owedGame,
+            )
           : NO_LOCKED,
-      [editable, points, scores, adScoring, startScore],
+      [editable, points, scores, adScoring, startScore, owedGame],
     ),
   );
   // The row between points the accept key (Y) answers: the first one drawn
@@ -957,13 +1002,12 @@ export function LabelBlackRail({
     const id = expandedPointId;
     const point = points.find((p) => p.id === id);
     if (!point || point.status === "deleted") return null;
-    if (
-      acceptedHint(pointHints(point, marks, names, edit), point, selectedShotId)
-    ) {
+    const hints = pointHints(point, marks, names, edit);
+    if (acceptedHint(hints, point, selectedShotId)) return null;
+    // Nor beside the "Missing?" row N would dismiss: one row asks at a time.
+    if (marks && missingShotAt(point, marks, selectedShotId)) {
       return null;
     }
-    // Nor beside the "Missing?" row N would dismiss: one row asks at a time.
-    if (marks && missingShotAt(point, marks, selectedShotId)) return null;
     const fold = foldBefore.get(id);
     const makeTiebreak = operations?.onFoldTiebreak;
     if (fold && makeTiebreak) {
@@ -1049,7 +1093,8 @@ export function LabelBlackRail({
     onAddPoint,
   ]);
   // The pair ⇧X combines: the combine row above the open point, or the one
-  // under it. It wears the key while Y is on another question.
+  // under it. The row never wears it: a question's key is Y, once it is the
+  // one asked (the user, 2026-12-27).
   const combineSlot =
     expandedPointId !== null && operations && allows(edit, "combinePoints")
       ? (slotBefore.get(expandedPointId) ?? slotAfter.get(expandedPointId))
@@ -1107,6 +1152,9 @@ export function LabelBlackRail({
       : null;
   useShotRowMotion(scrollerRef);
   const editStartScore = () => setStartEditing(true);
+  // What `]` walks first: the amber count's own stops.
+  const amberStops =
+    scoreMarks.length + (setScoreStop ? 1 : 0) + (slotStops?.length ?? 0);
 
   // The ⋯'s two occasional actions, each absent when it has nothing to do.
   const bulkAdd = missingShots > 0 ? onAddMissingShots : undefined;
@@ -1128,7 +1176,7 @@ export function LabelBlackRail({
           className="@container flex h-[46px] shrink-0 items-center gap-[10px] pr-[10px] pl-[14px] shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_8%,transparent)]"
         >
           {/* Check match's header: what this is and what is left on the
-              left, then Undo, Redo, the ⋯ and the count. In full screen the
+              left, then Undo, Redo, the shortcuts, the ⋯ and the count. In full screen the
               match's name and format are the count's tooltip. */}
           <span
             data-label-rail-title=""
@@ -1144,9 +1192,9 @@ export function LabelBlackRail({
               onGoToPoint={onGoToPoint}
               scoreStop={setScoreStop}
               extraStops={slotStops}
+              prompt={editable && !nextPointHint && amberStops > 0}
             />
           ) : null}
-          {errorCount}
           {marks !== null ? (
             <LabelFlagSummary
               kind="data"
@@ -1155,10 +1203,21 @@ export function LabelBlackRail({
               points={points}
               fromPointId={expandedPointId ?? playingPointId}
               onGoToPoint={onGoToPoint}
+              waiting={amberLeft}
+              prompt={editable && !nextPointHint && amberStops === 0}
             />
           ) : null}
+          {errorCount}
+          {nextPointHint ? (
+            <span
+              data-next-point-hint=""
+              className="hidden shrink-0 items-center gap-1.5 text-[11px] whitespace-nowrap text-white/55 @min-[420px]:inline-flex"
+            >
+              Next point
+              <KeyCaps keys="⌘↵" />
+            </span>
+          ) : null}
           <span className="flex-1" />
-          <LabelSaveStatus status={saveStatus} tone={tone} />
           {onUndo ? (
             <ChromeTooltip
               label="Undo"
@@ -1176,7 +1235,7 @@ export function LabelBlackRail({
                 onClick={onUndo}
                 className={cn(
                   HEADER_BUTTON,
-                  "disabled:cursor-default disabled:text-white/25 disabled:hover:bg-transparent disabled:active:scale-100",
+                  "disabled:cursor-default disabled:hover:bg-transparent disabled:active:scale-100 disabled:[&>svg]:opacity-25",
                 )}
               >
                 <Undo2
@@ -1204,7 +1263,7 @@ export function LabelBlackRail({
                 onClick={onRedo}
                 className={cn(
                   HEADER_BUTTON,
-                  "disabled:cursor-default disabled:text-white/25 disabled:hover:bg-transparent disabled:active:scale-100",
+                  "disabled:cursor-default disabled:hover:bg-transparent disabled:active:scale-100 disabled:[&>svg]:opacity-25",
                 )}
               >
                 <Redo2
@@ -1215,7 +1274,37 @@ export function LabelBlackRail({
               </button>
             </ChromeTooltip>
           ) : null}
-          {onShowShortcuts || canSetStart || bulkAdd || clearScore ? (
+          {onShowShortcuts ? (
+            <ChromeTooltip
+              label="Keyboard shortcuts"
+              shortcut="⌘/"
+              side="bottom"
+              align="end"
+            >
+              <button
+                type="button"
+                data-label-rail-shortcuts=""
+                aria-label="Keyboard shortcuts"
+                aria-haspopup="dialog"
+                aria-keyshortcuts="Meta+/"
+                onClick={onShowShortcuts}
+                className={HEADER_BUTTON}
+              >
+                <Keyboard
+                  className="size-3.5"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+              </button>
+            </ChromeTooltip>
+          ) : null}
+          {onShowDetails ||
+          onShowNews ||
+          onShowTour ||
+          links?.length ||
+          canSetStart ||
+          bulkAdd ||
+          clearScore ? (
             <FloatMenu
               open={sessionMenuOpen}
               onOpenChange={setSessionMenuOpen}
@@ -1232,7 +1321,7 @@ export function LabelBlackRail({
                   aria-expanded={sessionMenuOpen}
                   className={cn(
                     HEADER_BUTTON,
-                    "aria-expanded:bg-white/[0.08] aria-expanded:text-white",
+                    "aria-expanded:bg-white/[0.08] aria-expanded:[&>svg]:opacity-100",
                   )}
                 >
                   <MoreHorizontal
@@ -1249,7 +1338,6 @@ export function LabelBlackRail({
                   startScore && { ...startScore, server: firstServer }
                 }
                 gameType={firstGameType}
-                onShowShortcuts={onShowShortcuts}
                 onShowDetails={onShowDetails}
                 onShowNews={onShowNews}
                 onShowTour={onShowTour}
@@ -1298,19 +1386,6 @@ export function LabelBlackRail({
                   aria-hidden="true"
                 />
               </button>
-            </ChromeTooltip>
-          ) : null}
-          {statusActions}
-          {exit ? (
-            <ChromeTooltip label={exit.label} side="bottom" align="end">
-              <IntentLink
-                href={exit.href}
-                data-label-black-exit=""
-                aria-label={exit.label}
-                className={HEADER_BUTTON}
-              >
-                <X className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-              </IntentLink>
             </ChromeTooltip>
           ) : null}
         </div>
@@ -1425,7 +1500,7 @@ export function LabelBlackRail({
                         points={points}
                         names={names}
                         outcome={
-                          bandOutcomeShown(band, scores.games)
+                          bandOutcomeShown(band, scores.games, owedGame)
                             ? band.outcome
                             : undefined
                         }
@@ -1454,6 +1529,11 @@ export function LabelBlackRail({
                         names={names}
                         onCheck={onGoToPoint ? checkLocked : undefined}
                         onAddPoint={onAddPoint}
+                        onVideoEndsEarly={
+                          editable && gameKey(locked.band) === owedGame
+                            ? onVideoEndsEarly
+                            : undefined
+                        }
                       />
                     ) : null}
                     {fold && allows(edit, "tiebreakFold") ? (
@@ -1474,7 +1554,6 @@ export function LabelBlackRail({
                           (acceptRow?.kind === "point-below" &&
                             slot.beforePointId === expandedPointId)
                         }
-                        combineKey={slot === combineSlot}
                       />
                     ) : null}
                     {overflow &&
@@ -1544,6 +1623,11 @@ export function LabelBlackRail({
                         slot={short}
                         onPull={onPullGame}
                         onAddPoint={onAddPoint}
+                        onVideoEndsEarly={
+                          editable && gameKey(short.underflow) === owedGame
+                            ? onVideoEndsEarly
+                            : undefined
+                        }
                         acceptKey={accepts === "short"}
                       />
                     ) : null}
@@ -1562,13 +1646,41 @@ export function LabelBlackRail({
             </div>
           </div>
 
-          {affordance && !playingRowInView ? (
+          {affordance && playingRowPlace !== "in" ? (
             <LabelFollowPill
               affordance={affordance}
               onFollow={onFollow}
+              side={
+                playingRowPlace === null
+                  ? null
+                  : playingRowPlace === "below"
+                    ? "bottom"
+                    : "top"
+              }
               tone={tone}
             />
           ) : null}
+        </div>
+
+        {/* Check match's bar, on its last line too: where the saving is, then
+            the way out and Publish (the user, 2026-12-26). */}
+        <div
+          data-label-rail-footer=""
+          className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-[14px] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_10%,transparent)]"
+        >
+          <span className="flex min-w-0 flex-1">
+            <LabelSaveStatus status={saveStatus} tone={tone} />
+          </span>
+          {exit ? (
+            <IntentLink
+              href={exit.href}
+              data-label-black-exit=""
+              className="inline-flex h-7 shrink-0 items-center rounded-[var(--radius-button)] px-2.5 text-[12px] font-medium whitespace-nowrap text-white/70 transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none"
+            >
+              {editable ? "Finish later" : exit.label}
+            </IntentLink>
+          ) : null}
+          {statusActions}
         </div>
       </div>
     </TooltipProvider>
@@ -1585,7 +1697,6 @@ export function RailSessionMenuRows({
   startScore,
   gameType = "game",
   missingShots = 0,
-  onShowShortcuts,
   onShowDetails,
   onShowNews,
   onShowTour,
@@ -1598,7 +1709,6 @@ export function RailSessionMenuRows({
   startScore: LabelStartScore | null;
   gameType?: LabelGameType;
   missingShots?: number;
-  onShowShortcuts?: () => void;
   /** What's new and the tour, again (`LabelFirstRun`). */
   onShowNews?: () => void;
   /** The upload's details, to read and change (`LabelDetailsDialog`). */
@@ -1613,14 +1723,12 @@ export function RailSessionMenuRows({
     label: string,
     run: (() => void) | undefined,
     description?: string,
-    keys?: string,
   ) =>
     run ? (
       <FloatMenuItem
         key={label}
         label={label}
         description={description}
-        trailing={keys ? <KeyCaps keys={keys} /> : undefined}
         onSelect={() => {
           close();
           run();
@@ -1629,7 +1737,6 @@ export function RailSessionMenuRows({
     ) : null;
   return (
     <>
-      {row("Keyboard shortcuts", onShowShortcuts, undefined, "⌘/")}
       {row("Match details", onShowDetails)}
       {row("What’s new", onShowNews)}
       {row("Take the tour", onShowTour)}
@@ -1698,20 +1805,9 @@ export function setScoreSlot({
     reason: reached
       ? `The match record says ${mismatch.entered}. A game is missing or credited to the wrong player`
       : `The match record says set ${set} was ${mismatch.entered}`,
-    action: onVideoEndsEarly ? (
-      <BlackTextAction
-        answer
-        ink="amber"
-        data-set-score-ends-early=""
-        aria-label={`${label}: ${SCORE_MISMATCH_ANSWERS.endsEarly.description}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onVideoEndsEarly();
-        }}
-      >
-        {label}
-      </BlackTextAction>
-    ) : null,
+    action: onVideoEndsEarly
+      ? endsEarlyAnswer(onVideoEndsEarly, "amber")
+      : null,
     actionLabel: label,
     details: [SCORE_MISMATCH_ANSWERS.endsEarly.description],
   });
@@ -1736,7 +1832,8 @@ interface OverflowSlot {
 /**
  * Whether a band ends with its game's outcome. A settled game always does; an
  * unfinished one only when it is behind the labeller — the last game of the
- * session is still being played, and a game with no counted point has
+ * session is still being played unless it is `owed` (`lastGameOwed`: the
+ * entered score counts it as won), and a game with no counted point has
  * nothing to say yet. `gameUnderflow` (game-shift.ts) skips the session's
  * last game for the same reason, so no slot asks about a game the band
  * does not call unfinished.
@@ -1744,8 +1841,9 @@ interface OverflowSlot {
 export function bandOutcomeShown(
   band: LabelScores["games"][number],
   games: LabelScores["games"],
+  owed: string | null = null,
 ): boolean {
-  if (band.outcome.kind !== "unfinished") return true;
+  if (band.outcome.kind !== "unfinished" || gameKey(band) === owed) return true;
   return band !== games.at(-1) && band.points.p1 + band.points.p2 > 0;
 }
 

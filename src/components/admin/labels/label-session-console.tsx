@@ -69,7 +69,7 @@ const TRUST_MS = 75_000;
  * after `TRUST_MS` without an answer asks before the edit it starts can land
  * the old way round. It reads the page afresh once they differ.
  *
- * With `saveHeld`, the console's plain edits are kept in the browser and sent
+ * With `saveHeld`, every edit the console makes is kept in the browser and sent
  * together (use-held-saves.ts). Ones made before the players were switched
  * are dropped, not sent: they name the players the old way round.
  *
@@ -84,10 +84,10 @@ export function LabelSessionConsole({
   ...props
 }: Omit<
   ComponentProps<typeof LabelConsole>,
-  "onShowDetails" | "saveNow" | "savesWaiting"
+  "onShowDetails" | "saveNow" | "savesHeld" | "onHeldListener" | "unsent"
 > & {
   details?: MatchDetailsOperations;
-  /** One request for many plain edits; absent, each goes as it is made. */
+  /** One request for many edits; absent, each goes as it is made. */
   saveHeld?: SaveHeldWrites;
   readPlayersSwitched: (sessionId: string) => Promise<boolean | null>;
 }) {
@@ -156,6 +156,7 @@ export function LabelSessionConsole({
     onSaveShots: props.onSaveShots,
     onSavePoint: props.onSavePoint,
     operations,
+    switched: known,
     // They are on the server and not on this screen: read the match again.
     onRecovered: () => {
       setStale("saved");
@@ -188,7 +189,9 @@ export function LabelSessionConsole({
         onSavePoint={held.onSavePoint}
         operations={held.operations}
         saveNow={held.saveNow}
-        savesWaiting={held.waiting}
+        savesHeld={held.state}
+        onHeldListener={held.listen}
+        unsent={held.unsent}
         {...(details ? { onShowDetails: () => setDetailsOpen(true) } : {})}
       />
       {detailsOpen && details ? (

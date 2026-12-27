@@ -622,7 +622,7 @@ export function CleanRail({
       }
       // L is a let on a serve, as in the console; ⇧L stays the film's Loop.
       if (isLetKey(key) && !e.shiftKey && may("result")) {
-        const patch = letKeyPatch(shot, false);
+        const patch = letKeyPatch(shot);
         take();
         if (patch) s.callShot(shot.id, patch);
         return;

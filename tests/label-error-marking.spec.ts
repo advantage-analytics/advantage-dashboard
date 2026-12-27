@@ -80,7 +80,9 @@ test.describe("while it asks", () => {
     expect(consoleSource).toContain(
       "const placing = isPlacing(expanded, panelPlacement, editable);",
     );
-    expect(consoleSource).toContain("placing && expanded ? (");
+    expect(consoleSource).toContain(
+      "const courtPlacement = placing ? panelPlacement : reach;",
+    );
   });
 
   test("landing on an error brings its question into view, not only its point", () => {
@@ -138,7 +140,6 @@ test.describe("the header's blue flag", () => {
           count: 9,
           nextPointNumber: 3,
           onNext: () => {},
-          keyed: waiting === null,
           waiting,
         }),
       ),
@@ -200,15 +201,17 @@ test.describe("the keys", () => {
     "utf8",
   );
 
-  test("] and [ walk the score first, then carry on into the errors", () => {
+  test("] and [ walk the flags first, then carry on into the errors", () => {
     const step = consoleSource.slice(
-      consoleSource.indexOf("stepToFlag.current = (direction, kind) => {"),
+      consoleSource.indexOf("stepToFlag.current = (direction) => {"),
       consoleSource.indexOf("stepShot.current = (direction) => {"),
     );
-    expect(step).toContain(
-      'if (kind === "score" && flagStops.score.length === 0) {',
-    );
+    expect(step).toContain("if (stops.length === 0) {");
     expect(step).toContain("if (error) goToError(error.pointId);");
+    // Blue is last: a grey flag still open holds the errors back too.
+    expect(consoleSource).toMatch(
+      /errorMarkingReady\(\s*flagStops\.score\.length \+ flagStops\.data\.length,/,
+    );
   });
 
   test("marking an error never holds the publish", () => {
@@ -237,26 +240,20 @@ test.describe("every flag resolved", () => {
         unchecked: 0,
         total: 12,
         unmarked: 0,
-        practice: false,
-        pending: false,
-        disabled: false,
-        onPublish: () => {},
+        onNextUnchecked: () => {},
+        onMarkErrors: () => {},
         onDismiss: () => {},
         ...over,
       }),
     );
 
-  test("offers Publish, and says what is left", () => {
-    expect(strip()).toContain("Every point is checked.");
-    expect(strip()).toContain(">Publish<");
-    expect(strip({ unchecked: 5, unmarked: 1 })).toContain(
-      "1 error left to mark, 5 of 12 points not checked.",
-    );
-  });
-
-  test("a practice copy is submitted; a saving edit holds the button", () => {
-    expect(strip({ practice: true })).toContain(">Submit<");
-    expect(strip({ practice: true })).not.toContain("Publish<");
-    expect(strip({ disabled: true })).toMatch(/disabled=""[^>]*>Publish</);
+  test("goes to what is left, and never offers a second Publish", () => {
+    const both = strip({ unchecked: 5, unmarked: 1 });
+    expect(both).toContain("5 of 12 points not checked, 1 error left to mark.");
+    // The points first: each asks its own error as it is watched.
+    expect(both).toContain(">Next unchecked<");
+    expect(strip({ unmarked: 1 })).toContain(">Mark errors<");
+    expect(strip({ unchecked: 5 })).toContain(">Next unchecked<");
+    expect(both).not.toContain("Publish");
   });
 });

@@ -76,7 +76,7 @@ test("without the details' actions, as for a labeller, there is no item", async 
   await page.goto(`${origin}/?labeller`);
   await menu(page).click();
   await expect(
-    page.getByRole("menuitem", { name: "Keyboard shortcuts" }),
+    page.getByRole("menuitem", { name: "What’s new" }),
   ).toBeVisible();
   await expect(item(page)).toHaveCount(0);
 });

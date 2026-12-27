@@ -3,9 +3,11 @@ import {
   flagGroups,
   flagStepOrigin,
   flagStopLabel,
+  greyFlagsWait,
   openFlags,
   scoreStop,
   stepFlag,
+  walkStops,
   type OpenFlag,
 } from "@/lib/services/labels/flag-nav";
 import {
@@ -211,5 +213,43 @@ test.describe("flagStepOrigin", () => {
     );
     expect(flagStepOrigin("b", "c", gone)).toBe("c");
     expect(flagStepOrigin("zz", "c", live)).toBe("c");
+  });
+});
+
+test.describe("one key: amber, then grey", () => {
+  const amber = flag("b", [1]);
+  const grey = (id: string): OpenFlag => ({ ...flag(id, [4]), data: true });
+  const setScore = { pointId: "e", pointNumber: 5, label: "Set 1 ends 5–5" };
+  const ids = (stops: ReturnType<typeof walkStops>) =>
+    stops.map((s) => `${s.list}:${s.pointId}`);
+
+  test("grey waits while a point is amber, then takes over", () => {
+    const stops = { score: [amber], data: [grey("a"), grey("c")] };
+    expect(greyFlagsWait(stops.score)).toBe(true);
+    expect(ids(walkStops(stops, true))).toEqual(["score:b"]);
+    // The last amber point answered: straight on to grey.
+    expect(ids(walkStops({ ...stops, score: [] }, true))).toEqual([
+      "data:a",
+      "data:c",
+    ]);
+  });
+
+  test("a grey fix that raises an amber flag is followed by that one", () => {
+    // Walking grey from a, whose answer turned c amber.
+    const stops = { score: [flag("c", [6])], data: [grey("b")] };
+    const next = stepFlag(walkStops(stops, true), points, "a", 1);
+    expect(next).toMatchObject({ list: "score", pointId: "c" });
+  });
+
+  test("a score that never matches does not keep grey hidden", () => {
+    const stops = { score: [setScore], data: [grey("a")] };
+    expect(greyFlagsWait(stops.score)).toBe(false);
+    expect(ids(walkStops(stops, true))).toEqual(["score:e", "data:a"]);
+    expect(greyFlagsWait([])).toBe(false);
+  });
+
+  test("opened early, both lists are walked", () => {
+    const stops = { score: [amber], data: [grey("a")] };
+    expect(ids(walkStops(stops, false))).toEqual(["score:b", "data:a"]);
   });
 });

@@ -155,8 +155,9 @@ test("Y reaches the row between points at the open one, after the point's own su
   expect(rail).toContain(
     "if (!editable || expandedPointId === null || armedSlotAfterShotId) {",
   );
+  expect(rail).toContain("pointHints(point, marks, names, edit)");
   expect(rail).toContain(
-    "acceptedHint(pointHints(point, marks, names, edit), point, selectedShotId)",
+    "if (acceptedHint(hints, point, selectedShotId)) return null;",
   );
   // Each row's lead answer, and the key drawn on that row alone.
   for (const kind of [

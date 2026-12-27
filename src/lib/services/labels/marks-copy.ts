@@ -283,10 +283,10 @@ export function removeAfterLabel(count: number): string {
 
 // ── The rail header's total ─────────────────────────────────────────────────
 
-/** "36 points to fix" — the header's count of flagged points, as a sentence. */
+/** "36 flags to fix": the header's amber count. Some sit between points. */
 export function toCheckLabel(count: number): string {
   if (count === 0) return "Nothing left to check";
-  return `${count} ${count === 1 ? "point" : "points"} to fix`;
+  return `${count} ${count === 1 ? "flag" : "flags"} to fix`;
 }
 
 /** "12 points worth a look" — the header's grey count, beside the amber one. */

@@ -33,7 +33,7 @@ const rows = LABEL_SHORTCUT_GROUPS.flatMap((group) => group.items);
 const sheetKeys = new Set(rows.map((row) => row.keys.join(" ")));
 
 test.describe("the shortcut sheet", () => {
-  test("the ten essentials first, the rest behind them, every action once", () => {
+  test("the twelve essentials first, the rest behind them, every action once", () => {
     expect(LABEL_SHORTCUT_GROUPS.map((g) => g.label)).toEqual([
       "The essentials",
       "The shot",
@@ -44,7 +44,7 @@ test.describe("the shortcut sheet", () => {
       true,
       true,
     ]);
-    expect(LABEL_SHORTCUT_GROUPS[0].items).toHaveLength(10);
+    expect(LABEL_SHORTCUT_GROUPS[0].items).toHaveLength(12);
     const actions = rows.map((row) => row.action);
     expect(new Set(actions).size).toBe(actions.length);
   });
@@ -60,7 +60,6 @@ test.describe("the shortcut sheet", () => {
       "C",
       "X",
       "⇧ X",
-      "D",
       "H",
       "T",
       "A",
@@ -71,9 +70,12 @@ test.describe("the shortcut sheet", () => {
     ]) {
       expect(sheetKeys, keys).toContain(keys);
     }
+    // No key for direction: it is read off the hit and the landing, and a key
+    // would move the landing to a guess (the user, 2026-12-26).
+    expect(sheetKeys).not.toContain("D");
   });
 
-  test("the console's own keys are on it too: the flag walks, ⌘Z, ⌘ enter, esc and the player's ⇧D ⇧L M", () => {
+  test("the console's own keys are on it too: the flag walks, ⌘Z, ⌘ enter, esc and the player's ⇧D ⇧L", () => {
     for (const keys of [
       "space",
       "← →",
@@ -84,18 +86,22 @@ test.describe("the shortcut sheet", () => {
       "esc",
       "]",
       "[",
-      "'",
-      ";",
       "⌘ Z",
       "⌘ enter",
-      "⌘ /",
       "⇧ D",
       "⇧ L",
       "L",
-      "M",
     ]) {
       expect(sheetKeys, keys).toContain(keys);
     }
+    // Left off, though they still work: nothing here is needed to clean a
+    // match (the user, 2026-12-27).
+    for (const keys of ["⌃ scroll", "M", "⌘ /"]) {
+      expect(sheetKeys, keys).not.toContain(keys);
+    }
+    // `]` walks grey as well now.
+    expect(sheetKeys).not.toContain("'");
+    expect(sheetKeys).not.toContain(";");
   });
 
   test("E: forced or unforced, right after Serve, and the only binding on E", () => {
@@ -157,7 +163,7 @@ test.describe("the shortcut sheet", () => {
     expect(key("k", { metaKey: true })).toBe(false);
   });
 
-  test("the dialog draws Kbd chips at ConfirmDialog's geometry, and the rail's ⋯ opens it", () => {
+  test("the dialog draws Kbd chips at ConfirmDialog's geometry, and the header's keyboard button opens it", () => {
     expect(DIALOG).toContain("<KeyChips keys={shortcut.keys} />");
     expect(DIALOG).toContain('width: "840px"');
     // Shorter than the sheet (a 900px laptop), the list scrolls inside the
@@ -166,35 +172,42 @@ test.describe("the shortcut sheet", () => {
     expect(DIALOG).toMatch(/"flex flex-col gap-0 overflow-hidden/);
     expect(DIALOG).toMatch(/"min-h-0 flex-1 overflow-y-auto"/);
     expect(DIALOG).toContain("Keyboard shortcuts");
-    // The first row of the header's ⋯, with its key.
-    expect(RAIL).toContain(
-      'row("Keyboard shortcuts", onShowShortcuts, undefined, "⌘/")',
+    // Its own button in the header, no longer a row of the ⋯.
+    expect(RAIL).toMatch(
+      /data-label-rail-shortcuts=""[\s\S]{0,160}onClick=\{onShowShortcuts\}/,
     );
+    expect(RAIL).not.toContain('row("Keyboard shortcuts"');
     expect(CONSOLE).toContain("onShowShortcuts={() => setShortcutsOpen(true)}");
     expect(CONSOLE).toContain("isShortcutSheetKey(event)");
   });
 });
 
 test.describe("esc on a selected stroke", () => {
-  test("lets go of it and plays the point from its first stroke, following the film", () => {
+  test("goes back to watching from where the film is, never back to the stroke", () => {
     expect(CONSOLE).toContain("letGoOfShot.current(selectedShotId);");
-    const body = CONSOLE.slice(
-      CONSOLE.indexOf("letGoOfShot.current = (shotId) => {"),
-    );
-    const fn = body.slice(0, body.indexOf("\n    };"));
+    expect(CONSOLE).toContain("if (owner) watchOn(owner);");
+    const on = CONSOLE.slice(CONSOLE.indexOf("function watchOn("));
+    const watchOn = on.slice(0, on.indexOf("\n  }\n"));
+    // Read on the labels' clock, played with no seek, and left alone outside
+    // the point.
+    expect(CONSOLE).toContain("return at === null ? null : at + fileOffset;");
+    expect(watchOn).toContain("at < film.start || at >= film.stop) return;");
+    expect(watchOn).toContain("playFilmWindow({ ...film, start: at }, true);");
+    expect(watchOn).not.toContain("seekTo");
+    const body = CONSOLE.slice(CONSOLE.indexOf("function watchFrom("));
+    const fn = body.slice(0, body.indexOf("\n  }\n"));
     for (const step of [
-      "cancelReplay();",
+      "strokes.find((shot) => shot.id === shotId) ?? strokes[0]",
       "setPlacement(NO_PLACEMENT);",
-      "followPlayback();",
-      "seekToPointStart(owner);",
-      "player.current?.play();",
+      "holdPoint(point.id);",
+      "fromShotId: first.id",
+      // From the shot as it is hit, so the next ↓ steps on from it.
+      "{ ...film, start: from }",
     ]) {
       expect(fn, step).toContain(step);
     }
-    // The seek comes before the play, so the film starts at the point's top.
-    expect(fn.indexOf("seekToPointStart(owner);")).toBeLessThan(
-      fn.indexOf("player.current?.play();"),
-    );
+    // A flag walk is still on after it.
+    expect(fn).not.toContain("leaveFlagWalk");
   });
 });
 

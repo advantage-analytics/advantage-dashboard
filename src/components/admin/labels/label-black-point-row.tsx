@@ -75,7 +75,6 @@ import { PointMenu } from "./label-point-menu";
 import { isCombinedTombstone } from "@/lib/services/labels/point-combine";
 import {
   AMBER_SUGGESTION_INK,
-  COMBINE_KEYS,
   REFUSE_KEY,
   AcceptKeyChip,
   BLACK_SLOT,
@@ -236,7 +235,12 @@ export const BlackPointRow = memo(function BlackPointRow({
 
   // The chip is a fresh object each time it is read: the body compares it
   // by what it says (`flagKey`), so the same chip never re-renders the row.
-  const flag = rowMarks?.flag ?? null;
+  const drawn = rowMarks?.flag ?? null;
+  // The open point keeps its own, or its data flags would be asked with none.
+  const flag =
+    edit.amberLeft && !open && drawn?.tone === "data" && drawn.text !== null
+      ? null
+      : drawn;
   const flagKey = JSON.stringify(flag);
   const canReset =
     changed &&
@@ -628,12 +632,9 @@ export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
   point,
   edit,
   acceptKey = false,
-  combineKey = false,
 }: {
   /** The row Y and N answer: its answers wear the keys. */
   acceptKey?: boolean;
-  /** ⇧X combines this pair, while Y is on another question. */
-  combineKey?: boolean;
   suggestion: PointSuggestion;
   /** The flagged point — the second of the pair, whose row follows the slot. */
   point: LabelPoint;
@@ -705,11 +706,7 @@ export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
               }}
             >
               Yes
-              {acceptKey ? (
-                <AcceptKeyChip />
-              ) : combineKey ? (
-                <AcceptKeyChip letter={COMBINE_KEYS} />
-              ) : null}
+              {acceptKey ? <AcceptKeyChip /> : null}
             </BlackTextAction>
           ) : allows(edit, "insertPoint") ? (
             <BlackTextAction

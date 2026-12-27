@@ -300,16 +300,14 @@ test.describe("Was the last ball out? for a locked game", () => {
     expect(flag.tone).toBe("score");
     expect(reviewItemQuestion(item)).toBe("Was the last ball out?");
 
-    // The fixture's strokes are unplaced, so "Shot placement" on the serve
-    // comes first in rally order: ask item 4 first, as a jump to it would.
+    // The fixture's strokes are unplaced, and "Shot placement" on the serve
+    // comes first in rally order: that one is dismissed here.
     const step = reviewStep(
-      c,
+      { ...c, dismissed: c.shots.map((s) => `placement:${s.id}`) },
       marks,
       points,
       NAMES,
       drawsGhosts(marks),
-      undefined,
-      4,
     )!;
     expect(step.item.id).toBe(4);
     const suggested = step.answers.filter((a) => a.kind === "suggested");

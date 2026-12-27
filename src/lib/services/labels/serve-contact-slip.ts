@@ -65,6 +65,40 @@ export function scoreServeSide(
 }
 
 /**
+ * The side the score puts `pointId`'s server on (`scoreServeSide`), or null
+ * with no game to read it in: for a serve whose contact is not placed yet.
+ */
+export function scoreServeSideAt(
+  points: readonly ScorablePoint[],
+  pointId: string,
+  adScoring: boolean,
+  start: LabelStartScore | null = null,
+): LabelServeSide | null {
+  const live = points.filter(
+    (p) =>
+      p.status !== "deleted" && p.setNumber !== null && p.gameNumber !== null,
+  );
+  const target = live.find((p) => p.id === pointId);
+  if (!target) return null;
+  const key = gameKey(target);
+  const game = live.filter((p) => gameKey(p) === key);
+  const opening = gameKey(live[0]) === key ? start : null;
+  const type = game[0].gameType ?? "game";
+  const count = {
+    p1: opening?.points[0] ?? 0,
+    p2: opening?.points[1] ?? 0,
+  };
+  let decided = false;
+  for (const point of game) {
+    if (point.id === pointId) break;
+    if (!isCountedPoint(point)) continue;
+    count[point.winner] += 1;
+    decided ||= type === "game" && gameDecided(count, adScoring);
+  }
+  return scoreServeSide(count, type, decided, adScoring);
+}
+
+/**
  * The service box a serve landed in, as the side it is served from — by the
  * landing and the end it was hit from, never by which side of the centre mark
  * the contact is on. Null off the boxes, on the centre line, or not over the

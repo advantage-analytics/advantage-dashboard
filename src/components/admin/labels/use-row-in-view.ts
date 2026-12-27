@@ -2,16 +2,22 @@
 
 import { useEffect, useState, type RefObject } from "react";
 
+/** Where a row stands against the scroller's box. */
+export type RowPlace = "in" | "above" | "below";
+
 /**
- * Whether the point row `pointId` shows any part of itself inside the rail's
- * scroller. Null `pointId`, or no scroller, reads as out of view, so whatever
+ * Where the point row `pointId` stands in the rail's scroller: `in` while any
+ * part of it shows, else the side it is off. Null with no such row, so whatever
  * waits on it still shows.
+ *
+ * Two observers, since one reports only a change of its own answer: a jump that
+ * carries the row from above the box to below it is never `in` on the way.
  */
-export function useRowInView(
+export function useRowPlace(
   scrollerRef: RefObject<HTMLDivElement | null> | undefined,
   pointId: string | null,
-): boolean {
-  const [inView, setInView] = useState(false);
+): RowPlace | null {
+  const [seen, setSeen] = useState<{ in: boolean; past: boolean } | null>(null);
 
   useEffect(() => {
     const scroller = scrollerRef?.current ?? null;
@@ -22,16 +28,32 @@ export function useRowInView(
             `[data-row="point"][data-point-id="${CSS.escape(pointId)}"]`,
           );
     if (!row || typeof IntersectionObserver === "undefined") {
-      setInView(false);
+      setSeen(null);
       return;
     }
-    const observer = new IntersectionObserver(
-      ([entry]) => setInView(entry?.isIntersecting ?? false),
-      { root: scroller },
-    );
-    observer.observe(row);
-    return () => observer.disconnect();
+    const watch = (key: "in" | "past", rootMargin: string) => {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          const now = entries[entries.length - 1]?.isIntersecting ?? false;
+          setSeen((was) =>
+            was?.[key] === now
+              ? was
+              : { in: false, past: false, ...was, [key]: now },
+          );
+        },
+        { root: scroller, rootMargin },
+      );
+      observer.observe(row);
+      return observer;
+    };
+    // `past`: the box stretched up without end, so only a row under it is out.
+    const observers = [
+      watch("in", "0px"),
+      watch("past", "1000000px 0px 0px 0px"),
+    ];
+    return () => observers.forEach((observer) => observer.disconnect());
   }, [scrollerRef, pointId]);
 
-  return pointId === null ? false : inView;
+  if (pointId === null || seen === null) return null;
+  return seen.in ? "in" : seen.past ? "above" : "below";
 }

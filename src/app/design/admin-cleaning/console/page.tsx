@@ -6,9 +6,15 @@ export const metadata = { title: "Label console, to try" };
 /**
  * The real label console on the made-up game, saving to this page's memory
  * only: a reload starts over. Gated like `/design`: a 404 on the production
- * deployment only.
+ * deployment only. `?last=1` stops it a point short of its entered score,
+ * so the row asking for the missing point shows.
  */
-export default function ConsoleTryPage() {
+export default async function ConsoleTryPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ last?: string }>;
+}) {
   if (process.env.VERCEL_ENV === "production") notFound();
-  return <ConsoleTry />;
+  const { last } = await searchParams;
+  return <ConsoleTry shortLastGame={last === "1"} />;
 }

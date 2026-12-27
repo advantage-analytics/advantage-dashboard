@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -105,6 +106,18 @@ const cursorSvg = (tag: string) =>
   decodeURIComponent(tag.replace(/&#x27;/g, "'").replace(/&quot;/g, '"'));
 const subtitle = (html: string) =>
   /data-court-subtitle="[^"]*"[^>]*>([^<]*)</.exec(html)?.[1];
+
+test("a stroke the site removed draws no marks as the film passes it", () => {
+  // The list leaves it out, so the court does too, and it clears nothing.
+  const source = readFileSync(
+    "src/components/admin/labels/label-court-panel.tsx",
+    "utf8",
+  );
+  expect(source).toMatch(
+    /const shots = useMemo\(\s*\(\) => \(point \? liveShots\(point, ghosts\) : NO_SHOTS\),/,
+  );
+  expect(source).toContain("courtMarksAt(shots, clock.get())");
+});
 
 test.describe("the landing's link on the court", () => {
   /** P1 with its second stroke met in the air at (1, 6), its first unplaced. */
@@ -635,4 +648,79 @@ test.describe("the blue outline while placing", () => {
     );
     expect(off).toContain('data-court-placing="false"');
   });
+});
+
+test("the placing court says Shift switches the end, until its row has a link or an estimate to show", () => {
+  const { LabelPlaceCourt } = createLoader().load(
+    "src/components/admin/labels/label-place-court.tsx",
+  ) as { LabelPlaceCourt: React.ComponentType<Record<string, unknown>> };
+  const serve = liveShotsInOrder(P1, true)[0];
+  const html = (props: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(
+      React.createElement(LabelPlaceCourt, {
+        points: [P1],
+        point: P1,
+        names: NAMES,
+        placement: startPlacement(serve.id),
+        onEstimate: () => {},
+        onPlace: () => {},
+        onNet: () => {},
+        ...props,
+      }),
+    );
+  expect(html()).toMatch(
+    /data-court-shift-hint=""[^>]*>Hold to switch hit and landing<.*?Shift/,
+  );
+  const placed = html({ placedEnd: { shotId: serve.id, target: "landing" } });
+  expect(placed).toContain("data-court-estimate-box");
+  expect(placed).not.toContain("data-court-shift-hint");
+});
+
+test("over the court a serve's landing says how far it misses its box", () => {
+  const { landingMiss } = createLoader().load(
+    "src/lib/services/labels/shot-derived.ts",
+  ) as { landingMiss: (shot: Record<string, unknown>) => string | null };
+  const serve = {
+    stroke: "first_serve",
+    contact_x: 1,
+    contact_y: 0,
+    landing_x: -1,
+  };
+  // The service line is 6.4 m past the net, which is 11.885 m up the court.
+  expect(landingMiss({ ...serve, landing_y: 18 })).toBeNull();
+  expect(landingMiss({ ...serve, landing_y: 18.785 })).toBe("0.5 m long");
+  expect(landingMiss({ ...serve, landing_x: -5, landing_y: 15 })).toBe(
+    "0.9 m wide",
+  );
+  // The other box: wide of the centre line, whichever end it is served from.
+  expect(landingMiss({ ...serve, landing_x: 1.5, landing_y: 15 })).toBe(
+    "1.5 m wide",
+  );
+  expect(
+    landingMiss({
+      ...serve,
+      contact_x: -1,
+      contact_y: 23.77,
+      landing_x: -1.5,
+      landing_y: 8,
+    }),
+  ).toBe("1.5 m wide");
+  // The console's court alone asks for it, and for a serve alone.
+  const court = readFileSync(
+    "src/components/admin/labels/label-place-court.tsx",
+    "utf8",
+  );
+  expect(court).toMatch(
+    /missOf=\{\s*shot && isServeStroke\(shot\.stroke\)\s*\?/,
+  );
+});
+
+test("a hit moved across the net leaves a landing read off the volley alone", () => {
+  const source = readFileSync(
+    "src/components/admin/labels/label-console.tsx",
+    "utf8",
+  );
+  expect(source).toMatch(
+    /end === "contact" && !filledLanding\(shot, following\)\s*\? landingAcross\(shot, point\.y\)\s*: null;/,
+  );
 });

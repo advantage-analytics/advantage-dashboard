@@ -594,7 +594,7 @@ export const LabelVideoPlayer = forwardRef<
             data-label-video-pending=""
             className="pointer-events-none absolute inset-0"
           >
-            <FilmFramePending overlay />
+            <FilmFramePending overlay tone="dark" />
           </div>
         )}
 

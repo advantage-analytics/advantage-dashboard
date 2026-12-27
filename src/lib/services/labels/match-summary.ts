@@ -3,9 +3,9 @@
  * and what publishing it puts out. The match dialog on both boards draws it.
  *
  * Counted exactly as the console counts (label-console.tsx `openCounts`), so a
- * card, its dialog and the console agree: "to fix" is the amber flagged points
- * and the set that doesn't add up, "worth a look" the grey ones. The gaps
- * between rows (`consoleSlotStops`) are listed but not counted, as there.
+ * card, its dialog and the console agree: "to fix" is the amber flagged points,
+ * the set that doesn't add up and the gaps between rows (`consoleSlotStops`),
+ * "worth a look" the grey ones.
  *
  * Pure. Reading a match this way writes nothing: the console is what saves its
  * open counts, and opening the dialog is not opening the console.
@@ -44,8 +44,6 @@ export interface LeftRow {
 export interface LabelMatchSummary {
   fix: number;
   look: number;
-  /** Gaps between rows still open: listed, not counted. */
-  gaps: number;
   rows: LeftRow[];
   /** "Set 1 is labelled 5–5, entered 6–4.", or null when they agree. */
   scoreOff: string | null;
@@ -150,9 +148,8 @@ export function labelMatchSummary(
   const entered = enteredScore(finalScore, matchScore);
 
   return {
-    fix: amber.length + (stop ? 1 : 0),
+    fix: scoreStops,
     look: grey.length,
-    gaps: slots.length,
     rows: [
       ...(stop && mismatch
         ? [

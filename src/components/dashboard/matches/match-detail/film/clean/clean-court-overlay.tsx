@@ -77,6 +77,8 @@ export function CleanCourtOverlay({
   youIsPlayer1,
   youLow,
   box = COURT_BOX,
+  replaces = false,
+  missOf,
   onPlace,
   onNet,
 }: {
@@ -94,6 +96,16 @@ export function CleanCourtOverlay({
   youLow: boolean;
   /** Where the lines sit in the card's drawing (`CourtFrame.box`). */
   box?: CourtBox;
+  /**
+   * Every click places, on top of a mark too, and no mark is picked up: the
+   * analysts' console (the user, 2026-12-27).
+   */
+  replaces?: boolean;
+  /**
+   * How far past its line a landing at `at` misses ("0.4 m long"), said beside
+   * the pointer. Null, or absent: how far behind the baseline it is.
+   */
+  missOf?: (at: CourtPoint) => string | null;
   onPlace: (shotId: string, end: End, at: CourtPoint) => void;
   /**
    * A click on the net: the shot went into it, `x` metres across the court.
@@ -163,7 +175,7 @@ export function CleanCourtOverlay({
     };
   };
   const nearOf = (p: Pct, rect: DOMRect, shift: boolean): End | null => {
-    if (!selected || shift) return null;
+    if (!selected || shift || replaces) return null;
     const d = (q: Pct | null) =>
       q === null ? Infinity : markDistance(q, p, rect);
     const dh = d(pctOf(selected, "contact"));
@@ -305,16 +317,18 @@ export function CleanCourtOverlay({
     marginTop: -size / 2,
   });
   /** The end's word, with how far behind the baseline it is. */
-  const words = (end: End, y: number) => {
-    const back = behindBaseline(y);
+  const words = (end: End, at: CourtPoint) => {
     const name = end === "contact" ? "Hit" : "Lands";
+    const miss = end === "landing" ? missOf?.(at) : null;
+    if (miss) return `${name} ${miss}`;
+    const back = behindBaseline(at.y);
     return back === null ? name : `${name} ${back.toFixed(1)} m`;
   };
   /** Said beside a mark while it is held, and for one off the drawing. */
   const labelOf = (s: MatchShot, end: End): string | null => {
     if (s !== selected) return null;
     if (drag?.mark && drag.end === end) {
-      return words(end, placedAt(drag.at, drag.mark.was).y);
+      return words(end, placedAt(drag.at, drag.mark.was));
     }
     const m = metresOf(s, end);
     if (!m) return null;
@@ -329,7 +343,7 @@ export function CleanCourtOverlay({
     <div
       ref={boxRef}
       data-clean-court=""
-      aria-label="Court: click the hitter's half to place the hit, the other half to place the landing, the net for a shot into it; hold Shift to place the other one instead, on the net line too; drag a mark to move it"
+      aria-label={`Court: click the hitter's half to place the hit, the other half to place the landing, the net for a shot into it; hold Shift to place the other one instead, on the net line too${replaces ? "" : "; drag a mark to move it"}`}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -341,7 +355,7 @@ export function CleanCourtOverlay({
       onPointerCancel={() => setDrag(null)}
       className="absolute inset-0 z-[2] touch-none select-none"
       style={{
-        cursor: drag ? "grabbing" : near ? "grab" : "crosshair",
+        cursor: drag && !replaces ? "grabbing" : near ? "grab" : "crosshair",
       }}
     >
       {selHit && selLand && (
@@ -388,7 +402,7 @@ export function CleanCourtOverlay({
             }}
           />
           <span className={cn(LABEL, "top-[-7px]")} style={beside(hover.at.x)}>
-            {hover.net ? "Net" : words(hover.end, placedAt(hover.at, null).y)}
+            {hover.net ? "Net" : words(hover.end, placedAt(hover.at, null))}
           </span>
         </span>
       ) : null}

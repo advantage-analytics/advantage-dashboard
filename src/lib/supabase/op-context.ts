@@ -24,6 +24,13 @@ export interface LabelOp {
 }
 
 /**
+ * A header takes plain characters only: `fetch` throws on a curly apostrophe
+ * or a dash, before the write is sent, and the action never saves.
+ */
+const headerSafe = (action: string) =>
+  action.replace(/[‘’]/g, "'").replace(/[^\x20-\x7e]/g, "");
+
+/**
  * Run one console action with its writes grouped as one undo step: its own,
  * or `joined`, the step a fix of the console's own followed from
  * (labels/joined-op.ts), so one Undo takes both back.
@@ -36,7 +43,7 @@ export function withLabelOp<T>(
   return store.run(
     {
       "x-label-op": joined?.id ?? randomUUID(),
-      "x-label-action": joined?.action ?? action,
+      "x-label-action": headerSafe(joined?.action ?? action),
     },
     run,
   );

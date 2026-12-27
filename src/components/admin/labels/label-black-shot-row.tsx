@@ -40,6 +40,7 @@ import {
   hoverLine,
   isStrokeDataCode,
   landingMissingOn,
+  placementAskedShots,
 } from "@/lib/services/labels/marks-state";
 import {
   ADD_SHOT_AT_START,
@@ -121,7 +122,6 @@ import {
   ERROR_KIND_CHOICES,
   errorKindShotId,
   nextErrorKind,
-  serveOffersLet,
 } from "./stroke-keys";
 
 /**
@@ -331,19 +331,14 @@ export function BlackShotsWell({
   const shown = armed
     ? null
     : shownHint(hints, point, edit.selectedShotId, suggested.length > 0);
-  // Where A adds, so the button it presses wears it (label-console.tsx
-  // `addShotKey`): after the selected stroke; with none, in the first "Missing
-  // shot?" gap; else at the end.
+  // Where A adds, so the "Missing shot?" it fills wears it (label-console.tsx
+  // `addShotKey`): after the selected stroke; with none, in the gap asked
+  // about; else at the end. The row wears A alone, never Y: adding a shot has
+  // its own key (the user, 2026-12-27).
   const picked =
     edit.selectedShotId !== null && live.has(edit.selectedShotId)
       ? edit.selectedShotId
       : null;
-  const gap = suggested[0];
-  const addsAfter =
-    picked ??
-    (gap && !("error" in planAddedShot(point, gap.afterShotId))
-      ? gap.afterShotId
-      : null);
   // The one gap Y fills and N dismisses while no other question takes them:
   // the slot a flag jump armed, else the console's own pick.
   const asked = armed
@@ -351,6 +346,7 @@ export function BlackShotsWell({
     : marks
       ? (missingShotAt(point, marks, edit.selectedShotId)?.afterShotId ?? null)
       : null;
+  const addsAfter = picked ?? asked;
   const hintLineAfter = (shotId: string) => {
     if (!shown || shown.afterShotId !== shotId) return;
     rows.push(
@@ -386,6 +382,7 @@ export function BlackShotsWell({
   // order (`liveShotsInOrder`, as `doubleFaultAt` reads it), not the order
   // the rows are stored in, so an untimed stroke is judged where it plays.
   const inOrder = liveShotsInOrder(point, ghosts);
+  const placementAsked = placementAskedShots(point, ghosts);
   const overAt = doubleFaultAt(inOrder, point.ending);
   const pastEnd = new Set(
     overAt === null ? [] : inOrder.slice(overAt + 1).map((shot) => shot.id),
@@ -454,6 +451,7 @@ export function BlackShotsWell({
           pointNumber={pointNumber}
           edit={edit}
           playing={shot.id === playingShotId}
+          placementAsked={placementAsked.has(shot.id)}
           pastEnd={pastEnd.has(shot.id)}
           earlier={earlier.has(shot.id)}
           arrive={arrive()}
@@ -473,15 +471,8 @@ export function BlackShotsWell({
           point={point}
           edit={edit}
           arrive={arrive()}
-          addKey={
-            suggestion.afterShotId === asked &&
-            !(shown && firstHintAction(shown))
-              ? ACCEPT_KEY
-              : suggestion.afterShotId === addsAfter
-                ? ADD_KEY
-                : null
-          }
-          refuseKey={suggestion.afterShotId === asked && !shown?.dismissKey}
+          addKey={suggestion.afterShotId === addsAfter}
+          refuseKey={suggestion.afterShotId === asked && !shown}
         />,
       );
     }
@@ -621,6 +612,7 @@ export function BlackShotRow({
   pointNumber,
   edit,
   playing = false,
+  placementAsked = true,
   pastEnd = false,
   earlier = false,
   arrive,
@@ -636,6 +628,11 @@ export function BlackShotRow({
   nextNumber?: number;
   number: number;
   arrive?: number;
+  /**
+   * A gap here is asked for now; false in the middle of a rally, or behind an
+   * amber question, drawn quiet.
+   */
+  placementAsked?: boolean;
   /** After a double fault (`PointOverLine`): the row a step quieter. */
   pastEnd?: boolean;
   /** Before the two strokes the rail asks forced or unforced about. */
@@ -721,7 +718,6 @@ export function BlackShotRow({
   const unplaced = field("positions").editable ? unplacedEnd(landed) : null;
   const resultMenu = shotResultMenu(
     shot,
-    edit.playOnLets,
     landingTakesContact(shot, next, false) ? linkedNumber : null,
   );
   // An empty result the next stroke settles: it played the ball, so In.
@@ -885,7 +881,14 @@ export function BlackShotRow({
             <ChromeTooltip {...unplacedWords(unplaced, landed)} side="top" wrap>
               <span
                 data-unplaced={unplaced}
-                className="min-w-0 truncate text-[var(--rail-amber)]"
+                className={cn(
+                  "min-w-0 truncate",
+                  // "Shot placement" is a grey question: it waits as they do.
+                  // One nothing asks for stays quiet.
+                  !placementAsked
+                    ? "text-white/45"
+                    : "text-[var(--rail-amber)]",
+                )}
               >
                 {PLACE_LABEL[unplaced]}
               </span>
@@ -1062,14 +1065,10 @@ export function BlackDeletedShot({
 }
 
 /**
- * A ghost row's reason and Restore span the direction and result tracks. At
- * its narrowest the span (`GHOST_TAIL_MIN_PX`) holds Restore whole, so the
- * reason's words truncate first.
+ * A ghost row's reason spans the direction and result tracks, and truncates
+ * where they are narrow.
  */
 const GHOST_TAIL = "col-[6/-1]";
-
-/** The ghost tail at its narrowest: Restore whole, plus the gap. */
-export const GHOST_TAIL_MIN_PX = SHOT_FLOORS_PX[5] + 8 + SHOT_FLOORS_PX[6];
 
 /**
  * The affordance on an editable cell's text while it is text: a cursor, and
@@ -1081,10 +1080,10 @@ const TEXT_AFFORDANCE =
 
 /**
  * A ghost: a stroke the site removed before the transcript was built, neither
- * restored nor deleted by the labeller. At rest it is one quiet line with Show;
- * it takes no shot number and the rally count skips it. Shown (`openGhostIds`),
- * the stroke comes back faint with its reason and Restore, which
- * writes `site_removal_restored_at`.
+ * restored nor deleted by the labeller. At rest it is one quiet line that
+ * says which stroke, with Show and Undo, which writes
+ * `site_removal_restored_at`; it takes no shot number and the rally count
+ * skips it. Shown (`openGhostIds`), the stroke comes back faint under it.
  */
 export function BlackGhostShot({
   shot,
@@ -1105,9 +1104,12 @@ export function BlackGhostShot({
       ? formatFileTime(shot.videoTime, edit.fileOffset)
       : null;
   const hitter = sideLabel(shot.hitter, names);
-  const words = hitter
-    ? `1 shot removed: ${hitter} hit the fault back`
-    : "1 shot removed: the fault was hit back";
+  // Who hit what and when, to find it on the film without opening it. The end
+  // of the sentence gives way first where the rail is narrow.
+  const stroke = shot.stroke ? STROKE_LABEL[shot.stroke].toLowerCase() : "shot";
+  const words = `1 shot removed: ${hitter ? `${hitter} ${stroke}` : stroke}${
+    time ? ` at ${time}` : ""
+  }, after the fault`;
   return (
     <>
       <div
@@ -1140,6 +1142,12 @@ export function BlackGhostShot({
             {open ? "Hide" : "Show"}
           </BlackTextAction>
         ) : null}
+        {operations ? (
+          <BlackUndoButton
+            label={`Put back the removed shot${time ? ` at ${time}` : ""}`}
+            onClick={() => operations.onRestoreSiteRemoval(shot.id)}
+          />
+        ) : null}
       </div>
       {open ? (
         <div
@@ -1170,37 +1178,10 @@ export function BlackGhostShot({
           </Gone>
           <span
             data-ghost-reason=""
-            className={cn(
-              GHOST_TAIL,
-              "flex min-w-0 items-center justify-between gap-2.5 text-[11px] whitespace-nowrap",
-            )}
+            className={cn(GHOST_TAIL, "min-w-0 truncate text-[11px]")}
             style={{ color: REASON_INK }}
           >
-            <span className="min-w-0 truncate">Hit after the fault</span>
-            {operations ? (
-              <button
-                type="button"
-                data-restore-site-removal=""
-                aria-label={
-                  time ? `Restore the shot at ${time}` : "Restore the shot"
-                }
-                onClick={(event) => {
-                  event.stopPropagation();
-                  operations.onRestoreSiteRemoval(shot.id);
-                }}
-                className={cn(
-                  "inline-flex shrink-0 cursor-pointer items-center gap-[5px] rounded-[var(--radius-button)] px-1 text-[11px] font-medium whitespace-nowrap text-white/70 hover:text-white focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-                  RAIL_PRESS,
-                )}
-              >
-                <Undo2
-                  className="size-[11px]"
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-                Restore
-              </button>
-            ) : null}
+            Hit after the fault
           </span>
         </div>
       ) : null}
@@ -1244,8 +1225,8 @@ function BlackSuggestedShot({
   point: LabelPoint;
   edit: EditContext;
   arrive?: number;
-  /** The key that adds the shot here (Y, or A), which the button wears. */
-  addKey: string | null;
+  /** A adds the shot here: the button wears it. */
+  addKey: boolean;
   /** N dismisses this one: its No wears it. */
   refuseKey: boolean;
 }) {
@@ -1311,7 +1292,7 @@ function BlackSuggestedShot({
             }}
           >
             Add
-            {addKey ? <AcceptKeyChip letter={addKey} /> : null}
+            {addKey ? <AcceptKeyChip letter={ADD_KEY} /> : null}
           </BlackTextAction>
           <BlackTextAction
             answer
@@ -1778,8 +1759,7 @@ export const RESULT_NONE = "none";
  * "No result" takes that slot. Then, past a hairline, the other calls of
  * In · Out · Net as overrides, written alone so the landing stays where it
  * was placed (`effectiveShotResult` lets the labeller's call outrank it).
- * A serve adds Let past a second hairline where lets are replayed — or
- * where one is already stored, so it can be undone.
+ * A serve adds Let past a second hairline.
  *
  * Settled 2026-10-26: this replaced the tray's In · Out · Net toggle, which
  * the labeller never used; the cell already said the call, so the override
@@ -1787,7 +1767,6 @@ export const RESULT_NONE = "none";
  */
 export function shotResultMenu(
   shot: LabelShot,
-  playOnLets: boolean | undefined,
   /** The stroke that met it in the air: that landing calls nothing, and says so. */
   metBy: number | null = null,
 ): { derived: LabelShotResult | null; options: SelectOption[] } | null {
@@ -1824,9 +1803,10 @@ export function shotResultMenu(
       ...(index === 0 ? { divider: true } : {}),
     });
   });
-  // Played on, a serve's let is not offered — but a let already stored
-  // (marked before the rule changed) keeps its row, so it can be undone.
-  if (serveOffersLet(shot, playOnLets)) {
+  // Any serve, not read off the match's "Let serves" setting: that is often the
+  // team's default, and the film showed lets replayed in matches set to play
+  // on (2026-12-26).
+  if (isServeStroke(shot.stroke)) {
     options.push({
       value: "let",
       label: RESULT_LABEL.let,

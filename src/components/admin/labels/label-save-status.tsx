@@ -1,5 +1,6 @@
 "use client";
 
+import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FloatMenuTone } from "@/components/ui/float-menu";
 import { saveStatusView, type SaveStatus } from "./save-status";
@@ -34,21 +35,13 @@ export function LabelSaveStatus({
   }
 
   const dark = tone === "dark";
-  const dot =
-    view.tone === "error"
-      ? "var(--danger)"
-      : view.tone === "saved"
-        ? "var(--success)"
-        : dark
-          ? "rgba(255,255,255,0.35)"
-          : "var(--ink-300)";
   const ink =
     view.tone === "error"
       ? dark
         ? "var(--danger)"
         : "var(--danger-hover)"
       : dark
-        ? "rgba(255,255,255,0.55)"
+        ? "rgba(255,255,255,0.6)"
         : "var(--ink-500)";
 
   return (
@@ -59,16 +52,24 @@ export function LabelSaveStatus({
       aria-live={view.tone === "error" ? "assertive" : "polite"}
       className={
         dark
-          ? "inline-flex max-w-[280px] items-center gap-1.5 text-[11px] whitespace-nowrap"
+          ? "inline-flex max-w-[280px] items-center gap-1.5 text-[12px] whitespace-nowrap"
           : "inline-flex max-w-[420px] items-center gap-1.5 text-[12px] whitespace-nowrap"
       }
       style={{ color: ink }}
     >
-      <span
-        className="size-1.5 shrink-0 rounded-full"
-        style={{ background: dot }}
-        aria-hidden="true"
-      />
+      {/* Check match's marks: a tick once it is in, words alone on the way. */}
+      {view.tone === "saved" ? (
+        <Check
+          className="size-3.5 shrink-0 text-[var(--success)]"
+          strokeWidth={2.2}
+          aria-hidden="true"
+        />
+      ) : view.tone === "error" ? (
+        <span
+          className="size-1.5 shrink-0 rounded-full bg-[var(--danger)]"
+          aria-hidden="true"
+        />
+      ) : null}
       <span className="truncate">{view.text}</span>
     </span>
   );

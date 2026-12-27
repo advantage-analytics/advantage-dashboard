@@ -638,17 +638,20 @@ function bandIsShort(band: LabelGameBand): boolean {
  * which has no game of its own set after it to read from. That takes in the
  * session's last game: the rail reads it as still being played
  * (`bandOutcomeShown`, label-black-rail.tsx) and never says "Unfinished" on
- * it, so no slot asks about it either — the labeller adds its points by the
- * row menu. Nor any game of `matchTiebreakSet`: the vendor's short "games"
- * there are one match tiebreak to fold (tiebreak-fold.ts), not games to pull
- * points into. Nor a locked game (game-boundary.ts): its boundary is the
- * labeller's word.
+ * it, so no slot asks about it either — unless it is `owed`
+ * (`lastGameOwed`, set-scores.ts): the entered score counts it as won, so a
+ * point is missing, in a tiebreak as in a game. Nor any game of
+ * `matchTiebreakSet`: the vendor's short "games" there are one match tiebreak
+ * to fold (tiebreak-fold.ts), not games to pull points into. Nor a locked game
+ * (game-boundary.ts): its boundary is the labeller's word.
  */
 export function gameUnderflow(
   points: readonly GamePoint[],
   adScoring: boolean,
   matchTiebreakSet: number | null = null,
   start: LabelStartScore | null = null,
+  /** The session's last game, when the entered score counts it as won. */
+  owed: string | null = null,
 ): GameUnderflow[] {
   const live = liveRows(points);
   const bands = labelScores(live, adScoring, start).games;
@@ -659,11 +662,17 @@ export function gameUnderflow(
   for (const band of bands) lastOfSet.set(band.setNumber, gameKey(band));
   const out: GameUnderflow[] = [];
   for (const band of bands) {
-    if (band.setNumber === matchTiebreakSet) continue;
-    if (!bandIsShort(band)) continue;
     const key = gameKey(band);
+    const isOwed = key === owed && band.outcome.kind === "unfinished";
+    if (
+      band.setNumber === matchTiebreakSet &&
+      !(isOwed && band.gameType !== "game")
+    ) {
+      continue;
+    }
+    if (!isOwed && !bandIsShort(band)) continue;
     if (locked.has(key)) continue;
-    if (lastOfSet.get(band.setNumber) === key) continue;
+    if (!isOwed && lastOfSet.get(band.setNumber) === key) continue;
     const rows = byGame.get(key) ?? [];
     out.push({
       setNumber: band.setNumber,
@@ -675,6 +684,18 @@ export function gameUnderflow(
     });
   }
   return out;
+}
+
+/** What a short game is called: "Game 10 isn’t finished at 40–30". */
+export function shortGameTitle(
+  game: Pick<GameUnderflow, "gameInSet" | "score" | "rows">,
+): string {
+  const type = game.rows[0]?.gameType ?? "game";
+  if (type === "game") {
+    return `Game ${game.gameInSet} isn’t finished at ${game.score}`;
+  }
+  const name = type === "tiebreak" ? "The tiebreak" : "The match tiebreak";
+  return `${name} isn’t finished at ${game.score}`;
 }
 
 /**

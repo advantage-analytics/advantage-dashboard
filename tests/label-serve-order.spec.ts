@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { ReactNode } from "react";
 
 import {
   gameDropPoints,
@@ -29,11 +30,14 @@ import {
   tiebreakServeStops,
 } from "@/lib/services/labels/flag-nav";
 import { labelScores } from "@/lib/services/labels/score";
+import { lastGameOwed } from "@/lib/services/labels/set-scores";
 import {
   liveRowMarks,
   withLiveScoreMarks,
 } from "@/lib/services/labels/score-marks";
 import { labelSessionFixture } from "./fixtures/label-session";
+import { findWhere } from "./fixtures/react-tree";
+import { createLoader, renderFunction } from "./fixtures/vm-modules";
 import type {
   LabelGameType,
   LabelPoint,
@@ -583,6 +587,119 @@ test("every amber slot between the rows is a stop", () => {
     ...slotStops(rows, true),
     ...courtEndStops(input),
   ]);
+});
+
+test.describe("the last game, short of points the entered score counts", () => {
+  /** A game to Lee at love, then a last one won point by point by `last`. */
+  const match = (last: ("p1" | "p2")[], type: "game" | "tiebreak" = "game") => {
+    let at = 0;
+    return [
+      ...Array.from({ length: 4 }, () =>
+        asLabelPoint(point(at++, "p1", "p1", { gameNumber: 1 })),
+      ),
+      ...last.map((winner, i) => {
+        // One serve then two each in a tiebreak.
+        const server = type === "tiebreak" && i > 0 ? "p1" : "p2";
+        return asLabelPoint(
+          point(at++, server, server, {
+            winner,
+            gameNumber: 2,
+            gameType: type,
+          }),
+        );
+      }),
+    ];
+  };
+  const read = (
+    rows: LabelPoint[],
+    over: {
+      score?: [number, number] | null;
+      videoEndsEarly?: boolean;
+    } = {},
+  ) => {
+    const { score = [1, 1], videoEndsEarly = null } = over;
+    const input = {
+      points: rows,
+      games: labelScores(rows, true).games,
+      finalScore: score && [score],
+      matchScore: null,
+      videoEndsEarly,
+      startScore: null,
+      adScoring: true,
+      matchTiebreakSet: null,
+    };
+    return {
+      owed: lastGameOwed(input),
+      stops: consoleSlotStops(input, false).map((s) => [s.pointId, s.label]),
+    };
+  };
+  const SHORT = ["p2", "p2", "p1", "p1", "p2"] as const;
+
+  test("is a stop at its last point", () => {
+    expect(read(match([...SHORT]))).toEqual({
+      owed: "1·2",
+      stops: [["p9", "Game 2 isn’t finished at 40–30"]],
+    });
+    expect(read(match(["p2", "p1", "p2"], "tiebreak")).stops).toEqual([
+      // Player 1’s points first, as every tiebreak reads.
+      ["p7", "The tiebreak isn’t finished at 1–2"],
+    ]);
+  });
+
+  test("goes once the game is finished, and never without a score that counts it", () => {
+    expect(read(match([...SHORT, "p2"])).owed).toBeNull();
+    const none = { owed: null, stops: [] };
+    // Stopped in the middle of it: the entered score does not count it.
+    expect(read(match([...SHORT]), { score: [1, 0] })).toEqual(none);
+    expect(read(match([...SHORT]), { score: null })).toEqual(none);
+    expect(read(match([...SHORT]), { videoEndsEarly: true })).toEqual(none);
+  });
+
+  test("the rail draws it: the band says Unfinished and the slot adds a point", () => {
+    const load = (file: string) =>
+      createLoader().load(`src/components/admin/labels/${file}.tsx`);
+    const { bandOutcomeShown } = load("label-black-rail") as Pick<
+      typeof import("@/components/admin/labels/label-black-rail"),
+      "bandOutcomeShown"
+    >;
+    const { underflowAfterPoints } = load("label-game-underflow") as Pick<
+      typeof import("@/components/admin/labels/label-game-underflow"),
+      "underflowAfterPoints"
+    >;
+    const { lockedSlotsAtPoints } = load("label-game-locked") as Pick<
+      typeof import("@/components/admin/labels/label-game-locked"),
+      "lockedSlotsAtPoints"
+    >;
+    const rows = match([...SHORT]);
+    const { games } = labelScores(rows, true);
+    expect(bandOutcomeShown(games[1], games)).toBe(false);
+    expect(bandOutcomeShown(games[1], games, "1·2")).toBe(true);
+    expect(underflowAfterPoints(rows, true, null, null).size).toBe(0);
+    const slot = underflowAfterPoints(rows, true, null, null, "1·2").get("p9");
+    expect(slot?.plan).toEqual({ kind: "add_point" });
+    // The set adds up, so no other row says it: "Video ends early" is here.
+    const { BlackGameUnderflow } = load("label-game-underflow");
+    let early = 0;
+    const row = (extra: object) =>
+      renderFunction<Record<string, unknown>>(BlackGameUnderflow)({
+        slot,
+        onAddPoint: () => {},
+        ...extra,
+      });
+    const answer = (tree: ReactNode) =>
+      findWhere(tree, (p) => "data-video-ends-early" in p);
+    expect(answer(row({}))).toBeNull();
+    const button = answer(row({ onVideoEndsEarly: () => (early += 1) }));
+    (button!.props.onClick as (e: object) => void)({ stopPropagation() {} });
+    expect(early).toBe(1);
+    // Its start fixed by hand, the "doesn't add up" slot asks instead.
+    const locked = rows.map((row) => ({ ...row, gameStartLocked: true }));
+    expect(lockedSlotsAtPoints(locked, games, true).size).toBe(0);
+    expect(
+      lockedSlotsAtPoints(locked, games, true, null, "1·2").get("p5")
+        ?.lastPointId,
+    ).toBe("p9");
+  });
 });
 
 test.describe("a serve stored in whose landing is outside the box", () => {

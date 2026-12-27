@@ -162,3 +162,31 @@ export function applyLabelSessionPatch(
     adScoring: patch.ad_scoring ?? fields.adScoring,
   };
 }
+
+/**
+ * Changes kept in the browser, once a request answered for the oldest of them:
+ * the fields as saved, what is still kept, and what to show when one was
+ * refused (the saved fields with only the later changes on them).
+ */
+export function settleKeptFields(
+  saved: LabelSessionFields,
+  kept: readonly LabelSessionFieldsPatch[],
+  answers: readonly boolean[],
+): {
+  saved: LabelSessionFields;
+  kept: LabelSessionFieldsPatch[];
+  show: LabelSessionFields | null;
+} {
+  const now = kept
+    .slice(0, answers.length)
+    .filter((_, i) => answers[i])
+    .reduce(applyLabelSessionPatch, saved);
+  const left = kept.slice(answers.length);
+  return {
+    saved: now,
+    kept: left,
+    show: answers.every(Boolean)
+      ? null
+      : left.reduce(applyLabelSessionPatch, now),
+  };
+}

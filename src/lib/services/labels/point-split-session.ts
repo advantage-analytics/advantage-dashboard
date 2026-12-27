@@ -128,6 +128,8 @@ export async function writeLabelPointSplit(params: {
   supabase: AdminClient;
   pointId: unknown;
   shotId: unknown;
+  /** The new row's id, made by a console that has already drawn it. */
+  newId?: unknown;
 }): Promise<LabelSplitPointResult> {
   const { supabase } = params;
   const pointId = normaliseId(params.pointId);
@@ -177,7 +179,7 @@ export async function writeLabelPointSplit(params: {
   const { write } = plan;
   const anchorRow = (rows ?? []).find((row) => row.id === pointId);
   if (!anchorRow) return { error: "Point not found." };
-  const newId = randomUUID();
+  const newId = normaliseId(params.newId) ?? randomUUID();
 
   // The new point opens on a first serve: its serves renumbered, each with
   // the status its new stroke implies — before either ending is derived, as a
@@ -301,10 +303,11 @@ export function splitLabelPoint(
   pointId: unknown,
   shotId: unknown,
   deps: LabelWriteDependencies = defaultLabelWriteDependencies,
+  newId?: unknown,
 ): Promise<LabelSplitPointResult> {
   return gated(
     deps,
-    (supabase) => writeLabelPointSplit({ supabase, pointId, shotId }),
+    (supabase) => writeLabelPointSplit({ supabase, pointId, shotId, newId }),
     "split the point",
     { pointId: targetId(pointId) },
   );

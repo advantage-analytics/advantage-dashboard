@@ -35,9 +35,10 @@ test("every key named is one the console reads", () => {
       group.items.map((s) => s.keys.join("").replace("enter", "↵")),
     ),
   );
-  const named = [...LABEL_TOUR_STEPS, ...LABEL_NEWS].flatMap((item) =>
-    (item.keys ?? []).map((hint) => hint.keys),
-  );
+  const named = [
+    ...LABEL_TOUR_STEPS,
+    ...LABEL_NEWS.flatMap((group) => group.items),
+  ].flatMap((item) => (item.keys ?? []).map((hint) => hint.keys));
   expect(named.length).toBeGreaterThan(0);
   // Shift is held while the court is clicked: listed with the click.
   for (const keys of named)

@@ -19,6 +19,7 @@ import {
   volleyLinkWrites,
   withFilledLandings,
 } from "@/lib/services/labels/volley-link";
+import { toLabelShot, type LabelShotRow } from "@/lib/services/labels/rows";
 import { labelShot } from "./fixtures/label-session";
 
 let clock = 0;
@@ -722,4 +723,83 @@ test.describe("a landing filled from the next air stroke", () => {
       AT_NET,
     );
   });
+});
+
+test.describe("the vendor's own bounce before a volley", () => {
+  const seedOf = (at: { x: number; y: number } | null) => ({
+    hitter: "p1" as const,
+    stroke: "forehand" as const,
+    result: "in" as const,
+    spin: null,
+    contact_x: BACK.contactX,
+    contact_y: BACK.contactY,
+    landing_x: at?.x ?? null,
+    landing_y: at?.y ?? null,
+    video_time: 1,
+  });
+  const volley = () =>
+    shot("b", {
+      hitter: "p2",
+      stroke: "forehand_volley",
+      contactX: AT_NET.x,
+      contactY: AT_NET.y,
+    });
+  /** The ball before the volley, stored where the vendor said it bounced. */
+  const seeded = (fields: Partial<LabelShot> = {}) =>
+    shot("a", {
+      ...BACK,
+      landingX: ELSEWHERE.x,
+      landingY: ELSEWHERE.y,
+      result: "in",
+      seed: seedOf(ELSEWHERE),
+      vendorSeed: true,
+      ...fields,
+    });
+
+  test("is linked to the volley's contact until someone places it", () => {
+    expect(landingLink(seeded(), volley())).toBe("filled");
+    expect(landingTakesContact(seeded(), volley(), false)).toBe(true);
+    expect(filledLanding(seeded(), volley())).toEqual(
+      filledLanding(shot("a", BACK), volley()),
+    );
+    // Placed by hand, it stays where it was put.
+    expect(landingLink(seeded({ landingX: 3 }), volley())).toBe("apart");
+    // No volley after it: a bounce like any other.
+    expect(landingLink(seeded(), shot("b"))).toBeNull();
+  });
+
+  test("a landing placed on it takes the volley's contact along", () => {
+    const spot = { landing_x: 0.5, landing_y: 15 };
+    expect(edit([seeded(), volley()], "a", spot)).toEqual([
+      { shotId: "b", patch: { contact_x: 0.5, contact_y: 15 } },
+    ]);
+    expect(edit([seeded(), volley()], "a", spot, undefined, true)).toEqual([]);
+  });
+
+  test("moving the hit never calls the ball out from that bounce", () => {
+    const lob = seeded({ landingY: 25.5, seed: seedOf({ x: 2.25, y: 25.5 }) });
+    const out = { contact_x: 2, contact_y: 1, result: "out" as const };
+    expect(playedOnPatch(out, lob, volley())).toEqual({
+      contact_x: 2,
+      contact_y: 1,
+    });
+    // A landing they place out there themselves is their call.
+    const placed = { landing_x: 2, landing_y: 26, result: "out" as const };
+    expect(playedOnPatch(placed, lob, volley())).toBe(placed);
+  });
+
+  test("Check match keeps reading the landing its report saved", () => {
+    const saved = seeded({ vendorSeed: undefined });
+    expect(landingLink(saved, volley())).toBe("apart");
+    expect(filledLanding(saved, volley())).toBeNull();
+  });
+});
+
+test("a label session's stored row says its seed is the vendor's", () => {
+  const row = toLabelShot({
+    id: "s",
+    label_point_id: "p",
+    seed: null,
+  } as LabelShotRow);
+  expect(row.vendorSeed).toBe(true);
 });
