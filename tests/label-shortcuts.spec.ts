@@ -75,7 +75,7 @@ test.describe("the shortcut sheet", () => {
     expect(sheetKeys).not.toContain("D");
   });
 
-  test("the console's own keys are on it too: the flag walks, ⌘Z, ⌘ enter, esc and the player's ⇧D ⇧L M", () => {
+  test("the console's own keys are on it too: the flag walks, ⌘Z, ⌘ enter, esc and the player's ⇧D ⇧L", () => {
     for (const keys of [
       "space",
       "← →",
@@ -88,13 +88,16 @@ test.describe("the shortcut sheet", () => {
       "[",
       "⌘ Z",
       "⌘ enter",
-      "⌘ /",
       "⇧ D",
       "⇧ L",
       "L",
-      "M",
     ]) {
       expect(sheetKeys, keys).toContain(keys);
+    }
+    // Left off, though they still work: nothing here is needed to clean a
+    // match (the user, 2026-12-27).
+    for (const keys of ["⌃ scroll", "M", "⌘ /"]) {
+      expect(sheetKeys, keys).not.toContain(keys);
     }
     // `]` walks grey as well now.
     expect(sheetKeys).not.toContain("'");
@@ -160,7 +163,7 @@ test.describe("the shortcut sheet", () => {
     expect(key("k", { metaKey: true })).toBe(false);
   });
 
-  test("the dialog draws Kbd chips at ConfirmDialog's geometry, and the rail's ⋯ opens it", () => {
+  test("the dialog draws Kbd chips at ConfirmDialog's geometry, and the header's keyboard button opens it", () => {
     expect(DIALOG).toContain("<KeyChips keys={shortcut.keys} />");
     expect(DIALOG).toContain('width: "840px"');
     // Shorter than the sheet (a 900px laptop), the list scrolls inside the
@@ -169,10 +172,11 @@ test.describe("the shortcut sheet", () => {
     expect(DIALOG).toMatch(/"flex flex-col gap-0 overflow-hidden/);
     expect(DIALOG).toMatch(/"min-h-0 flex-1 overflow-y-auto"/);
     expect(DIALOG).toContain("Keyboard shortcuts");
-    // The first row of the header's ⋯, with its key.
-    expect(RAIL).toContain(
-      'row("Keyboard shortcuts", onShowShortcuts, undefined, "⌘/")',
+    // Its own button in the header, no longer a row of the ⋯.
+    expect(RAIL).toMatch(
+      /data-label-rail-shortcuts=""[\s\S]{0,160}onClick=\{onShowShortcuts\}/,
     );
+    expect(RAIL).not.toContain('row("Keyboard shortcuts"');
     expect(CONSOLE).toContain("onShowShortcuts={() => setShortcutsOpen(true)}");
     expect(CONSOLE).toContain("isShortcutSheetKey(event)");
   });

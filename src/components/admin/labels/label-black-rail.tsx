@@ -13,6 +13,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  Keyboard,
   PanelRightClose,
   MoreHorizontal,
   Scale,
@@ -1156,7 +1157,7 @@ export function LabelBlackRail({
           className="@container flex h-[46px] shrink-0 items-center gap-[10px] pr-[10px] pl-[14px] shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_8%,transparent)]"
         >
           {/* Check match's header: what this is and what is left on the
-              left, then Undo, Redo, the ⋯ and the count. In full screen the
+              left, then Undo, Redo, the shortcuts, the ⋯ and the count. In full screen the
               match's name and format are the count's tooltip. */}
           <span
             data-label-rail-title=""
@@ -1254,7 +1255,37 @@ export function LabelBlackRail({
               </button>
             </ChromeTooltip>
           ) : null}
-          {onShowShortcuts || canSetStart || bulkAdd || clearScore ? (
+          {onShowShortcuts ? (
+            <ChromeTooltip
+              label="Keyboard shortcuts"
+              shortcut="⌘/"
+              side="bottom"
+              align="end"
+            >
+              <button
+                type="button"
+                data-label-rail-shortcuts=""
+                aria-label="Keyboard shortcuts"
+                aria-haspopup="dialog"
+                aria-keyshortcuts="Meta+/"
+                onClick={onShowShortcuts}
+                className={HEADER_BUTTON}
+              >
+                <Keyboard
+                  className="size-3.5"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+              </button>
+            </ChromeTooltip>
+          ) : null}
+          {onShowDetails ||
+          onShowNews ||
+          onShowTour ||
+          links?.length ||
+          canSetStart ||
+          bulkAdd ||
+          clearScore ? (
             <FloatMenu
               open={sessionMenuOpen}
               onOpenChange={setSessionMenuOpen}
@@ -1288,7 +1319,6 @@ export function LabelBlackRail({
                   startScore && { ...startScore, server: firstServer }
                 }
                 gameType={firstGameType}
-                onShowShortcuts={onShowShortcuts}
                 onShowDetails={onShowDetails}
                 onShowNews={onShowNews}
                 onShowTour={onShowTour}
@@ -1638,7 +1668,6 @@ export function RailSessionMenuRows({
   startScore,
   gameType = "game",
   missingShots = 0,
-  onShowShortcuts,
   onShowDetails,
   onShowNews,
   onShowTour,
@@ -1651,7 +1680,6 @@ export function RailSessionMenuRows({
   startScore: LabelStartScore | null;
   gameType?: LabelGameType;
   missingShots?: number;
-  onShowShortcuts?: () => void;
   /** What's new and the tour, again (`LabelFirstRun`). */
   onShowNews?: () => void;
   /** The upload's details, to read and change (`LabelDetailsDialog`). */
@@ -1666,14 +1694,12 @@ export function RailSessionMenuRows({
     label: string,
     run: (() => void) | undefined,
     description?: string,
-    keys?: string,
   ) =>
     run ? (
       <FloatMenuItem
         key={label}
         label={label}
         description={description}
-        trailing={keys ? <KeyCaps keys={keys} /> : undefined}
         onSelect={() => {
           close();
           run();
@@ -1682,7 +1708,6 @@ export function RailSessionMenuRows({
     ) : null;
   return (
     <>
-      {row("Keyboard shortcuts", onShowShortcuts, undefined, "⌘/")}
       {row("Match details", onShowDetails)}
       {row("What’s new", onShowNews)}
       {row("Take the tour", onShowTour)}

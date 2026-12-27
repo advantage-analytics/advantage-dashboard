@@ -135,11 +135,6 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
         note: "The court places the hit on the hitter’s half, the landing across",
       },
       {
-        keys: ["⌃", "scroll"],
-        action: "Zoom the court",
-        note: "Or pinch. Scroll to move around it",
-      },
-      {
         keys: ["X"],
         action: "Split the point here",
         note: "This shot and those after it become the next point",
@@ -167,16 +162,9 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
         action: "Previous flag",
         note: "Amber first, then grey, then the errors to mark",
       },
-      {
-        keys: ["esc"],
-        action: "Leave full screen",
-        note: "Hold it, in Chrome or Edge. Elsewhere, the exit button",
-      },
       { keys: ["⇧", "D"], action: "Skip dead time" },
       { keys: ["⇧", "L"], action: "Loop the point" },
-      { keys: ["M"], action: "Mute" },
       { keys: ["⌘", "⇧", "Z"], action: "Redo" },
-      { keys: ["⌘", "/"], action: "Show this sheet", note: "Or ?" },
     ],
   },
 ];
