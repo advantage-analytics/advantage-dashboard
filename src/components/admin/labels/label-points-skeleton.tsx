@@ -122,9 +122,10 @@ export function LabelPointsSkeleton() {
           className="flex h-[46px] shrink-0 items-center gap-[10px] pr-[10px] pl-[14px] shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_8%,transparent)]"
         >
           <PendingBar tone="dark" className="h-3 w-14" />
-          {/* One flag count, then the ⋯ and the points checked: what a match
-              being checked and a published one both show. The second flag
-              count, Undo and Redo arrive in space left empty for them. */}
+          {/* One flag count, then the shortcuts, the ⋯ and the points checked:
+              what a match being checked and a published one both show. The
+              second flag count, Undo and Redo arrive in space left empty for
+              them. */}
           <span
             data-flag-count-pending=""
             className="flex w-[30px] shrink-0 justify-center"
@@ -132,6 +133,12 @@ export function LabelPointsSkeleton() {
             <PendingBar tone="dark" className="h-2.5 w-[21px]" />
           </span>
           <span className="flex-1" />
+          <span
+            data-header-button-pending=""
+            className="flex size-[26px] shrink-0 items-center justify-center"
+          >
+            <PendingBar tone="dark" className="size-3.5" />
+          </span>
           <span
             data-header-button-pending=""
             className="flex size-[26px] shrink-0 items-center justify-center"

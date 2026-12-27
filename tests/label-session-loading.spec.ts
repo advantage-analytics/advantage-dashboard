@@ -62,10 +62,10 @@ test("the court is upright and the rows run past the window's foot", () => {
   expect(pct("height")).toBeGreaterThan(pct("width") * ratio);
   expect(html.match(/h-\[52px\]/g)!.length * 52).toBeGreaterThan(1440);
   expect(html).toContain("h-[46px]");
-  // Only what a published match shows too: one flag count and the ⋯. Undo,
+  // Only what a published match shows too: one flag count, the shortcuts and the ⋯. Undo,
   // Redo and a game's grip are never drawn there, so they are not promised.
   expect(html.match(/data-flag-count-pending/g)).toHaveLength(1);
-  expect(html.match(/data-header-button-pending/g)).toHaveLength(1);
+  expect(html.match(/data-header-button-pending/g)).toHaveLength(2);
   expect(html).not.toContain("data-grip-pending");
   // Publish sits in a footer under the points, not in the header.
   expect(html).toMatch(/data-label-footer-pending[\s\S]*h-8 w-\[68px\]/);
