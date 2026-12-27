@@ -26,7 +26,12 @@ import {
   type LabelShotEditResult,
   type LabelWriteDependencies,
 } from "./edit-session";
-import { HELD_AT_ONCE, isHeldWrite, type HeldWrite } from "./held-writes";
+import {
+  HELD_AT_ONCE,
+  HELD_SWITCHED,
+  isHeldWrite,
+  type HeldWrite,
+} from "./held-writes";
 import { actionOf, RUN_HELD } from "./held-operations-session";
 import { requireLabelActorSharingSignIn } from "./label-actor";
 import {
@@ -63,6 +68,8 @@ export interface HeldWritesDependencies {
   asOp: <T>(action: string, run: () => Promise<T>, op?: string) => Promise<T>;
   /** Reads the rows back; absent in a spec that only looks at the answers. */
   readBack?: typeof readBack;
+  /** Between two looks at a request that may still be running. */
+  pause?: (ms: number) => Promise<void>;
 }
 
 const defaults: HeldWritesDependencies = {
@@ -75,42 +82,71 @@ const defaults: HeldWritesDependencies = {
   readBack,
 };
 
-/** The row ids an operation was asked about, its session's aside. */
-function rowIdsIn(args: readonly unknown[], sessionId: string): string[] {
-  return args
-    .flat()
-    .filter(
-      (arg): arg is string =>
-        typeof arg === "string" && isUuid(arg) && arg !== sessionId,
-    );
-}
+/** A write's name on the journal: its action, and which write it was. */
+const filedAs = (action: string, { id }: HeldWrite): string =>
+  id ? `${action} #${id.slice(0, 8)}` : action;
+const FILED = / #([0-9a-f]{8})$/i;
+
+/** How long a request that may still be running is given to write a row. */
+const STILL_RUNNING_MS = 3_000;
 
 /**
- * Whether this operation is on the session's journal already: its request came
- * before, and only the answer was lost. A step can hold several operations
- * (one Undo for all), so it is this one's name and rows that are looked for.
+ * How many of `writes`, from the first, an earlier request already did: its
+ * answer was lost, or the tab closed on it. They were written in this order, so
+ * the last one on the journal answers for all before it, also one that changed
+ * nothing and left no row. None of those is done again: an edit older than a
+ * player switch would name the wrong player after it.
  */
-async function alreadyWritten(
+async function alreadyDone(
   db: AdminClient,
   sessionId: string,
-  op: string,
-  action: string,
-  rowIds: readonly string[],
+  writes: readonly unknown[],
+  pause: (ms: number) => Promise<void>,
+): Promise<number> {
+  const sent = writes.map((write) =>
+    isHeldWrite(write) && write.again ? write : null,
+  );
+  const last = sent.findLastIndex((write) => write !== null);
+  const ops = [...new Set(sent.flatMap((write) => write?.op ?? []))];
+  if (last === -1 || ops.length === 0) return 0;
+  let rows = -1;
+  for (;;) {
+    const filed = await readAllPages<{ action: string }>(
+      db
+        .from("label_row_history")
+        .select("action")
+        .eq("session_id", sessionId)
+        .in("op_id", ops)
+        .order("id"),
+      "Could not read what was saved",
+    );
+    const ids = new Set(filed.map(({ action }) => FILED.exec(action)?.[1]));
+    const done = sent.findLastIndex(
+      (write) => write?.id !== undefined && ids.has(write.id.slice(0, 8)),
+    );
+    // All of it, or no more of it since the last look: it is not running.
+    if (done === last || filed.length === rows) return done + 1;
+    rows = filed.length;
+    await pause(STILL_RUNNING_MS);
+  }
+}
+
+/** Whether the match's players stand switched now. */
+async function playersSwitched(
+  db: AdminClient,
+  sessionId: string,
 ): Promise<boolean> {
-  const query = db
-    .from("label_row_history")
-    .select("id")
-    .eq("session_id", sessionId)
-    .eq("op_id", op)
-    .eq("action", action);
-  const { data } = await (
-    rowIds.length > 0 ? query.in("row_id", rowIds.slice(0, 100)) : query
-  ).limit(1);
-  return (data?.length ?? 0) > 0;
+  const { data, error } = await db
+    .from("label_sessions")
+    .select("players_switched")
+    .eq("id", sessionId)
+    .maybeSingle<{ players_switched: boolean | null }>();
+  if (error) throw new Error(error.message);
+  return data?.players_switched === true;
 }
 
 /** The points `ops` touched, or all of them: each whole with its shots. */
-export async function readBack(
+async function readBack(
   db: AdminClient,
   sessionId: string,
   ops: readonly string[] | "all",
@@ -193,7 +229,8 @@ function save(
   deps: LabelWriteDependencies,
   file: HeldWritesDependencies["asOp"],
 ): Promise<HeldWriteAnswer> {
-  const asOp: typeof file = (action, run) => file(action, run, write.op);
+  const asOp: typeof file = (action, run) =>
+    file(filedAs(action, write), run, write.op);
   switch (write.kind) {
     case "shot":
       return asOp("Edit shot", () =>
@@ -259,13 +296,39 @@ export async function saveHeldLabelWrites(
     (await shared.requireLabelActor({ sessionId: session }))
       ? { session, read: deps.readBack, db: shared.createAdminClient() }
       : null;
+  // Both throw when they cannot be read: nothing is written, and it is sent
+  // again.
+  const done = reader
+    ? await alreadyDone(
+        reader.db,
+        reader.session,
+        writes,
+        deps.pause ?? ((ms) => new Promise((go) => setTimeout(go, ms))),
+      )
+    : 0;
+  const made = writes.map((write) =>
+    isHeldWrite(write) ? write.switched : undefined,
+  );
+  const switched =
+    reader && made.some((side) => side !== undefined)
+      ? await playersSwitched(reader.db, reader.session)
+      : undefined;
   const answers: HeldWriteAnswer[] = [];
-  for (const write of writes) {
+  for (const [i, write] of writes.entries()) {
+    if (i < done) {
+      answers.push({ ok: true });
+      continue;
+    }
     if (!isHeldWrite(write)) {
       answers.push({ error: REFUSED });
       continue;
     }
-    const refused = labeller ? labellerRefusal(write) : null;
+    const refused =
+      switched !== undefined && made[i] !== undefined && made[i] !== switched
+        ? HELD_SWITCHED
+        : labeller
+          ? labellerRefusal(write)
+          : null;
     if (refused) {
       answers.push(
         write.kind === "shots"
@@ -275,23 +338,6 @@ export async function saveHeldLabelWrites(
       continue;
     }
     try {
-      // A plain edit writes the same values twice; a combine or a switch done
-      // twice is another one.
-      if (
-        reader &&
-        write.kind === "op" &&
-        write.op &&
-        (await alreadyWritten(
-          reader.db,
-          reader.session,
-          write.op,
-          actionOf(write.name, write.args),
-          rowIdsIn(write.args, reader.session),
-        ))
-      ) {
-        answers.push({ ok: true });
-        continue;
-      }
       answers.push(await save(write, shared, deps.asOp));
     } catch (err) {
       console.error("[labels:held] write threw", {
@@ -304,7 +350,11 @@ export async function saveHeldLabelWrites(
   if (!reader) return { answers };
   const failed = answers.flat().some((answer) => "error" in answer);
   try {
-    if (failed || whole) {
+    // The session can have been taken from them while these were written.
+    if (!(await shared.requireLabelActor({ sessionId: reader.session }))) {
+      return { answers };
+    }
+    if (failed || whole || done > 0) {
       return {
         answers,
         points: await reader.read(reader.db, reader.session, "all"),

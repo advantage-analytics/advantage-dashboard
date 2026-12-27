@@ -10,6 +10,7 @@ import {
   isHeldWrite,
   readHeldWrites,
   type HeldClock,
+  HELD_SWITCHED,
   type HeldWrite,
 } from "@/lib/services/labels/held-writes";
 import {
@@ -133,10 +134,11 @@ test.describe("the queue", () => {
     expect(await held.flush()).toBe(false);
     expect(answered).toBe(false);
     expect(held.state().held).toBe(1);
-    expect(stored.at(-1)).toEqual([shot("a")]);
+    expect(stored.at(-1)).toEqual([{ ...shot("a"), again: true }]);
     net.down = false;
     await advance(HELD_RETRY_MS);
-    expect(sent).toEqual([[shot("a")]]);
+    // Marked: the first request may have arrived all the same.
+    expect(sent).toEqual([[{ ...shot("a"), again: true }]]);
     expect(answered).toBe(true);
     expect(stored.at(-1)).toEqual([]);
   });
@@ -318,47 +320,55 @@ test.describe("row operations in the request", () => {
   const OP = "22222222-2222-4222-8222-222222222222";
   const POINT = "33333333-3333-4333-8333-333333333333";
 
-  /** Everyone is let in, the journal holds `journal`, and rows read as ids. */
-  function deps(journal: { op: string; action: string }[] = []) {
+  /**
+   * Everyone is let in and rows read as ids. The journal holds `looks[0]`, then
+   * at each later look the next: a request still running goes on writing.
+   */
+  function deps(
+    looks: string[][] = [[]],
+    { switched = false, taken = false } = {},
+  ) {
     const ops: [string, string | undefined][] = [];
     const reads: unknown[] = [];
-    let asked: Record<string, string> = {};
-    const query = {
-      select: () => query,
-      in: () => query,
-      eq: (column: string, value: string) => {
-        asked[column] = value;
-        return query;
+    const pauses: number[] = [];
+    let look = 0;
+    const rows = {
+      select: () => rows,
+      eq: () => rows,
+      in: () => rows,
+      order: () => rows,
+      range: async (from: number) => {
+        const filed = looks[Math.min(look, looks.length - 1)];
+        look += 1;
+        return { data: from === 0 ? filed.map((action) => ({ action })) : [] };
       },
-      limit: async () => {
-        const found = journal.some(
-          (row) => row.op === asked.op_id && row.action === asked.action,
-        );
-        asked = {};
-        return { data: found ? [{ id: 1 }] : [] };
-      },
+      maybeSingle: async () => ({ data: { players_switched: switched } }),
     };
-    let first = true;
+    // The writes' own gates let nobody in; the session's does, unless it is
+    // `taken` by the time the rows are read.
+    let writing = false;
+    let asked = 0;
     const dependencies: HeldWritesDependencies = {
       write: () => ({
-        // The session's own gate lets the reader in; the writes' do not.
         requireLabelActor: async () => {
-          const actor = first ? ({} as never) : null;
-          first = false;
-          return actor;
+          if (writing) return null;
+          asked += 1;
+          return taken && asked > 1 ? null : ({} as never);
         },
-        createAdminClient: () => ({ from: () => query }) as never,
+        createAdminClient: () => ({ from: () => rows }) as never,
       }),
       asOp: (action, run, op) => {
         ops.push([action, op]);
-        return run();
+        writing = true;
+        return run().finally(() => (writing = false));
       },
       readBack: async (_db, _session, which) => {
         reads.push(which);
         return [];
       },
+      pause: async (ms) => void pauses.push(ms),
     };
-    return { dependencies, ops, reads };
+    return { dependencies, ops, reads, pauses };
   }
   const switchPlayers = {
     kind: "op" as const,
@@ -388,28 +398,92 @@ test.describe("row operations in the request", () => {
     expect(points).toEqual([]);
   });
 
-  test("one whose answer was lost is not done twice", async () => {
-    const { dependencies, ops, reads } = deps([
-      { op: OP, action: "Switch players" },
+  const ids = ["aaaaaaaa", "bbbbbbbb", "cccccccc"].map(
+    (id) => `${id}-4444-4444-8444-444444444444`,
+  );
+  const setServer = (id: string, again?: true) => ({
+    kind: "op" as const,
+    name: "setGameServer" as const,
+    args: [SESSION, { setNumber: 1, gameNumber: 3 }, "p1"],
+    op: OP,
+    id,
+    ...(again ? { again } : {}),
+  });
+  const send = (writes: unknown[], dependencies: HeldWritesDependencies) =>
+    saveHeldLabelWrites(writes, { sessionId: SESSION }, dependencies);
+
+  test("two of one kind in one step are both done", async () => {
+    // The first is on the journal by the time the second is asked about.
+    const { dependencies, ops } = deps([["Set server #aaaaaaaa"]]);
+    await send([setServer(ids[0]), setServer(ids[1])], dependencies);
+    expect(ops).toEqual([
+      ["Set server #aaaaaaaa", OP],
+      ["Set server #bbbbbbbb", OP],
     ]);
-    const answer = await saveHeldLabelWrites(
-      [switchPlayers],
-      { sessionId: SESSION },
-      dependencies,
-    );
-    expect(answer).toEqual({ answers: [{ ok: true }], changed: [] });
-    expect(ops).toEqual([]);
-    expect(reads).toEqual([[OP]]);
   });
 
-  test("another write of the same step does not stand for it", async () => {
-    const { dependencies, ops } = deps([{ op: OP, action: "Edit shot" }]);
-    await saveHeldLabelWrites(
-      [switchPlayers],
-      { sessionId: SESSION },
+  test("sent again, nothing up to the last one done is done again", async () => {
+    const { dependencies, ops, reads } = deps([["Switch players #bbbbbbbb"]]);
+    const hitter = {
+      ...shot("A1"),
+      op: OP,
+      id: ids[0],
+      again: true,
+    };
+    const { answers } = await send(
+      [
+        hitter,
+        { ...switchPlayers, id: ids[1], again: true },
+        setServer(ids[2]),
+      ],
       dependencies,
     );
-    expect(ops).toEqual([["Switch players", OP]]);
+    // The edit from before the switch would name the wrong player after it.
+    expect(answers.slice(0, 2)).toEqual([{ ok: true }, { ok: true }]);
+    expect(ops).toEqual([["Set server #cccccccc", OP]]);
+    // The screen may be behind what was saved: every row comes back.
+    expect(reads).toEqual(["all"]);
+  });
+
+  test("a request still running is waited for", async () => {
+    const { dependencies, ops, pauses } = deps([
+      ["Set server #aaaaaaaa"],
+      ["Set server #aaaaaaaa", "Set server #bbbbbbbb"],
+    ]);
+    const { answers } = await send(
+      [setServer(ids[0], true), setServer(ids[1], true)],
+      dependencies,
+    );
+    expect(pauses).toHaveLength(1);
+    expect(answers).toEqual([{ ok: true }, { ok: true }]);
+    expect(ops).toEqual([]);
+  });
+
+  test("one that never arrived is done, after a look for it", async () => {
+    const { dependencies, ops, pauses } = deps();
+    await send([setServer(ids[0], true)], dependencies);
+    expect(pauses).toHaveLength(1);
+    expect(ops).toHaveLength(1);
+  });
+
+  test("an edit made the other way round is refused, not written", async () => {
+    const { dependencies, ops } = deps([[]], { switched: true });
+    const { answers } = await send(
+      [
+        { ...shot("A1"), switched: false },
+        { ...shot("A2"), switched: true },
+      ],
+      dependencies,
+    );
+    expect(answers[0]).toEqual({ error: HELD_SWITCHED });
+    expect(ops).toEqual([["Edit shot", undefined]]);
+  });
+
+  test("no rows for someone the session was taken from meanwhile", async () => {
+    const { dependencies, reads } = deps([[]], { taken: true });
+    const answer = await send([setServer(ids[0])], dependencies);
+    expect(answer).toEqual({ answers: [{ error: ACTOR_REQUIRED }] });
+    expect(reads).toEqual([]);
   });
 
   test("an operation that is not kept, or not one at all, is refused", () => {
@@ -417,6 +491,7 @@ test.describe("row operations in the request", () => {
       expect(isHeldWrite({ kind: "op", name, args: [] })).toBe(false);
     }
     expect(isHeldWrite({ ...switchPlayers, op: "not an id" })).toBe(false);
+    expect(isHeldWrite({ ...switchPlayers, id: "not an id" })).toBe(false);
     expect(isHeldWrite(switchPlayers)).toBe(true);
   });
 });

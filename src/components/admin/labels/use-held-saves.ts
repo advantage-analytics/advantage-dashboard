@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createHeldWrites,
   HELD_AT_ONCE,
+  HELD_LEFT_OUT,
+  HELD_SWITCHED,
   HELD_UNSENT,
   readHeldWrites,
   type HeldEdit,
@@ -52,6 +54,8 @@ export interface HeldSent {
    * more edits were already kept behind these.
    */
   rows: { points: LabelPoint[]; whole: boolean } | null;
+  /** Whether each change to the session's own fields was saved, in order. */
+  fields: boolean[];
 }
 
 /** The console's side of the queue: told as things happen, not by a render. */
@@ -63,7 +67,8 @@ export interface HeldListener {
   kept: (place: number, op: string) => string | null;
   /** A request goes out with everything kept: the rows it answers for. */
   sending: () => void;
-  sent: (answer: HeldSent) => void;
+  /** False when a point changed meanwhile and did not take the server's. */
+  sent: (answer: HeldSent) => boolean;
 }
 
 /** The kept edits as Undo takes them back and Redo makes them again. */
@@ -90,9 +95,8 @@ const JOINS_AT: Partial<Record<HeldOperationName, number>> = {
   switchPlayersByEnd: 2,
 };
 
-/** Edits made the old way round are not sent once the players are switched. */
-export const HELD_SWITCHED =
-  "The players were switched, so that change was not saved.";
+/** They wait for what is kept, and stop when some of it was refused. */
+const PUBLISHES = new Set<string>(["completeSession", "submitSession"]);
 
 /**
  * Each open console's queue, by the token its hook made. Not a ref: the saves
@@ -101,6 +105,8 @@ export const HELD_SWITCHED =
 const QUEUES = new WeakMap<object, HeldWrites>();
 /** And what its console is told of them. */
 const LISTENERS = new WeakMap<object, HeldListener>();
+/** What the next console mounted here has to say: this one is going. */
+const NOTICES = new WeakMap<object, string>();
 
 const PREFIX = "label-held:v1:";
 const keyFor = (sessionId: string, tabId: string) =>
@@ -136,15 +142,18 @@ export function useHeldSaves({
   onSaveShots,
   onSavePoint,
   operations,
+  switched,
   onRecovered,
 }: {
   sessionId: string;
+  /** Whether the players on screen are switched: each edit says so. */
+  switched?: boolean;
   send: SaveHeldWrites | undefined;
   onSaveShot: SaveShot | undefined;
   onSaveShots: SaveShots | undefined;
   onSavePoint: SavePoint | undefined;
   operations: Operations | undefined;
-  /** Edits another tab left behind are on the server now. */
+  /** The rows here are not the server's any more: read the match again. */
   onRecovered: () => void;
 }) {
   const [tabId] = useState(() =>
@@ -160,7 +169,7 @@ export function useHeldSaves({
     latest.current = { send, onRecovered };
   });
   // Linked strokes are held as one write, which needs the batch save.
-  const enabled = Boolean(send && onSaveShots);
+  const enabled = Boolean(send && onSaveShots && locks());
 
   useEffect(() => {
     const lockManager = locks();
@@ -189,12 +198,27 @@ export function useHeldSaves({
               .flatMap((answer) => ("error" in answer ? answer.error : [])),
           ),
         ];
-        const rows = points ?? changed;
-        owed = !all || !rows;
-        LISTENERS.get(token)?.sent({
-          refused: refused.length > 0 ? refused.join(" ") : null,
+        const words = refused.length > 0 ? refused.join(" ") : null;
+        // Made for other rows than these: the switched ones are not this
+        // screen's to draw.
+        const rows = refused.includes(HELD_SWITCHED)
+          ? undefined
+          : (points ?? changed);
+        const settled = LISTENERS.get(token)?.sent({
+          refused: words,
           rows: all && rows ? { points: rows, whole: Boolean(points) } : null,
+          fields: writes.flatMap((write, i) =>
+            write.kind === "op" && write.name === "updateSessionFields"
+              ? [!("error" in answers[i])]
+              : [],
+          ),
         });
+        owed = !all || !rows || settled === false;
+        // Refused, with no rows to put in their place.
+        if (words !== null && !rows) {
+          NOTICES.set(token, words);
+          latest.current.onRecovered();
+        }
         return answers;
       },
       store: {
@@ -274,10 +298,12 @@ export function useHeldSaves({
     [token],
   );
   /** The players were switched: what is kept was made the old way round. */
-  const dropHeld = useCallback(
-    () => QUEUES.get(token)?.drop(HELD_SWITCHED),
-    [token],
-  );
+  const dropHeld = useCallback(() => {
+    const queue = QUEUES.get(token);
+    if (!queue || queue.state().held === 0) return;
+    NOTICES.set(token, HELD_SWITCHED);
+    queue.drop(HELD_SWITCHED);
+  }, [token]);
 
   /** What Undo can take back here, before it is sent. */
   const unsent = useMemo<UnsentEdits>(
@@ -301,8 +327,14 @@ export function useHeldSaves({
   /** The console says who to tell; null as it goes. */
   const listen = useCallback(
     (listener: HeldListener | null) => {
-      if (listener) LISTENERS.set(token, listener);
-      else LISTENERS.delete(token);
+      if (!listener) {
+        LISTENERS.delete(token);
+        return;
+      }
+      LISTENERS.set(token, listener);
+      const notice = NOTICES.get(token);
+      NOTICES.delete(token);
+      if (notice) listener.sent({ refused: notice, rows: null, fields: [] });
     },
     [token],
   );
@@ -310,14 +342,23 @@ export function useHeldSaves({
   const saves = useMemo(
     () =>
       enabled
-        ? heldSaves(queueNow, kept, {
+        ? heldSaves(queueNow, kept, switched, {
             onSaveShot,
             onSaveShots,
             onSavePoint,
             operations,
           })
         : { onSaveShot, onSaveShots, onSavePoint, operations },
-    [enabled, queueNow, kept, onSaveShot, onSaveShots, onSavePoint, operations],
+    [
+      enabled,
+      queueNow,
+      kept,
+      switched,
+      onSaveShot,
+      onSaveShots,
+      onSavePoint,
+      operations,
+    ],
   );
 
   return {
@@ -348,6 +389,7 @@ interface Saves {
 function heldSaves(
   queueNow: () => HeldWrites | null,
   kept: (place: number, op: string) => string | null,
+  switched: boolean | undefined,
   { onSaveShot, onSaveShots, onSavePoint, operations }: Saves,
 ): Saves {
   // Never awaits before it keeps: the console's next edit may follow in the
@@ -359,7 +401,12 @@ function heldSaves(
   ): Promise<Answer> => {
     const queue = queueNow();
     if (!queue) return direct();
-    const write: HeldWrite = { ...edit, op: crypto.randomUUID() };
+    const write: HeldWrite = {
+      ...edit,
+      op: crypto.randomUUID(),
+      id: crypto.randomUUID(),
+      ...(switched === undefined ? {} : { switched }),
+    };
     if (edit.kind !== "op" || isStep(edit.name)) {
       const joins = kept(queue.place() + 1, write.op!);
       if (joins !== null) write.op = joins;
@@ -368,20 +415,30 @@ function heldSaves(
     void queue.hold(write);
     return Promise.resolve(answer as Answer);
   };
-  /** After everything kept; refused when that could not be sent. */
+  /**
+   * After everything kept; refused when that could not be sent. `all`: also
+   * when any of it was refused, which the labeller has to see first.
+   */
   const after =
-    <Args extends unknown[], Answer>(run: (...args: Args) => Promise<Answer>) =>
+    <Args extends unknown[], Answer>(
+      run: (...args: Args) => Promise<Answer>,
+      all = false,
+    ) =>
     async (...args: Args): Promise<Answer> => {
       const queue = queueNow();
+      const refused = queue?.refused();
       if (queue && !(await queue.flush())) {
         return { error: HELD_UNSENT } as Answer;
+      }
+      if (all && queue && queue.refused() !== refused) {
+        return { error: HELD_LEFT_OUT } as Answer;
       }
       return run(...args);
     };
   type Run = (...args: unknown[]) => Promise<unknown>;
   const operation = (name: string, run: Run): Run => {
     if (BESIDE_THE_ROWS.has(name)) return run;
-    if (!isHeldOperation(name)) return after(run);
+    if (!isHeldOperation(name)) return after(run, PUBLISHES.has(name));
     const joinsAt = JOINS_AT[name];
     return (...args) =>
       hold(

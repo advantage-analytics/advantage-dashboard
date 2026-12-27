@@ -25,12 +25,21 @@ export const HELD_RETRY_MS = 4_000;
 export const HELD_RETRY_MAX_MS = 60_000;
 
 /**
- * `op` is the edit's own id on the Undo journal, made where the edit was: a
- * request sent again because its answer was lost finds the step already there
- * and leaves it (`held-writes-session.ts`). Several edits with one `op` are one
- * step: one Undo takes them all.
+ * `op` is the edit's step on the Undo journal, made where the edit was: several
+ * edits with one `op` are one step, and one Undo takes them all.
  */
-export type HeldWrite = HeldEdit & { op?: string };
+export type HeldWrite = HeldEdit & {
+  op?: string;
+  /** This edit alone: how the journal says it was already done. */
+  id?: string;
+  /**
+   * It has been in a request whose answer never came, so it may be done
+   * (`held-writes-session.ts` looks before doing it again).
+   */
+  again?: true;
+  /** Whether the match's players were switched when it was made. */
+  switched?: boolean;
+};
 
 export type HeldEdit =
   | { kind: "shot"; shotId: string; patch: LabelShotPatch }
@@ -44,6 +53,12 @@ export type HeldEdit =
 /** What stood in the way of a save that was waited on. */
 export const HELD_UNSENT =
   "Your earlier changes could not be saved. Check your connection and try again.";
+/** Edits made the old way round are not sent once the players are switched. */
+export const HELD_SWITCHED =
+  "The players were switched, so your last changes were not saved.";
+/** Publish waited on what was kept, and some of it was refused. */
+export const HELD_LEFT_OUT =
+  "Some of your last changes were not saved. Look them over, then try again.";
 /** The answer of a write Undo took back before it was sent. */
 export const HELD_TAKEN_BACK = "Taken back before it was sent.";
 const HELD_REFUSED = "Could not save that change.";
@@ -74,6 +89,8 @@ export interface HeldWrites {
    */
   flush: () => Promise<boolean>;
   state: () => HeldState;
+  /** How many writes have been refused so far. */
+  refused: () => number;
   /** The place of the write kept last: what `take` names it by. */
   place: () => number;
   /**
@@ -98,6 +115,10 @@ interface Item {
 
 /** One answer per write, in order; throws when the request did not arrive. */
 export type SendHeldWrites = (writes: HeldWrite[]) => Promise<unknown[]>;
+
+/** The write as a request or the store has it: marked once it has been out. */
+const asSent = ({ write, sent }: Item): HeldWrite =>
+  sent ? { ...write, again: true } : write;
 
 /** A linked click reads one answer per stroke, whatever came back. */
 function answerFor(write: HeldWrite, answer: unknown): unknown {
@@ -127,6 +148,7 @@ export function createHeldWrites({
   let retry: unknown = null;
   let retryMs = HELD_RETRY_MS;
   let stopped = false;
+  let refusals = 0;
 
   const state = (): HeldState => ({
     held: queue.length,
@@ -134,7 +156,7 @@ export function createHeldWrites({
   });
   const changed = () => {
     try {
-      store?.write(queue.map((item) => item.write));
+      store?.write(queue.map(asSent));
     } catch {
       // A full or closed store: the writes are still sent from memory.
     }
@@ -155,14 +177,20 @@ export function createHeldWrites({
     const batch = queue
       .filter((item) => item.seq <= through)
       .slice(0, HELD_AT_ONCE);
+    const writes = batch.map(asSent);
     for (const item of batch) item.sent = true;
+    // Marked in the store before it goes: a tab closed now left them out there.
+    changed();
     try {
-      const answers = await send(batch.map((item) => item.write));
+      const answers = await send(writes);
       for (const item of batch) {
         const at = queue.indexOf(item);
         if (at >= 0) queue.splice(at, 1);
       }
       const whole = Array.isArray(answers) && answers.length === batch.length;
+      refusals += whole
+        ? answers.flat().filter((a) => isRecord(a) && "error" in a).length
+        : batch.length;
       batch.forEach((item, i) =>
         item.resolve(
           answerFor(item.write, whole ? answers[i] : { error: HELD_REFUSED }),
@@ -235,6 +263,7 @@ export function createHeldWrites({
     hold,
     flush,
     state,
+    refused: () => refusals,
     place: () => seq,
     take: (places) => {
       const items = places.map((place) =>
@@ -278,7 +307,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export function isHeldWrite(value: unknown): value is HeldWrite {
   if (!isRecord(value)) return false;
-  if (value.op !== undefined && !isUuid(value.op as string)) return false;
+  for (const id of [value.op, value.id]) {
+    if (id !== undefined && !(typeof id === "string" && isUuid(id))) {
+      return false;
+    }
+  }
+  if (value.again !== undefined && value.again !== true) return false;
+  if (value.switched !== undefined && typeof value.switched !== "boolean") {
+    return false;
+  }
   switch (value.kind) {
     case "shot":
       return typeof value.shotId === "string" && isRecord(value.patch);

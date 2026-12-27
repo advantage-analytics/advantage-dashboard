@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { applyWholeReset, pointResetScope } from "@/lib/services/labels/reset";
+import {
+  settleKeptFields,
+  type LabelSessionFields,
+} from "@/lib/services/labels/session-fields";
 import { heldAnswer } from "@/lib/services/labels/undo-diff";
 import { labelSessionFixture } from "./fixtures/label-session";
 
@@ -53,4 +57,24 @@ test("a whole reset leaves nothing to reset, and takes the check off", () => {
 test("a split half keeps its own fields", () => {
   const point = fixture()[0];
   expect(applyWholeReset(point, true).winner).toBe(point.winner);
+});
+
+test("a refused change to the score goes back to what was saved", () => {
+  const saved = {
+    finalScore: [[6, 4]],
+    videoEndsEarly: null,
+    startScore: null,
+    adScoring: true,
+  } as LabelSessionFields;
+  const early = { video_ends_early: true };
+  const settled = settleKeptFields(
+    saved,
+    [early, { final_score: null }, { ad_scoring: false }],
+    [true, false],
+  );
+  // The one before it was saved, and the one after it is still kept.
+  expect(settled.saved).toEqual({ ...saved, videoEndsEarly: true });
+  expect(settled.kept).toEqual([{ ad_scoring: false }]);
+  expect(settled.show).toEqual({ ...settled.saved, adScoring: false });
+  expect(settleKeptFields(saved, [early], [true]).show).toBeNull();
 });

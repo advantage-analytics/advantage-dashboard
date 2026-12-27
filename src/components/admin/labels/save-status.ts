@@ -15,8 +15,9 @@
  *            It never takes the place of an error
  *
  * The last write to settle decides between saved and error, whichever started
- * first: each edit reverts on its own failure, so what is on screen after a
- * later success is saved data.
+ * first: each edit reverts on its own failure, or where saves are held takes the
+ * server's rows back with the answer, so what is on screen after a later
+ * success is saved data.
  */
 
 export interface SaveStatus {

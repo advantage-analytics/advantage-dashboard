@@ -17,12 +17,15 @@ declare global {
     calls: unknown[][];
     offline: boolean;
     refuses: boolean;
+    /** It refuses, and has no rows to give: the session is someone else's. */
+    takenAway: boolean;
   }
 }
 
 window.calls = [];
 window.offline = false;
 window.refuses = false;
+window.takenAway = false;
 
 type Props = ComponentProps<typeof LabelSessionConsole>;
 const call =
@@ -64,6 +67,11 @@ createRoot(document.getElementById("root")!).render(
       (async (writes: HeldWrite[]) => {
         if (window.offline) throw new Error("offline");
         window.calls.push(["held", writes]);
+        if (window.takenAway) {
+          return {
+            answers: writes.map(() => ({ error: "That was refused." })),
+          };
+        }
         if (window.refuses) {
           return {
             answers: writes.map(() => ({ error: "That was refused." })),
@@ -80,6 +88,10 @@ createRoot(document.getElementById("root")!).render(
           HELD_OPERATIONS.map((name) => [name, call(name, { ok: true })]),
         ),
         setChecked: call("setChecked", { ok: true, checkedAt: null }),
+        completeSession: call("completeSession", {
+          ok: true,
+          status: "complete",
+        }),
         undo: call("undo", {
           ok: true,
           undone: null,

@@ -204,6 +204,7 @@ import { sharesVendorRally } from "@/lib/services/labels/point-split";
 import type { LabelPointWholeResetResult } from "@/lib/services/labels/reset-session";
 import {
   applyLabelSessionPatch,
+  settleKeptFields,
   type LabelSessionFields,
   type LabelSessionFieldsPatch,
 } from "@/lib/services/labels/session-fields";
@@ -440,7 +441,10 @@ import {
   type HeldSent,
   type UnsentEdits,
 } from "./use-held-saves";
-import type { HeldWrite } from "@/lib/services/labels/held-writes";
+import {
+  HELD_LEFT_OUT,
+  type HeldWrite,
+} from "@/lib/services/labels/held-writes";
 import {
   createVideoClock,
   parsePlayingRowKey,
@@ -949,9 +953,10 @@ export function LabelConsole({
   const addsInFlight = useRef(new Map<string, Promise<boolean>>());
   // How each point ended while edits to it are saving (ending-follow.ts).
   const [endings] = useState(() => new EndingFollows());
-  // Strokes a call puts back after it (`callThenRestore`), by point: a later
-  // edit to the point is sent after them, so the server takes the edits in the
-  // order they were made.
+  // What a point is still waiting on, by point: strokes a call puts back after
+  // it (`callThenRestore`), or the add or split that is making it
+  // (`openNewPoint`). A later edit to the point is sent after it, so the server
+  // takes the edits in the order they were made.
   const restoring = useRef(new Map<string, Promise<unknown>>());
   const [pointFocus, setPointFocus] = useState<PointFocus>(
     initialPointFocus ?? FOLLOW,
@@ -2013,12 +2018,16 @@ export function LabelConsole({
     setAutoHeld(true);
     setGestureSteps(1);
     if (!undo) setUndoEmpty(false);
-    lastWasEdit.current = false;
-    setEditIsLast(false);
+    markLastEdit(false);
     return true;
   }
   // Whether a fix now belongs to the newest step (`joins`): not after an Undo.
   const lastWasEdit = useRef(false);
+  /** Said by a kept edit, or unsaid, for this press and for the next render. */
+  function markLastEdit(was: boolean) {
+    lastWasEdit.current = was;
+    setEditIsLast(was);
+  }
   // The steps of a gesture still being made: what is kept joins its first.
   const gesture = useRef<{ op: string | null } | null>(null);
   /**
@@ -2034,7 +2043,12 @@ export function LabelConsole({
       gesture.current = null;
     }
   }
-  const rowsSent = useRef<LabelPoint[] | null>(null);
+  // The rows and the steps as the request that is out was made. Those steps are
+  // the server's now (`take` answers null), so their rows are never read again.
+  const requestOut = useRef<{
+    rows: LabelPoint[];
+    steps: ReadonlySet<KeptStep>;
+  } | null>(null);
   const listen = useLatestHandlers<HeldListener>({
     kept: (place, op) => {
       const before = rowsBefore.current ?? rowsNow.current;
@@ -2054,10 +2068,7 @@ export function LabelConsole({
       setUndoEmpty(false);
       setGestureSteps(1);
       setWorked(true);
-      if (fixing.current === 0) {
-        lastWasEdit.current = true;
-        setEditIsLast(true);
-      }
+      if (fixing.current === 0) markLastEdit(true);
       if (joins && newest) {
         newest.places.push(place);
         return newest.op;
@@ -2069,17 +2080,25 @@ export function LabelConsole({
       return null;
     },
     sending: () => {
-      rowsSent.current = rowsNow.current;
+      requestOut.current = {
+        rows: rowsNow.current,
+        steps: new Set(keptSteps.current),
+      };
     },
-    sent: ({ refused, rows }: HeldSent) => {
-      const asked = rowsSent.current;
-      rowsSent.current = null;
+    sent: ({ refused, rows, fields }: HeldSent) => {
+      const asked = requestOut.current;
+      requestOut.current = null;
+      if (refused !== null) refusedSinceAsked.current = true;
+      settleFields(fields);
+      // Changed since: one of those points may hold a refused edit as well.
+      const settled = !asked || asked.rows === rowsNow.current;
       if (rows && asked) {
         // The points not changed since the request went out give way to the
         // server's; one changed since is the next request's to answer.
-        const settle = heldAnswer(asked, rows.points, rows.whole);
+        const settle = heldAnswer(asked.rows, rows.points, rows.whole);
         setRows(settle);
         for (const made of [...keptSteps.current, ...undoneSteps.current]) {
+          if (asked.steps.has(made)) continue;
           made.before = settle(made.before);
           made.after = settle(made.after);
         }
@@ -2090,8 +2109,25 @@ export function LabelConsole({
           ? { type: "success", at: Date.now() }
           : { type: "failure", message: refused },
       );
+      return settled;
     },
   });
+  // The session's own fields as last saved, and the changes to them kept since.
+  const savedFields = useRef(sessionFields);
+  const keptFields = useRef<LabelSessionFieldsPatch[]>([]);
+  /** A request answered for the oldest of them; a refused one is put back. */
+  function settleFields(answers: readonly boolean[]) {
+    const { saved, kept, show } = settleKeptFields(
+      savedFields.current,
+      keptFields.current,
+      answers,
+    );
+    savedFields.current = saved;
+    keptFields.current = kept;
+    if (show) setSessionFields(show);
+  }
+  // Something kept was refused after Publish was pressed.
+  const refusedSinceAsked = useRef(false);
   useEffect(() => {
     if (!onHeldListener) return;
     onHeldListener(listen);
@@ -3180,9 +3216,9 @@ export function LabelConsole({
     );
     setFieldSaves((n) => n - 1);
     if (isKept(result)) {
+      keptFields.current.push(patch);
       // Off the journal: a fix after it is a step of its own.
-      lastWasEdit.current = false;
-      setEditIsLast(false);
+      markLastEdit(false);
       dispatchSave({ type: "kept" });
       return;
     }
@@ -3191,6 +3227,10 @@ export function LabelConsole({
       dispatchSave({ type: "failure", message: result.error });
       return;
     }
+    savedFields.current = applyLabelSessionPatch(
+      savedFields.current,
+      result.fields,
+    );
     setSessionFields((fields) => applyLabelSessionPatch(fields, result.fields));
     dispatchSave({ type: "success", at: Date.now() });
   }
@@ -3245,6 +3285,7 @@ export function LabelConsole({
    */
   function askComplete() {
     // Edits kept here go now, so they are in by the time it is confirmed.
+    refusedSinceAsked.current = false;
     void saveNow?.();
     setConfirm({
       kind: "complete-session",
@@ -4157,6 +4198,7 @@ export function LabelConsole({
               : "Wait for your changes to save, then publish it.",
           );
         }
+        if (refusedSinceAsked.current) return refuse(HELD_LEFT_OUT);
         void setSessionStatus("publish");
         return;
       case "reopen-session":

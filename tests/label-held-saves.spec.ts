@@ -419,6 +419,68 @@ test.describe("row operations are kept as edits are", () => {
     expect(await keptNames(page)).toEqual([]);
   });
 
+  test("refused with no rows to show: the match is read again", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await open(page);
+    await select(page, "s-return");
+    await page.evaluate(() => {
+      window.takenAway = true;
+      window.addEventListener("harness-refresh", () =>
+        window.calls.push(["refresh"]),
+      );
+    });
+    await page.keyboard.press("a");
+    await page.clock.fastForward(61_000);
+    await expect(line(page)).toHaveText("Not saved · That was refused.");
+    expect((await calls(page)).map(([name]) => name)).toEqual([
+      "held",
+      "refresh",
+    ]);
+  });
+
+  test("Publish stops when something kept was refused, then goes", async ({
+    page,
+  }) => {
+    await open(page);
+    await select(page, "s-return");
+    await page.evaluate(() => (window.refuses = true));
+    await page.keyboard.press("a");
+    const publish = page.getByRole("button", { name: "Publish", exact: true });
+    const confirm = page.getByRole("alertdialog").getByRole("button", {
+      name: /^Publish/,
+    });
+    await publish.click();
+    await confirm.click();
+    await expect(line(page)).toContainText("Some of your last changes");
+    const names = async () => (await calls(page)).map(([name]) => name);
+    expect(await names()).toEqual(["held"]);
+    await page.evaluate(() => (window.refuses = false));
+    await publish.click();
+    await confirm.click();
+    await expect.poll(names).toEqual(["held", "completeSession"]);
+  });
+
+  test("each kept edit says which it is and which way round it was made", async ({
+    page,
+  }) => {
+    await open(page);
+    await select(page, "s-return");
+    await page.keyboard.press("a");
+    await page.keyboard.press("Backspace");
+    const writes = await page.evaluate(() =>
+      Object.entries(window.localStorage)
+        .filter(([key]) => key.startsWith("label-held:"))
+        .flatMap(
+          ([, value]) => JSON.parse(value) as { id: string; again?: true }[],
+        ),
+    );
+    expect(writes.length).toBeGreaterThan(1);
+    expect(new Set(writes.map(({ id }) => id)).size).toBe(writes.length);
+    expect(writes.every(({ again }) => again === undefined)).toBe(true);
+  });
+
   test("an unsent delete is undone here, and the edit before it on the server", async ({
     page,
   }) => {

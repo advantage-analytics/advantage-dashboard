@@ -156,6 +156,7 @@ export function LabelSessionConsole({
     onSaveShots: props.onSaveShots,
     onSavePoint: props.onSavePoint,
     operations,
+    switched: known,
     // They are on the server and not on this screen: read the match again.
     onRecovered: () => {
       setStale("saved");
