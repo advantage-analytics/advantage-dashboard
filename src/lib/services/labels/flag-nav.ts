@@ -16,8 +16,12 @@ import {
   type ReviewItem,
 } from "./marks-state";
 import type { LabelPoint, LabelStartScore } from "./session";
-import { enteredScore, type LabelScoreMismatch } from "./set-scores";
-import { gameOverflow, gameUnderflow } from "./game-shift";
+import {
+  enteredScore,
+  lastGameOwed,
+  type LabelScoreMismatch,
+} from "./set-scores";
+import { gameOverflow, gameUnderflow, shortGameTitle } from "./game-shift";
 import { setBreakLabel, setBreakSuspects } from "./set-break";
 import { tiebreakFolds, tiebreakFoldTitle } from "./tiebreak-fold";
 import { tiebreakServeOrders, type TiebreakServeOrder } from "./tiebreak-serve";
@@ -227,6 +231,7 @@ export function consoleSlotStops(
       entered,
       parts,
       picked,
+      lastGameOwed(input),
     ),
     ...(switchPlayers ? courtEndStops(input, parts) : []),
   ];
@@ -297,6 +302,8 @@ export function slotStops(
   ),
   /** The games whose server the labeller picked (`askedServeRepeats`). */
   picked?: ReadonlySet<string>,
+  /** `lastGameOwed`: the last game, when the entered score counts it as won. */
+  owed: string | null = null,
 ): ScoreStop[] {
   const numberOf = new Map(points.map((p) => [p.id, p.pointIndex + 1]));
   const stop = (pointId: string | undefined, label: string): ScoreStop[] =>
@@ -309,12 +316,8 @@ export function slotStops(
       (game) =>
         stop(game.leftovers[0]?.id, "Game already won, with points after it"),
     ),
-    ...gameUnderflow(points, adScoring, matchTiebreakSet, start).flatMap(
-      (game) =>
-        stop(
-          game.lastPointId,
-          `Game ${game.gameInSet} isn’t finished at ${game.score}`,
-        ),
+    ...gameUnderflow(points, adScoring, matchTiebreakSet, start, owed).flatMap(
+      (game) => stop(game.lastPointId, shortGameTitle(game)),
     ),
     ...folds.flatMap((fold) => stop(fold.pointIds[0], tiebreakFoldTitle(fold))),
     ...tiebreakServeStops(tiebreakServeOrders(points)),

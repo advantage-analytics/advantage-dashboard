@@ -43,7 +43,7 @@ export interface LockedGameSlot {
  * Each locked game that does not add up, keyed by its first live row — the
  * row its band and this slot sit above. The session's last game is left
  * out while it is unfinished: the rail reads it as still being played
- * (`bandOutcomeShown`), as `gameUnderflow` does.
+ * (`bandOutcomeShown`), as `gameUnderflow` does, unless it is `owed`.
  */
 export function lockedSlotsAtPoints(
   points: readonly LabelPoint[],
@@ -51,6 +51,8 @@ export function lockedSlotsAtPoints(
   adScoring: boolean,
   /** Where the video starts in the match; null: at the beginning. */
   start: LabelStartScore | null = null,
+  /** `lastGameOwed`: the last game, when the entered score counts it as won. */
+  owed: string | null = null,
 ): ReadonlyMap<string, LockedGameSlot> {
   const at = new Map<string, LockedGameSlot>();
   const doubted = lockedGameImbalance(points, adScoring, start);
@@ -77,7 +79,13 @@ export function lockedSlotsAtPoints(
     // Only a locked game: its first live row holds the lock.
     if (head.gameStartLocked !== true) continue;
     if (band.outcome.kind === "decided" || band.winner === null) continue;
-    if (band === lastGame && band.outcome.kind === "unfinished") continue;
+    if (
+      band === lastGame &&
+      band.outcome.kind === "unfinished" &&
+      key !== owed
+    ) {
+      continue;
+    }
     at.set(head.id, {
       band,
       pointIds: byGame.get(key) ?? [],

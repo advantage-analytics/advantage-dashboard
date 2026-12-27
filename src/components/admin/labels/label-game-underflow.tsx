@@ -5,6 +5,7 @@ import { CornerUpLeft } from "lucide-react";
 import {
   gameUnderflow,
   planGamePullFrom,
+  shortGameTitle,
   type GameUnderflow,
   type PlannedGamePull,
 } from "@/lib/services/labels/game-shift";
@@ -48,6 +49,8 @@ export function underflowAfterPoints(
   matchTiebreakSet: number | null = null,
   /** Where the video starts in the match; null: at the beginning. */
   start: LabelStartScore | null = null,
+  /** `lastGameOwed`: the last game, when the entered score counts it as won. */
+  owed: string | null = null,
 ): ReadonlyMap<string, UnderflowSlot> {
   const after = new Map<string, UnderflowSlot>();
   for (const underflow of gameUnderflow(
@@ -55,6 +58,7 @@ export function underflowAfterPoints(
     adScoring,
     matchTiebreakSet,
     start,
+    owed,
   )) {
     after.set(underflow.lastPointId, {
       underflow,
@@ -72,7 +76,7 @@ function underflowWords(slot: UnderflowSlot): {
   action: string;
 } {
   const { underflow, plan } = slot;
-  const title = `Game ${underflow.gameInSet} isn’t finished at ${underflow.score}`;
+  const title = shortGameTitle(underflow);
   if ("ok" in plan) {
     // The rows this game takes, not the cascade's total: the labeller counts
     // what lands in the game the slot sits under.

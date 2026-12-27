@@ -75,6 +75,7 @@ import {
 } from "@/lib/services/labels/court-end";
 import {
   enteredScore,
+  lastGameOwed,
   sessionScoreMismatch,
   type LabelScoreMismatch,
 } from "@/lib/services/labels/set-scores";
@@ -500,6 +501,20 @@ export function LabelBlackRail({
       startScore,
     ],
   );
+  // The last game, when the entered score counts it as won and its points stop
+  // short: asked about like any other short game. Marks or none, as the slots.
+  const owedGame = useMemo(
+    () =>
+      lastGameOwed({
+        points,
+        games: scores.games,
+        finalScore,
+        matchScore,
+        videoEndsEarly,
+        startScore,
+      }),
+    [points, scores, finalScore, matchScore, videoEndsEarly, startScore],
+  );
   const heldMismatch = useHeld(
     holdNewFlags,
     useMemo(
@@ -888,9 +903,10 @@ export function LabelBlackRail({
               adScoring,
               matchTiebreakSet,
               startScore,
+              owedGame,
             )
           : NO_UNDERFLOW,
-      [editable, points, adScoring, matchTiebreakSet, startScore],
+      [editable, points, adScoring, matchTiebreakSet, startScore, owedGame],
     ),
   );
   // Variant D: the overflow's question on the bands, its answers bound here.
@@ -944,9 +960,15 @@ export function LabelBlackRail({
     useMemo(
       () =>
         editable
-          ? lockedSlotsAtPoints(points, scores.games, adScoring, startScore)
+          ? lockedSlotsAtPoints(
+              points,
+              scores.games,
+              adScoring,
+              startScore,
+              owedGame,
+            )
           : NO_LOCKED,
-      [editable, points, scores, adScoring, startScore],
+      [editable, points, scores, adScoring, startScore, owedGame],
     ),
   );
   // The row between points the accept key (Y) answers: the first one drawn
@@ -1473,7 +1495,7 @@ export function LabelBlackRail({
                         points={points}
                         names={names}
                         outcome={
-                          bandOutcomeShown(band, scores.games)
+                          bandOutcomeShown(band, scores.games, owedGame)
                             ? band.outcome
                             : undefined
                         }
@@ -1806,7 +1828,8 @@ interface OverflowSlot {
 /**
  * Whether a band ends with its game's outcome. A settled game always does; an
  * unfinished one only when it is behind the labeller — the last game of the
- * session is still being played, and a game with no counted point has
+ * session is still being played unless it is `owed` (`lastGameOwed`: the
+ * entered score counts it as won), and a game with no counted point has
  * nothing to say yet. `gameUnderflow` (game-shift.ts) skips the session's
  * last game for the same reason, so no slot asks about a game the band
  * does not call unfinished.
@@ -1814,8 +1837,9 @@ interface OverflowSlot {
 export function bandOutcomeShown(
   band: LabelScores["games"][number],
   games: LabelScores["games"],
+  owed: string | null = null,
 ): boolean {
-  if (band.outcome.kind !== "unfinished") return true;
+  if (band.outcome.kind !== "unfinished" || gameKey(band) === owed) return true;
   return band !== games.at(-1) && band.points.p1 + band.points.p2 > 0;
 }
 

@@ -125,6 +125,7 @@ test.describe("LabelGuide", () => {
       "src/components/admin/labels/label-game-underflow.tsx",
       "src/components/admin/labels/label-point-menu.tsx",
       "src/components/admin/labels/label-start-score.tsx",
+      "src/lib/services/labels/game-shift.ts",
       "src/lib/services/labels/marks-copy.ts",
     ]
       .map(read)

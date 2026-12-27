@@ -20,6 +20,7 @@ import { withLiveScoreMarks } from "./score-marks";
 import {
   enteredScore,
   matchTiebreakSet,
+  lastGameOwed,
   sessionScoreMismatch,
 } from "./set-scores";
 import type { LabelSession, LabelSide } from "./session";
@@ -68,6 +69,16 @@ export function firstAmberStop(
     matchTiebreakSet(session.matchScore, session.bestOf),
     startScore,
     enteredScore(session.finalScore, session.matchScore),
+    undefined,
+    undefined,
+    lastGameOwed({
+      points,
+      games: scores.games,
+      finalScore: session.finalScore,
+      matchScore: session.matchScore,
+      videoEndsEarly: session.videoEndsEarly,
+      startScore,
+    }),
   );
   const stops: { pointId: string }[] = [...slots];
   if (marks) {
