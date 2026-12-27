@@ -23,10 +23,10 @@ export interface SaveStatus {
   /** Writes started and not yet settled. */
   pending: number;
   /**
-   * Those writes are kept in this browser, to go with the next request
-   * (use-held-saves.ts), and none is on its way.
+   * Edits are kept in this browser to go with the next request, or that
+   * request is on its way (use-held-saves.ts). Not among `pending`.
    */
-  held?: boolean;
+  held?: "waiting" | "sending";
   last:
     | { kind: "idle" }
     | { kind: "saved"; at: number }
@@ -38,8 +38,8 @@ export type SaveEvent =
   | { type: "start" }
   | { type: "success"; at: number }
   | { type: "note"; text: string }
-  /** Undone before it was sent: nothing was saved, and nothing failed. */
-  | { type: "takenBack" }
+  /** Drawn and kept in this browser: done with, and not saved yet. */
+  | { type: "kept" }
   | { type: "failure"; message: string };
 
 export const INITIAL_SAVE_STATUS: SaveStatus = {
@@ -63,8 +63,15 @@ export function saveStatusReducer(
       return state.last.kind === "error"
         ? state
         : { ...state, last: { kind: "note", text: event.text } };
-    case "takenBack":
-      return { ...state, pending: Math.max(0, state.pending - 1) };
+    case "kept":
+      return {
+        pending: Math.max(0, state.pending - 1),
+        // What was said about an earlier press has been read by now.
+        last:
+          state.last.kind === "error" || state.last.kind === "note"
+            ? { kind: "idle" }
+            : state.last,
+      };
     case "failure":
       return {
         pending: Math.max(0, state.pending - 1),
@@ -90,11 +97,16 @@ export function saveStatusView(
   status: SaveStatus,
   now: number,
 ): SaveStatusView {
-  if (status.pending > 0) {
-    return {
-      tone: "saving",
-      text: status.held ? "Saved on this device" : "Saving…",
-    };
+  if (status.pending > 0 || status.held === "sending") {
+    return { tone: "saving", text: "Saving…" };
+  }
+  // Not over a refusal or a note, which are about the last press.
+  if (
+    status.held === "waiting" &&
+    status.last.kind !== "error" &&
+    status.last.kind !== "note"
+  ) {
+    return { tone: "saving", text: "Saved on this device" };
   }
   switch (status.last.kind) {
     case "idle":

@@ -18,7 +18,7 @@
  */
 
 import { letResultError } from "./edit";
-import type { Planned } from "./operations";
+import { applyShotDelete, applyShotRestore, type Planned } from "./operations";
 import {
   applyShotSwaps,
   moveSwapsPlayers,
@@ -29,6 +29,7 @@ import {
 import {
   isWithdrawnAdd,
   opponent,
+  orderLabelShots,
   type LabelPoint,
   type LabelPointSeedValues,
   type LabelPointStatus,
@@ -301,4 +302,33 @@ export function applyPointReset(point: LabelPoint): LabelPoint {
     endedBy: write.ended_by,
   };
   return applyShotSwaps([reset], plan.shots)[0];
+}
+
+/**
+ * The whole point reset (`pointResetScope`), as reset-session.ts writes it: the
+ * labeller's deletes back, their adds gone, every edited stroke and then the
+ * point's own fields to their seed. A reset stroke clears the point's check.
+ * A point that keeps its own fields (`sharesRally`) also keeps its ending
+ * here: that follows its rows, which is the caller's.
+ */
+export function applyWholeReset(
+  point: LabelPoint,
+  sharesRally: boolean,
+): LabelPoint {
+  const scope = pointResetScope(point, sharesRally);
+  if (!scope) return point;
+  const reset = new Set(scope.shotIds);
+  const restored = new Set(scope.deletedIds);
+  const added = new Set(scope.addedIds);
+  const shots = point.shots.map((shot) => {
+    if (added.has(shot.id)) return applyShotDelete(shot, "other");
+    const back = restored.has(shot.id) ? applyShotRestore(shot) : shot;
+    return reset.has(shot.id) ? applyShotReset(back) : back;
+  });
+  const after = {
+    ...point,
+    shots: orderLabelShots(shots),
+    checkedAt: reset.size > 0 ? null : point.checkedAt,
+  };
+  return scope.fields ? applyPointReset(after) : after;
 }

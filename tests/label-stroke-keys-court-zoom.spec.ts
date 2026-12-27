@@ -398,15 +398,12 @@ test.describe("A adds a shot, C changes the call", () => {
     expect(source).toContain(
       'owner && result === "in" && (isMissedResult(was) || isLetServe(shot))',
     );
-    // Sent at once (`now`): the strokes put back wait on its answer.
-    expect(source).toContain(
-      "const saved = patchShot(shotId, patch, { now: true });",
-    );
+    expect(source).toContain("const saved = patchShot(shotId, patch);");
     expect(source).toContain("const back = restoreShots(owner.id, run, {");
     expect(source).toContain("after && !(await after.saved)");
     // Called again while those are out: the new call is sent after both.
     expect(source).toContain("const turn = Promise.all([saved, back]);");
-    expect(source).toContain("if (!saving) await turn;");
+    expect(source).toContain("if (!saving && turn) await turn;");
     expect(source).toContain(
       "if (kept && expanded.shots.some((shot) => shot.id === kept.id))",
     );
@@ -433,10 +430,10 @@ test.describe("A adds a shot, C changes the call", () => {
     // waits for its row: an add behind every add in flight, a split and a
     // remove behind its own, and no serve-hitter follow while it is in flight.
     expect(source).toContain(
-      "...addsInFlight.current.values(),\n        ]).then(() =>",
+      "...addsInFlight.current.values(),\n        ].filter((wait) => wait !== undefined);",
     );
     expect(source).toContain(
-      "afterAdd(shotId, () => operations.splitPoint(pointId, shotId))",
+      "afterAdd(shotId, () => operations.splitPoint(pointId, shotId, newId))",
     );
     expect(source).toContain(
       "afterAdd(shotId, () => operations.removeShotsAfter(shotId))",

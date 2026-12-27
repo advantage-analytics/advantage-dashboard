@@ -6,9 +6,17 @@ import {
   HELD_AT_ONCE,
   HELD_UNSENT,
   readHeldWrites,
+  type HeldEdit,
   type HeldWrite,
   type HeldWrites,
 } from "@/lib/services/labels/held-writes";
+import type { HeldWritesAnswer } from "@/lib/services/labels/held-writes-session";
+import {
+  isHeldOperation,
+  isStep,
+  type HeldOperationName,
+} from "@/lib/services/labels/held-operations";
+import type { LabelPoint } from "@/lib/services/labels/session";
 import type { LabelConsole } from "./label-console";
 
 type ConsoleProps = React.ComponentProps<typeof LabelConsole>;
@@ -18,16 +26,69 @@ type SaveShots = NonNullable<ConsoleProps["onSaveShots"]>;
 type SavePoint = NonNullable<ConsoleProps["onSavePoint"]>;
 
 /** The page's one request for many held edits (`saveHeldLabelWritesAction`). */
-export type SaveHeldWrites = (writes: HeldWrite[]) => Promise<unknown[]>;
+export type SaveHeldWrites = (
+  writes: HeldWrite[],
+  sessionId: string,
+  /** Every row back, not only those these touched. */
+  whole?: boolean,
+) => Promise<HeldWritesAnswer>;
 
-/** The kept edits as Undo reads them (`HeldWrites`). */
-export type UnsentEdits = Pick<HeldWrites, "newest" | "saves" | "takeBack">;
+/**
+ * A kept edit's answer, at once: drawn, in this browser, and as good as saved
+ * for whatever comes after it. What the server makes of it comes to
+ * `HeldListener.sent`.
+ */
+export const KEPT = { ok: true, kept: true } as const;
+export const isKept = (answer: object | null): boolean =>
+  answer !== null && "kept" in answer && answer.kept === true;
+
+/** What one request came back with. */
+export interface HeldSent {
+  /** What was refused, in words; null when everything was saved. */
+  refused: string | null;
+  /**
+   * The rows as they stand on the server: every one of them (`whole`), or the
+   * points the request touched. Null when they could not be read, or when
+   * more edits were already kept behind these.
+   */
+  rows: { points: LabelPoint[]; whole: boolean } | null;
+}
+
+/** The console's side of the queue: told as things happen, not by a render. */
+export interface HeldListener {
+  /**
+   * An edit is kept at `place`; answers the id of the Undo step it belongs to
+   * when it is not one of its own.
+   */
+  kept: (place: number, op: string) => string | null;
+  /** A request goes out with everything kept: the rows it answers for. */
+  sending: () => void;
+  sent: (answer: HeldSent) => void;
+}
+
+/** The kept edits as Undo takes them back and Redo makes them again. */
+export interface UnsentEdits {
+  /** Null, and nothing taken, once any of them has been in a request. */
+  take: HeldWrites["take"];
+  /** Keep these again, in order: their new places. */
+  putBack: (writes: readonly HeldWrite[]) => number[];
+}
 
 /**
  * Asked for by the console alone, and never a change to the rows: they go
  * as they always did, and nothing kept is sent for them.
  */
 const BESIDE_THE_ROWS = new Set<string>(["recordWorkBeat", "recordOpenCounts"]);
+
+/** Where an operation takes the session whose newest step it joins. */
+const JOINS_AT: Partial<Record<HeldOperationName, number>> = {
+  setGameServer: 3,
+  setGameServers: 2,
+  shiftGameOverflow: 2,
+  pullGamePoints: 2,
+  cutSet: 2,
+  switchPlayersByEnd: 2,
+};
 
 /** Edits made the old way round are not sent once the players are switched. */
 export const HELD_SWITCHED =
@@ -38,6 +99,8 @@ export const HELD_SWITCHED =
  * handed to the console are built while rendering and read it only when called.
  */
 const QUEUES = new WeakMap<object, HeldWrites>();
+/** And what its console is told of them. */
+const LISTENERS = new WeakMap<object, HeldListener>();
 
 const PREFIX = "label-held:v1:";
 const keyFor = (sessionId: string, tabId: string) =>
@@ -50,10 +113,12 @@ const locks = () =>
     : null;
 
 /**
- * The console's saves, held (`held-writes.ts`): a plain edit is kept in this
+ * The console's saves, held (`held-writes.ts`): every edit is kept in this
  * browser and sent with the others, a minute after the last one, at least
- * every five, and at once when the tab is hidden or left, or when anything
- * else the console does needs the rows as the labeller left them.
+ * every five, and at once when the tab is hidden or left, or when something
+ * reads the server's answer (Publish, an Undo of a step already sent). The
+ * console is told it is kept (`KEPT`) and goes on; what came of it arrives at
+ * `listener`.
  *
  * What is kept is also in `localStorage` under this tab's own key, and the tab
  * holds a lock of the same name for as long as it is open. A key whose lock is
@@ -89,7 +154,7 @@ export function useHeldSaves({
   );
   // What names this console's queue (`QUEUES`).
   const [token] = useState(() => ({}));
-  const [waiting, setWaiting] = useState(false);
+  const [state, setState] = useState<"none" | "waiting" | "sending">("none");
   const latest = useRef({ send, onRecovered });
   useEffect(() => {
     latest.current = { send, onRecovered };
@@ -101,20 +166,45 @@ export function useHeldSaves({
     const lockManager = locks();
     if (!enabled || !lockManager) return;
     const key = keyFor(sessionId, tabId);
-    const sendNow = (writes: HeldWrite[]) => {
+    const sendNow = (writes: HeldWrite[], whole?: boolean) => {
       const { send } = latest.current;
       if (!send) throw new Error("no held save");
-      return send(writes);
+      return send(writes, sessionId, whole);
     };
-    const queue = createHeldWrites({
-      send: sendNow,
+    // A request that left edits behind it, or whose rows could not be read:
+    // the next one asks for them all.
+    let owed = false;
+    const queue: HeldWrites = createHeldWrites({
+      send: async (writes) => {
+        const all = queue.state().held === writes.length;
+        if (all) LISTENERS.get(token)?.sending();
+        const { answers, changed, points } = await sendNow(
+          writes,
+          owed || undefined,
+        );
+        const refused = [
+          ...new Set(
+            answers
+              .flat()
+              .flatMap((answer) => ("error" in answer ? answer.error : [])),
+          ),
+        ];
+        const rows = points ?? changed;
+        owed = !all || !rows;
+        LISTENERS.get(token)?.sent({
+          refused: refused.length > 0 ? refused.join(" ") : null,
+          rows: all && rows ? { points: rows, whole: Boolean(points) } : null,
+        });
+        return answers;
+      },
       store: {
         write: (writes) => {
           if (writes.length === 0) window.localStorage.removeItem(key);
           else window.localStorage.setItem(key, JSON.stringify(writes));
         },
       },
-      onChange: ({ held, sending }) => setWaiting(held > 0 && !sending),
+      onChange: ({ held, sending }) =>
+        setState(sending ? "sending" : held > 0 ? "waiting" : "none"),
     });
     QUEUES.set(token, queue);
 
@@ -174,7 +264,7 @@ export function useHeldSaves({
       void queue.flush().finally(release);
       queue.stop();
       QUEUES.delete(token);
-      setWaiting(false);
+      setState("none");
     };
   }, [enabled, sessionId, tabId, token]);
 
@@ -192,25 +282,42 @@ export function useHeldSaves({
   /** What Undo can take back here, before it is sent. */
   const unsent = useMemo<UnsentEdits>(
     () => ({
-      newest: () => QUEUES.get(token)?.newest() ?? null,
-      saves: () => QUEUES.get(token)?.saves() ?? 0,
-      takeBack: () => QUEUES.get(token)?.takeBack(),
+      take: (places) => QUEUES.get(token)?.take(places) ?? null,
+      putBack: (writes) =>
+        writes.map((write) => {
+          const queue = QUEUES.get(token);
+          void queue?.hold(write);
+          return queue?.place() ?? 0;
+        }),
     }),
     [token],
   );
+  const kept = useCallback(
+    (place: number, op: string) =>
+      LISTENERS.get(token)?.kept(place, op) ?? null,
+    [token],
+  );
 
+  /** The console says who to tell; null as it goes. */
+  const listen = useCallback(
+    (listener: HeldListener | null) => {
+      if (listener) LISTENERS.set(token, listener);
+      else LISTENERS.delete(token);
+    },
+    [token],
+  );
   const queueNow = useCallback(() => QUEUES.get(token) ?? null, [token]);
   const saves = useMemo(
     () =>
       enabled
-        ? heldSaves(queueNow, {
+        ? heldSaves(queueNow, kept, {
             onSaveShot,
             onSaveShots,
             onSavePoint,
             operations,
           })
         : { onSaveShot, onSaveShots, onSavePoint, operations },
-    [enabled, queueNow, onSaveShot, onSaveShots, onSavePoint, operations],
+    [enabled, queueNow, kept, onSaveShot, onSaveShots, onSavePoint, operations],
   );
 
   return {
@@ -219,8 +326,9 @@ export function useHeldSaves({
     saveNow: enabled ? saveNow : undefined,
     unsent: enabled ? unsent : undefined,
     dropHeld,
-    /** Edits are kept here and not yet on their way. */
-    waiting,
+    listen: enabled ? listen : undefined,
+    /** Edits are kept here, or on their way. */
+    state,
   };
 }
 
@@ -232,19 +340,34 @@ interface Saves {
 }
 
 /**
- * The console's saves over the queue `queueNow` answers: the plain edits and
- * a point's check are kept, and everything else waits for what is kept. With
- * no queue (before the console's first effect, or without Web Locks) each goes
- * as it was passed.
+ * The console's saves over the queue `queueNow` answers: every edit and row
+ * operation is kept and answered `KEPT`, and what reads the server's answer
+ * waits for what is kept. With no queue (before the console's first effect, or
+ * without Web Locks) each goes as it was passed.
  */
 function heldSaves(
   queueNow: () => HeldWrites | null,
+  kept: (place: number, op: string) => string | null,
   { onSaveShot, onSaveShots, onSavePoint, operations }: Saves,
 ): Saves {
+  // Never awaits before it keeps: the console's next edit may follow in the
+  // same press, and the order they are kept in is the order they are sent.
   const hold = <Answer>(
-    write: HeldWrite,
+    edit: HeldEdit,
     direct: () => Promise<Answer>,
-  ): Promise<Answer> => queueNow()?.hold<Answer>(write) ?? direct();
+    answer: unknown = KEPT,
+  ): Promise<Answer> => {
+    const queue = queueNow();
+    if (!queue) return direct();
+    const write: HeldWrite = { ...edit, op: crypto.randomUUID() };
+    if (edit.kind !== "op" || isStep(edit.name)) {
+      const joins = kept(queue.place() + 1, write.op!);
+      if (joins !== null) write.op = joins;
+    }
+    // Its own answer is for `listener`, with the rest of its request.
+    void queue.hold(write);
+    return Promise.resolve(answer as Answer);
+  };
   /** After everything kept; refused when that could not be sent. */
   const after =
     <Args extends unknown[], Answer>(run: (...args: Args) => Promise<Answer>) =>
@@ -255,19 +378,37 @@ function heldSaves(
       }
       return run(...args);
     };
+  type Run = (...args: unknown[]) => Promise<unknown>;
+  const operation = (name: string, run: Run): Run => {
+    if (BESIDE_THE_ROWS.has(name)) return run;
+    if (!isHeldOperation(name)) return after(run);
+    const joinsAt = JOINS_AT[name];
+    return (...args) =>
+      hold(
+        {
+          kind: "op",
+          name,
+          // The step it joins is the console's to say (`HeldListener.kept`).
+          args: args.filter((_, i) => i !== joinsAt),
+        },
+        () => run(...args),
+      );
+  };
   return {
     onSaveShot:
       onSaveShot &&
       ((shotId, patch, joins) =>
-        // The console's own fix joins a step that must already be saved.
-        joins
-          ? after(onSaveShot)(shotId, patch, joins)
-          : hold({ kind: "shot", shotId, patch }, () =>
-              onSaveShot(shotId, patch),
-            )),
+        hold({ kind: "shot", shotId, patch }, () =>
+          joins ? onSaveShot(shotId, patch, joins) : onSaveShot(shotId, patch),
+        )),
     onSaveShots:
       onSaveShots &&
-      ((writes) => hold({ kind: "shots", writes }, () => onSaveShots(writes))),
+      ((writes) =>
+        hold(
+          { kind: "shots", writes },
+          () => onSaveShots(writes),
+          writes.map(() => KEPT),
+        )),
     onSavePoint:
       onSavePoint &&
       ((pointId, patch) =>
@@ -280,9 +421,7 @@ function heldSaves(
         ...Object.fromEntries(
           Object.entries(operations).map(([name, run]) => [
             name,
-            typeof run !== "function" || BESIDE_THE_ROWS.has(name)
-              ? run
-              : after(run as (...args: unknown[]) => Promise<unknown>),
+            typeof run === "function" ? operation(name, run as Run) : run,
           ]),
         ),
         setChecked: (pointId: string, value: boolean) =>

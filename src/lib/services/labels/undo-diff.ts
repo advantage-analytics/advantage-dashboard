@@ -180,3 +180,28 @@ export function undoLanding(
     (openId !== null && ids.has(openId) ? openId : (first?.id ?? null));
   return { pointId, trail: [...trail] };
 }
+
+/**
+ * What a request of kept edits answered, over the rows: `asked` is the rows as
+ * it went out, `answered` the points it touched, or every one when `whole`. A
+ * point changed since keeps what it shows: the next request is about it.
+ */
+export function heldAnswer(
+  asked: readonly LabelPoint[],
+  answered: readonly LabelPoint[],
+  whole: boolean,
+): (rows: LabelPoint[]) => LabelPoint[] {
+  const was = new Map(asked.map((point) => [point.id, point]));
+  const now = new Set(answered.map((point) => point.id));
+  return (rows) => {
+    const here = new Map(rows.map((point) => [point.id, point]));
+    const unchanged = (id: string) => here.get(id) === was.get(id);
+    const settled = answered.filter((point) => unchanged(point.id));
+    const gone = whole
+      ? rows.filter((p) => !now.has(p.id) && unchanged(p.id)).map((p) => p.id)
+      : [];
+    return settled.length + gone.length > 0
+      ? applyUndoDiff(rows, settled, gone)
+      : rows;
+  };
+}

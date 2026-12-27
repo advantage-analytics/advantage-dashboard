@@ -198,6 +198,7 @@ import {
   canResetPoint,
   canResetShot,
   pointResetScope,
+  applyWholeReset,
 } from "@/lib/services/labels/reset";
 import { sharesVendorRally } from "@/lib/services/labels/point-split";
 import type { LabelPointWholeResetResult } from "@/lib/services/labels/reset-session";
@@ -236,7 +237,10 @@ import {
   labelSessionSubmittedProperties,
 } from "@/lib/services/labels/session-submitted";
 import { track } from "@/lib/analytics";
-import { applySiteRemovalRestore } from "@/lib/services/labels/site-removal";
+import {
+  applySiteRemovalRestore,
+  ghostFreedByServeIn,
+} from "@/lib/services/labels/site-removal";
 import type { LabelSiteRemovalRestoreResult } from "@/lib/services/labels/site-removal-session";
 import {
   applyDismiss,
@@ -400,6 +404,7 @@ import type {
 import {
   applyUndoDiff,
   changedRows,
+  heldAnswer,
   rowsAhead,
   rowsAnswered,
   editedShotId,
@@ -428,12 +433,14 @@ import {
   saveStatusReducer,
   type SaveStatus,
 } from "./save-status";
-import type { UnsentEdits } from "./use-held-saves";
 import {
-  HELD_TAKEN_BACK,
-  savesOf,
-  type HeldWrite,
-} from "@/lib/services/labels/held-writes";
+  isKept,
+  KEPT,
+  type HeldListener,
+  type HeldSent,
+  type UnsentEdits,
+} from "./use-held-saves";
+import type { HeldWrite } from "@/lib/services/labels/held-writes";
 import {
   createVideoClock,
   parsePlayingRowKey,
@@ -746,7 +753,8 @@ export function LabelConsole({
   firstRun = null,
   onFirstRunSeen,
   saveNow,
-  savesWaiting = false,
+  savesHeld = "none",
+  onHeldListener,
   unsent,
 }: {
   session: LabelSession;
@@ -807,14 +815,15 @@ export function LabelConsole({
   firstRun?: { viewerId: string; show: LabelFirstRunKind } | null;
   onFirstRunSeen?: (seen: LabelSeenId) => Promise<unknown>;
   /**
-   * The saves are held (use-held-saves.ts): a plain edit's answer comes with
-   * the next request, up to minutes later. This sends what is kept now, for a
-   * step that waits on an answer (Undo, Publish, a write that follows an
-   * edit). Absent: every save goes as it is made.
+   * The saves are held (use-held-saves.ts): every edit is answered `KEPT` and
+   * sent with the others, up to minutes later. This sends what is kept now,
+   * ahead of a Publish. Absent: every save goes as it is made.
    */
   saveNow?: () => Promise<boolean>;
-  /** Edits are kept in this browser and not yet on their way. */
-  savesWaiting?: boolean;
+  /** Edits are kept in this browser, or on their way. */
+  savesHeld?: "none" | "waiting" | "sending";
+  /** Called with what the console wants to be told of the edits kept. */
+  onHeldListener?: (listener: HeldListener | null) => void;
   /** Edits not sent yet: Undo takes those back here, with no request. */
   unsent?: UnsentEdits;
 }) {
@@ -841,7 +850,31 @@ export function LabelConsole({
     onSaveShot !== undefined &&
     onSavePoint !== undefined;
 
-  const [points, setPoints] = useState<LabelPoint[]>(session.points);
+  const [points, drawPoints] = useState<LabelPoint[]>(session.points);
+  // The rows as they stand now, the changes of this same press included, which
+  // a render has not drawn yet.
+  const rowsNow = useRef(points);
+  // As they stood before the change being made, until that change is kept
+  // (`onHeldListener`): what Undo goes back to.
+  const rowsBefore = useRef<LabelPoint[] | null>(null);
+  /** Rows the labeller did not just change: an Undo's, or the server's. */
+  const setRows = useCallback(
+    (next: LabelPoint[] | ((rows: LabelPoint[]) => LabelPoint[])) => {
+      rowsNow.current =
+        typeof next === "function" ? next(rowsNow.current) : next;
+      drawPoints(rowsNow.current);
+    },
+    [],
+  );
+  const setPoints = useCallback(
+    (next: LabelPoint[] | ((rows: LabelPoint[]) => LabelPoint[])) => {
+      rowsBefore.current ??= rowsNow.current;
+      setRows(next);
+    },
+    [setRows],
+  );
+  /** Every edit is kept here and goes with the others (use-held-saves.ts). */
+  const keeps = unsent !== undefined;
   // The marks beside those points, as the page built them from the vendor's
   // file. State, not a prop read: the page builds them once per render.
   const [marks] = useState<LabelMarks | null>(initialMarks);
@@ -1010,17 +1043,11 @@ export function LabelConsole({
     saveStatusReducer,
     INITIAL_SAVE_STATUS,
   );
-  // The edits made in this visit, newest last, with the points each was made on
-  // as they stood: what an Undo of one not sent yet goes back to (`stepHere`).
-  const heldSteps = useRef<HeldStep[]>([]);
-  const lastSave = useRef(saveStatus.last);
-  lastSave.current = saveStatus.last;
-  function noteStep(edit: HeldStep["edit"], before: LabelPoint[]) {
-    heldSteps.current = [
-      ...heldSteps.current.slice(-199),
-      { edit, before, saved: lastSave.current },
-    ];
-  }
+  // The steps kept in this visit, newest last, and those undone before they
+  // were sent, for Redo (`KeptStep`).
+  const keptSteps = useRef<KeptStep[]>([]);
+  const undoneSteps = useRef<KeptStep[]>([]);
+  const [undoneHere, setUndoneHere] = useState(0);
   const [confirm, setConfirm] = useState<LabelConfirm | null>(initialConfirm);
   // The end the last court click placed: what "Off screen, so this is an
   // estimate" speaks for until the labeller picks another stroke or end.
@@ -1264,12 +1291,7 @@ export function LabelConsole({
   }
 
   const patchPoint = useCallback(
-    async (
-      pointId: string,
-      patch: LabelPointPatch,
-      /** Something waits on this save: it is not held (`saveNow`). */
-      now = false,
-    ) => {
+    async (pointId: string, patch: LabelPointPatch) => {
       const before = points.find((point) => point.id === pointId);
       if (!before || !onSavePoint) return false;
       // A draft point has no id the server knows yet; its insert is still in
@@ -1295,16 +1317,14 @@ export function LabelConsole({
       );
 
       noteEdit(pointId);
-      noteStep(patch, [before]);
       dispatchSave({ type: "start" });
-      await restoring.current.get(pointId);
-      const sent = onSavePoint(pointId, patch);
-      if (now) void saveNow?.();
-      const result = await settle(sent);
-      if (takenBack(result)) {
+      const turn = restoring.current.get(pointId);
+      if (turn) await turn;
+      const result = await settle(onSavePoint(pointId, patch));
+      if (isKept(result)) {
         follow.back();
-        dispatchSave({ type: "takenBack" });
-        return false;
+        dispatchSave({ type: "kept" });
+        return true;
       }
       const refused = "error" in result;
       const { draw } = follow.land(
@@ -1349,7 +1369,7 @@ export function LabelConsole({
       );
       return !("error" in result);
     },
-    [points, onSavePoint, endings, marks, saveNow],
+    [points, setPoints, onSavePoint, endings, marks],
   );
 
   /**
@@ -1370,8 +1390,6 @@ export function LabelConsole({
       saving?: Promise<LabelShotEditResult>,
       /** It follows another edit, whose point Undo goes back to. */
       follows = false,
-      /** Something waits on this save: it is not held (`saveNow`). */
-      now = false,
     ): Promise<LabelPoint | null> => {
       const before = findShot(rows, shotId);
       if (!before || !onSaveShot) return null;
@@ -1404,13 +1422,23 @@ export function LabelConsole({
           )
         : [];
       const deadIds = new Set(dead.map((shot) => shot.id));
+      // A kept edit's answer is minutes away: the return a serve marked in
+      // puts back is drawn with it, by the rule the server settles it by.
+      const freedId =
+        keeps && ownerBefore && drawsGhosts(marks)
+          ? ghostFreedByServeIn(ownerBefore.shots, shotId, before, patch)
+          : null;
       const change = (current: readonly LabelPoint[]) =>
-        dead.length === 0 || !ownerBefore
+        (dead.length === 0 && freedId === null) || !ownerBefore
           ? patched(current)
           : replacePoint(patched(current), ownerBefore.id, (p) => ({
               ...p,
               shots: p.shots.map((s) =>
-                deadIds.has(s.id) ? applyShotDelete(s, reason) : s,
+                deadIds.has(s.id)
+                  ? applyShotDelete(s, reason)
+                  : s.id === freedId
+                    ? applySiteRemovalRestore(s, new Date().toISOString())
+                    : s,
               ),
             }));
       // The strokes this write took optimistically that the server did not:
@@ -1462,14 +1490,21 @@ export function LabelConsole({
         });
         return null;
       }
-      if (!saving) await turn;
-      const sent = saving ?? onSaveShot(shotId, patch);
-      if (now) void saveNow?.();
-      const result = await settle(sent);
-      if (takenBack(result)) {
+      if (!saving && turn) await turn;
+      const result = await settle(saving ?? onSaveShot(shotId, patch));
+      if (isKept(result)) {
         follow.back();
-        dispatchSave({ type: "takenBack" });
-        return null;
+        if (deadIds.size > 0) {
+          setPlacement((current) =>
+            current.shotId !== null && deadIds.has(current.shotId)
+              ? NO_PLACEMENT
+              : current,
+          );
+        }
+        dispatchSave({ type: "kept" });
+        return ownerRead
+          ? (follow.apply(change([ownerRead]))[0] ?? null)
+          : null;
       }
       if ("error" in result) {
         // Put back exactly the fields this edit changed, and its status.
@@ -1542,7 +1577,7 @@ export function LabelConsole({
         ? { ...saved, shots: applyShotsRemoved(saved.shots, removed, reason) }
         : saved;
     },
-    [onSaveShot, marks, endings, saveNow],
+    [setPoints, onSaveShot, marks, endings, keeps],
   );
 
   /**
@@ -1558,8 +1593,6 @@ export function LabelConsole({
       options?: {
         landingOnly?: boolean;
         joins?: string;
-        /** Something waits on this save: it is not held (`saveNow`). */
-        now?: boolean;
         /** The later shots of the game a hit placed across the net turns. */
         turns?: (
           rows: readonly LabelPoint[],
@@ -1592,49 +1625,35 @@ export function LabelConsole({
               .turns(points.map((p) => (p.id === applied.id ? applied : p)))
               .filter((turn) => !written.has(turn.shotId))
           : [];
-      if (owner && !options?.joins) {
-        const moved = new Set([owner.id]);
-        for (const turn of turned) {
-          const id = pointOfShot(points, turn.shotId)?.id;
-          if (id) moved.add(id);
-        }
-        noteStep(
-          patch,
-          points.filter((point) => moved.has(point.id)),
-        );
-      }
       if (
         (followers.length === 0 && turned.length === 0) ||
         !applied ||
         !onSaveShot
       ) {
         const { joins } = options ?? {};
-        const saving = joins ? onSaveShot?.(shotId, patch, joins) : undefined;
-        return (
-          (await writeShot(
-            points,
-            shotId,
-            patch,
-            saving,
-            false,
-            options?.now,
-          )) !== null
-        );
+        // A kept fix joins its step by itself, and is kept once it is drawn.
+        const saving =
+          joins && !keeps ? onSaveShot?.(shotId, patch, joins) : undefined;
+        return (await writeShot(points, shotId, patch, saving)) !== null;
       }
       const writes = [{ shotId, patch }, ...followers, ...turned];
-      const answers = Promise.all([
-        restoring.current.get(applied.id),
-        ...writes.map((write) => addsInFlight.current.get(write.shotId)),
-      ]).then(() => {
-        const sent = onSaveShots
+      const save = () =>
+        onSaveShots
           ? onSaveShots(writes)
           : saveInOrder(writes, (write) =>
               onSaveShot(write.shotId, write.patch),
             );
-        if (options?.now) void saveNow?.();
-        return sent;
-      });
-      const [own] = await Promise.all([
+      // Kept, they are drawn first and kept in the same press.
+      let keep: (answers: Promise<LabelShotEditResult[]>) => void = () => {};
+      const answers = keeps
+        ? new Promise<LabelShotEditResult[]>((done) => {
+            keep = done;
+          })
+        : Promise.all([
+            restoring.current.get(applied.id),
+            ...writes.map((write) => addsInFlight.current.get(write.shotId)),
+          ]).then(save);
+      const saves = Promise.all([
         writeShot(
           points,
           shotId,
@@ -1661,9 +1680,11 @@ export function LabelConsole({
           ),
         ),
       ]);
+      if (keeps) keep(save());
+      const [own] = await saves;
       return own !== null;
     },
-    [points, writeShot, marks, onSaveShot, onSaveShots, saveNow],
+    [points, writeShot, marks, onSaveShot, onSaveShots, keeps],
   );
 
   /**
@@ -1686,10 +1707,10 @@ export function LabelConsole({
     noteEdit(expanded?.id);
     dispatchSave({ type: "start" });
     const result = await settle(call());
-    if (takenBack(result)) {
+    if (isKept(result)) {
       follow?.back();
-      dispatchSave({ type: "takenBack" });
-      return null;
+      dispatchSave({ type: "kept" });
+      return result as R;
     }
     if ("error" in result) {
       const landed = follow?.land();
@@ -1728,9 +1749,8 @@ export function LabelConsole({
   const [redoing, setRedoing] = useState(false);
   const [waitingSteps, setWaitingSteps] = useState<HistoryStep[]>([]);
   const historyOpen = editable && !statusSaving && !confirm;
-  // A write is out, and not just kept here for the next request: Publish
-  // waits for that one, and sends the kept ones itself (`askComplete`).
-  const savingNow = saveStatus.pending > 0 && !savesWaiting;
+  // A write is out: Publish waits for it. What is kept goes with Publish.
+  const savingNow = saveStatus.pending > 0;
   const historyBusy =
     undoing || redoing || fixesRunning > 0 || saveStatus.pending > 0;
   const canUndo = historyOpen && Boolean(operations?.undo) && !undoEmpty;
@@ -1757,31 +1777,20 @@ export function LabelConsole({
   const editTrail = useRef<EditPlace[]>([]);
   const redoTrail = useRef<EditPlace[]>([]);
   const fixing = useRef(0);
-  const redoingHere = useRef(false);
   const landing = useRef<{
     pointId: string;
     shotId: string | null;
     wasMarked: boolean;
   } | null>(null);
   // The rows on screen, which an edit about to be made will change.
-  const rowsNow = useRef(points);
-  rowsNow.current = points;
+  const rowsDrawn = useRef(points);
+  rowsDrawn.current = points;
   /** An edit of the labeller's begins; the console's own fixes are not one. */
   function noteEdit(pointId: string | undefined, shotId?: string) {
     // A new change made by hand while an Undo waits: that Undo was for the
     // one before, and would now take back this one. A gesture's own second
     // write comes after its first is answered, outside any event.
     // (React's own scheduling is a "message".)
-    if (redoingHere.current) {
-      // The same edit again: what else was undone can still be redone.
-      if (pointId) {
-        editTrail.current = [
-          ...editTrail.current.slice(-199),
-          { pointId, shotId, before: rowsNow.current },
-        ];
-      }
-      return;
-    }
     const event = globalThis.event;
     if (fixing.current === 0 && event && event.type !== "message") {
       setWaitingSteps([]);
@@ -1789,7 +1798,7 @@ export function LabelConsole({
     if (!pointId || fixing.current > 0) return;
     editTrail.current = [
       ...editTrail.current.slice(-199),
-      { pointId, shotId, before: rowsNow.current },
+      { pointId, shotId, before: rowsDrawn.current },
     ];
     redoTrail.current = [];
   }
@@ -1830,7 +1839,7 @@ export function LabelConsole({
     if (!ahead) return null;
     drawnAhead.current = true;
     landOn(from, to, changedRows(points, ahead));
-    setPoints(ahead);
+    setRows(ahead);
     setPlacement(NO_PLACEMENT);
     setPlacedEnd(null);
     return ahead;
@@ -1840,12 +1849,15 @@ export function LabelConsole({
    */
   function settleAhead(ahead: LabelPoint[] | null, answered: LabelPoint[]) {
     drawnAhead.current = false;
-    if (ahead) setPoints((rows) => rowsAnswered(rows, ahead, answered));
+    if (ahead) setRows((rows) => rowsAnswered(rows, ahead, answered));
   }
   async function undoLast() {
     if (!canUndo || historyBusy || !operations?.undo) return;
     const touched: LabelPoint[] = [];
     setUndoing(true);
+    // Everything kept is sent ahead of this: from here on, the server's steps.
+    keptSteps.current = [];
+    lastWasEdit.current = false;
     const trails = [editTrail.current, redoTrail.current];
     const ahead = drawAhead(editTrail, redoTrail);
     let answered = points;
@@ -1856,7 +1868,7 @@ export function LabelConsole({
       const { changed, removedPointIds } = result;
       touched.push(...changed);
       if (ahead) answered = applyUndoDiff(answered, changed, removedPointIds);
-      else setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
+      else setRows((rows) => applyUndoDiff(rows, changed, removedPointIds));
       taken += 1;
       if (taken >= gestureSteps || result.remaining === 0) break;
       result = await settle(operations.undo(session.id));
@@ -1901,17 +1913,8 @@ export function LabelConsole({
   // The console's own fixes (below) wait after an Undo or Redo for the
   // labeller's next write to the rows, read off the same count.
   const [autoHeld, setAutoHeld] = useState(false);
-  // The saves still open after an Undo or Redo made here: edits kept from
-  // before it, which are not the next write.
-  const [openBefore, setOpenBefore] = useState(0);
-  if (openBefore > saveStatus.pending) setOpenBefore(saveStatus.pending);
-  const wroteSince =
-    saveStatus.pending > fieldSaves + openBefore && !undoing && !redoing;
+  const wroteSince = saveStatus.pending > fieldSaves && !undoing && !redoing;
   if (autoHeld && wroteSince) setAutoHeld(false);
-  // Edits taken back before they were sent, oldest first: the server never had
-  // them, so Redo makes them again. Any other write to the rows ends that.
-  const [redoHere, setRedoHere] = useState<HeldWrite[]>([]);
-  if (redoHere.length > 0 && wroteSince) setRedoHere([]);
   // Whether the last thing the labeller did was a write to the rows, which a
   // fix then belongs to. A score, an Undo or the page's opening is not on the
   // journal, so a fix after one of those is a step of its own.
@@ -1920,6 +1923,7 @@ export function LabelConsole({
     !(fieldSaves > 0 || undoing || redoing) &&
     ((saveStatus.pending > 0 && fixesRunning === 0) || editIsLast);
   if (editNow !== editIsLast) setEditIsLast(editNow);
+  // (A kept edit says so itself: `onHeldListener`.)
   // Whether the viewer has written to the rows in this visit: someone else's
   // session is theirs to work on from then, not one they are looking in on.
   const [worked, setWorked] = useState(false);
@@ -1929,13 +1933,14 @@ export function LabelConsole({
     historyOpen &&
     Boolean(operations?.redo) &&
     (redoable > 0 ||
-      redoHere.length > 0 ||
+      undoneHere > 0 ||
       undoing ||
       waitingSteps.includes("undo"));
   async function redoNext() {
     if (!canRedo || historyBusy || !operations?.redo) return;
     const touched: LabelPoint[] = [];
     setRedoing(true);
+    lastWasEdit.current = false;
     const trails = [redoTrail.current, editTrail.current];
     const ahead = drawAhead(redoTrail, editTrail);
     let answered = points;
@@ -1946,7 +1951,7 @@ export function LabelConsole({
       const { changed, removedPointIds } = result;
       touched.push(...changed);
       if (ahead) answered = applyUndoDiff(answered, changed, removedPointIds);
-      else setPoints((rows) => applyUndoDiff(rows, changed, removedPointIds));
+      else setRows((rows) => applyUndoDiff(rows, changed, removedPointIds));
       taken += 1;
       if (taken >= redoSteps || result.remaining === 0) break;
       result = await settle(operations.redo(session.id));
@@ -1976,94 +1981,122 @@ export function LabelConsole({
   }
 
   /**
-   * Undo or Redo of an edit that was never sent, with no request: true when it
-   * was one. Undo only while everything unsaved is kept here and nothing has
-   * been answered since the edit was made, so the rows it was made on are the
-   * rows to go back to. Anything else is the server's to take back.
+   * Undo or Redo of a step that was never sent, with no request: true when it
+   * was one. A step any part of which has been in a request is the server's to
+   * take back, after what is kept.
    */
   function stepHere(step: HistoryStep): boolean {
-    if (!historyOpen || undoing || redoing || fixesRunning > 0) return false;
-    if (step === "redo") {
-      const again = redoable === 0 ? redoHere.at(-1) : undefined;
-      if (!again) return false;
-      void redoStepHere(again);
-      return true;
+    if (!historyOpen || undoing || redoing || !unsent) return false;
+    const undo = step === "undo";
+    const from = undo ? keptSteps : undoneSteps;
+    const made = from.current.at(-1);
+    if (!made || (!undo && redoable > 0)) return false;
+    let moved: KeptStep;
+    if (undo) {
+      const writes = unsent.take(made.places);
+      if (!writes) return false;
+      moved = { ...made, writes, after: rowsNow.current };
+    } else {
+      moved = { ...made, places: unsent.putBack(made.writes) };
     }
-    const write = unsent?.newest();
-    const made = heldSteps.current.at(-1);
-    if (
-      !unsent ||
-      !write ||
-      !made ||
-      !isStepOf(made, write) ||
-      made.saved !== saveStatus.last ||
-      unsent.saves() !== saveStatus.pending - fieldSaves
-    ) {
-      return false;
-    }
-    void undoStepHere(write, made.before);
+    const to = undo ? undoneSteps : keptSteps;
+    from.current = from.current.slice(0, -1);
+    to.current = [...to.current, moved];
+    setUndoneHere(undoneSteps.current.length);
+    const rows = undo ? moved.before : moved.after;
+    const trails = undo ? [editTrail, redoTrail] : [redoTrail, editTrail];
+    landOn(trails[0], trails[1], changedRows(rowsNow.current, rows));
+    setRows(rows);
+    rowsBefore.current = null;
+    setPlacement(NO_PLACEMENT);
+    setPlacedEnd(null);
+    setAutoHeld(true);
+    setGestureSteps(1);
+    if (!undo) setUndoEmpty(false);
+    lastWasEdit.current = false;
+    setEditIsLast(false);
     return true;
   }
-  async function undoStepHere(write: HeldWrite, before: LabelPoint[]) {
-    setUndoing(true);
-    const shotId = heldShotId(write);
-    const place = editTrail.current.at(-1);
-    const pointId = heldPointId(write, points);
-    heldSteps.current.pop();
-    unsent?.takeBack();
-    setOpenBefore(unsent?.saves() ?? 0);
-    setAutoHeld(true);
-    const back = new Map(before.map((point) => [point.id, point]));
-    setPoints((rows) => rows.map((point) => back.get(point.id) ?? point));
-    editTrail.current = editTrail.current.slice(0, -1);
-    if (pointId) {
-      redoTrail.current = [
-        ...redoTrail.current,
-        { ...(place ?? { pointId }), before: points },
-      ];
-      landing.current = {
-        pointId,
-        shotId,
-        wasMarked: Boolean(points.find((p) => p.id === pointId)?.errorKind),
-      };
+  // Whether a fix now belongs to the newest step (`joins`): not after an Undo.
+  const lastWasEdit = useRef(false);
+  // The steps of a gesture still being made: what is kept joins its first.
+  const gesture = useRef<{ op: string | null } | null>(null);
+  /**
+   * Everything `run` keeps is one Undo step, here and on the server. Where each
+   * save goes at once, the caller counts them instead (`setGestureSteps`).
+   */
+  async function asOneStep<T>(run: () => Promise<T>): Promise<T> {
+    if (!keeps || gesture.current) return run();
+    gesture.current = { op: null };
+    try {
+      return await run();
+    } finally {
+      gesture.current = null;
     }
-    setRedoHere((writes) => [...writes, write]);
-    setPlacement(NO_PLACEMENT);
-    setPlacedEnd(null);
-    await stepDone();
-    setUndoing(false);
   }
-  async function redoStepHere(write: HeldWrite) {
-    setRedoing(true);
-    setOpenBefore((unsent?.saves() ?? 0) + savesOf(write));
-    setAutoHeld(true);
-    setRedoHere((writes) => writes.slice(0, -1));
-    const shotId = heldShotId(write);
-    const pointId = heldPointId(write, points);
-    redoTrail.current = redoTrail.current.slice(0, -1);
-    redoingHere.current = true;
-    switch (write.kind) {
-      case "shot":
-        void patchShot(write.shotId, write.patch);
-        break;
-      case "shots": {
-        const [own, ...rest] = write.writes;
-        void patchShot(own.shotId, own.patch, { turns: () => rest });
-        break;
+  const rowsSent = useRef<LabelPoint[] | null>(null);
+  const listen = useLatestHandlers<HeldListener>({
+    kept: (place, op) => {
+      const before = rowsBefore.current ?? rowsNow.current;
+      rowsBefore.current = null;
+      const newest = keptSteps.current.at(-1);
+      const joins =
+        gesture.current !== null
+          ? gesture.current.op !== null
+          : fixing.current > 0 && lastWasEdit.current;
+      if (gesture.current && gesture.current.op === null) {
+        gesture.current.op = op;
       }
-      case "point":
-        void patchPoint(write.pointId, write.patch);
-        break;
-      case "checked":
-        writeChecked(write.pointId, write.value);
-    }
-    redoingHere.current = false;
-    setPlacement(NO_PLACEMENT);
-    setPlacedEnd(null);
-    if (pointId) landing.current = { pointId, shotId, wasMarked: false };
-    await stepDone();
-    setRedoing(false);
-  }
+      undoneSteps.current = [];
+      setUndoneHere(0);
+      setRedoable(0);
+      setAutoHeld(false);
+      setUndoEmpty(false);
+      setGestureSteps(1);
+      setWorked(true);
+      if (fixing.current === 0) {
+        lastWasEdit.current = true;
+        setEditIsLast(true);
+      }
+      if (joins && newest) {
+        newest.places.push(place);
+        return newest.op;
+      }
+      keptSteps.current = [
+        ...keptSteps.current.slice(-499),
+        { op, places: [place], before, after: before, writes: [] },
+      ];
+      return null;
+    },
+    sending: () => {
+      rowsSent.current = rowsNow.current;
+    },
+    sent: ({ refused, rows }: HeldSent) => {
+      const asked = rowsSent.current;
+      rowsSent.current = null;
+      if (rows && asked) {
+        // The points not changed since the request went out give way to the
+        // server's; one changed since is the next request's to answer.
+        const settle = heldAnswer(asked, rows.points, rows.whole);
+        setRows(settle);
+        for (const made of [...keptSteps.current, ...undoneSteps.current]) {
+          made.before = settle(made.before);
+          made.after = settle(made.after);
+        }
+      }
+      dispatchSave({ type: "start" });
+      dispatchSave(
+        refused === null
+          ? { type: "success", at: Date.now() }
+          : { type: "failure", message: refused },
+      );
+    },
+  });
+  useEffect(() => {
+    if (!onHeldListener) return;
+    onHeldListener(listen);
+    return () => onHeldListener(null);
+  }, [onHeldListener, listen]);
 
   /**
    * Undo or Redo, pressed: at once, or after what is saving. A held key only
@@ -2073,8 +2106,6 @@ export function LabelConsole({
     if (!(step === "undo" ? canUndo : canRedo)) return;
     if (waitingSteps.length === 0 && stepHere(step)) return;
     if (historyBusy || waitingSteps.length > 0) {
-      // What it waits for may be kept here, and not on its way: sent by
-      // `runWaitingStep`, unless it can be taken back here after all.
       if (!held) setWaitingSteps((steps) => [...steps, step]);
       return;
     }
@@ -2086,14 +2117,14 @@ export function LabelConsole({
     if (historyBusy) {
       if (saveStatus.last.kind !== "error" && stepHere(waitingSteps[0])) {
         setWaitingSteps((steps) => steps.slice(1));
-      } else void saveNow?.();
+      }
       return;
     }
     const step = nextHistoryStep(waitingSteps, {
       allowed: historyOpen,
       failed: saveStatus.last?.kind === "error",
       undoEmpty,
-      redoable: redoable + redoHere.length,
+      redoable: redoable + undoneHere,
     });
     setWaitingSteps((steps) => (step ? steps.slice(1) : []));
     if (step && !stepHere(step))
@@ -2119,7 +2150,7 @@ export function LabelConsole({
       return;
     }
     setPlacement(NO_PLACEMENT);
-    setPoints(result.points);
+    setRows(result.points);
     if (result.added > 0) setUndoEmpty(false);
     if (result.failed > 0) {
       dispatchSave({
@@ -2202,15 +2233,21 @@ export function LabelConsole({
    * `call` once `shotId`'s add has landed (`addsInFlight`), and any strokes on
    * their way back to its point (`restoring`), else at once.
    */
-  async function afterAdd<R extends object>(
+  function afterAdd<R extends object>(
     shotId: string,
     call: () => Promise<R>,
   ): Promise<R | { error: string }> {
     const adding = addsInFlight.current.get(shotId);
     const turn = restoring.current.get(pointOfShot(points, shotId)?.id ?? "");
-    if (adding && !(await adding)) return { error: "That shot was not added." };
-    await turn;
-    return call();
+    // Nothing to wait for: in this same press, so it is kept in its order.
+    if (!adding && !turn) return call();
+    return (async () => {
+      if (adding && !(await adding)) {
+        return { error: "That shot was not added." };
+      }
+      await turn;
+      return call();
+    })();
   }
 
   function restoreShot(shotId: string) {
@@ -2399,19 +2436,38 @@ export function LabelConsole({
     if (!operations) return;
     const plan = planInsertedPoint(points, anchorPointId, position);
     if ("error" in plan) return refuse(plan.error);
-    const tempId = nextTempId(PENDING_POINT_PREFIX);
+    const newId = keeps ? crypto.randomUUID() : undefined;
+    const tempId = newId ?? nextTempId(PENDING_POINT_PREFIX);
     const draft = draftInsertedPoint(plan.write.insert, tempId);
-    void runOperation<{ point: LabelPoint }>(
+    const inserted = runOperation<{ point: LabelPoint }>(
       (rows) => applyInsertedPoint(rows, draft),
-      () => operations.insertPoint(session.id, anchorPointId, position),
+      () => operations.insertPoint(session.id, anchorPointId, position, newId),
       (rows, result) =>
         applyInsertedPoint(withdrawInsertedPoint(rows, tempId), result.point),
       (rows) => withdrawInsertedPoint(rows, tempId),
-    ).then((result) => {
+    );
+    openNewPoint(newId, inserted);
+  }
+
+  /**
+   * Hold a point just made open and bring it into view. `newId` is its id where
+   * the console made it: edits to it wait for the row until it is saved, or
+   * for no time at all once it is kept (`restoring`).
+   */
+  function openNewPoint(
+    newId: string | undefined,
+    made: Promise<{ point: LabelPoint } | null>,
+  ) {
+    if (newId) {
+      restoring.current.set(newId, made);
+      void made.finally(() => restoring.current.delete(newId));
+    }
+    void made.then((result) => {
       if (!result) return;
-      setRestPointId(result.point.id);
-      holdPoint(result.point.id);
-      jumpToPointId.current = result.point.id;
+      const id = newId ?? result.point.id;
+      setRestPointId(id);
+      holdPoint(id);
+      jumpToPointId.current = id;
     });
   }
 
@@ -2565,7 +2621,8 @@ export function LabelConsole({
     setFixesRunning((n) => n + 1);
     if (!joins) setGestureSteps(1);
     try {
-      return await run();
+      // One fix is one step, unless it joins the edit it follows from.
+      return await (lastWasEdit.current ? run() : asOneStep(async () => run()));
     } finally {
       fixing.current -= 1;
       setFixesRunning((n) => n - 1);
@@ -2836,12 +2893,6 @@ export function LabelConsole({
       serveFixPending ||
       orderFixPending ||
       letReplayPending);
-  // A fix runs on saved rows, and new flags wait for it. Edits only kept
-  // here (`saveNow`) would keep both waiting until their next request, so
-  // they go now.
-  useEffect(() => {
-    if (fixComing && savesWaiting) void saveNow?.();
-  }, [fixComing, savesWaiting, saveNow]);
   // The serve that fix renames is not asked about while it waits its turn.
   const railPoints = useMemo(
     () =>
@@ -2911,7 +2962,8 @@ export function LabelConsole({
     if (pointId.startsWith(PENDING_POINT_PREFIX)) return;
     const plan = planPointSplit(points, pointId, shotId);
     if ("error" in plan) return refuse(plan.error);
-    const tempId = nextTempId(PENDING_POINT_PREFIX);
+    const newId = keeps ? crypto.randomUUID() : undefined;
+    const tempId = newId ?? nextTempId(PENDING_POINT_PREFIX);
     const draft = draftSplitPoint(plan.write.insert, tempId);
     // The stroke the split was asked from is not a selection in the new
     // point: left selected, the next key (N for its last ball, say) would
@@ -2920,7 +2972,7 @@ export function LabelConsole({
       setPlacement(NO_PLACEMENT);
     }
     landedShotId.current = null;
-    void runOperation<PointSplitSaved>(
+    const split = runOperation<PointSplitSaved>(
       (rows) =>
         withReconciledEndings(
           applyPointSplit(rows, pointId, draft, plan.write),
@@ -2928,15 +2980,12 @@ export function LabelConsole({
           drawsGhosts(marks),
         ),
       // A stroke just added is split at once its row is saved.
-      () => afterAdd(shotId, () => operations.splitPoint(pointId, shotId)),
+      () =>
+        afterAdd(shotId, () => operations.splitPoint(pointId, shotId, newId)),
       (rows, result) => settlePointSplit(rows, tempId, result),
       (rows) => withdrawPointSplit(rows, anchor, tempId),
-    ).then((result) => {
-      if (!result) return;
-      setRestPointId(result.point.id);
-      holdPoint(result.point.id);
-      jumpToPointId.current = result.point.id;
-    });
+    );
+    openNewPoint(newId, split);
   }
 
   /**
@@ -3130,6 +3179,13 @@ export function LabelConsole({
       operations.updateSessionFields(session.id, patch),
     );
     setFieldSaves((n) => n - 1);
+    if (isKept(result)) {
+      // Off the journal: a fix after it is a step of its own.
+      lastWasEdit.current = false;
+      setEditIsLast(false);
+      dispatchSave({ type: "kept" });
+      return;
+    }
     if ("error" in result) {
       setSessionFields(before);
       dispatchSave({ type: "failure", message: result.error });
@@ -3497,11 +3553,15 @@ export function LabelConsole({
       // Once every add already in flight has saved: the server places this
       // one among the saved rows — after a stroke just added, or after the
       // rally's last.
-      () =>
-        Promise.all([
+      () => {
+        const send = () =>
+          operations.addShot(pointId, afterShotId, filmTime, id);
+        const waits = [
           restoring.current.get(pointId),
           ...addsInFlight.current.values(),
-        ]).then(() => operations.addShot(pointId, afterShotId, filmTime, id)),
+        ].filter((wait) => wait !== undefined);
+        return waits.length > 0 ? Promise.all(waits).then(send) : send();
+      },
       // The row as the labeller has edited it since stands; the saved one
       // only fills in a row that is not there.
       (rows, result) =>
@@ -3530,15 +3590,16 @@ export function LabelConsole({
         );
         return;
       }
-      const rows = insertShot(points, pointId, result.shot);
-      const values = labelShotValues(result.shot);
+      const shot = isKept(result) ? draft : result.shot;
+      const rows = insertShot(points, pointId, shot);
+      const values = labelShotValues(shot);
       const rest = Object.fromEntries(
         Object.entries(follow ?? {}).filter(
           ([key, value]) => values[key as keyof typeof values] !== value,
         ),
       ) as LabelShotPatch;
       if (Object.keys(rest).length > 0) {
-        void writeShot(rows, result.shot.id, rest);
+        void writeShot(rows, id, rest);
       }
     });
   }
@@ -3597,7 +3658,9 @@ export function LabelConsole({
     if ("error" in plan) return refuse(plan.error);
     const { to, pointIds, lockPointId, unlockPointIds } = plan.write;
     if (pointIds.length === 0) return;
-    void moveBoundary(to, pointIds, { lockPointId, unlockPointIds });
+    void asOneStep(() =>
+      moveBoundary(to, pointIds, { lockPointId, unlockPointIds }),
+    );
   }
 
   /**
@@ -3683,12 +3746,14 @@ export function LabelConsole({
         dispatchSave({ type: "failure", message: result.error });
         return;
       }
-      setPoints((current) =>
-        result.moves.reduce(
-          (rows, { id, ...move }) => pointMoveSettled(rows, id, move),
-          current,
-        ),
-      );
+      if (!isKept(result)) {
+        setPoints((current) =>
+          result.moves.reduce(
+            (rows, { id, ...move }) => pointMoveSettled(rows, id, move),
+            current,
+          ),
+        );
+      }
     } else {
       // One move at a time writes no lock: the fallback has no transaction
       // to carry it in, so the rows read as they were.
@@ -3703,7 +3768,9 @@ export function LabelConsole({
         setPoints((current) => pointMoveSettled(current, before.id, result));
       }
     }
-    dispatchSave({ type: "success", at: Date.now() });
+    dispatchSave(
+      keeps ? { type: "kept" } : { type: "success", at: Date.now() },
+    );
     // A tiebreak that gained or lost points has every turn behind them
     // shifted, and a move gives each point the game's one server: its order
     // is put right in the same gesture (`fixTiebreakServe`, which does
@@ -3718,7 +3785,9 @@ export function LabelConsole({
     }
     let fixed = 0;
     for (const game of games) fixed += await fixTiebreakServe(game, rows);
-    setGestureSteps(fixed + (operations.movePoints ? 1 : steps.length));
+    if (!keeps) {
+      setGestureSteps(fixed + (operations.movePoints ? 1 : steps.length));
+    }
   }
 
   /**
@@ -3798,7 +3867,7 @@ export function LabelConsole({
     let stopped: string | null = null;
     return runGameOperation({ ok: true, writes, shots }, async () => {
       const result = await run(session.id, fixes, joins);
-      if (!("error" in result)) stopped = result.stopped;
+      if (!("error" in result)) stopped = result.stopped ?? null;
       return result;
     })?.then((saved) => {
       // Some games were written and the rest refused: say why, after the
@@ -3841,7 +3910,7 @@ export function LabelConsole({
       );
       const point = follow && points.find((p) => p.id === follow.pointId);
       if (follow && point && !point.id.startsWith(PENDING_POINT_PREFIX)) {
-        void followServeHitter(shotId, follow);
+        void asOneStep(() => followServeHitter(shotId, follow));
         return;
       }
     }
@@ -3914,21 +3983,14 @@ export function LabelConsole({
     if (follow.run === "game-server") return pickGameServer(game, first);
     // Only the serve was wrong on this point: its own edit first, then the
     // game's server planned over the rows with that edit on them.
-    const saved = await writeShot(
-      points,
-      shotId,
-      { hitter: follow.hitter },
-      undefined,
-      false,
-      true,
-    );
+    const saved = await writeShot(points, shotId, { hitter: follow.hitter });
     if (!saved) return;
     const served = await pickGameServer(
       game,
       first,
       points.map((p) => (p.id === saved.id ? saved : p)),
     );
-    if (served) setGestureSteps(2);
+    if (served && !keeps) setGestureSteps(2);
   }
 
   function setGameType(game: LabelGame, type: LabelGameType) {
@@ -3946,21 +4008,26 @@ export function LabelConsole({
    * grey flags wait it never takes a grey one nobody was shown
    * (`tickAmberFirst`).
    */
-  async function setChecked(pointId: string, value: boolean) {
+  function setChecked(pointId: string, value: boolean) {
+    // One press, so one Undo: what it answers goes with the tick.
+    return asOneStep(() => check(pointId, value));
+  }
+
+  async function check(pointId: string, value: boolean) {
     const point = points.find((p) => p.id === pointId);
     const waits = value && point ? waitingTick(point) : null;
     if (waits?.kind === "settle") {
       const saves = waits.dismiss.map((key) => dismissSuggestion(pointId, key));
-      if (waits.patch) saves.push(patchPoint(pointId, waits.patch, true));
+      if (waits.patch) saves.push(patchPoint(pointId, waits.patch));
       // One press, so one Undo.
       const landed = (await Promise.all(saves)).filter(Boolean).length;
-      if (landed > 1) setGestureSteps(landed);
+      if (landed > 1 && !keeps) setGestureSteps(landed);
       return;
     }
     if (value && point && marks) {
       const { patch, dismiss } = acceptAsIs(point, marks);
       for (const key of dismiss) void dismissSuggestion(pointId, key);
-      if (patch && !(await patchPoint(pointId, patch, true))) return;
+      if (patch && !(await patchPoint(pointId, patch))) return;
     }
     writeChecked(pointId, value);
   }
@@ -3976,7 +4043,6 @@ export function LabelConsole({
     const before = points.find((p) => p.id === pointId);
     if (!before || !operations || before.status === "deleted") return;
     setFoldedPointId(value && pointId === currentPointId ? pointId : null);
-    noteStep({ pointId, value }, [before]);
     void runOperation(
       (rows) =>
         replacePoint(rows, pointId, (p) => ({
@@ -4038,6 +4104,24 @@ export function LabelConsole({
     if (!pointResetScope(before, sharesVendorRally(before, points))) return;
     if (before.shots.some((shot) => shot.id === placement.shotId)) {
       setPlacement(NO_PLACEMENT);
+    }
+    if (keeps) {
+      const shares = sharesVendorRally(before, points);
+      const reset = applyWholeReset(before, shares);
+      void runOperation<{ point: LabelPoint }>(
+        (rows) => replacePoint(rows, pointId, () => reset),
+        () => operations.resetPoint(pointId, session.id),
+        (rows, result) => replacePoint(rows, pointId, () => result.point),
+        (rows) => replacePoint(rows, pointId, () => before),
+        // A split half keeps its own fields, and its ending follows its rows.
+        endings.begin(
+          before,
+          canResetPoint(before) && !shares
+            ? null
+            : shotEndingPatch(before, reset, drawsGhosts(marks)),
+        ),
+      );
+      return;
     }
     noteEdit(pointId);
     dispatchSave({ type: "start" });
@@ -4147,8 +4231,10 @@ export function LabelConsole({
     setGameServer: pickGameServer,
     answerServeRepeat: (run: GameEndFix[]) => answerServeRepeat(run),
     moveGameBoundary: requestMoveBoundary,
-    fixTiebreakServe: async (game: LabelGame) =>
-      setGestureSteps(Math.max(1, await fixTiebreakServe(game))),
+    fixTiebreakServe: async (game: LabelGame) => {
+      const steps = await asOneStep(() => fixTiebreakServe(game));
+      if (!keeps) setGestureSteps(Math.max(1, steps));
+    },
     switchPlayersByEnd: (pointIds: readonly string[]) => {
       keepSwitched(pointIds);
       return switchPlayersByEnd(pointIds);
@@ -4960,7 +5046,7 @@ export function LabelConsole({
         ),
       };
       const ending = shotEndingPatch(owner, called, drawsGhosts(marks));
-      const saved = patchShot(shotId, patch, { now: true });
+      const saved = patchShot(shotId, patch);
       const back = restoreShots(owner.id, run, {
         saved,
         from: ending ? applyLabelPointPatch(called, ending) : called,
@@ -6183,7 +6269,9 @@ export function LabelConsole({
       player2Name={labeller ? LABELLER_SIDE_NAMES.p2 : session.player2Name}
       checked={checked}
       total={total}
-      saveStatus={savesWaiting ? { ...saveStatus, held: true } : saveStatus}
+      saveStatus={
+        savesHeld === "none" ? saveStatus : { ...saveStatus, held: savesHeld }
+      }
       onUndo={
         editable && operations?.undo ? () => pressHistory("undo") : undefined
       }
@@ -6493,6 +6581,8 @@ export interface LabelConsoleOperations {
     sessionId: string,
     anchorPointId: string,
     position: InsertPosition,
+    /** The new row's id, made by the console (`insertPoint`). */
+    newId?: string,
   ) => Promise<LabelInsertPointResult>;
   /** Moves a game's leftover rows on. Returns the rows and flipped strokes. */
   shiftGameOverflow: (
@@ -6532,6 +6622,8 @@ export interface LabelConsoleOperations {
   splitPoint: (
     pointId: string,
     shotId: string,
+    /** The new row's id, made by the console (`splitPoint`). */
+    newId?: string,
   ) => Promise<LabelSplitPointResult>;
   /** Combines `pointId` with its neighbour `direction`. Returns both rows. */
   combinePoints: (
@@ -6836,52 +6928,21 @@ function removeShot(
   );
 }
 
-/** One edit, and the points it was made on as they stood before it. */
-interface HeldStep {
-  /** The patch it sends, or the check it sets: how its write is known. */
-  edit: object | { pointId: string; value: boolean };
+/**
+ * One thing to undo, kept in this browser: a gesture's edits and the fixes the
+ * console made because of it, which are one step on the server's journal too.
+ */
+interface KeptStep {
+  /** Its id on the journal, once it is sent. */
+  op: string;
+  /** Its writes' places in what is kept (`HeldWrites.take`). */
+  places: number[];
+  /** Every row as it stood before it. */
   before: LabelPoint[];
-  /** The last answer when it was made: another since, and rows have moved. */
-  saved: SaveStatus["last"];
+  /** Undone: the rows it had made, and its writes, for Redo. */
+  after: LabelPoint[];
+  writes: HeldWrite[];
 }
-
-/** Whether `write` is the one `step` was noted for. */
-function isStepOf({ edit }: HeldStep, write: HeldWrite): boolean {
-  switch (write.kind) {
-    case "shots":
-      return write.writes[0].patch === edit;
-    case "checked":
-      return (
-        "pointId" in edit &&
-        "value" in edit &&
-        edit.pointId === write.pointId &&
-        edit.value === write.value
-      );
-    default:
-      return write.patch === edit;
-  }
-}
-
-const heldShotId = (write: HeldWrite): string | null =>
-  write.kind === "shot"
-    ? write.shotId
-    : write.kind === "shots"
-      ? write.writes[0].shotId
-      : null;
-
-const heldPointId = (
-  write: HeldWrite,
-  points: readonly LabelPoint[],
-): string | undefined =>
-  "pointId" in write
-    ? write.pointId
-    : pointOfShot(points, heldShotId(write)!)?.id;
-
-const takenBack = (result: object): boolean =>
-  "error" in result && result.error === HELD_TAKEN_BACK;
-
-/** Once every save a step opened or closed has been counted. */
-const stepDone = () => new Promise<void>((done) => setTimeout(done, 0));
 
 /** An action's answer, with a thrown request turned into an error answer. */
 async function settle<T extends object>(

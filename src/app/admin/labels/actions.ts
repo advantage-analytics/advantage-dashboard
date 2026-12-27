@@ -158,7 +158,7 @@ import {
 } from "@/lib/services/labels/upload-edits-session";
 import {
   saveHeldLabelWrites,
-  type HeldWriteAnswer,
+  type HeldWritesAnswer,
 } from "@/lib/services/labels/held-writes-session";
 import type { HeldWrite } from "@/lib/services/labels/held-writes";
 import { newestLabelOp } from "@/lib/services/labels/joined-op";
@@ -220,13 +220,15 @@ export async function updateLabelPoint(
 }
 
 /**
- * The console's held saves (held-writes.ts): the plain edits of the last
- * minutes in one request, each its own undo step, in the order they were made.
+ * The console's held saves (held-writes.ts): the edits of the last minutes
+ * in one request, each its own undo step, in the order they were made.
  */
 export async function saveHeldLabelWritesAction(
   writes: HeldWrite[],
-): Promise<HeldWriteAnswer[]> {
-  return saveHeldLabelWrites(writes);
+  sessionId: string,
+  whole = false,
+): Promise<HeldWritesAnswer> {
+  return saveHeldLabelWrites(writes, { sessionId, whole });
 }
 
 /**
@@ -458,9 +460,10 @@ export async function insertLabelPointAction(
   sessionId: string,
   anchorPointId: string,
   position: InsertPosition = "before",
+  newId?: string,
 ): Promise<LabelInsertPointResult> {
   return withLabelOp("Add point", () =>
-    insertLabelPoint(sessionId, anchorPointId, position),
+    insertLabelPoint(sessionId, anchorPointId, position, undefined, newId),
   );
 }
 
@@ -579,8 +582,11 @@ export async function foldLabelTiebreakAction(
 export async function splitLabelPointAction(
   pointId: string,
   shotId: string,
+  newId?: string,
 ): Promise<LabelSplitPointResult> {
-  return withLabelOp("Split point", () => splitLabelPoint(pointId, shotId));
+  return withLabelOp("Split point", () =>
+    splitLabelPoint(pointId, shotId, undefined, newId),
+  );
 }
 
 /**

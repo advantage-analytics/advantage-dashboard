@@ -367,7 +367,7 @@ test.describe("editing (T6)", () => {
     expect(saved).toContain("lucide-check");
     const held = renderToStaticMarkup(
       React.createElement(LabelSaveStatus, {
-        status: { pending: 1, held: true, last: { kind: "saved", at } },
+        status: { pending: 0, held: "waiting", last: { kind: "saved", at } },
         now: at,
       }),
     );
@@ -1524,7 +1524,7 @@ test.describe("Enter and ⌘ Enter", () => {
 
   test("every check takes the rows as true first, and no tick when that save fails", () => {
     const start = consoleSource.indexOf(
-      "async function setChecked(pointId: string, value: boolean) {",
+      "async function check(pointId: string, value: boolean) {",
     );
     expect(start).toBeGreaterThan(-1);
     const body = consoleSource.slice(
@@ -1533,11 +1533,14 @@ test.describe("Enter and ⌘ Enter", () => {
     );
     expect(body).toContain("acceptAsIs(point, marks)");
     expect(body).toContain(
-      // Sent at once (`now`): the tick waits on its answer.
-      "if (patch && !(await patchPoint(pointId, patch, true))) return;",
+      "if (patch && !(await patchPoint(pointId, patch))) return;",
     );
     expect(body.indexOf("await patchPoint(")).toBeLessThan(
       body.indexOf("writeChecked(pointId, value);"),
+    );
+    // One press, one Undo: what it answers goes with the tick.
+    expect(consoleSource).toContain(
+      "return asOneStep(() => check(pointId, value));",
     );
     // The tick and "Looks right" reach the same path.
     expect(consoleSource).toContain("onSetChecked: setChecked,");

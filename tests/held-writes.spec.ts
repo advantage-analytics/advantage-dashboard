@@ -7,6 +7,7 @@ import {
   HELD_PAUSE_MS,
   HELD_RETRY_MS,
   HELD_TAKEN_BACK,
+  isHeldWrite,
   readHeldWrites,
   type HeldClock,
   type HeldWrite,
@@ -15,6 +16,7 @@ import {
   saveHeldLabelWrites,
   type HeldWritesDependencies,
 } from "@/lib/services/labels/held-writes-session";
+import { HELD_OPERATIONS } from "@/lib/services/labels/held-operations";
 import { ACTOR_REQUIRED } from "@/lib/services/labels/edit-session";
 
 /** The console's held saves: the queue, and the one request that writes it. */
@@ -212,7 +214,7 @@ test.describe("the request that writes them", () => {
 
   test("each write is its own undo step, gated on its own row, in order", async () => {
     const { dependencies, ops, asked, made } = deps();
-    const answers = await saveHeldLabelWrites(
+    const { answers } = await saveHeldLabelWrites(
       [
         shot("A1"),
         { kind: "point", pointId: "p1", patch: { note: "x" } },
@@ -237,7 +239,7 @@ test.describe("the request that writes them", () => {
 
   test("something that is not a kept write is refused, and the rest still go", async () => {
     const { dependencies, ops } = deps();
-    const answers = await saveHeldLabelWrites(
+    const { answers } = await saveHeldLabelWrites(
       [{ kind: "undo" }, shot("a")],
       {},
       dependencies,
@@ -254,16 +256,16 @@ test.describe("the request that writes them", () => {
       [],
       Array.from({ length: HELD_AT_ONCE + 1 }, (_, i) => shot(`s${i}`)),
     ]) {
-      expect(await saveHeldLabelWrites(writes, {}, dependencies)).toEqual([
-        { error: "Could not save that change." },
-      ]);
+      expect(await saveHeldLabelWrites(writes, {}, dependencies)).toEqual({
+        answers: [{ error: "Could not save that change." }],
+      });
     }
     expect(made()).toBe(0);
   });
 
   test("from /label an admin's field is refused before anything is read", async () => {
     const { dependencies, asked } = deps();
-    const answers = await saveHeldLabelWrites(
+    const { answers } = await saveHeldLabelWrites(
       [
         { kind: "shot", shotId: "a", patch: { tags: ["lob"] } },
         {
@@ -284,26 +286,137 @@ test.describe("the request that writes them", () => {
   });
 });
 
-test("the newest unsent write can be taken back, and is never sent", async () => {
+test("unsent writes can be taken back, and are never sent", async () => {
   const { held, sent, advance } = queueWith();
   void held.hold(shot("a"));
+  const a = held.place();
   const b = held.hold(shot("b"));
-  expect(held.newest()).toEqual(shot("b"));
-  held.takeBack();
+  const first = held.place();
+  void held.hold(shot("c"));
+  // Two of one step, whatever else was kept between them.
+  expect(held.take([first, held.place()])).toEqual([shot("b"), shot("c")]);
   expect(await b).toEqual({ error: HELD_TAKEN_BACK });
-  expect(held.newest()).toEqual(shot("a"));
   await advance(HELD_PAUSE_MS);
   expect(sent).toEqual([[shot("a")]]);
+  expect(held.take([a])).toBeNull();
 });
 
-test("a write that has been in a request is not taken back", async () => {
+test("a step any part of which has been in a request stays whole", async () => {
   const { held, net } = queueWith();
   net.down = true;
   void held.hold(shot("a"));
+  const a = held.place();
   await held.flush();
-  expect(held.state().held).toBe(1);
-  expect(held.newest()).toBeNull();
-  held.takeBack();
-  expect(held.state().held).toBe(1);
+  void held.hold(shot("b"));
+  expect(held.take([a, held.place()])).toBeNull();
+  expect(held.state().held).toBe(2);
   held.stop();
+});
+
+test.describe("row operations in the request", () => {
+  const SESSION = "11111111-1111-4111-8111-111111111111";
+  const OP = "22222222-2222-4222-8222-222222222222";
+  const POINT = "33333333-3333-4333-8333-333333333333";
+
+  /** Everyone is let in, the journal holds `journal`, and rows read as ids. */
+  function deps(journal: { op: string; action: string }[] = []) {
+    const ops: [string, string | undefined][] = [];
+    const reads: unknown[] = [];
+    let asked: Record<string, string> = {};
+    const query = {
+      select: () => query,
+      in: () => query,
+      eq: (column: string, value: string) => {
+        asked[column] = value;
+        return query;
+      },
+      limit: async () => {
+        const found = journal.some(
+          (row) => row.op === asked.op_id && row.action === asked.action,
+        );
+        asked = {};
+        return { data: found ? [{ id: 1 }] : [] };
+      },
+    };
+    let first = true;
+    const dependencies: HeldWritesDependencies = {
+      write: () => ({
+        // The session's own gate lets the reader in; the writes' do not.
+        requireLabelActor: async () => {
+          const actor = first ? ({} as never) : null;
+          first = false;
+          return actor;
+        },
+        createAdminClient: () => ({ from: () => query }) as never,
+      }),
+      asOp: (action, run, op) => {
+        ops.push([action, op]);
+        return run();
+      },
+      readBack: async (_db, _session, which) => {
+        reads.push(which);
+        return [];
+      },
+    };
+    return { dependencies, ops, reads };
+  }
+  const switchPlayers = {
+    kind: "op" as const,
+    name: "switchPlayers" as const,
+    args: [POINT],
+    op: OP,
+  };
+
+  test("each kept operation is known, filed under the console's own step", async () => {
+    const { dependencies, ops, reads } = deps();
+    const writes = HELD_OPERATIONS.map((name) => ({
+      kind: "op" as const,
+      name,
+      args: [],
+      op: OP,
+    }));
+    const { answers, points } = await saveHeldLabelWrites(
+      writes,
+      { sessionId: SESSION },
+      dependencies,
+    );
+    expect(answers).toHaveLength(HELD_OPERATIONS.length);
+    expect(ops.map(([, op]) => op)).toEqual(writes.map(() => OP));
+    expect(new Set(ops.map(([action]) => action)).size).toBe(ops.length);
+    // Something was refused: every row comes back.
+    expect(reads).toEqual(["all"]);
+    expect(points).toEqual([]);
+  });
+
+  test("one whose answer was lost is not done twice", async () => {
+    const { dependencies, ops, reads } = deps([
+      { op: OP, action: "Switch players" },
+    ]);
+    const answer = await saveHeldLabelWrites(
+      [switchPlayers],
+      { sessionId: SESSION },
+      dependencies,
+    );
+    expect(answer).toEqual({ answers: [{ ok: true }], changed: [] });
+    expect(ops).toEqual([]);
+    expect(reads).toEqual([[OP]]);
+  });
+
+  test("another write of the same step does not stand for it", async () => {
+    const { dependencies, ops } = deps([{ op: OP, action: "Edit shot" }]);
+    await saveHeldLabelWrites(
+      [switchPlayers],
+      { sessionId: SESSION },
+      dependencies,
+    );
+    expect(ops).toEqual([["Switch players", OP]]);
+  });
+
+  test("an operation that is not kept, or not one at all, is refused", () => {
+    for (const name of ["undo", "completeSession", "constructor", 3]) {
+      expect(isHeldWrite({ kind: "op", name, args: [] })).toBe(false);
+    }
+    expect(isHeldWrite({ ...switchPlayers, op: "not an id" })).toBe(false);
+    expect(isHeldWrite(switchPlayers)).toBe(true);
+  });
 });
