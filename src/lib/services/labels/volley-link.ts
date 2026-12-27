@@ -4,9 +4,10 @@
  * so the labeller sets that place once. Pure; the console plans each of the
  * labeller's own shot writes through it (`patchShot`) and saves them together.
  *
- * A stroke with no landing stored reads the next air stroke's contact
- * (`filledLanding`) wherever a landing is read on the console: the rail and the
- * court. Nothing is written, so a vendor row stays as seeded and the fill keeps
+ * A stroke with no landing stored, or still holding the vendor's own bounce
+ * (`vendorBounce`: predicted, since the ball never came down), reads the next
+ * air stroke's contact (`filledLanding`) wherever a landing is read on the
+ * console: the rail and the court. Nothing is written, so a vendor row stays as seeded and the fill keeps
  * up with the contact by itself. It never decides In / Out: a ball volleyed was
  * played (`playedOnResult`). A stroke called out or net gets none: it never
  * reached anyone, so what follows is a dead ball. The publish takes the
@@ -69,7 +70,9 @@ type ShotEnds = Pick<
   "contactX" | "contactY" | "landingX" | "landingY"
 >;
 /** What the link reads of the stroke whose landing it is. */
-type LinkShot = ShotEnds & Pick<LabelShot, "stroke" | "result" | "hitter">;
+type LinkShot = ShotEnds &
+  Pick<LabelShot, "stroke" | "result" | "hitter"> &
+  Partial<Pick<LabelShot, "seed" | "landingStands">>;
 /** What the link reads of the stroke after it. */
 type NextShot = ShotEnds & Pick<LabelShot, "stroke" | "hitter">;
 
@@ -89,6 +92,23 @@ function touches(patch: LabelShotPatch, end: End): boolean {
 const samePlace = (a: Place, b: Place) => a.x === b.x && a.y === b.y;
 
 /**
+ * Whether the stored landing is still exactly where the seed put it, so nobody
+ * placed it: linked by default (the user, 2026-12-27), where one a labeller
+ * placed stays apart. Never on Check match (`landingStands`), whose rows seed
+ * from the saved report.
+ */
+function vendorBounce(
+  shot: ShotEnds & Partial<Pick<LabelShot, "seed" | "landingStands">>,
+): boolean {
+  const { seed, landingX, landingY } = shot;
+  if (!seed || shot.landingStands) return false;
+  // Within float round-trip: the row is a double, the seed is JSON.
+  const same = (a: number | null, b: number | null) =>
+    a !== null && b !== null && Math.abs(a - b) < 1e-6;
+  return same(landingX, seed.landing_x) && same(landingY, seed.landing_y);
+}
+
+/**
  * Whether `next` is an air stroke that met the ball `shot` hit. A serve bounces,
  * a stroke called out or net reached nobody, and a player does not return their
  * own ball: the same hitter twice means a stroke is missing between them.
@@ -105,19 +125,26 @@ function linked(
   );
 }
 
-/** The two ends a link joins: null when none applies or `next` has no contact. */
+/**
+ * The two ends a link joins: null when none applies or `next` has no contact.
+ * A vendor's bounce away from the contact counts as no landing.
+ */
 function linkEnds(
   shot: LinkShot,
   next: NextShot | null | undefined,
 ): { contact: Place; landing: Place | null } | null {
   if (!next || !linked(shot, next)) return null;
   const contact = placeOf(next, "contact");
-  return contact && { contact, landing: placeOf(shot, "landing") };
+  if (!contact) return null;
+  const landing = placeOf(shot, "landing");
+  const stored =
+    landing && (samePlace(landing, contact) || !vendorBounce(shot));
+  return { contact, landing: stored ? landing : null };
 }
 
 /**
- * Where `shot`'s landing reads from when none is stored: `next`'s contact, for
- * the stroke before an air stroke. Null when a landing is stored or nothing
+ * Where `shot`'s landing reads from when nobody placed one: `next`'s contact,
+ * for the stroke before an air stroke. Null when one was placed, or nothing
  * fills it.
  */
 export function filledLanding(
@@ -311,7 +338,9 @@ export function volleyLinkWrites({
 }: {
   point: Pick<LabelPoint, "shots">;
   shotId: string;
-  before: ShotEnds & Pick<LabelShot, "stroke">;
+  before: ShotEnds &
+    Pick<LabelShot, "stroke"> &
+    Partial<Pick<LabelShot, "seed" | "landingStands">>;
   patch: LabelShotPatch;
   ghosts?: boolean;
   landingOnly?: boolean;
@@ -379,7 +408,9 @@ export function volleyLinkWrites({
     const landing = placeOf(shot, "landing");
     const contact = placeOf(next, "contact");
     const was = placeOf(before, "landing");
-    if (landing && (always || !contact || !was || samePlace(was, contact))) {
+    const together =
+      !contact || !was || samePlace(was, contact) || vendorBounce(before);
+    if (landing && (always || together)) {
       writes.push(...follow(next, "contact", landing));
     }
   }

@@ -106,6 +106,7 @@ function toLabelShot(shot: MatchShot, pointId: string): LabelShot {
     siteRemoval: null,
     siteRemovalRestoredAt: null,
     seed: values,
+    landingStands: true,
   };
 }
 

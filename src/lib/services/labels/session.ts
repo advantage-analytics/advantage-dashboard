@@ -333,6 +333,11 @@ export interface LabelShot {
    * stroke seeded before the column existed and not yet backfilled.
    */
   seed: LabelShotSeedValues | null;
+  /**
+   * Its landing is read where it is stored even while it is the seed's: a
+   * Check match row, seeded from the saved report (volley-link.ts).
+   */
+  landingStands?: true;
 }
 
 /**
