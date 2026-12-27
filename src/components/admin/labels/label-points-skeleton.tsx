@@ -2,12 +2,35 @@ import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
+import { COURT_BODY, COURT_FRAME, COURT_HEAD } from "./court-frame";
+import {
+  COURT_DRAWN_RATIO,
+  COURT_LENGTH,
+  DOUBLES_HALF_WIDTH,
+  fromCourt,
+} from "./court-geometry";
 import { BLACK_VIDEO_WIDTH, RAIL_DEFAULT_PX } from "./label-layout";
+
+/** Where the doubles court sits in the court's box, in percent. */
+const FAR_LEFT = fromCourt({ x: -DOUBLES_HALF_WIDTH, y: COURT_LENGTH });
+const NEAR_RIGHT = fromCourt({ x: DOUBLES_HALF_WIDTH, y: 0 });
+const LINES = {
+  left: `${FAR_LEFT.sx}%`,
+  top: `${FAR_LEFT.sy}%`,
+  width: `${NEAR_RIGHT.sx - FAR_LEFT.sx}%`,
+  height: `${NEAR_RIGHT.sy - FAR_LEFT.sy}%`,
+};
+
+/** More rows than a tall window shows: the list runs to its foot and clips. */
+const ROWS = 30;
 
 /**
  * The console before it mounts, as it opens on a match's points: its black
- * full screen (`LabelBlackView`), with the film across the top of the stage,
- * the court beneath, and the points rail at its default width.
+ * full screen (`LabelBlackView`), with the film and its transport across the
+ * top of the stage, the point's name and the upright court beneath
+ * (`LabelCourtPanel`), and the points rail at its default width — the 46px
+ * header on its hairline, a game band, then the 52px point rows
+ * (`label-black-rail.tsx`, `label-black-point-row.tsx`).
  */
 export function LabelPointsSkeleton() {
   return (
@@ -21,43 +44,91 @@ export function LabelPointsSkeleton() {
         innerClassName="flex h-full min-h-0 flex-col"
       >
         <div
-          className="mx-auto aspect-video max-w-full shrink-0"
+          className="relative mx-auto aspect-video max-w-full shrink-0 overflow-hidden"
           style={{ width: BLACK_VIDEO_WIDTH }}
         >
           <PendingBar tone="dark" className="h-full w-full rounded-none" />
+          <div className="absolute inset-x-0 bottom-0 flex flex-col px-4 pb-1.5">
+            <PendingBar tone="dark" className="h-3 w-28" />
+            <PendingBar tone="dark" className="mt-4 h-0.5 w-full" />
+            <div className="mt-2 flex h-11 items-center gap-4">
+              <PendingBar tone="dark" className="size-4" />
+              <PendingBar tone="dark" className="size-4" />
+              <PendingBar tone="dark" className="size-4" />
+              <PendingBar tone="dark" className="h-2.5 w-24" />
+              <span className="flex-1" />
+              <PendingBar tone="dark" className="h-3 w-28" />
+            </div>
+          </div>
         </div>
-        <div className="flex min-h-0 flex-1 items-center justify-center px-6 pt-3 pb-4">
-          <PendingBar
-            tone="dark"
-            className="h-full max-h-[200px] w-[min(420px,80%)] rounded-[var(--radius-element)]"
-          />
+        <div className="flex min-h-0 flex-1 flex-col px-6 pt-3 pb-4">
+          <div className={COURT_FRAME}>
+            <div className={COURT_HEAD}>
+              <PendingBar tone="dark" className="h-3 w-12" />
+            </div>
+            <div
+              className={`[container-type:size] flex items-center justify-center overflow-hidden ${COURT_BODY}`}
+            >
+              <div
+                className="relative"
+                style={{
+                  width: `min(100cqw, calc(100cqh * ${COURT_DRAWN_RATIO.toFixed(4)}))`,
+                  aspectRatio: COURT_DRAWN_RATIO.toFixed(4),
+                }}
+              >
+                <div data-court-pending="" className="absolute" style={LINES}>
+                  <PendingBar
+                    tone="dark"
+                    className="h-full w-full rounded-none"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </PendingRegion>
 
       <PendingRegion
         label="the points"
         className="hidden shrink-0 bg-[var(--surface-dark)] shadow-[inset_1px_0_0_rgba(255,255,255,0.1)] md:block"
-        innerClassName="flex h-full flex-col gap-4 px-6 py-5"
+        innerClassName="flex h-full flex-col overflow-hidden"
       >
         <div
-          style={{ width: RAIL_DEFAULT_PX - 48 }}
-          className="flex flex-col gap-4"
+          style={{ width: RAIL_DEFAULT_PX }}
+          className="flex h-[46px] shrink-0 items-center gap-[10px] pr-[10px] pl-[14px] shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_8%,transparent)]"
         >
-          <div className="flex items-center justify-between">
-            <PendingBar tone="dark" className="h-4 w-48" />
-            <PendingBar
-              tone="dark"
-              className="h-7 w-24 rounded-[var(--radius-button)]"
-            />
-          </div>
-          {Array.from({ length: 8 }, (_, i) => (
-            <PendingBar
-              key={i}
-              tone="dark"
-              className="h-10 w-full rounded-[var(--radius-element)]"
-            />
-          ))}
+          <PendingBar tone="dark" className="h-3 w-14" />
+          <span className="flex-1" />
+          <PendingBar tone="dark" className="h-3 w-20" />
+          <PendingBar tone="dark" className="h-2.5 w-14" />
+          <PendingBar
+            tone="dark"
+            className="h-7 w-[60px] rounded-[var(--radius-button)]"
+          />
+          <span className="flex size-[26px] items-center justify-center">
+            <PendingBar tone="dark" className="size-3.5" />
+          </span>
         </div>
+        <div className="flex h-[33px] shrink-0 items-center justify-between pt-2 pr-[14px] pl-[46px]">
+          <PendingBar tone="dark" className="h-2 w-24" />
+          <PendingBar tone="dark" className="h-2 w-40" />
+        </div>
+        {Array.from({ length: ROWS }, (_, i) => (
+          <div
+            key={i}
+            className="grid h-[52px] shrink-0 grid-cols-[22px_30px_minmax(0,1fr)_auto_52px_22px] items-center gap-x-[10px] px-[14px]"
+          >
+            <PendingBar tone="dark" className="h-2 w-2" />
+            <PendingBar tone="dark" className="size-[30px] rounded-[6px]" />
+            <span className="flex flex-col gap-2">
+              <PendingBar tone="dark" className="h-2.5 w-44" />
+              <PendingBar tone="dark" className="h-2 w-52" />
+            </span>
+            <span />
+            <PendingBar tone="dark" className="ml-auto h-2.5 w-7" />
+            <PendingBar tone="dark" className="mx-auto size-3" />
+          </div>
+        ))}
       </PendingRegion>
     </div>
   );

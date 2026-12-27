@@ -23,7 +23,10 @@ const loader = createLoader();
 const { UploadWizardPending } = loader.load(
   "src/components/dashboard/loading/upload-wizard-pending.tsx",
 ) as {
-  UploadWizardPending: React.ComponentType<{ pinned: boolean }>;
+  UploadWizardPending: React.ComponentType<{
+    pinned: boolean;
+    kind?: "import" | "processing";
+  }>;
 };
 const { STEP_CONFIG, STEP_CONFIG_PROCESSING, STEP_ORDER_BY_KIND } = loader.load(
   "src/components/dashboard/matches/new-match-wizard/types.ts",
@@ -132,4 +135,47 @@ for (const { name, pinned, step } of VARIANTS) {
 test("the two variants open on different steps", () => {
   expect(render(true)).toContain(escaped(STEP_CONFIG_PROCESSING.file.title!));
   expect(render(false)).toContain(escaped(STEP_CONFIG.provider.title));
+});
+
+test("a wizard opening on an import counts its three steps and holds its note", () => {
+  const video = render(false);
+  const html = renderToStaticMarkup(
+    React.createElement(UploadWizardPending, { pinned: false, kind: "import" }),
+  );
+  const count = STEP_ORDER_BY_KIND.import.length;
+  expect(count).toBe(3);
+  expect(html.replace(/<!-- -->/g, "")).toContain(`>Step 1 of ${count}</span>`);
+  expect(html).toContain(`aria-valuemax="${count}"`);
+  // `noteStripCls`, the strip the page draws under Source for an import.
+  expect(html).toContain("bg-[var(--surface-subtle)] px-3 py-2.5");
+  expect(video).not.toContain("bg-[var(--surface-subtle)] px-3 py-2.5");
+});
+
+test("the new-match route opens on the link's source, else the onboarding answer", () => {
+  let query = "";
+  let recordingSource: string | null = null;
+  const at = createLoader({
+    stubs: {
+      "next/navigation": { useSearchParams: () => new URLSearchParams(query) },
+      "@/components/dashboard/workspace-provider": {
+        useOptionalWorkspace: () => ({ viewer: { recordingSource } }),
+      },
+    },
+  });
+  const { NewMatchPending } = at.load(
+    "src/components/dashboard/loading/new-match-pending.tsx",
+  ) as { NewMatchPending: React.ComponentType };
+  const steps = (q: string, answer: string | null) => {
+    query = q;
+    recordingSource = answer;
+    const html = renderToStaticMarkup(React.createElement(NewMatchPending));
+    return Number(/aria-valuemax="(\d+)"/.exec(html)?.[1]);
+  };
+  expect(steps("", null)).toBe(4);
+  expect(steps("", "video")).toBe(4);
+  expect(steps("", "swing-vision")).toBe(3);
+  expect(steps("source=swing-vision", "video")).toBe(3);
+  expect(steps("source=splitstep", "swing-vision")).toBe(4);
+  // These bring a source only the server has read.
+  expect(steps("draft=d1", "swing-vision")).toBe(4);
 });

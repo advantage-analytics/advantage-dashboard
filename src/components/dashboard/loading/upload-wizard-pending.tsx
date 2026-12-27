@@ -1,6 +1,9 @@
 import { ChevronDown, Film } from "lucide-react";
 import { StepIndicator } from "@/components/dashboard/matches/new-match-wizard/StepIndicator";
-import { CONTENT_CLS } from "@/components/dashboard/matches/new-match-wizard/styles";
+import {
+  CONTENT_CLS,
+  noteStripCls,
+} from "@/components/dashboard/matches/new-match-wizard/styles";
 import {
   STEP_ORDER_BY_KIND,
   type Step,
@@ -27,9 +30,11 @@ import { PinnedLinePending } from "./score-flow-pending";
  *     resume onto the file step after mount, but that is decided from
  *     `localStorage` in an effect, which the server cannot see.
  *
- * Both count the video flow's four steps: the hook builds the bar at
- * `DEFAULT_PROVIDER_KIND` — the first available processing provider, your own
- * video — and a preset re-seeds it at that kind.
+ * Both count the video flow's four steps unless `kind` says otherwise: the
+ * hook builds the bar at `DEFAULT_PROVIDER_KIND` — the first available
+ * processing provider, your own video — and a preset re-seeds it at that kind.
+ * A fresh wizard opening on an import counts three and draws the note under
+ * Source (`NewMatchPending` decides).
  *
  * Top to bottom, lifted from the real components: `StepIndicator` at that
  * index; `PinnedLineBar`'s 36px strip when pinned; `WizardShell`'s column at
@@ -43,16 +48,20 @@ import { PinnedLinePending } from "./score-flow-pending";
  * itself. Nothing is focusable — a Continue that can be tabbed to lies.
  */
 
-/** `DEFAULT_PROVIDER_KIND` — see above. */
-const KIND = "processing" as const;
-
-export function UploadWizardPending({ pinned }: { pinned: boolean }) {
+export function UploadWizardPending({
+  pinned,
+  kind = "processing",
+}: {
+  pinned: boolean;
+  /** The source's kind the wizard opens on; `DEFAULT_PROVIDER_KIND` if unsaid. */
+  kind?: keyof typeof STEP_ORDER_BY_KIND;
+}) {
   const step: Step = pinned ? "file" : "provider";
-  const order = STEP_ORDER_BY_KIND[KIND];
+  const order = STEP_ORDER_BY_KIND[kind];
   const index = order.indexOf(step);
   const { title, description } = stepHeading({
     step,
-    isProcessingProvider: true,
+    isProcessingProvider: kind === "processing",
     // A preset rewrites only the match step's heading.
     line: null,
     subjectFirstName: null,
@@ -85,7 +94,11 @@ export function UploadWizardPending({ pinned }: { pinned: boolean }) {
           </div>
 
           <div className="mt-[52px]">
-            {step === "file" ? <FileStepBody /> : <ProviderStepBody />}
+            {step === "file" ? (
+              <FileStepBody />
+            ) : (
+              <ProviderStepBody note={kind === "import"} />
+            )}
           </div>
         </div>
 
@@ -127,8 +140,9 @@ function CaptionBar({ className }: { className: string }) {
  * and 16px subline, Source's mono file types and chevron, Format's chevron. Every rule is the
  * resting hairline: which field carries the blue one depends on the
  * workspace kind, and a skeleton does not claim a field is being worked.
+ * `note`: an import's strip under Source, its icon and two lines.
  */
-function ProviderStepBody() {
+function ProviderStepBody({ note }: { note: boolean }) {
   const fields = [
     {
       caption: "w-[59px]",
@@ -176,6 +190,21 @@ function ProviderStepBody() {
               />
             )}
           </div>
+          {note && field.source && (
+            <div className={noteStripCls}>
+              <span className="flex h-[17.6px] items-center">
+                <PendingBar className="size-3 bg-[var(--ink-200)]" />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex h-[17.6px] items-center">
+                  <PendingBar className="h-2 w-[97%] bg-[var(--ink-200)]" />
+                </span>
+                <span className="flex h-[17.6px] items-center">
+                  <PendingBar className="h-2 w-40 bg-[var(--ink-200)]" />
+                </span>
+              </span>
+            </div>
+          )}
         </div>
       ))}
     </div>

@@ -346,6 +346,8 @@ const GREY_STRIPS = {
   "src/components/dashboard/home-feed/plans-notice-strip.tsx": 1,
   // check-first-notice.tsx's own place while it loads: one or the other.
   "src/components/dashboard/loading/check-first-pending.tsx": 1,
+  // SourceStepContent's import note while step 1 loads: one or the other.
+  "src/components/dashboard/loading/upload-wizard-pending.tsx": 1,
   "src/components/dashboard/matches/match-actions/edit-match-dialog.tsx": 2,
   "src/components/dashboard/matches/match-detail/check-first-notice.tsx": 1,
   "src/components/dashboard/matches/match-detail/shots/watch-hint-notice.tsx": 1,
