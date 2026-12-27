@@ -5219,14 +5219,7 @@ export function LabelConsole({
     letKey.current = () => {
       if (!operable || confirm) return false;
       // Asked "Let or fault?", L is its Let, which joins the replay as well.
-      const asked = armedHere()
-        ? null
-        : letHintAction(
-            askedHint() || null,
-            placement.shotId === null
-              ? null
-              : findShot(points, placement.shotId),
-          );
+      const asked = armedHere() ? null : letHintAction(askedHint() || null);
       if (asked) {
         asked.run();
         return true;

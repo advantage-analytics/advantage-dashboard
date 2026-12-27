@@ -56,7 +56,6 @@ import {
   isMissedResult,
   liveShotsInOrder,
   type LabelPoint,
-  type LabelShot,
   isServeStroke,
 } from "@/lib/services/labels/session";
 import { shotsRemovedAfter } from "@/lib/services/labels/operations";
@@ -615,21 +614,12 @@ export function volleyKeyAction(
 }
 
 /**
- * What L gives "Let or fault?": its Let, which joins the replay too. Null with
- * another serve selected (`selected`): L is that serve's then.
+ * What L gives "Let or fault?": its Let, which joins the replay too. Whatever
+ * is selected: the question is asked of a point's only serve
+ * (`serveServedAgain`), so there is no other for L to mark.
  */
-export function letHintAction(
-  hint: PointHint | null,
-  selected: Pick<LabelShot, "id" | "stroke"> | null = null,
-): PointHintAction | null {
+export function letHintAction(hint: PointHint | null): PointHintAction | null {
   if (hint?.code !== "let_or_fault") return null;
-  if (
-    selected &&
-    selected.id !== hint.afterShotId &&
-    isServeStroke(selected.stroke)
-  ) {
-    return null;
-  }
   return hint.actions.find((a) => a.shortcut === "L") ?? null;
 }
 
