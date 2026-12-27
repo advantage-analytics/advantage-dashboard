@@ -649,3 +649,29 @@ test.describe("the blue outline while placing", () => {
     expect(off).toContain('data-court-placing="false"');
   });
 });
+
+test("the placing court says Shift switches the end, until its row has a link or an estimate to show", () => {
+  const { LabelPlaceCourt } = createLoader().load(
+    "src/components/admin/labels/label-place-court.tsx",
+  ) as { LabelPlaceCourt: React.ComponentType<Record<string, unknown>> };
+  const serve = liveShotsInOrder(P1, true)[0];
+  const html = (props: Record<string, unknown> = {}) =>
+    renderToStaticMarkup(
+      React.createElement(LabelPlaceCourt, {
+        points: [P1],
+        point: P1,
+        names: NAMES,
+        placement: startPlacement(serve.id),
+        onEstimate: () => {},
+        onPlace: () => {},
+        onNet: () => {},
+        ...props,
+      }),
+    );
+  expect(html()).toMatch(
+    /data-court-shift-hint=""[^>]*>Hold to switch hit and landing<.*?Shift/,
+  );
+  const placed = html({ placedEnd: { shotId: serve.id, target: "landing" } });
+  expect(placed).toContain("data-court-estimate-box");
+  expect(placed).not.toContain("data-court-shift-hint");
+});

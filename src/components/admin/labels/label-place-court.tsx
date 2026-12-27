@@ -41,6 +41,7 @@ import {
   type PlacementState,
   type PlacementTarget,
 } from "./court-placement";
+import { AcceptKeyChip } from "./label-black-parts";
 import { LabelCourt, MAX_ZOOM } from "./label-court";
 import { RESULT_LABEL, STROKE_LABEL, type SideNames } from "./label-format";
 import { RAIL_TONE_CLASS } from "./label-rail-tone";
@@ -166,6 +167,16 @@ export function LabelPlaceCourt({
         <span data-court-subtitle="" aria-live="polite" className="sr-only">
           {notice ?? (landingOnly ? "Next click moves the landing only" : null)}
         </span>
+        {/* Only where the row has nothing else to say. */}
+        {estimateShown || link !== null ? null : (
+          <span
+            data-court-shift-hint=""
+            className="flex shrink-0 items-center text-[11px] leading-4 whitespace-nowrap text-white/50"
+          >
+            Hold to switch hit and landing
+            <AcceptKeyChip letter="⇧" />
+          </span>
+        )}
         {estimateShown && onEstimate ? (
           <label
             data-court-estimate-box=""
