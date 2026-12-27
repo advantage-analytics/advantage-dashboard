@@ -289,6 +289,38 @@ test("left-behind edits that do not arrive are kept, marked as sent", async ({
     .toBe(true);
 });
 
+test("left-behind edits that are refused say so", async ({ page }) => {
+  await open(page);
+  await edit(page);
+  const [key] = await kept(page);
+  const left = await page.evaluate((k) => window.localStorage.getItem(k), key);
+  await page.addInitScript(
+    ([k, value]) => {
+      window.localStorage.setItem(`${k}-gone`, value!);
+      // As the harness starts up, before its first effect.
+      Object.defineProperty(window, "takenAway", {
+        get: () => true,
+        set() {},
+      });
+      window.rereads = true;
+      window.addEventListener("harness-refresh", () =>
+        window.calls.push(["refresh"]),
+      );
+    },
+    [key, left] as const,
+  );
+  await page.evaluate(() => window.localStorage.clear());
+  await page.goto(origin);
+  await expect
+    .poll(async () => (await calls(page)).map(([name]) => name))
+    .toContain("refresh");
+  // Still said by the console mounted on the match read afresh.
+  await expect(line(page)).toHaveText("Not saved · That was refused.");
+  await page.waitForTimeout(300);
+  await expect(line(page)).toHaveText("Not saved · That was refused.");
+  expect(await kept(page)).toEqual([]);
+});
+
 /** What is kept, as the names of its operations and the kinds of the rest. */
 const keptNames = async (page: Page) => {
   const writes = await page.evaluate(() =>

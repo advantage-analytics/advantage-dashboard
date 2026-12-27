@@ -97,9 +97,10 @@ const QUIET_LOOKS = 2;
  * How many of `writes`, from the first, an earlier request already did: its
  * answer was lost, or the tab closed on it. They were written in this order, so
  * the last one on the journal answers for all before it, also one that changed
- * nothing and left no row (a change to the session's own fields never does, and
- * is written again: the same values, in the same order). None of those is done again: an edit older than a
- * player switch would name the wrong player after it.
+ * nothing and left no row. None of those is done again: an edit older than a
+ * player switch would name the wrong player after it. (A change to the
+ * session's own fields is: it is never on the journal, so nothing says whether
+ * it was refused.)
  */
 async function alreadyDone(
   db: AdminClient,

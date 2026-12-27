@@ -191,13 +191,7 @@ export function useHeldSaves({
           writes,
           owed || undefined,
         );
-        const refused = [
-          ...new Set(
-            answers
-              .flat()
-              .flatMap((answer) => ("error" in answer ? answer.error : [])),
-          ),
-        ];
+        const refused = refusalsIn(answers);
         const words = refused.length > 0 ? refused.join(" ") : null;
         // Made for other rows than these: the switched ones are not this
         // screen's to draw.
@@ -254,6 +248,7 @@ export function useHeldSaves({
     let gone = false;
     void (async () => {
       let recovered = false;
+      const refused = new Set<string>();
       for (const other of leftBehind(sessionId, key)) {
         await lockManager
           .request(other, { ifAvailable: true }, async (lock) => {
@@ -265,8 +260,11 @@ export function useHeldSaves({
               JSON.stringify(writes.map((w) => ({ ...w, again: true }))),
             );
             for (let i = 0; i < writes.length; i += HELD_AT_ONCE) {
-              await sendNow(writes.slice(i, i + HELD_AT_ONCE));
+              const { answers } = await sendNow(
+                writes.slice(i, i + HELD_AT_ONCE),
+              );
               recovered = true;
+              for (const words of refusalsIn(answers)) refused.add(words);
             }
             window.localStorage.removeItem(other);
           })
@@ -275,7 +273,14 @@ export function useHeldSaves({
       }
       if (!recovered || gone) return;
       await queue.flush();
-      if (!gone) latest.current.onRecovered();
+      if (gone) return;
+      if (refused.size > 0) {
+        // Said here, and again by the console the match read afresh mounts.
+        const words = [...refused].join(" ");
+        LISTENERS.get(token)?.sent({ refused: words, rows: null, fields: [] });
+        NOTICES.set(token, words);
+      }
+      latest.current.onRecovered();
     })();
 
     const onHidden = () => {
@@ -493,6 +498,13 @@ function heldSaves(
       } as unknown as Operations),
   };
 }
+
+/** What was refused in one request, each reason once. */
+const refusalsIn = (answers: HeldWritesAnswer["answers"]): string[] => [
+  ...new Set(
+    answers.flat().flatMap((answer) => ("error" in answer ? answer.error : [])),
+  ),
+];
 
 /** The stored keys of this session's other tabs. */
 function leftBehind(sessionId: string, own: string): string[] {
