@@ -6006,16 +6006,22 @@ export function LabelConsole({
     (courtHover && watching && playing?.pointId === expanded?.id
       ? (playing?.shotId ?? null)
       : null);
-  // Let go of off the court, the press never comes back to it: the next click
-  // would place the stroke this one took, not the one being watched.
+  // Let go of anywhere, the press is over: kept, the next click would place the
+  // stroke this one took, not the one being watched. Heard on the way down, as
+  // the court keeps its own release to itself, and acted on a moment later,
+  // once the court has read it with that stroke still its own.
   useEffect(() => {
     if (courtPress === null) return;
-    const letGo = () => setCourtPress(null);
-    window.addEventListener("pointerup", letGo);
-    window.addEventListener("pointercancel", letGo);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const letGo = () => {
+      timer = setTimeout(() => setCourtPress(null), 0);
+    };
+    window.addEventListener("pointerup", letGo, true);
+    window.addEventListener("pointercancel", letGo, true);
     return () => {
-      window.removeEventListener("pointerup", letGo);
-      window.removeEventListener("pointercancel", letGo);
+      clearTimeout(timer);
+      window.removeEventListener("pointerup", letGo, true);
+      window.removeEventListener("pointercancel", letGo, true);
     };
   }, [courtPress]);
   const reached =

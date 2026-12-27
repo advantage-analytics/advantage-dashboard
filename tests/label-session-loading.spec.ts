@@ -65,6 +65,9 @@ test("the court is upright and the rows run past the window's foot", () => {
   // The two flag counts beside the title, and the first game's grip.
   expect(html.match(/data-flag-count-pending/g)).toHaveLength(2);
   expect(html).toContain("data-grip-pending");
+  // Publish sits in a footer under the points, not in the header.
+  expect(html).toMatch(/data-label-footer-pending[\s\S]*h-8 w-\[68px\]/);
+  expect(html).not.toContain("w-[60px]");
   // 2 m and 4 m behind each baseline.
   expect(html.match(/data-court-guide-pending/g)).toHaveLength(4);
 });

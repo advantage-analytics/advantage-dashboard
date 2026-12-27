@@ -1960,10 +1960,15 @@ test("a court click while watching edits the lit stroke and stays on it", () => 
     /courtPress \?\?\s*\(courtHover && watching && playing\?\.pointId === expanded\?\.id/,
   );
   // Cleared after the court has read the release, never before it.
-  // On the window, so a press let go of off the court is not kept: the next
-  // click would place its stroke, not the one being watched.
-  expect(source).toContain('window.addEventListener("pointerup", letGo);');
-  expect(source).toContain('window.addEventListener("pointercancel", letGo);');
+  // On the window, so a press let go of off the court is not kept, and in the
+  // capture phase, since the court stops its own release from bubbling.
+  expect(source).toContain(
+    'window.addEventListener("pointerup", letGo, true);',
+  );
+  expect(source).toContain(
+    'window.addEventListener("pointercancel", letGo, true);',
+  );
+  expect(source).toContain("setTimeout(() => setCourtPress(null), 0)");
   expect(source).not.toContain("onPointerUpCapture: () => setCourtPress");
   // The edit starts on that stroke and does not move on from it.
   expect(source).toContain("const watched = placement.shotId === null;");

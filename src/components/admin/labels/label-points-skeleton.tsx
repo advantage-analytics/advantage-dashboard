@@ -37,8 +37,8 @@ const ROWS = 30;
  * full screen (`LabelBlackView`), with the film and its transport across the
  * top of the stage, the point's name and the upright court beneath
  * (`LabelCourtPanel`), and the points rail at its default width — the 46px
- * header on its hairline, a game band, then the 52px point rows
- * (`label-black-rail.tsx`, `label-black-point-row.tsx`).
+ * header on its hairline, a game band, the 52px point rows, then the 56px
+ * footer (`label-black-rail.tsx`, `label-black-point-row.tsx`).
  */
 export function LabelPointsSkeleton() {
   return (
@@ -122,7 +122,7 @@ export function LabelPointsSkeleton() {
           className="flex h-[46px] shrink-0 items-center gap-[10px] pr-[10px] pl-[14px] shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_8%,transparent)]"
         >
           <PendingBar tone="dark" className="h-3 w-14" />
-          {/* The two flag counts, then Undo · Redo · ⋯. */}
+          {/* The two flag counts, then Undo · Redo · ⋯ and the points checked. */}
           {["score", "data"].map((kind) => (
             <span
               key={kind}
@@ -141,40 +141,48 @@ export function LabelPointsSkeleton() {
               <PendingBar tone="dark" className="size-3.5" />
             </span>
           ))}
-          <PendingBar tone="dark" className="h-2.5 w-14" />
+          <PendingBar tone="dark" className="h-2.5 w-10" />
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <div className="flex h-[33px] shrink-0 items-center pt-2 pr-[14px] pl-[22px]">
+            {/* The game's grip, then its name in the rows' text column. */}
+            <span data-grip-pending="" className="w-6 shrink-0">
+              <PendingBar tone="dark" className="h-2.5 w-1.5" />
+            </span>
+            <PendingBar tone="dark" className="h-2 w-24" />
+            <span className="flex-1" />
+            <PendingBar tone="dark" className="h-2 w-40" />
+          </div>
+          {Array.from({ length: ROWS }, (_, i) => (
+            <div
+              key={i}
+              className="grid h-[52px] shrink-0 grid-cols-[22px_30px_minmax(0,1fr)_auto_52px_22px] items-center gap-x-[10px] px-[14px]"
+            >
+              <PendingBar tone="dark" className="h-2 w-2" />
+              <PendingBar tone="dark" className="size-[30px] rounded-[6px]" />
+              <span className="flex flex-col gap-2">
+                <PendingBar tone="dark" className="h-2.5 w-44" />
+                <PendingBar tone="dark" className="h-2 w-52" />
+              </span>
+              <span />
+              <PendingBar tone="dark" className="ml-auto h-2.5 w-7" />
+              <PendingBar tone="dark" className="mx-auto size-3" />
+            </div>
+          ))}
+        </div>
+        {/* The way out, then Publish. */}
+        <div
+          data-label-footer-pending=""
+          className="flex h-14 shrink-0 items-center justify-end gap-2 pr-3 pl-[14px] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_10%,transparent)]"
+        >
+          <span className="px-2.5">
+            <PendingBar tone="dark" className="h-2.5 w-16" />
+          </span>
           <PendingBar
             tone="dark"
-            className="h-7 w-[60px] rounded-[var(--radius-button)]"
+            className="h-8 w-[68px] rounded-[var(--radius-button)]"
           />
-          <span className="flex size-[26px] items-center justify-center">
-            <PendingBar tone="dark" className="size-3.5" />
-          </span>
         </div>
-        <div className="flex h-[33px] shrink-0 items-center pt-2 pr-[14px] pl-[22px]">
-          {/* The game's grip, then its name in the rows' text column. */}
-          <span data-grip-pending="" className="w-6 shrink-0">
-            <PendingBar tone="dark" className="h-2.5 w-1.5" />
-          </span>
-          <PendingBar tone="dark" className="h-2 w-24" />
-          <span className="flex-1" />
-          <PendingBar tone="dark" className="h-2 w-40" />
-        </div>
-        {Array.from({ length: ROWS }, (_, i) => (
-          <div
-            key={i}
-            className="grid h-[52px] shrink-0 grid-cols-[22px_30px_minmax(0,1fr)_auto_52px_22px] items-center gap-x-[10px] px-[14px]"
-          >
-            <PendingBar tone="dark" className="h-2 w-2" />
-            <PendingBar tone="dark" className="size-[30px] rounded-[6px]" />
-            <span className="flex flex-col gap-2">
-              <PendingBar tone="dark" className="h-2.5 w-44" />
-              <PendingBar tone="dark" className="h-2 w-52" />
-            </span>
-            <span />
-            <PendingBar tone="dark" className="ml-auto h-2.5 w-7" />
-            <PendingBar tone="dark" className="mx-auto size-3" />
-          </div>
-        ))}
       </PendingRegion>
     </div>
   );
