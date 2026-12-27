@@ -1,3 +1,4 @@
+import { LABEL_NEWS_AT } from "@/lib/labels/first-run";
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
@@ -73,8 +74,8 @@ test.describe("a point's amber and grey questions are asked together", () => {
 
 test.describe("a tick", () => {
   const at = (checkedAt: string | null, p = point) => ({ ...p, checkedAt });
-  const NEW = "2026-12-28T00:00:00Z";
-  const OLD = "2026-12-27T17:59:59Z";
+  const NEW = TICK_KEEPS_DATA_FROM;
+  const OLD = new Date(Date.parse(TICK_KEEPS_DATA_FROM) - 1000).toISOString();
   const list = (p: LabelPoint, m: LabelMarks, rule?: "score") =>
     openFlags([p], m, rule).map((flag) => flag.data);
 
@@ -111,7 +112,11 @@ test.describe("a tick", () => {
   test("made before the rule still settles both, on either list", () => {
     expect(list(at(OLD), both)).toEqual([]);
     expect(list(at(OLD), greyOnly)).toEqual([]);
-    expect(TICK_KEEPS_DATA_FROM).toBe("2026-12-27T18:00:00Z");
+  });
+
+  test("starts with the release, as its What's new does", () => {
+    expect(TICK_KEEPS_DATA_FROM).toBe("2026-12-29T18:00:00Z");
+    expect(LABEL_NEWS_AT).toBe(TICK_KEEPS_DATA_FROM);
   });
 
   test("settles a point with no stroke left: there is no data to ask about", () => {

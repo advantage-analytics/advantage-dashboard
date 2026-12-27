@@ -10,10 +10,12 @@
 export type LabelFirstRunKind = "tour" | "news";
 
 /**
- * The day the news below was written. Move it when the list changes: everyone
- * who worked before it, and has not closed What's new since, sees it once.
+ * When the news below reaches the labellers: the release that carries it, not
+ * the day it was written. Move it when the list changes, and if that release
+ * moves: everyone who worked before it, and has not closed What's new since,
+ * sees it once.
  */
-export const LABEL_NEWS_AT = "2026-12-27T00:00:00Z";
+export const LABEL_NEWS_AT = "2026-12-29T18:00:00Z";
 
 /** A key and what it does, in the words its button on the rail uses. */
 export interface LabelKeyHint {

@@ -2054,8 +2054,11 @@ function reviewItemTone(
  * Earlier ticks settled both, and still do: finished matches stay finished.
  * Measured then on 40 finished matches: a tick had closed a median of 2 grey
  * questions a match that nobody had answered.
+ *
+ * It is the release that carries the rule: a tick made in production before
+ * then was made under the old one. Move it if that release moves.
  */
-export const TICK_KEEPS_DATA_FROM = "2026-12-27T18:00:00Z";
+export const TICK_KEEPS_DATA_FROM = "2026-12-29T18:00:00Z";
 
 /**
  * Whether the point's tick left its grey questions open. Not with no stroke
