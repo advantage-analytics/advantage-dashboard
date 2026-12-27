@@ -11,6 +11,12 @@ import { readFileSync } from "node:fs";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
+/** `src` from the first `start` up to the next `end`. */
+const between = (src: string, start: string, end: string) => {
+  const from = src.slice(src.indexOf(start));
+  return from.slice(0, from.indexOf(end));
+};
+
 test("the Assigned to you row names its click", () => {
   const src = read("src/components/label/assigned-sessions-list.tsx");
   expect(src).toContain('{...controlName("label_assigned_row")}');
@@ -18,8 +24,7 @@ test("the Assigned to you row names its click", () => {
 
 test("every label board lane names clicks inside it from its fixed id", () => {
   const parts = read("src/components/label/board-parts.tsx");
-  const lane = parts.slice(parts.indexOf("export function Lane("));
-  const section = lane.slice(0, lane.indexOf("</section>"));
+  const section = between(parts, "export function Lane(", "</section>");
   expect(section).toContain('{...controlName(id.replace(/-/g, "_"))}');
   // The ids are source literals, never data, so the names cannot carry a
   // player or a team. The skeleton's come from its own fixed list of lanes.
@@ -41,12 +46,10 @@ const CONSOLE = "src/components/admin/labels";
 
 test("the console film's click layer and Play overlay name their clicks", () => {
   const src = read(`${CONSOLE}/label-video.tsx`);
-  const hit = src.slice(src.indexOf('data-label-video-hit=""'));
-  expect(hit.slice(0, hit.indexOf("/>"))).toContain(
+  expect(between(src, 'data-label-video-hit=""', "/>")).toContain(
     '{...controlName("label_video_frame")}',
   );
-  const overlay = src.slice(src.indexOf('aria-label="Play"') - 200);
-  expect(overlay.slice(0, overlay.indexOf("<span"))).toContain(
+  expect(between(src, 'aria-label="Play"', "<span")).toContain(
     '{...controlName("label_video_play_overlay")}',
   );
 });
@@ -57,8 +60,7 @@ test("every film transport control names its click with a fixed word", () => {
   );
   // Glyph spreads the name, and every Glyph must be given one (a required
   // prop, so typecheck refuses an unnamed one).
-  const glyph = src.slice(src.indexOf("function Glyph("));
-  expect(glyph.slice(0, glyph.indexOf("</button>"))).toContain(
+  expect(between(src, "function Glyph(", "</button>")).toContain(
     "{...controlName(control)}",
   );
   const names = [...src.matchAll(/control="([^"]+)"/g)].map((m) => m[1]);
@@ -87,29 +89,23 @@ test("the point rail's rows and their buttons name their clicks by role", () => 
     ['data-point-go=""', "label_rail_point_open"],
     ['data-check-row=""', "label_rail_point_check"],
   ]) {
-    const from = point.slice(point.indexOf(marker));
-    expect(from.slice(0, from.indexOf("onClick"))).toContain(
+    expect(between(point, marker, "onClick")).toContain(
       `{...controlName("${name}")}`,
     );
   }
   const shot = read(`${CONSOLE}/label-black-shot-row.tsx`);
-  const row = shot.slice(shot.indexOf('data-row="shot"'));
-  expect(row.slice(0, row.indexOf("onPointerDown"))).toContain(
+  expect(between(shot, 'data-row="shot"', "onPointerDown")).toContain(
     '{...controlName("label_rail_shot_row")}',
   );
 });
 
 test("the console's Submit buttons name their clicks", () => {
   const labelConsole = read(`${CONSOLE}/label-console.tsx`);
-  const status = labelConsole.slice(
-    labelConsole.indexOf("const statusActions ="),
-  );
-  expect(status.slice(0, status.indexOf("const readyToPublish"))).toContain(
-    '{...controlName("label_submit_session")}',
-  );
+  expect(
+    between(labelConsole, "const statusActions =", "const readyToPublish"),
+  ).toContain('{...controlName("label_submit_session")}');
   const ready = read(`${CONSOLE}/label-error-marking.tsx`);
-  const publish = ready.slice(ready.indexOf('data-ready-publish=""'));
-  expect(publish.slice(0, publish.indexOf("onClick"))).toContain(
+  expect(between(ready, 'data-ready-publish=""', "onClick")).toContain(
     '{...controlName("label_ready_submit_session")}',
   );
 });
