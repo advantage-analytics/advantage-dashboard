@@ -6181,6 +6181,7 @@ export function LabelConsole({
         names={names}
         placement={courtPlacement}
         startScore={startScore}
+        adScoring={adScoring}
         ghosts={drawsGhosts(liveMarks)}
         placedEnd={placedEnd}
         notice={courtNotice}

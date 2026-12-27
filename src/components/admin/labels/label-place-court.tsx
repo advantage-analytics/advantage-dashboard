@@ -26,6 +26,7 @@ import {
   withFilledLandings,
 } from "@/lib/services/labels/volley-link";
 import { labelShotValues } from "@/lib/services/labels/edit";
+import { scoreServeSideAt } from "@/lib/services/labels/serve-contact-slip";
 import { landingMiss } from "@/lib/services/labels/shot-derived";
 import { cn } from "@/lib/utils";
 import {
@@ -79,7 +80,9 @@ const NO_STROKES: [] = [];
  * match's court (`CleanCourtOverlay`) over the console's drawing. The whole
  * court stays on screen; the half a click is on says hit or landing, a click on
  * a mark replaces it like any other, and the net takes a click. Over a spot
- * outside a serve's box the pointer says by how much (`landingMiss`). Only the
+ * outside a serve's box the pointer says by how much (`landingMiss`), the
+ * other box included: which one is the serve's is read off its hit, or off the
+ * score until that is placed. Only the
  * selected stroke is drawn, as in Check match. With nothing selected the
  * console draws `LabelCourtPanel` instead, whose marks follow the film.
  *
@@ -92,6 +95,7 @@ export function LabelPlaceCourt({
   names,
   placement,
   startScore = null,
+  adScoring = true,
   ghosts = true,
   placedEnd = null,
   notice = null,
@@ -107,6 +111,7 @@ export function LabelPlaceCourt({
   names: SideNames;
   placement: PlacementState;
   startScore?: LabelStartScore | null;
+  adScoring?: boolean;
   /** Whether the site's removed strokes are drawn as ghosts, unnumbered. */
   ghosts?: boolean;
   /** The end the last click placed, which the estimate box speaks for. */
@@ -133,6 +138,17 @@ export function LabelPlaceCourt({
     () => (shotId ? hitterFarAt(points, shotId, startScore) : null),
     [points, shotId, startScore],
   );
+  // Where the score stands the server, for a serve whose hit is not placed.
+  const stands = useMemo(() => {
+    if (shot?.contactX != null || far === null) return null;
+    const side = scoreServeSideAt(points, point.id, adScoring, startScore);
+    if (!side) return null;
+    // Deuce is right of the mark, which is −x from the far end.
+    return {
+      contact_x: (side === "deuce") === far ? -1 : 1,
+      contact_y: far ? COURT_LENGTH : 0,
+    };
+  }, [points, point.id, shot?.contactX, far, adScoring, startScore]);
   const { scroller, zoom } = useCourtScroll();
 
   const end = onEstimate
@@ -245,6 +261,7 @@ export function LabelPlaceCourt({
                   ? (at) =>
                       landingMiss({
                         ...labelShotValues(shot),
+                        ...stands,
                         landing_x: at.x,
                         landing_y: at.y,
                       })
