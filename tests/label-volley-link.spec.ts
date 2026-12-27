@@ -19,6 +19,7 @@ import {
   volleyLinkWrites,
   withFilledLandings,
 } from "@/lib/services/labels/volley-link";
+import { toLabelShot, type LabelShotRow } from "@/lib/services/labels/rows";
 import { labelShot } from "./fixtures/label-session";
 
 let clock = 0;
@@ -751,6 +752,7 @@ test.describe("the vendor's own bounce before a volley", () => {
       landingY: ELSEWHERE.y,
       result: "in",
       seed: seedOf(ELSEWHERE),
+      vendorSeed: true,
       ...fields,
     });
 
@@ -787,8 +789,17 @@ test.describe("the vendor's own bounce before a volley", () => {
   });
 
   test("Check match keeps reading the landing its report saved", () => {
-    const saved = seeded({ landingStands: true });
+    const saved = seeded({ vendorSeed: undefined });
     expect(landingLink(saved, volley())).toBe("apart");
     expect(filledLanding(saved, volley())).toBeNull();
   });
+});
+
+test("a label session's stored row says its seed is the vendor's", () => {
+  const row = toLabelShot({
+    id: "s",
+    label_point_id: "p",
+    seed: null,
+  } as LabelShotRow);
+  expect(row.vendorSeed).toBe(true);
 });

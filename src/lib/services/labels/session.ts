@@ -334,10 +334,11 @@ export interface LabelShot {
    */
   seed: LabelShotSeedValues | null;
   /**
-   * Its landing is read where it is stored even while it is the seed's: a
-   * Check match row, seeded from the saved report (volley-link.ts).
+   * `seed` is the vendor's own read: a label session's stored row (rows.ts).
+   * Absent on a Check match row, seeded from the saved report, so its landing
+   * is always read where it is stored (volley-link.ts).
    */
-  landingStands?: true;
+  vendorSeed?: true;
 }
 
 /**

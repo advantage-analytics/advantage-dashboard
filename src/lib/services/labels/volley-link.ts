@@ -74,7 +74,7 @@ type ShotEnds = Pick<
   "contactX" | "contactY" | "landingX" | "landingY"
 >;
 /** What says whether anybody placed a landing (`vendorBounce`). */
-type SeedRead = Partial<Pick<LabelShot, "seed" | "landingStands">>;
+type SeedRead = Partial<Pick<LabelShot, "seed" | "vendorSeed">>;
 /** What the link reads of the stroke whose landing it is. */
 type LinkShot = ShotEnds &
   Pick<LabelShot, "stroke" | "result" | "hitter"> &
@@ -100,11 +100,11 @@ const samePlace = (a: Place, b: Place) => a.x === b.x && a.y === b.y;
 /**
  * Whether the stored landing is still exactly where the seed put it, so nobody
  * placed it: linked by default (the user, 2026-12-27), where one a labeller
- * placed stays apart. Never on Check match (`landingStands`), whose rows seed
- * from the saved report.
+ * placed stays apart. A label session's rows alone (`vendorSeed`): Check
+ * match's seed from the saved report, drafts kept in a browser included.
  */
 function vendorBounce(shot: ShotEnds & SeedRead): boolean {
-  return !shot.landingStands && landingAsSeeded(shot);
+  return shot.vendorSeed === true && landingAsSeeded(shot);
 }
 
 /**
