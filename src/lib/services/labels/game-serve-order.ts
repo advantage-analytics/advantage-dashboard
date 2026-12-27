@@ -97,6 +97,21 @@ interface SetGame {
 type RepeatPoint = GameServerPoint &
   Partial<Pick<LabelPoint, "checkedAt" | "gameStartLocked">>;
 
+/**
+ * The games the video held as it was seeded, wherever their points sit now: a
+ * number the labeller emptied by moving its points into the games beside it is
+ * no game missing from the video.
+ */
+function seededGameNumbers(points: readonly RepeatPoint[]): Set<number> {
+  const seeded = new Set<number>();
+  for (const point of points) {
+    if (point.status === "deleted") continue;
+    const number = point.seed?.game_number;
+    if (typeof number === "number") seeded.add(number);
+  }
+  return seeded;
+}
+
 /** Every repeat on the rows, in point order. */
 export function gameServeRepeats(
   points: readonly RepeatPoint[],
@@ -116,15 +131,7 @@ export function gameServeRepeats(
     else games.set(point.gameNumber, [point]);
   }
 
-  // The games the video held as it was seeded, wherever their points sit
-  // now: a number the labeller emptied by moving its points into the games
-  // beside it is no game missing from the video.
-  const seeded = new Set<number>();
-  for (const point of points) {
-    if (point.status === "deleted") continue;
-    const number = point.seed?.game_number;
-    if (typeof number === "number") seeded.add(number);
-  }
+  const seeded = seededGameNumbers(points);
 
   const repeats: GameServeRepeat[] = [];
   for (const [setNumber, byNumber] of sets) {
@@ -321,12 +328,9 @@ export function pickedServerRun(
   } = {},
 ): { game: LabelGame; server: LabelSide }[] {
   const games = new Map<string, RepeatPoint[]>();
-  const numbers = new Set<number>();
+  const numbers = seededGameNumbers(points);
   for (const point of [...points].sort((a, b) => a.pointIndex - b.pointIndex)) {
     if (point.status === "deleted") continue;
-    if (typeof point.seed?.game_number === "number") {
-      numbers.add(point.seed.game_number);
-    }
     if (point.setNumber === null || point.gameNumber === null) continue;
     numbers.add(point.gameNumber);
     const key = gameKey(point);

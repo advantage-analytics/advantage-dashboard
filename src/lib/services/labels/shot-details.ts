@@ -1,5 +1,4 @@
-import { approachPlacementMissing, placementMissing } from "./marks-state";
-import { placementKey } from "./suggestions";
+import { approachGapMarks, placementGapMarks } from "./marks-state";
 import {
   isLetServe,
   knownSpin,
@@ -8,26 +7,17 @@ import {
   type LabelShot,
 } from "./session";
 
-/**
- * The strokes whose missing hit or landing is asked for and not yet given.
- * Each rule names its first gap only, so the ones found are set aside until
- * there are none.
- */
+/** The strokes whose missing hit or landing is asked for and not yet given. */
 function placementGaps(
   point: Pick<LabelPoint, "shots" | "ending" | "dismissed">,
   ghosts: boolean,
 ): Set<string> {
-  const gaps = new Set<string>();
-  for (const missing of [placementMissing, approachPlacementMissing]) {
-    let dismissed = point.dismissed;
-    for (let i = 0; i < point.shots.length; i++) {
-      const shotId = missing({ ...point, dismissed }, ghosts)?.params.shotId;
-      if (!shotId || gaps.has(shotId)) break;
-      gaps.add(shotId);
-      dismissed = [...dismissed, placementKey(shotId)];
-    }
-  }
-  return gaps;
+  return new Set(
+    [
+      ...placementGapMarks(point, ghosts),
+      ...approachGapMarks(point, ghosts),
+    ].map((mark) => mark.params.shotId),
+  );
 }
 
 /** A detail every stroke has: its hitter, stroke, call and spin. */

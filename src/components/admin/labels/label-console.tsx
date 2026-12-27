@@ -401,9 +401,11 @@ import {
   applyUndoDiff,
   changedRows,
   rowsAhead,
+  rowsAnswered,
   editedShotId,
   shotToLandOn,
   undoLanding,
+  PENDING_POINT_PREFIX,
   type EditPlace,
 } from "@/lib/services/labels/undo-diff";
 import {
@@ -429,6 +431,7 @@ import {
 import type { UnsentEdits } from "./use-held-saves";
 import {
   HELD_TAKEN_BACK,
+  savesOf,
   type HeldWrite,
 } from "@/lib/services/labels/held-writes";
 import {
@@ -487,8 +490,6 @@ function keysAreSpoken(target: Element | null): boolean {
 export function escapeLeavesField(target: EventTarget | null): boolean {
   return Boolean((target as Element | null)?.closest?.(FIELD_SELECTOR));
 }
-/** A point row whose insert is still in flight (`insertPoint`), likewise. */
-const PENDING_POINT_PREFIX = "pending-point-";
 
 /**
  * Run `run` once for each `key`, when `ready`: the console's own fixes, which
@@ -708,12 +709,14 @@ const SKIP_LANDS_MS = 600;
  *   `restoreShots`). A shot write also settles its point's ending in that
  *   same call (ending-session.ts); the server's `point` is the last word over
  *   the optimistic rows here.
- * - Outside a control: Enter unfolds the open point, Space plays or pauses,
- *   ← / → step points, ] / [ step the amber flags, then the grey ones,
- *   then the errors to mark.
- *   ↑ / ↓ walk the open point's strokes and ⌘ Enter checks the point — or
- *   unchecks it, when it is checked — both from inside a stroke's row too.
- *   Escape lets go of the selected stroke, then folds the open point.
+ * - Outside a control: Enter unfolds the open point, or edits the shot on the
+ *   film of one already open, ← / → step points, ] / [ step the amber flags,
+ *   then the grey ones, then the errors to mark.
+ *   ↑ / ↓ skip the film a shot while watching and walk the open point's
+ *   strokes with one selected, and ⌘ Enter checks the point — or unchecks it,
+ *   when it is checked — both from inside a stroke's row too.
+ *   Escape lets go of the selected stroke and goes back to watching, then
+ *   folds the open point.
  *   ⌘Z is the header's Undo: the newest action rewound on the server. Space
  *   plays or pauses from anywhere but a text field, an open menu or a dialog.
  * - One view (`label-black-view.tsx`), over the whole window. What was entered
@@ -1161,9 +1164,8 @@ export function LabelConsole({
     lastFlagPointId.current = null;
     flagWalk.current = null;
   }
-  // The stroke the last step landed on (`landOnStep`). Once its question is
-  // answered and nothing is left to ask, the court lets go of the stroke;
-  // a shot key pressed then is still about it (`keyShot`), not the serve.
+  // The stroke the last step landed on (`landOnStep`): an advance to the same
+  // one leaves the film still, and an Undo on the walk lands back on it.
   const landedShotId = useRef<string | null>(null);
   const spinSet = useRef<(shotId: string, spin: LabelShot["spin"]) => void>(
     () => {},
@@ -1834,18 +1836,11 @@ export function LabelConsole({
     return ahead;
   }
   /**
-   * The server's rows in place of the ones drawn ahead of them. Nothing edited
-   * since, they give way whole, so a wrong guess leaves nothing behind.
+   * The server's rows in place of the ones drawn ahead of them (`rowsAnswered`).
    */
   function settleAhead(ahead: LabelPoint[] | null, answered: LabelPoint[]) {
     drawnAhead.current = false;
-    if (!ahead) return;
-    const kept = new Set(answered.map((point) => point.id));
-    const gone = points.filter((p) => !kept.has(p.id)).map((p) => p.id);
-    const touched = changedRows(points, answered);
-    setPoints((rows) =>
-      rows === ahead ? answered : applyUndoDiff(rows, touched, gone),
-    );
+    if (ahead) setPoints((rows) => rowsAnswered(rows, ahead, answered));
   }
   async function undoLast() {
     if (!canUndo || historyBusy || !operations?.undo) return;
@@ -2013,8 +2008,7 @@ export function LabelConsole({
     setUndoing(true);
     const shotId = heldShotId(write);
     const place = editTrail.current.at(-1);
-    const pointId =
-      "pointId" in write ? write.pointId : pointOfShot(points, shotId!)?.id;
+    const pointId = heldPointId(write, points);
     heldSteps.current.pop();
     unsent?.takeBack();
     setOpenBefore(unsent?.saves() ?? 0);
@@ -2041,15 +2035,11 @@ export function LabelConsole({
   }
   async function redoStepHere(write: HeldWrite) {
     setRedoing(true);
-    setOpenBefore(
-      (unsent?.saves() ?? 0) +
-        (write.kind === "shots" ? write.writes.length : 1),
-    );
+    setOpenBefore((unsent?.saves() ?? 0) + savesOf(write));
     setAutoHeld(true);
     setRedoHere((writes) => writes.slice(0, -1));
     const shotId = heldShotId(write);
-    const pointId =
-      "pointId" in write ? write.pointId : pointOfShot(points, shotId!)?.id;
+    const pointId = heldPointId(write, points);
     redoTrail.current = redoTrail.current.slice(0, -1);
     redoingHere.current = true;
     switch (write.kind) {
@@ -3275,8 +3265,10 @@ export function LabelConsole({
     if (film) playFilmWindow(film);
   }
 
-  /** A stretch of film played once, as a landing's replay. */
-  /** `here`: the film is at its start already, and plays on with no seek. */
+  /**
+   * A stretch of film played once, as a landing's replay. `here`: the film is
+   * at its start already, and plays on with no seek.
+   */
   function playFilmWindow(film: ReplayWindow, here = false) {
     if (!player.current) return;
     const handle = player.current;
@@ -4596,14 +4588,19 @@ export function LabelConsole({
     return at === null ? null : at + fileOffset;
   }
 
+  /** The shot a skip is still on its way to; null once the film has landed. */
+  function landingShotId(): string | null {
+    const sent = skippedTo.current;
+    return sent && performance.now() - sent.at < SKIP_LANDS_MS
+      ? sent.shotId
+      : null;
+  }
+
   /** The open point's shot the film is on (`shotToEdit`). */
   function watchedShot(shots: readonly LabelShot[]): LabelShot | null {
-    const sent = skippedTo.current;
-    const landing =
-      sent && performance.now() - sent.at < SKIP_LANDS_MS ? sent.shotId : null;
     return shotToEdit(
       shots,
-      landing ??
+      landingShotId() ??
         (playing && playing.pointId === expanded?.id ? playing.shotId : null),
       filmTime(),
     );
@@ -4624,9 +4621,7 @@ export function LabelConsole({
       reviewMode ? (step?.target.shotId ?? null) : null,
     );
     if (asked) return asked.id;
-    const sent = skippedTo.current;
-    const landing =
-      sent !== null && performance.now() - sent.at < SKIP_LANDS_MS;
+    const landing = landingShotId() !== null;
     return landing || playing?.pointId === expanded.id
       ? (watchedShot(strokes)?.id ?? null)
       : null;
@@ -6011,6 +6006,18 @@ export function LabelConsole({
     (courtHover && watching && playing?.pointId === expanded?.id
       ? (playing?.shotId ?? null)
       : null);
+  // Let go of off the court, the press never comes back to it: the next click
+  // would place the stroke this one took, not the one being watched.
+  useEffect(() => {
+    if (courtPress === null) return;
+    const letGo = () => setCourtPress(null);
+    window.addEventListener("pointerup", letGo);
+    window.addEventListener("pointercancel", letGo);
+    return () => {
+      window.removeEventListener("pointerup", letGo);
+      window.removeEventListener("pointercancel", letGo);
+    };
+  }, [courtPress]);
   const reached =
     reachedShotId === null || placing
       ? null
@@ -6022,10 +6029,6 @@ export function LabelConsole({
     onPointerEnter: () => setCourtHover(true),
     onPointerLeave: () => setCourtHover(false),
     onPointerDownCapture: () => setCourtPress(reach?.shotId ?? null),
-    // On the way up, not down: the court reads the release first, with the
-    // stroke the press took still its own.
-    onPointerUp: () => setCourtPress(null),
-    onPointerCancel: () => setCourtPress(null),
   };
   const courtPanel =
     courtPlacement && expanded ? (
@@ -6859,6 +6862,14 @@ const heldShotId = (write: HeldWrite): string | null =>
     : write.kind === "shots"
       ? write.writes[0].shotId
       : null;
+
+const heldPointId = (
+  write: HeldWrite,
+  points: readonly LabelPoint[],
+): string | undefined =>
+  "pointId" in write
+    ? write.pointId
+    : pointOfShot(points, heldShotId(write)!)?.id;
 
 const takenBack = (result: object): boolean =>
   "error" in result && result.error === HELD_TAKEN_BACK;

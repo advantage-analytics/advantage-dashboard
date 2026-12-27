@@ -39,6 +39,16 @@ export function amberFirst(
   return Boolean(marks) && openItems(point, marks!, points).amber.length > 0;
 }
 
+/** Whether the point has both tones open, so one tick leaves it unticked. */
+export function holdsBothTones(
+  point: LabelPoint,
+  marks: LabelMarks,
+  points: readonly LabelPoint[],
+): boolean {
+  const { amber, grey } = openItems(point, marks, points);
+  return amber.length > 0 && grey.length > 0;
+}
+
 /** The codes of the point's open grey questions. */
 export function waitingCodes(
   point: LabelPoint,

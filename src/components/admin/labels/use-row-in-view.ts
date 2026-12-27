@@ -35,7 +35,11 @@ export function useRowPlace(
       const observer = new IntersectionObserver(
         (entries) => {
           const now = entries[entries.length - 1]?.isIntersecting ?? false;
-          setSeen((was) => ({ in: false, past: false, ...was, [key]: now }));
+          setSeen((was) =>
+            was?.[key] === now
+              ? was
+              : { in: false, past: false, ...was, [key]: now },
+          );
         },
         { root: scroller, rootMargin },
       );

@@ -47,8 +47,11 @@ export interface EditPlace {
   before?: LabelPoint[];
 }
 
-/** An id the server has not answered yet (label-console.tsx). */
-const isPending = (id: string) => id.startsWith("pending");
+/** A point row whose insert is still in flight (the console's `insertPoint`). */
+export const PENDING_POINT_PREFIX = "pending-point-";
+
+/** An id the server has not answered yet. */
+const isPending = (id: string) => id.startsWith(PENDING_POINT_PREFIX);
 
 /**
  * The rows an Undo or a Redo of the newest edit goes to, drawn while the
@@ -71,6 +74,23 @@ export function rowsAhead(
     return null;
   }
   return changedRows(now, before).length > 0 ? before : null;
+}
+
+/**
+ * The rows once the server has answered: `answered` in place of those drawn
+ * ahead of it, `ahead`. Nothing edited since, they give way whole. With an edit
+ * since, only what the two differ on does, so a refused Undo is put back and a
+ * wrong guess leaves nothing behind.
+ */
+export function rowsAnswered(
+  rows: LabelPoint[],
+  ahead: LabelPoint[],
+  answered: LabelPoint[],
+): LabelPoint[] {
+  if (rows === ahead) return answered;
+  const kept = new Set(answered.map((point) => point.id));
+  const gone = ahead.filter((p) => !kept.has(p.id)).map((p) => p.id);
+  return applyUndoDiff(rows, changedRows(ahead, answered), gone);
 }
 
 /** The rows of `next` that are not the very ones in `rows`. */

@@ -23,6 +23,7 @@ import {
   changedRows,
   editedShotId,
   rowsAhead,
+  rowsAnswered,
   shotToLandOn,
   undoLanding,
 } from "@/lib/services/labels/undo-diff";
@@ -719,9 +720,26 @@ test.describe("an Undo drawn before the server answers (rowsAhead)", () => {
     );
     expect(source).toContain("const ahead = drawAhead(editTrail, redoTrail);");
     expect(source).toContain("const ahead = drawAhead(redoTrail, editTrail);");
-    expect(source).toContain(
-      "rows === ahead ? answered : applyUndoDiff(rows, touched, gone)",
-    );
+    expect(source).toContain("rowsAnswered(rows, ahead, answered)");
+  });
+
+  test("a refused Undo is put back, though another point was edited since", () => {
+    const before = [a, b];
+    expect(rowsAnswered(before, before, now)).toBe(now);
+    const editedSince = { ...b, winner: "p1" as const };
+    // Refused: what the server holds is what was on screen before the press.
+    expect(rowsAnswered([a, editedSince], before, now)).toEqual([
+      edited,
+      editedSince,
+    ]);
+    // Granted: the server's row stands, and so does the edit made since.
+    const server = { ...a, winner: null };
+    expect(rowsAnswered([a, editedSince], before, [server, b])).toEqual([
+      server,
+      editedSince,
+    ]);
+    // A point drawn ahead that the server never brought back goes again.
+    expect(rowsAnswered([a, editedSince], before, [b])).toEqual([editedSince]);
   });
 });
 

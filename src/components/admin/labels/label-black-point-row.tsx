@@ -36,7 +36,7 @@ import {
   type LabelPoint,
   type LabelSide,
 } from "@/lib/services/labels/session";
-import { amberFirst, waitingCodes } from "@/lib/services/labels/grey-wait";
+import { holdsBothTones } from "@/lib/services/labels/grey-wait";
 import { pointChanged } from "@/lib/services/labels/marks-state";
 import { pointResetScope } from "@/lib/services/labels/reset";
 import { TIEBREAK_TARGET } from "@/lib/services/labels/score";
@@ -249,8 +249,7 @@ export const BlackPointRow = memo(function BlackPointRow({
     edit.greyHeld &&
     marks &&
     point.checkedAt === null &&
-    amberFirst(point, marks, edit.points) &&
-    waitingCodes(point, marks, edit.points).size > 0,
+    holdsBothTones(point, marks, edit.points),
   );
   const canReset =
     changed &&

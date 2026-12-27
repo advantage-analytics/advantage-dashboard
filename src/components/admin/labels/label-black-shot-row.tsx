@@ -122,7 +122,6 @@ import {
   ERROR_KIND_CHOICES,
   errorKindShotId,
   nextErrorKind,
-  serveOffersLet,
 } from "./stroke-keys";
 
 /**
@@ -1814,7 +1813,10 @@ export function shotResultMenu(
       ...(index === 0 ? { divider: true } : {}),
     });
   });
-  if (serveOffersLet(shot)) {
+  // Any serve, not read off the match's "Let serves" setting: that is often the
+  // team's default, and the film showed lets replayed in matches set to play
+  // on (2026-12-26).
+  if (isServeStroke(shot.stroke)) {
     options.push({
       value: "let",
       label: RESULT_LABEL.let,

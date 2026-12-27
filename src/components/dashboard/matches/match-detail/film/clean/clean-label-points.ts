@@ -54,7 +54,6 @@ import {
   BASELINE_M,
   serveCourtSide,
 } from "@/lib/services/splitstep/derivation/court";
-import { serveSidesOf } from "@/lib/services/labels/serve-sides";
 
 const sideOf = (isPlayer1: boolean): LabelSide => (isPlayer1 ? "p1" : "p2");
 
@@ -639,4 +638,4 @@ export function countedAsAdScoring(
   return readFormatAdScoring(format) ?? readsAsAdScoring(points);
 }
 
-export { serveSidesOf };
+export { serveSidesOf } from "@/lib/services/labels/serve-sides";

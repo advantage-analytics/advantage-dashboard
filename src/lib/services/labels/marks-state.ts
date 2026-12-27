@@ -787,6 +787,55 @@ export const PLACED_LAST_STROKES = 2;
 const placedByPosition = (i: number, length: number) =>
   i < PLACED_FIRST_STROKES || i >= length - PLACED_LAST_STROKES;
 
+/** Every gap `placementMissing`'s rule asks for, in video order. */
+export function* placementGapMarks(
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "ending" | "dismissed">>,
+  ghosts: boolean,
+): Generator<Extract<LabelMark, { code: "placement_missing" }>, void> {
+  if (isNonPointEnding(point.ending ?? null)) return;
+  // Cheap exit before the sort: most points have every coordinate.
+  if (point.shots.every(hasEveryCoordinate)) return;
+  const inOrder = liveShotsInOrder(point, ghosts);
+  const last = inOrder.at(-1);
+  const live = inOrder.filter((s) => !isLetServe(s));
+  const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
+  // An approach shot is asked on its own (`approachPlacementMissing`), and
+  // no check closes it.
+  const approaches = new Set(approachShotIndices(live));
+  for (const [i, shot] of live.entries()) {
+    if (approaches.has(i)) continue;
+    if (!placedByPosition(i, live.length)) continue;
+    if (point.dismissed?.includes(placementKey(shot.id))) continue;
+    const next = live[i + 1]?.stroke;
+    const noLanding =
+      // A let after it means this is not what "the last shot" reads.
+      shot === last ||
+      next === "forehand_volley" ||
+      next === "backhand_volley" ||
+      next === "overhead" ||
+      (i <= serveAt && isMissedResult(shot.result));
+    const landing = !noLanding && landingMissingOn(shot);
+    const contact = contactMissingOn(shot);
+    if (!landing && !contact) continue;
+    yield {
+      code: "placement_missing",
+      tier: "hint",
+      scope: "shot",
+      params: {
+        shotId: shot.id,
+        stroke:
+          i === serveAt && landing
+            ? "serve"
+            : serveAt !== -1 && i === serveAt + 1
+              ? "return"
+              : "shot",
+        missing: contact && landing ? "both" : contact ? "contact" : "landing",
+      },
+    };
+  }
+}
+
 /**
  * "Shot placement": the first four strokes and the last two must carry their
  * coordinates, so how a point opened and ended can be read in full. A serve's
@@ -813,48 +862,7 @@ export function placementMissing(
     Partial<Pick<LabelPoint, "ending" | "dismissed">>,
   ghosts: boolean,
 ): Extract<LabelMark, { code: "placement_missing" }> | null {
-  if (isNonPointEnding(point.ending ?? null)) return null;
-  // Cheap exit before the sort: most points have every coordinate.
-  if (point.shots.every(hasEveryCoordinate)) return null;
-  const inOrder = liveShotsInOrder(point, ghosts);
-  const last = inOrder.at(-1);
-  const live = inOrder.filter((s) => !isLetServe(s));
-  const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
-  // An approach shot is asked on its own (`approachPlacementMissing`), and
-  // no check closes it.
-  const approaches = new Set(approachShotIndices(live));
-  for (const [i, shot] of live.entries()) {
-    if (approaches.has(i)) continue;
-    if (!placedByPosition(i, live.length)) continue;
-    if (point.dismissed?.includes(placementKey(shot.id))) continue;
-    const next = live[i + 1]?.stroke;
-    const noLanding =
-      // A let after it means this is not what "the last shot" reads.
-      shot === last ||
-      next === "forehand_volley" ||
-      next === "backhand_volley" ||
-      next === "overhead" ||
-      (i <= serveAt && isMissedResult(shot.result));
-    const landing = !noLanding && landingMissingOn(shot);
-    const contact = contactMissingOn(shot);
-    if (!landing && !contact) continue;
-    return {
-      code: "placement_missing",
-      tier: "hint",
-      scope: "shot",
-      params: {
-        shotId: shot.id,
-        stroke:
-          i === serveAt && landing
-            ? "serve"
-            : serveAt !== -1 && i === serveAt + 1
-              ? "return"
-              : "shot",
-        missing: contact && landing ? "both" : contact ? "contact" : "landing",
-      },
-    };
-  }
-  return null;
+  return placementGapMarks(point, ghosts).next().value ?? null;
 }
 
 /**
@@ -882,6 +890,39 @@ export const hasEveryCoordinate = (shot: LabelShot) =>
   shot.landingX !== null &&
   shot.landingY !== null;
 
+/** Every gap `approachPlacementMissing`'s rule asks for, in video order. */
+export function* approachGapMarks(
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "ending" | "dismissed">>,
+  ghosts: boolean,
+): Generator<Extract<LabelMark, { code: "placement_missing" }>, void> {
+  if (isNonPointEnding(point.ending ?? null)) return;
+  // Cheap exit before the sort: most points have every coordinate.
+  if (point.shots.every(hasEveryCoordinate)) return;
+  const inOrder = liveShotsInOrder(point, ghosts);
+  const last = inOrder.at(-1);
+  const live = inOrder.filter((s) => !isLetServe(s));
+  for (const i of approachShotIndices(live)) {
+    const shot = live[i];
+    if (point.dismissed?.includes(placementKey(shot.id))) continue;
+    const next = live[i + 1]?.stroke;
+    const noLanding = shot === last || isAirStroke(next);
+    const landing = !noLanding && landingMissingOn(shot);
+    const contact = contactMissingOn(shot);
+    if (!landing && !contact) continue;
+    yield {
+      code: "placement_missing",
+      tier: "hint",
+      scope: "shot",
+      params: {
+        shotId: shot.id,
+        stroke: "approach",
+        missing: contact && landing ? "both" : contact ? "contact" : "landing",
+      },
+    };
+  }
+}
+
 /**
  * "Shot placement" on an approach shot: the stroke the match report's
  * Approaches card plots for a side that came to the net (approach-shot.ts),
@@ -901,32 +942,7 @@ export function approachPlacementMissing(
     Partial<Pick<LabelPoint, "ending" | "dismissed">>,
   ghosts: boolean,
 ): Extract<LabelMark, { code: "placement_missing" }> | null {
-  if (isNonPointEnding(point.ending ?? null)) return null;
-  // Cheap exit before the sort: most points have every coordinate.
-  if (point.shots.every(hasEveryCoordinate)) return null;
-  const inOrder = liveShotsInOrder(point, ghosts);
-  const last = inOrder.at(-1);
-  const live = inOrder.filter((s) => !isLetServe(s));
-  for (const i of approachShotIndices(live)) {
-    const shot = live[i];
-    if (point.dismissed?.includes(placementKey(shot.id))) continue;
-    const next = live[i + 1]?.stroke;
-    const noLanding = shot === last || isAirStroke(next);
-    const landing = !noLanding && landingMissingOn(shot);
-    const contact = contactMissingOn(shot);
-    if (!landing && !contact) continue;
-    return {
-      code: "placement_missing",
-      tier: "hint",
-      scope: "shot",
-      params: {
-        shotId: shot.id,
-        stroke: "approach",
-        missing: contact && landing ? "both" : contact ? "contact" : "landing",
-      },
-    };
-  }
-  return null;
+  return approachGapMarks(point, ghosts).next().value ?? null;
 }
 
 /**

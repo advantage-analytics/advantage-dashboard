@@ -202,7 +202,8 @@ export interface EditContext {
   onRemoveShotsAfter?: (pointId: string, shotId: string) => void;
   onRestoreShots?: (pointId: string, shotIds: string[]) => void;
   /**
-   * A point asks its grey questions once its own amber ones are answered.
+   * A tick on a point with both answers its amber questions and leaves the
+   * grey ones to a second (`tickAmberFirst`).
    */
   greyHeld?: boolean;
   /** A point is still amber, so no point row wears a grey chip. */

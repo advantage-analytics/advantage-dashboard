@@ -95,6 +95,10 @@ function answerFor(write: HeldWrite, answer: unknown): unknown {
   return write.writes.map(() => answer);
 }
 
+/** The saves one held write stands for: each of a `shots` write's is one. */
+export const savesOf = (write: HeldWrite): number =>
+  write.kind === "shots" ? write.writes.length : 1;
+
 export function createHeldWrites({
   send,
   store,
@@ -231,12 +235,7 @@ export function createHeldWrites({
     flush,
     state,
     newest: () => newest()?.write ?? null,
-    saves: () =>
-      queue.reduce(
-        (sum, { write }) =>
-          sum + (write.kind === "shots" ? write.writes.length : 1),
-        0,
-      ),
+    saves: () => queue.reduce((sum, { write }) => sum + savesOf(write), 0),
     takeBack: () => {
       const item = newest();
       if (!item) return;
