@@ -7,8 +7,8 @@
  * A stroke with no landing stored, or still holding the vendor's own bounce
  * (`vendorBounce`: predicted, since the ball never came down), reads the next
  * air stroke's contact (`filledLanding`) wherever a landing is read on the
- * console: the rail and the court. Nothing is written, so a vendor row stays as seeded and the fill keeps
- * up with the contact by itself. It never decides In / Out: a ball volleyed was
+ * console: the rail and the court. Nothing is written, so a vendor row stays as
+ * seeded and the fill keeps up with the contact by itself. It never decides In / Out: a ball volleyed was
  * played (`playedOnResult`). A stroke called out or net gets none: it never
  * reached anyone, so what follows is a dead ball. The publish takes the
  * placement of a ball met in the air but no landing, since it never bounced.
@@ -46,7 +46,11 @@ import {
   type LabelShot,
   type LiveOrderableShot,
 } from "./session";
-import { deriveShotResult, labellerCall } from "./shot-derived";
+import {
+  deriveShotResult,
+  labellerCall,
+  landingAsSeeded,
+} from "./shot-derived";
 
 /** A volley or an overhead: the ball is hit before it bounces. */
 export function isAirStroke(stroke: LabelShot["stroke"] | undefined): boolean {
@@ -69,10 +73,12 @@ type ShotEnds = Pick<
   LabelShot,
   "contactX" | "contactY" | "landingX" | "landingY"
 >;
+/** What says whether anybody placed a landing (`vendorBounce`). */
+type SeedRead = Partial<Pick<LabelShot, "seed" | "landingStands">>;
 /** What the link reads of the stroke whose landing it is. */
 type LinkShot = ShotEnds &
   Pick<LabelShot, "stroke" | "result" | "hitter"> &
-  Partial<Pick<LabelShot, "seed" | "landingStands">>;
+  SeedRead;
 /** What the link reads of the stroke after it. */
 type NextShot = ShotEnds & Pick<LabelShot, "stroke" | "hitter">;
 
@@ -97,15 +103,8 @@ const samePlace = (a: Place, b: Place) => a.x === b.x && a.y === b.y;
  * placed stays apart. Never on Check match (`landingStands`), whose rows seed
  * from the saved report.
  */
-function vendorBounce(
-  shot: ShotEnds & Partial<Pick<LabelShot, "seed" | "landingStands">>,
-): boolean {
-  const { seed, landingX, landingY } = shot;
-  if (!seed || shot.landingStands) return false;
-  // Within float round-trip: the row is a double, the seed is JSON.
-  const same = (a: number | null, b: number | null) =>
-    a !== null && b !== null && Math.abs(a - b) < 1e-6;
-  return same(landingX, seed.landing_x) && same(landingY, seed.landing_y);
+function vendorBounce(shot: ShotEnds & SeedRead): boolean {
+  return !shot.landingStands && landingAsSeeded(shot);
 }
 
 /**
@@ -213,7 +212,9 @@ export function landingLink(
  * next stroke met the ball at a place that reads the same: that ball was played
  * and a stored miss would remove the strokes after it. A click that reads a miss
  * the next stroke's contact does not is the labeller saying the ball missed and
- * nothing met it, so it stands.
+ * nothing met it, so it stands. A contact placed while the landing reads the
+ * next stroke's says nothing of where the ball went: the miss would come from
+ * the vendor's bounce, which the console no longer draws.
  */
 export function playedOnPatch(
   patch: LabelShotPatch,
@@ -229,7 +230,8 @@ export function playedOnPatch(
     landing_x: ends.contact.x,
     landing_y: ends.contact.y,
   });
-  if (metReads !== patch.result) return patch;
+  const fromVendor = !ends.landing && !touches(patch, "landing");
+  if (metReads !== patch.result && !fromVendor) return patch;
   // The stored call stays, so whose call it is stays too: `positionPatch`'s
   // `result_called: false` belongs to the result it no longer writes.
   const { result: _result, result_called: _called, ...rest } = patch;
@@ -338,9 +340,7 @@ export function volleyLinkWrites({
 }: {
   point: Pick<LabelPoint, "shots">;
   shotId: string;
-  before: ShotEnds &
-    Pick<LabelShot, "stroke"> &
-    Partial<Pick<LabelShot, "seed" | "landingStands">>;
+  before: ShotEnds & Pick<LabelShot, "stroke"> & SeedRead;
   patch: LabelShotPatch;
   ghosts?: boolean;
   landingOnly?: boolean;

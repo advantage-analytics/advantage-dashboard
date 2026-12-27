@@ -774,6 +774,18 @@ test.describe("the vendor's own bounce before a volley", () => {
     expect(edit([seeded(), volley()], "a", spot, undefined, true)).toEqual([]);
   });
 
+  test("moving the hit never calls the ball out from that bounce", () => {
+    const lob = seeded({ landingY: 25.5, seed: seedOf({ x: 2.25, y: 25.5 }) });
+    const out = { contact_x: 2, contact_y: 1, result: "out" as const };
+    expect(playedOnPatch(out, lob, volley())).toEqual({
+      contact_x: 2,
+      contact_y: 1,
+    });
+    // A landing they place out there themselves is their call.
+    const placed = { landing_x: 2, landing_y: 26, result: "out" as const };
+    expect(playedOnPatch(placed, lob, volley())).toBe(placed);
+  });
+
   test("Check match keeps reading the landing its report saved", () => {
     const saved = seeded({ landingStands: true });
     expect(landingLink(saved, volley())).toBe("apart");

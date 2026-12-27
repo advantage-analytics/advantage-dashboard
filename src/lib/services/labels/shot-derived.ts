@@ -252,8 +252,17 @@ export function hasUntouchedMissLanding(
     seed?: Pick<LabelShotSeedValues, "landing_x" | "landing_y"> | null;
   },
 ): boolean {
+  return inServeLandingMiss(shot) !== null && landingAsSeeded(shot);
+}
+
+/** The landing is set and still exactly where the seed put it: nobody placed it. */
+export function landingAsSeeded(shot: {
+  landingX?: number | null;
+  landingY?: number | null;
+  seed?: Pick<LabelShotSeedValues, "landing_x" | "landing_y"> | null;
+}): boolean {
   const { seed, landingX, landingY } = shot;
-  if (!seed || inServeLandingMiss(shot) === null) return false;
+  if (!seed) return false;
   // Within float round-trip: the row is a double, the seed is JSON.
   const same = (a: number | null, b: number | null | undefined) =>
     a != null && b != null && Math.abs(a - b) < 1e-6;
