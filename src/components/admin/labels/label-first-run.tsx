@@ -41,13 +41,20 @@ export function LabelFirstRun({
   );
 }
 
-/** "Yes [Y]   No [N]": the word, then its key, as the rail's answers read. */
+const spokenKeys = (keys: string) =>
+  keys
+    .replace("⇧", "Shift")
+    .replace("esc", "Escape")
+    .replace("↵", "Enter")
+    .replace("⌫", "Delete");
+
+/** "[Y] Yes   [N] No": the key, then what it does. */
 function KeyHint({ hint }: { hint: LabelKeyHint }) {
   return (
-    <span className="inline-flex h-4 items-center gap-1.5 text-[11px] whitespace-nowrap text-[var(--ink-600)]">
-      {hint.label}
-      <span className="sr-only">: {hint.keys.replace("⇧", "Shift")}</span>
+    <span className="inline-flex h-4 items-center gap-1.5 text-[11px] whitespace-nowrap text-[var(--ink-900)]">
       <KeyCaps keys={hint.keys} />
+      {hint.label}
+      <span className="sr-only">: {spokenKeys(hint.keys)}</span>
     </span>
   );
 }
@@ -105,9 +112,7 @@ function LabelTour({ onClose }: { onClose: () => void }) {
                   className="flex h-4 items-center justify-between gap-3 text-[11px]"
                 >
                   {hint.label}
-                  <span className="sr-only">
-                    : {hint.keys.replace("⇧", "Shift")}
-                  </span>
+                  <span className="sr-only">: {spokenKeys(hint.keys)}</span>
                   <KeyCaps keys={hint.keys} />
                 </li>
               ))}
@@ -122,7 +127,7 @@ function LabelTour({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** What's new: one row a change, its keys in a column of their own. */
+/** What's new: two columns, each change with its keys under it. */
 function LabelNewsDialog({
   open,
   onClose,
@@ -135,9 +140,9 @@ function LabelNewsDialog({
       <DialogContent
         hideCloseButton
         data-label-news=""
-        className="dark focus-on-dark flex flex-col gap-0 overflow-y-auto border border-white/10 bg-[var(--surface-card)] p-6 pb-5 outline-none sm:max-w-none"
+        className="dark focus-on-dark flex flex-col gap-0 overflow-y-auto border border-white/10 bg-[var(--surface-card)] p-6 pb-4 outline-none sm:max-w-none"
         style={{
-          width: "480px",
+          width: "768px",
           maxWidth: "calc(100vw - 32px)",
           maxHeight: "calc(100dvh - 64px)",
           borderRadius: "var(--radius-card)",
@@ -158,31 +163,35 @@ function LabelNewsDialog({
         <DialogDescription className="sr-only">
           What changed in the label console.
         </DialogDescription>
-        <ul className="mt-2 divide-y divide-white/[0.08]">
-          {LABEL_NEWS.map((item) => (
-            <li
-              key={item.title}
-              className="flex items-center justify-between gap-6 py-3"
-            >
-              <div className="min-w-0">
-                <p className="text-[12px] leading-[1.5] font-medium text-[var(--ink-900)]">
-                  {item.title}
-                </p>
-                <p className="text-[12px] leading-[1.5] text-[var(--ink-600)]">
-                  {item.body}
-                </p>
-              </div>
-              {item.keys ? (
-                <div className="flex shrink-0 items-center gap-3.5">
-                  {item.keys.map((hint) => (
-                    <KeyHint key={hint.label} hint={hint} />
-                  ))}
-                </div>
-              ) : null}
-            </li>
+        <div className="mt-5 grid gap-x-12 gap-y-8 sm:grid-cols-2">
+          {LABEL_NEWS.map((group) => (
+            <section key={group.heading} aria-label={group.heading}>
+              <h3 className="border-b border-white/10 pb-2.5 text-[12px] leading-[18px] font-medium text-[var(--ink-600)]">
+                {group.heading}
+              </h3>
+              <ul className="mt-4 flex flex-col gap-5">
+                {group.items.map((item) => (
+                  <li key={item.title}>
+                    <p className="text-[13px] leading-[20px] font-medium text-[var(--ink-900)]">
+                      {item.title}
+                    </p>
+                    <p className="text-[12px] leading-[18px] text-pretty text-[var(--ink-600)]">
+                      {item.body}
+                    </p>
+                    {item.keys ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                        {item.keys.map((hint) => (
+                          <KeyHint key={hint.label} hint={hint} />
+                        ))}
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
-        <div className="mt-3 flex items-center justify-between">
+        </div>
+        <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4">
           <a
             href="/label/guide"
             target="_blank"

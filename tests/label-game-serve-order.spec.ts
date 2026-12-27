@@ -13,9 +13,11 @@ import {
   gameServeRepeatBeforePoints,
   gameServeRepeatReason,
   gameServeRepeats,
+  pickedServerRun,
   serveRepeatKey,
   serveRepeatToSettle,
 } from "@/lib/services/labels/game-serve-order";
+import { gameKey } from "@/lib/services/labels/score";
 import type { SwapShot } from "@/lib/services/labels/player-swap";
 import type {
   LabelPoint,
@@ -364,6 +366,33 @@ test.describe("the console settles a repeat from the game before", () => {
     expect(askedServeRepeats(gameServeRepeats(points))).toHaveLength(1);
   });
 
+  test("a server the labeller picked is asked about at once, on either game", () => {
+    // Nothing checked: the clash waits, until the labeller picks one of them.
+    const repeats = gameServeRepeats(rows([]));
+    const asked = (picked: string[]) =>
+      askedServeRepeats(repeats, new Set(picked)).map((r) => r.pointId);
+    expect(asked([])).toEqual([]);
+    expect(asked(["1·3"])).toEqual(["p5"]);
+    expect(asked(["1·2"])).toEqual(["p5"]);
+    expect(asked(["1·5"])).toEqual([]);
+  });
+
+  test("a game in the middle given its neighbours' server asks once, and the answer puts it right", () => {
+    const points = [
+      ...game(0, 1, "p2", "p2"),
+      ...game(2, 2, "p2", "p2"),
+      ...game(4, 3, "p2", "p2"),
+    ].map((p) => ({ ...p, checkedAt: null }));
+    const [repeat, ...more] = askedServeRepeats(
+      gameServeRepeats(points),
+      new Set(["1·2"]),
+    );
+    expect(more).toEqual([]);
+    expect(repeat.run).toEqual([
+      { game: { setNumber: 1, gameNumber: 2 }, server: "p1" },
+    ]);
+  });
+
   test("a server the labeller picked stands, and the games after it follow", () => {
     expect(settle(rows(), ["1·3"])).toBeNull();
     expect(run(settle(rows(), ["1·5"]))).toEqual([
@@ -464,5 +493,62 @@ test.describe("games read in row order, not by number", () => {
       other: { gameInSet: 2 },
       expected: "p1",
     });
+  });
+});
+
+test.describe("a server picked in the band (pickedServerRun)", () => {
+  /** Games `1..count`, alternating from p2, the last nine in set 2. */
+  const match = (count = 21) =>
+    Array.from({ length: count }, (_, i) => {
+      const side: LabelSide = i % 2 === 0 ? "p2" : "p1";
+      return game(i * 2, i + 1, side, side, { setNumber: i < 12 ? 1 : 2 });
+    }).flat();
+  const names = (run: { game: { gameNumber: number }; server: LabelSide }[]) =>
+    run.map((one) => `${one.game.gameNumber}:${one.server}`);
+  const first = { setNumber: 1, gameNumber: 1 };
+
+  test("every later game follows, on into the next set", () => {
+    const points = match();
+    const run = pickedServerRun(points, first, "p1");
+    expect(run).toHaveLength(21);
+    expect(names(run).slice(10, 14)).toEqual([
+      "11:p1",
+      "12:p2",
+      "13:p1",
+      "14:p2",
+    ]);
+    // Written whole, and picked back, the match is as it was.
+    const write = (rows: typeof points, side: LabelSide) =>
+      pickedServerRun(rows, first, side).reduce((now, one) => {
+        const plan = planGameServer(now, one.game, one.server);
+        if ("error" in plan) throw new Error(plan.error);
+        const byId = new Map(plan.writes.map((w) => [w.id, w.server]));
+        return now.map((p) => ({ ...p, server: byId.get(p.id) ?? p.server }));
+      }, rows);
+    const there = write(points, "p1");
+    expect(gameServeRepeats(there)).toEqual([]);
+    expect(write(there, "p2").map((p) => p.server)).toEqual(
+      points.map((p) => p.server),
+    );
+  });
+
+  test("it stops where a game is the labeller's, or no longer clashes", () => {
+    const checked = match().map((p) =>
+      p.gameNumber === 5 ? { ...p, checkedAt: "2026-12-26T00:00:00Z" } : p,
+    );
+    expect(pickedServerRun(checked, first, "p1")).toHaveLength(4);
+    expect(
+      pickedServerRun(match(), first, "p1", {
+        picked: new Set([gameKey({ setNumber: 1, gameNumber: 7 })]),
+      }),
+    ).toHaveLength(6);
+    // The one game that was wrong: the next already takes its turn.
+    expect(
+      pickedServerRun(match(), { setNumber: 1, gameNumber: 1 }, "p2"),
+    ).toHaveLength(1);
+    const tiebreak = match().map((p) =>
+      p.gameNumber === 9 ? { ...p, gameType: "tiebreak" as const } : p,
+    );
+    expect(pickedServerRun(tiebreak, first, "p1")).toHaveLength(8);
   });
 });

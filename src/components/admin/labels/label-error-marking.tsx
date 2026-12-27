@@ -27,6 +27,7 @@ function ErrorGlyph() {
 
 /** Why the errors wait, under the greyed-out count. */
 export const ERRORS_WAIT_AMBER = "Fix the amber flags first";
+export const ERRORS_WAIT_GREY = "Check the grey flags first";
 export const ERRORS_WAIT_POINTS = "Finish the points Publish lists first";
 
 const errorsLeft = (count: number) =>
@@ -47,16 +48,16 @@ export function LabelErrorCount({
   count,
   nextPointNumber,
   onNext,
-  keyed,
   waiting = null,
+  prompt = false,
 }: {
   count: number;
   nextPointNumber: number;
   onNext: () => void;
-  /** Whether `]` walks this list now: only with no amber stop open. */
-  keyed: boolean;
   /** What has to be done before these can be marked; null once they can. */
   waiting?: string | null;
+  /** `]` goes to these now: its keycap is drawn beside the count. */
+  prompt?: boolean;
 }) {
   const label = errorsLeft(count);
   const shape =
@@ -85,7 +86,7 @@ export function LabelErrorCount({
     <ChromeTooltip
       label={`Next error · point ${nextPointNumber}`}
       detail={[ERROR_STOP_LABEL, label]}
-      shortcut={keyed ? "]" : undefined}
+      shortcut="]"
       side="bottom"
     >
       <button
@@ -100,6 +101,7 @@ export function LabelErrorCount({
       >
         <ErrorGlyph />
         {count}
+        {prompt ? <KeyCaps keys="]" className="ml-1" /> : null}
       </button>
     </ChromeTooltip>
   );
@@ -112,13 +114,14 @@ export function LabelErrorCount({
  * last two strokes, and the court still places both ends.
  */
 export function LabelErrorQuestion({
-  index,
-  total,
+  count,
   onAnswer,
 }: {
-  /** This error's place among every error in the match, from 1. */
-  index: number;
-  total: number;
+  /**
+   * This error's place among every error in the match, from 1, while they are
+   * walked; none where a point being checked asks its own.
+   */
+  count?: { index: number; total: number };
   onAnswer: (kind: LabelErrorKind) => void;
 }) {
   return (
@@ -135,7 +138,7 @@ export function LabelErrorQuestion({
         {ERROR_STOP_LABEL}
       </span>
       <span className="mono tabular mr-auto ml-2 shrink-0 text-[10px] font-normal text-white/45">
-        {index} of {total}
+        {count ? `${count.index} of ${count.total}` : null}
       </span>
       <span
         role="group"
@@ -238,18 +241,16 @@ export function LabelErrorPrompt({
 }
 
 /**
- * Every flag resolved: the way to publish without leaving the point list. The
- * button opens the same confirm as the header's Publish, which lists
- * whatever is still open.
+ * Every flag resolved, and something still left: the way to it, the points not
+ * checked first, since each asks its own error (the user, 2026-12-26). Publish
+ * is the footer's alone, so one screen never holds two (the user, 2026-12-26).
  */
 export function LabelReadyToPublish({
   unchecked,
   total,
   unmarked,
-  practice,
-  pending,
-  disabled,
-  onPublish,
+  onNextUnchecked,
+  onMarkErrors,
   onDismiss,
 }: {
   /** Points not checked yet, of `total`. */
@@ -257,26 +258,20 @@ export function LabelReadyToPublish({
   total: number;
   /** Errors not marked forced or unforced. */
   unmarked: number;
-  /** A practice copy is submitted, never published. */
-  practice: boolean;
-  /** The publish is on its way. */
-  pending: boolean;
-  /** An edit is still saving. */
-  disabled: boolean;
-  onPublish: () => void;
+  /** Opens the first point not checked, and plays it. */
+  onNextUnchecked: () => void;
+  onMarkErrors: () => void;
   onDismiss: () => void;
 }) {
   const left = [
-    unmarked > 0 ? errorsLeft(unmarked) : null,
     unchecked > 0 ? `${unchecked} of ${total} points not checked` : null,
+    unmarked > 0 ? errorsLeft(unmarked) : null,
   ].filter((part) => part !== null);
   return (
     <Strip
       data-ready-to-publish=""
       title="Every flag is resolved."
-      detail={
-        left.length > 0 ? `${left.join(", ")}.` : "Every point is checked."
-      }
+      detail={`${left.join(", ")}.`}
     >
       <button
         type="button"
@@ -289,13 +284,16 @@ export function LabelReadyToPublish({
       </button>
       <button
         type="button"
-        data-ready-publish=""
-        {...controlName("label_ready_submit_session")}
-        disabled={disabled || pending}
-        onClick={onPublish}
+        data-ready-next=""
+        {...controlName(
+          unchecked > 0
+            ? "label_ready_next_unchecked"
+            : "label_ready_mark_errors",
+        )}
+        onClick={unchecked > 0 ? onNextUnchecked : onMarkErrors}
         className={advButton("primary", "sm")}
       >
-        {publishButtonLabel(practice, pending)}
+        {unchecked > 0 ? "Next unchecked" : "Mark errors"}
       </button>
     </Strip>
   );

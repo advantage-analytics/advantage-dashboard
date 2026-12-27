@@ -81,16 +81,18 @@ test.describe("LabelGuide", () => {
   test("the steps run from the games to Publish", () => {
     expect(h3s(part("steps"))).toEqual([
       "Fix the games",
-      "Clear the amber flags",
-      "Look at the grey flags",
-      "Mark the errors",
-      "Watch the whole match",
+      "Check every point, in order",
+      "Answer its flags as you go",
+      "Go back to what’s left",
+      "Mark its error as you go",
       "Publish",
     ]);
     expect(part("steps")).toContain(
-      "The match is done when no amber flags are left and the score matches.",
+      "The match is done when every point is checked, every flag is answered, every error is marked and the score matches.",
     );
-    expect(GUIDE_STEPS.at(-1)!.body).toContain("at the top of the point list");
+    expect(GUIDE_STEPS.at(-1)!.body).toContain(
+      "at the bottom of the point list",
+    );
     expect(markup).not.toMatch(/submit/i);
   });
 
@@ -98,7 +100,7 @@ test.describe("LabelGuide", () => {
     expect(GUIDE_RULES).toEqual([
       "Never delete a rally. If you’re unsure, it’s a point.",
       "Only place a landing when the console asks, or when it’s clearly wrong.",
-      "Leave anything you can’t work out flagged.",
+      "If you can’t work a flag out, leave it. You can still publish.",
     ]);
     for (const rule of GUIDE_RULES) expect(part("rules")).toContain(rule);
   });
@@ -123,6 +125,7 @@ test.describe("LabelGuide", () => {
       "src/components/admin/labels/label-game-underflow.tsx",
       "src/components/admin/labels/label-point-menu.tsx",
       "src/components/admin/labels/label-start-score.tsx",
+      "src/lib/services/labels/game-shift.ts",
       "src/lib/services/labels/marks-copy.ts",
     ]
       .map(read)
@@ -148,7 +151,7 @@ test.describe("LabelGuide", () => {
       ),
       ...changes.flatMap((row) => row.keys ?? []),
     ];
-    expect(named).toEqual(expect.arrayContaining(["]", "'", "⌘ enter", "C"]));
+    expect(named).toEqual(expect.arrayContaining(["]", "⌘ enter", "C"]));
     for (const keys of named) {
       // "Hold Shift while you click" is the sheet's ⇧ click.
       expect(SHORTCUTS).toContain(keys === "Shift" ? "⇧ click" : keys);

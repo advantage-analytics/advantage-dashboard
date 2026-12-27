@@ -1,18 +1,18 @@
 /**
  * The label console's held saves. Pure: no React, no server.
  *
- * A plain edit (a stroke's field, a point's field, a point's check) is drawn
- * at once, kept in this browser, and sent with the others as ONE request: a
- * minute after the last edit, five minutes after the first if they never
- * pause, and at once when anything needs them on the server (Undo, Publish, a
- * row added, deleted, split or moved, leaving the page, hiding the tab). Each
- * edit is still its own step on the server's journal, in the order it was
- * made, so Undo takes them back one at a time as it always did.
- *
- * An edit's answer arrives when its request does, so what the server alone
- * settles (a shot's status, a refused write put back) shows then.
+ * Every edit (a stroke's field, a check, a row added, deleted, split,
+ * combined or moved) is drawn at once, kept in this browser, and sent with the
+ * others as ONE request: a minute after the last edit, five minutes after the
+ * first if they never pause, and at once when the page is left, the tab is
+ * hidden, or something reads the server's answer (Publish, an Undo of a step
+ * already sent). Each edit is still its own step on the server's journal, in
+ * the order it was made. One not sent yet is taken back here (`take`), and the
+ * server never hears of it.
  */
+import { isUuid } from "@/lib/admin/validation";
 import type { LabelPointPatch, LabelShotPatch } from "./edit";
+import { isHeldOperation, type HeldOperationName } from "./held-operations";
 
 /** After the last edit: idle, not between two edits. */
 export const HELD_PAUSE_MS = 60_000;
@@ -24,16 +24,43 @@ export const HELD_AT_ONCE = 100;
 export const HELD_RETRY_MS = 4_000;
 export const HELD_RETRY_MAX_MS = 60_000;
 
-export type HeldWrite =
+/**
+ * `op` is the edit's step on the Undo journal, made where the edit was: several
+ * edits with one `op` are one step, and one Undo takes them all.
+ */
+export type HeldWrite = HeldEdit & {
+  op?: string;
+  /** This edit alone: how the journal says it was already done. */
+  id?: string;
+  /**
+   * It has been in a request whose answer never came, so it may be done
+   * (`held-writes-session.ts` looks before doing it again).
+   */
+  again?: true;
+  /** Whether the match's players were switched when it was made. */
+  switched?: boolean;
+};
+
+export type HeldEdit =
   | { kind: "shot"; shotId: string; patch: LabelShotPatch }
   /** A click's linked writes: one undo step, as `updateLabelShots` saves it. */
   | { kind: "shots"; writes: { shotId: string; patch: LabelShotPatch }[] }
   | { kind: "point"; pointId: string; patch: LabelPointPatch }
-  | { kind: "checked"; pointId: string; value: boolean };
+  | { kind: "checked"; pointId: string; value: boolean }
+  /** A row operation, by the console's name and arguments for it. */
+  | { kind: "op"; name: HeldOperationName; args: unknown[] };
 
 /** What stood in the way of a save that was waited on. */
 export const HELD_UNSENT =
   "Your earlier changes could not be saved. Check your connection and try again.";
+/** Edits made the old way round are not sent once the players are switched. */
+export const HELD_SWITCHED =
+  "The players were switched, so your last changes were not saved.";
+/** Publish waited on what was kept, and some of it was refused. */
+export const HELD_LEFT_OUT =
+  "Some of your last changes were not saved. Look them over, then try again.";
+/** The answer of a write Undo took back before it was sent. */
+export const HELD_TAKEN_BACK = "Taken back before it was sent.";
 const HELD_REFUSED = "Could not save that change.";
 
 /** Where the unsent writes are kept between page loads. */
@@ -62,6 +89,15 @@ export interface HeldWrites {
    */
   flush: () => Promise<boolean>;
   state: () => HeldState;
+  /** How many writes have been refused so far. */
+  refused: () => number;
+  /** The place of the write kept last: what `take` names it by. */
+  place: () => number;
+  /**
+   * Take these out, each answered `HELD_TAKEN_BACK`: the writes, or null and
+   * nothing taken when any of them has been in a request.
+   */
+  take: (places: readonly number[]) => HeldWrite[] | null;
   /** Give up what is kept: each write is answered as refused, and none is sent. */
   drop: (error: string) => void;
   /** Stop the timers. What is kept stays in the store. */
@@ -72,11 +108,17 @@ interface Item {
   write: HeldWrite;
   /** Its place in the order the edits were made. */
   seq: number;
+  /** It has been in a request, whether or not that arrived. */
+  sent: boolean;
   resolve: (answer: unknown) => void;
 }
 
 /** One answer per write, in order; throws when the request did not arrive. */
 export type SendHeldWrites = (writes: HeldWrite[]) => Promise<unknown[]>;
+
+/** The write as a request or the store has it: marked once it has been out. */
+const asSent = ({ write, sent }: Item): HeldWrite =>
+  sent ? { ...write, again: true } : write;
 
 /** A linked click reads one answer per stroke, whatever came back. */
 function answerFor(write: HeldWrite, answer: unknown): unknown {
@@ -106,6 +148,7 @@ export function createHeldWrites({
   let retry: unknown = null;
   let retryMs = HELD_RETRY_MS;
   let stopped = false;
+  let refusals = 0;
 
   const state = (): HeldState => ({
     held: queue.length,
@@ -113,7 +156,7 @@ export function createHeldWrites({
   });
   const changed = () => {
     try {
-      store?.write(queue.map((item) => item.write));
+      store?.write(queue.map(asSent));
     } catch {
       // A full or closed store: the writes are still sent from memory.
     }
@@ -134,13 +177,20 @@ export function createHeldWrites({
     const batch = queue
       .filter((item) => item.seq <= through)
       .slice(0, HELD_AT_ONCE);
+    const writes = batch.map(asSent);
+    for (const item of batch) item.sent = true;
+    // Marked in the store before it goes: a tab closed now left them out there.
+    changed();
     try {
-      const answers = await send(batch.map((item) => item.write));
+      const answers = await send(writes);
       for (const item of batch) {
         const at = queue.indexOf(item);
         if (at >= 0) queue.splice(at, 1);
       }
       const whole = Array.isArray(answers) && answers.length === batch.length;
+      refusals += whole
+        ? answers.flat().filter((a) => isRecord(a) && "error" in a).length
+        : batch.length;
       batch.forEach((item, i) =>
         item.resolve(
           answerFor(item.write, whole ? answers[i] : { error: HELD_REFUSED }),
@@ -190,6 +240,7 @@ export function createHeldWrites({
       queue.push({
         write,
         seq,
+        sent: false,
         resolve: resolve as (answer: unknown) => void,
       });
     });
@@ -212,6 +263,21 @@ export function createHeldWrites({
     hold,
     flush,
     state,
+    refused: () => refusals,
+    place: () => seq,
+    take: (places) => {
+      const items = places.map((place) =>
+        queue.find((item) => item.seq === place && !item.sent),
+      );
+      if (!items.every((item) => item !== undefined)) return null;
+      for (const item of items) queue.splice(queue.indexOf(item), 1);
+      if (queue.length === 0) clearTimers();
+      changed();
+      for (const item of items) {
+        item.resolve(answerFor(item.write, { error: HELD_TAKEN_BACK }));
+      }
+      return items.map((item) => item.write);
+    },
     drop: (error) => {
       clearTimers();
       const dropped = queue.splice(0, queue.length);
@@ -241,6 +307,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export function isHeldWrite(value: unknown): value is HeldWrite {
   if (!isRecord(value)) return false;
+  for (const id of [value.op, value.id]) {
+    if (id !== undefined && !(typeof id === "string" && isUuid(id))) {
+      return false;
+    }
+  }
+  if (value.again !== undefined && value.again !== true) return false;
+  if (value.switched !== undefined && typeof value.switched !== "boolean") {
+    return false;
+  }
   switch (value.kind) {
     case "shot":
       return typeof value.shotId === "string" && isRecord(value.patch);
@@ -261,6 +336,8 @@ export function isHeldWrite(value: unknown): value is HeldWrite {
       return (
         typeof value.pointId === "string" && typeof value.value === "boolean"
       );
+    case "op":
+      return isHeldOperation(value.name) && Array.isArray(value.args);
     default:
       return false;
   }

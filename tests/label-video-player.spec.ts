@@ -285,6 +285,10 @@ test.describe("the player's film", () => {
     expect(pending).toContain('role="status"');
     expect(pending).toContain('aria-label="Loading video"');
     expect(pending).toContain("data-pending-bar");
+    // Dark, on a black screen: the light bar flashed before the film.
+    expect(tag(pending, "data-pending-bar")).toContain("bg-white/[0.08]");
+    // The seek line holds its place before the film's length is known.
+    expect(pending).toContain("data-track-pending");
     // The element is under the skeleton, never replaced by it.
     expect(pending).toContain('data-testid="label-video"');
     const bar = transport(pending);

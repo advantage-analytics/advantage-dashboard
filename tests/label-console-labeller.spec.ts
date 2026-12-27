@@ -76,9 +76,9 @@ test.describe("viewerKind=labeller", () => {
     for (const name of NAMES) expect(html).not.toContain(name);
     expect(html).not.toContain("/admin");
     expect(html).not.toContain("derivation");
-    const header = divAt(html, "data-label-rail-header");
-    expect(header).toMatch(/data-submit-review="[^>]*>Publish</);
-    expect(header).toContain('href="/label"');
+    const footer = divAt(html, "data-label-rail-footer");
+    expect(footer).toMatch(/data-submit-review="[^>]*>Publish</);
+    expect(footer).toContain('href="/label"');
     expect(html).not.toContain("data-mark-complete");
     expect(html).not.toContain("data-reopen-session");
   });
@@ -146,17 +146,17 @@ test.describe("viewerKind=labeller", () => {
   });
 
   test("a practice copy's button keeps Submit: it is graded, never published", () => {
-    const header = divAt(
+    const footer = divAt(
       render(
         consoleProps({
           viewerKind: "labeller",
           session: { ...labelSessionFixture(), kind: "practice" },
         }),
       ),
-      "data-label-rail-header",
+      "data-label-rail-footer",
     );
-    expect(header).toMatch(/data-submit-review="[^>]*>Submit</);
-    expect(text(header)).not.toContain("Publish");
+    expect(footer).toMatch(/data-submit-review="[^>]*>Submit</);
+    expect(text(footer)).not.toContain("Publish");
   });
 
   test("a submitted session is read only", () => {
@@ -166,11 +166,11 @@ test.describe("viewerKind=labeller", () => {
         session: { ...labelSessionFixture(), status: "submitted" },
       }),
     );
-    const header = divAt(html, "data-label-rail-header");
-    expect(text(header)).toContain("Read only");
-    expect(header).not.toContain("data-submit-review");
-    expect(header).not.toContain("data-mark-complete");
-    expect(header).not.toContain("data-reopen-session");
+    const footer = divAt(html, "data-label-rail-footer");
+    expect(text(divAt(html, "data-label-rail-header"))).toContain("Read only");
+    expect(footer).not.toContain("data-submit-review");
+    expect(footer).not.toContain("data-mark-complete");
+    expect(footer).not.toContain("data-reopen-session");
     // The rail offers no editors.
     expect(html).not.toContain("data-select-editor");
   });
@@ -178,18 +178,18 @@ test.describe("viewerKind=labeller", () => {
 
 test.describe("viewerKind=admin", () => {
   test("a labelling session: Publish, no Reopen, and the way back to Labels", () => {
-    const header = divAt(
+    const footer = divAt(
       render(
         consoleProps({
           exit: { href: "/admin/labels", label: "Back to Labels" },
         }),
       ),
-      "data-label-rail-header",
+      "data-label-rail-footer",
     );
-    expect(header).toMatch(/data-mark-complete="[^>]*>Publish</);
-    expect(header).not.toContain("data-reopen-session");
-    expect(header).toContain('href="/admin/labels"');
-    expect(header).toContain('aria-label="Back to Labels"');
+    expect(footer).toMatch(/data-mark-complete="[^>]*>Publish</);
+    expect(footer).not.toContain("data-reopen-session");
+    expect(footer).toContain('href="/admin/labels"');
+    expect(text(footer)).toContain("Finish later");
   });
 
   test("a submitted session has Reopen and Publish", () => {
@@ -198,10 +198,10 @@ test.describe("viewerKind=admin", () => {
         session: { ...labelSessionFixture(), status: "submitted" },
       }),
     );
-    const header = divAt(html, "data-label-rail-header");
-    expect(header).toContain("data-reopen-session");
-    expect(header).toMatch(/data-mark-complete="[^>]*>Publish</);
-    expect(header).not.toContain("data-submit-review");
+    const footer = divAt(html, "data-label-rail-footer");
+    expect(footer).toContain("data-reopen-session");
+    expect(footer).toMatch(/data-mark-complete="[^>]*>Publish</);
+    expect(footer).not.toContain("data-submit-review");
   });
 });
 

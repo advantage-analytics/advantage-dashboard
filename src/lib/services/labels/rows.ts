@@ -138,5 +138,6 @@ export function toLabelShot(row: LabelShotRow): LabelShot {
     siteRemoval: row.site_removal ?? null,
     siteRemovalRestoredAt: row.site_removal_restored_at ?? null,
     seed: parseLabelShotSeed(row.seed ?? null),
+    vendorSeed: true,
   };
 }

@@ -1,7 +1,10 @@
 /**
- * Every key the label console reads, as the shortcut sheet lists them
+ * The keys the label console reads, as the shortcut sheet lists them
  * (`LabelShortcutsDialog`): the one place the keys are listed. The strip of
  * keys under the court went on 2026-10-26; the sheet replaced it.
+ *
+ * Left off on purpose, though they work: ⌘ / and ? (the sheet itself), M
+ * (mute), esc held to leave full screen, and ⌃ scroll over the court.
  *
  * The handlers live in label-console.tsx (shot keys, ↑ ↓, enter, esc, the
  * flag walks, ⌘Z, ⌘⇧Z, ⌘ enter, ⌘ /) and label-video.tsx (⇧D, ⇧L, M). Key legends
@@ -37,7 +40,7 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
     items: [
       {
         keys: ["Y"],
-        action: "Yes to the question, or add the missing shot",
+        action: "Yes to the question",
         note: "⇧Y gives the other answer, such as Fault",
       },
       {
@@ -48,22 +51,44 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
       {
         keys: ["⌘", "enter"],
         action: "Check the point",
-        note: "And go to the next one, or the next flag when you jumped to one",
+        note: "And play the next unchecked one, or the next flag after ]",
       },
-      { keys: ["↑", "↓"], action: "Previous or next shot" },
-      { keys: ["←", "→"], action: "Previous or next point" },
+      {
+        keys: ["↑", "↓"],
+        action: "Previous or next shot",
+        note: "While you watch, the video plays on from it",
+      },
+      {
+        keys: ["enter"],
+        action: "Edit the shot that’s playing",
+        note: "On a closed point, opens it",
+      },
+      {
+        keys: ["esc"],
+        action: "Back to watching",
+        note: "The video plays on. Again closes the point",
+      },
+      {
+        keys: ["←", "→"],
+        action: "Previous or next point",
+      },
       { keys: ["space"], action: "Play or pause" },
       { keys: ["C"], action: "Change the call", note: "In, out, net" },
       {
         keys: ["A"],
         action: "Add a shot",
-        note: "After the selected one, or in the Missing shot? gap",
+        note: "After this one, or in the Missing shot? gap",
       },
-      { keys: ["⌫"], action: "Delete the shot" },
+      {
+        keys: ["⌫"],
+        action: "Delete the shot",
+        note: "And select the next one, or the one before at the end",
+      },
       { keys: ["⌘", "Z"], action: "Undo" },
     ],
   },
   {
+    // On the selected shot, or the one playing.
     label: "The shot",
     more: true,
     items: [
@@ -93,26 +118,24 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
       {
         keys: ["1", "2", "3", "4"],
         action: "Spin",
-        note: "Topspin, flat, backspin, sidespin",
+        note: "Topspin, flat, backspin, sidespin. Then on to the next shot missing something",
       },
-      { keys: ["D"], action: "Change the direction" },
       {
         keys: ["H"],
         action: "Switch hitter",
         note: "To the other player. A serve may ask about the rest of the point",
       },
       { keys: ["T"], action: "Time to this frame" },
-      { keys: ["L"], action: "Let", note: "On a serve. Again to undo" },
+      {
+        keys: ["L"],
+        action: "Let",
+        note: "On a serve, or Let on “Let or fault?”. Again to undo",
+      },
       { keys: ["⇧", "A"], action: "Add a shot before" },
       {
         keys: ["⇧", "click"],
         action: "Place the other one, hit or landing",
         note: "The court places the hit on the hitter’s half, the landing across",
-      },
-      {
-        keys: ["⌃", "scroll"],
-        action: "Zoom the court",
-        note: "Or pinch. Scroll to move around it",
       },
       {
         keys: ["X"],
@@ -134,32 +157,17 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
     items: [
       {
         keys: ["]"],
-        action: "Next point to fix",
-        note: "With none open, the next error to mark",
+        action: "Next flag",
+        note: "Amber first, then grey, then the errors to mark",
       },
       {
         keys: ["["],
-        action: "Previous point to fix",
-        note: "With none open, the previous error to mark",
-      },
-      { keys: ["'"], action: "Next point worth a look" },
-      { keys: [";"], action: "Previous point worth a look" },
-      { keys: ["enter"], action: "Open the playing point" },
-      {
-        keys: ["esc"],
-        action: "Let go of the shot",
-        note: "Plays the whole point. Again to fold it",
-      },
-      {
-        keys: ["esc"],
-        action: "Leave full screen",
-        note: "Hold it, in Chrome or Edge. Elsewhere, the exit button",
+        action: "Previous flag",
+        note: "Amber first, then grey, then the errors to mark",
       },
       { keys: ["⇧", "D"], action: "Skip dead time" },
       { keys: ["⇧", "L"], action: "Loop the point" },
-      { keys: ["M"], action: "Mute" },
       { keys: ["⌘", "⇧", "Z"], action: "Redo" },
-      { keys: ["⌘", "/"], action: "Show this sheet", note: "Or ?" },
     ],
   },
 ];

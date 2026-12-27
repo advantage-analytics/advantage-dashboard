@@ -784,6 +784,58 @@ export const PLACED_FIRST_STROKES = 4;
 /** How many strokes from the end of a point must carry their coordinates. */
 export const PLACED_LAST_STROKES = 2;
 
+const placedByPosition = (i: number, length: number) =>
+  i < PLACED_FIRST_STROKES || i >= length - PLACED_LAST_STROKES;
+
+/** Every gap `placementMissing`'s rule asks for, in video order. */
+export function* placementGapMarks(
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "ending" | "dismissed">>,
+  ghosts: boolean,
+): Generator<Extract<LabelMark, { code: "placement_missing" }>, void> {
+  if (isNonPointEnding(point.ending ?? null)) return;
+  // Cheap exit before the sort: most points have every coordinate.
+  if (point.shots.every(hasEveryCoordinate)) return;
+  const inOrder = liveShotsInOrder(point, ghosts);
+  const last = inOrder.at(-1);
+  const live = inOrder.filter((s) => !isLetServe(s));
+  const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
+  // An approach shot is asked on its own (`approachPlacementMissing`), and
+  // no check closes it.
+  const approaches = new Set(approachShotIndices(live));
+  for (const [i, shot] of live.entries()) {
+    if (approaches.has(i)) continue;
+    if (!placedByPosition(i, live.length)) continue;
+    if (point.dismissed?.includes(placementKey(shot.id))) continue;
+    const next = live[i + 1]?.stroke;
+    const noLanding =
+      // A let after it means this is not what "the last shot" reads.
+      shot === last ||
+      next === "forehand_volley" ||
+      next === "backhand_volley" ||
+      next === "overhead" ||
+      (i <= serveAt && isMissedResult(shot.result));
+    const landing = !noLanding && landingMissingOn(shot);
+    const contact = contactMissingOn(shot);
+    if (!landing && !contact) continue;
+    yield {
+      code: "placement_missing",
+      tier: "hint",
+      scope: "shot",
+      params: {
+        shotId: shot.id,
+        stroke:
+          i === serveAt && landing
+            ? "serve"
+            : serveAt !== -1 && i === serveAt + 1
+              ? "return"
+              : "shot",
+        missing: contact && landing ? "both" : contact ? "contact" : "landing",
+      },
+    };
+  }
+}
+
 /**
  * "Shot placement": the first four strokes and the last two must carry their
  * coordinates, so how a point opened and ended can be read in full. A serve's
@@ -810,57 +862,66 @@ export function placementMissing(
     Partial<Pick<LabelPoint, "ending" | "dismissed">>,
   ghosts: boolean,
 ): Extract<LabelMark, { code: "placement_missing" }> | null {
-  if (isNonPointEnding(point.ending ?? null)) return null;
+  return placementGapMarks(point, ghosts).next().value ?? null;
+}
+
+/**
+ * The strokes whose missing hit or landing is asked for: the first four, the
+ * last two and every approach (`placementMissing`,
+ * `approachPlacementMissing`). A gap in the middle of a rally can be placed,
+ * and nothing waits on it.
+ */
+export function placementAskedShots(
+  point: Pick<LabelPoint, "shots">,
+  ghosts: boolean,
+): ReadonlySet<string> {
+  const live = liveShotsInOrder(point, ghosts).filter((s) => !isLetServe(s));
+  const approaches = new Set(approachShotIndices(live));
+  return new Set(
+    live.flatMap((shot, i) =>
+      placedByPosition(i, live.length) || approaches.has(i) ? [shot.id] : [],
+    ),
+  );
+}
+
+export const hasEveryCoordinate = (shot: LabelShot) =>
+  shot.contactX !== null &&
+  shot.contactY !== null &&
+  shot.landingX !== null &&
+  shot.landingY !== null;
+
+/** Every gap `approachPlacementMissing`'s rule asks for, in video order. */
+export function* approachGapMarks(
+  point: Pick<LabelPoint, "shots"> &
+    Partial<Pick<LabelPoint, "ending" | "dismissed">>,
+  ghosts: boolean,
+): Generator<Extract<LabelMark, { code: "placement_missing" }>, void> {
+  if (isNonPointEnding(point.ending ?? null)) return;
   // Cheap exit before the sort: most points have every coordinate.
-  if (point.shots.every(hasEveryCoordinate)) return null;
+  if (point.shots.every(hasEveryCoordinate)) return;
   const inOrder = liveShotsInOrder(point, ghosts);
   const last = inOrder.at(-1);
   const live = inOrder.filter((s) => !isLetServe(s));
-  const serveAt = live.findLastIndex((shot) => isServeStroke(shot.stroke));
-  // An approach shot is asked on its own (`approachPlacementMissing`), and
-  // no check closes it.
-  const approaches = new Set(approachShotIndices(live));
-  for (const [i, shot] of live.entries()) {
-    if (approaches.has(i)) continue;
-    if (i >= PLACED_FIRST_STROKES && i < live.length - PLACED_LAST_STROKES) {
-      continue;
-    }
+  for (const i of approachShotIndices(live)) {
+    const shot = live[i];
     if (point.dismissed?.includes(placementKey(shot.id))) continue;
     const next = live[i + 1]?.stroke;
-    const noLanding =
-      // A let after it means this is not what "the last shot" reads.
-      shot === last ||
-      next === "forehand_volley" ||
-      next === "backhand_volley" ||
-      next === "overhead" ||
-      (i <= serveAt && isMissedResult(shot.result));
+    const noLanding = shot === last || isAirStroke(next);
     const landing = !noLanding && landingMissingOn(shot);
     const contact = contactMissingOn(shot);
     if (!landing && !contact) continue;
-    return {
+    yield {
       code: "placement_missing",
       tier: "hint",
       scope: "shot",
       params: {
         shotId: shot.id,
-        stroke:
-          i === serveAt && landing
-            ? "serve"
-            : serveAt !== -1 && i === serveAt + 1
-              ? "return"
-              : "shot",
+        stroke: "approach",
         missing: contact && landing ? "both" : contact ? "contact" : "landing",
       },
     };
   }
-  return null;
 }
-
-const hasEveryCoordinate = (shot: LabelShot) =>
-  shot.contactX !== null &&
-  shot.contactY !== null &&
-  shot.landingX !== null &&
-  shot.landingY !== null;
 
 /**
  * "Shot placement" on an approach shot: the stroke the match report's
@@ -881,32 +942,7 @@ export function approachPlacementMissing(
     Partial<Pick<LabelPoint, "ending" | "dismissed">>,
   ghosts: boolean,
 ): Extract<LabelMark, { code: "placement_missing" }> | null {
-  if (isNonPointEnding(point.ending ?? null)) return null;
-  // Cheap exit before the sort: most points have every coordinate.
-  if (point.shots.every(hasEveryCoordinate)) return null;
-  const inOrder = liveShotsInOrder(point, ghosts);
-  const last = inOrder.at(-1);
-  const live = inOrder.filter((s) => !isLetServe(s));
-  for (const i of approachShotIndices(live)) {
-    const shot = live[i];
-    if (point.dismissed?.includes(placementKey(shot.id))) continue;
-    const next = live[i + 1]?.stroke;
-    const noLanding = shot === last || isAirStroke(next);
-    const landing = !noLanding && landingMissingOn(shot);
-    const contact = contactMissingOn(shot);
-    if (!landing && !contact) continue;
-    return {
-      code: "placement_missing",
-      tier: "hint",
-      scope: "shot",
-      params: {
-        shotId: shot.id,
-        stroke: "approach",
-        missing: contact && landing ? "both" : contact ? "contact" : "landing",
-      },
-    };
-  }
-  return null;
+  return approachGapMarks(point, ghosts).next().value ?? null;
 }
 
 /**
@@ -1571,7 +1607,9 @@ export function staleEndingPatch(
  * A checked point leaves two hints open (`reviewFlag`): "Different ending?"
  * with the winner contradicted, which takes the strokes' ending
  * (`staleEndingPatch`), and "Ending and winner disagree", which the rows
- * cannot fix and so is dismissed. Null patch and no keys with neither open.
+ * cannot fix and so is dismissed while it doubts the winner; as a data
+ * question it waits for its own answer (`TICK_KEEPS_DATA_FROM`). Null patch
+ * and no keys with neither open.
  */
 export function acceptAsIs(
   point: LabelPoint,
@@ -1579,9 +1617,10 @@ export function acceptAsIs(
 ): { patch: LabelPointPatch | null; dismiss: string[] } {
   let patch: LabelPointPatch | null = null;
   const dismiss: string[] = [];
+  const contradicted = pointWinnerContradicted(point, marks);
   for (const mark of openHintMarks(point, marks)) {
     if (mark.code === "ending_stale") patch = staleEndingPatch(mark.params);
-    if (mark.code === "ending_contradicts_winner") {
+    if (mark.code === "ending_contradicts_winner" && contradicted) {
       dismiss.push(hintDismissKey(mark.code));
     }
   }
@@ -1854,7 +1893,7 @@ export function strokeHintKey(mark: LabelMark): string | undefined {
 }
 
 /** The `dismissed` key a per-item Dismiss stores for `mark`, if it has one. */
-function memberDismissKey(mark: LabelMark): string | undefined {
+export function memberDismissKey(mark: LabelMark): string | undefined {
   const byStroke = strokeHintKey(mark);
   if (byStroke) return byStroke;
   switch (mark.code) {
@@ -2009,6 +2048,30 @@ function reviewItemTone(
 }
 
 /**
+ * A tick says the point was watched. It answers the amber questions, and since
+ * this moment it leaves the grey ones open, each until it is fixed or
+ * dismissed, so no missing data goes by unseen (the user, 2026-12-27).
+ * Earlier ticks settled both, and still do: finished matches stay finished.
+ * Measured then on 40 finished matches: a tick had closed a median of 2 grey
+ * questions a match that nobody had answered.
+ */
+export const TICK_KEEPS_DATA_FROM = "2026-12-27T18:00:00Z";
+
+/**
+ * Whether the point's tick left its grey questions open. Not with no stroke
+ * left on it ("Can't see this point"): there is no data to ask about.
+ */
+function tickKeepsData(
+  point: Pick<LabelPoint, "checkedAt" | "shots">,
+): boolean {
+  return (
+    point.checkedAt !== null &&
+    Date.parse(point.checkedAt) >= Date.parse(TICK_KEEPS_DATA_FROM) &&
+    liveShotsInOrder(point, false).length > 0
+  );
+}
+
+/**
  * The point's review flag, or null for a deleted point or one with nothing
  * to ask. Members are gathered exactly as the row reads them today: the
  * `count` marks via `pointRowMarkList` with `markStates` (`points` lets
@@ -2023,6 +2086,10 @@ function reviewItemTone(
  * so does "Ending and winner disagree", which asks the same where "Different
  * ending?" has nothing to say. Only a Dismiss closes either. A serve landing
  * nobody placed (`untouched`) stays open too, until it is placed or dismissed.
+ *
+ * That is a tick made before `TICK_KEEPS_DATA_FROM`. A later one closes the
+ * amber items alone: a grey one reads as it would unticked. Check match's rule
+ * (`score`) is left as it was: a player's tick still settles the point.
  */
 export function reviewFlag(
   point: LabelPoint,
@@ -2062,7 +2129,27 @@ export function reviewFlag(
       dismissKey: memberDismissKey(mark),
     })),
   ];
-  return foldReviewItems(members, point, marks, contradicted, rule);
+  const flag = foldReviewItems(members, point, marks, contradicted, rule);
+  if (!flag || rule !== "first" || !tickKeepsData(point)) return flag;
+  const unticked = reviewFlag({ ...point, checkedAt: null }, marks, points);
+  if (!unticked) return flag;
+  const ticked = new Map(flag.items.map((item) => [item.id, item]));
+  const items = unticked.items.map((item) =>
+    item.state === "open" && item.tone === "data"
+      ? item
+      : (ticked.get(item.id) ?? item),
+  );
+  // What no tick closes is asked on a ticked point alone where "Did the point
+  // end here?" was in its way (`serveLandingHint`, `returnInLandingOut`).
+  const asked = new Set(items.map((item) => item.id));
+  const extraOpen = items.some(
+    (item) => item.id === 2 && item.state === "open",
+  );
+  for (const item of flag.items) {
+    if (item.state !== "open" || asked.has(item.id) || extraOpen) continue;
+    items.push(item);
+  }
+  return flagOf(items.sort((a, b) => a.id - b.id));
 }
 
 /**
@@ -2125,6 +2212,11 @@ export function foldReviewItems(
   }
   if (items.length === 0) return null;
   if (rule === "first") extraShotFirst(items);
+  return flagOf(items);
+}
+
+/** The flag `items` add up to: its tone, its state and whether it is demoted. */
+function flagOf(items: ReviewItem[]): ReviewFlag {
   // Amber while an open item is one to fix first, or, with none open, while
   // any item was: a point whose amber question is answered and whose grey
   // one is still open is a data point to review, not a score one.

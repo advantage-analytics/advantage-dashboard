@@ -245,7 +245,7 @@ test.describe("the console and the server", () => {
     ]) {
       expect(consoleSource).toContain(guard);
     }
-    expect(consoleSource.match(/setAutoHeld\(true\);/g)).toHaveLength(2);
+    expect(consoleSource.match(/setAutoHeld\(true\);/g)).toHaveLength(3);
     // Not on a practice copy, nor on a session labelled without marks.
     // Nor by anyone on a session assigned to another labeller.
     for (const gate of [

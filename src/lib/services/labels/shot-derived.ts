@@ -187,8 +187,8 @@ export function shortOfNet(shot: ShotEnds): number | null {
  * second line says it: "0.3 m wide" or "1.2 m long", whichever line it
  * missed by more, to the tenth of a metre. Null for a landing that is in, in
  * the net, not placed, or within 5 cm of the line (it would read "0 m"). A
- * serve's long is past the service line; a serve on the wrong side of the
- * centre line missed no line it can be measured from, so it reads null too.
+ * serve's long is past the service line, and one in the wrong box is wide of
+ * the centre line (the user, 2026-12-27).
  */
 export function landingMiss(shot: ShotGeometry): string | null {
   if (deriveShotResult(shot) !== "out") return null;
@@ -197,10 +197,10 @@ export function landingMiss(shot: ShotGeometry): string | null {
     return null;
   }
   const depth = Math.abs(landing_y - NET_Y);
-  const wide = Math.abs(landing_x) - SINGLES_HALF_WIDTH_M;
-  const long = isServeStroke(shot.stroke)
-    ? depth - SERVICE_LINE_M
-    : depth - BASELINE_M;
+  const serve = isServeStroke(shot.stroke);
+  const wrongBox = serve && contact_x * landing_x > 0;
+  const wide = Math.abs(landing_x) - (wrongBox ? 0 : SINGLES_HALF_WIDTH_M);
+  const long = serve ? depth - SERVICE_LINE_M : depth - BASELINE_M;
   const by = Math.max(wide, long);
   if (by < 0.05) return null;
   return `${by.toFixed(1)} m ${wide >= long ? "wide" : "long"}`;
@@ -252,8 +252,17 @@ export function hasUntouchedMissLanding(
     seed?: Pick<LabelShotSeedValues, "landing_x" | "landing_y"> | null;
   },
 ): boolean {
+  return inServeLandingMiss(shot) !== null && landingAsSeeded(shot);
+}
+
+/** The landing is set and still exactly where the seed put it: nobody placed it. */
+export function landingAsSeeded(shot: {
+  landingX?: number | null;
+  landingY?: number | null;
+  seed?: Pick<LabelShotSeedValues, "landing_x" | "landing_y"> | null;
+}): boolean {
   const { seed, landingX, landingY } = shot;
-  if (!seed || inServeLandingMiss(shot) === null) return false;
+  if (!seed) return false;
   // Within float round-trip: the row is a double, the seed is JSON.
   const same = (a: number | null, b: number | null | undefined) =>
     a != null && b != null && Math.abs(a - b) < 1e-6;

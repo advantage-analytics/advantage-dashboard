@@ -13,20 +13,22 @@ import {
 import { dataFlagsLabel, toCheckLabel } from "@/lib/services/labels/marks-copy";
 import type { LabelPoint } from "@/lib/services/labels/session";
 import { cn } from "@/lib/utils";
+import { KeyCaps } from "./label-black-parts";
 
 const NO_STOPS: readonly ScoreStop[] = [];
 
 /**
- * The jump keys, as the console binds them. Amber takes `]` and `[`; grey
- * takes the two keys directly under those on the keyboard, so the row a hand
- * is on says which list it is walking.
+ * The jump keys, as the console binds them: `]` and `[` walk the amber flags,
+ * then the grey ones, then the errors to mark.
  */
 export const SCORE_KEYS = { next: "]", prev: "[" } as const;
-export const DATA_KEYS = { next: "'", prev: ";" } as const;
+
+/** Why the grey flags wait, under the greyed-out count. */
+export const DATA_WAITS = "Fix the amber flags first";
 
 /**
  * One of the header's two flag counts, and the jump to the next flagged point
- * after `fromPointId`: the console's `]` (`'` on the grey one), as a button.
+ * after `fromPointId`: the console's `]`, as a button.
  * There is no list behind it: every flag is asked on its own point, in the
  * order the match was played, and the jump goes there (the user, 2026-12-24).
  * A set whose games do not make the record's score is one stop more
@@ -42,6 +44,8 @@ export function LabelFlagSummary({
   extraStops = NO_STOPS,
   kind = "score",
   notice = null,
+  waiting = false,
+  prompt = false,
 }: {
   /** This list's share of `openFlags(points, marks)`: one per flagged point. */
   openMarks: readonly OpenFlag[];
@@ -53,9 +57,9 @@ export function LabelFlagSummary({
   /** The mismatch as a stop (`scoreStop`, flag-nav.ts); null when it adds up. */
   scoreStop?: ScoreStop | null;
   /**
-   * Further stops read off the rows (the rail's amber slots): the jumps
-   * land on each and the tooltip counts them; the total stays the marks and
-   * the score.
+   * Further stops read off the rows (the rail's amber slots, "Game 5 isn't
+   * finished"): one flag each, counted and jumped to like the rest (the user,
+   * 2026-12-26).
    */
   extraStops?: readonly ScoreStop[];
   /**
@@ -70,10 +74,16 @@ export function LabelFlagSummary({
    * once no grey flag is left to carry it.
    */
   notice?: { label: string; detail: string } | null;
+  /**
+   * Grey only, while it waits for the amber points: counted and greyed out,
+   * asked on no point, and not a button, as the blue count waits.
+   */
+  waiting?: boolean;
+  /** `]` goes to this list now: its keycap is drawn beside the count. */
+  prompt?: boolean;
 }) {
   const data = kind === "data";
-  const count = openMarks.length + (scoreStop ? 1 : 0);
-  const slots = extraStops.length;
+  const count = openMarks.length + (scoreStop ? 1 : 0) + extraStops.length;
 
   if (data && count === 0) {
     return notice ? (
@@ -119,6 +129,25 @@ export function LabelFlagSummary({
       {count}
     </>
   );
+  if (waiting && count > 0) {
+    const detail = [
+      DATA_WAITS,
+      ...(notice ? [`${notice.label}: ${notice.detail}`] : []),
+    ];
+    return (
+      <ChromeTooltip label={label} detail={detail} side="bottom">
+        <span
+          role="img"
+          {...attrs}
+          data-flags-waiting=""
+          aria-label={[label, ...detail].join(". ")}
+          className={cn(shape, "text-white opacity-35")}
+        >
+          {face}
+        </span>
+      </ChromeTooltip>
+    );
+  }
   if (!next || !onGoToPoint) {
     return (
       <span role="img" {...attrs} aria-label={label} className={cn(shape, ink)}>
@@ -132,16 +161,9 @@ export function LabelFlagSummary({
       detail={[
         flagStopLabel(next),
         label,
-        ...(slots > 0
-          ? [
-              slots === 1
-                ? "and 1 question between rows"
-                : `and ${slots} questions between rows`,
-            ]
-          : []),
         ...(notice ? [`${notice.label}: ${notice.detail}`] : []),
       ]}
-      shortcut={(data ? DATA_KEYS : SCORE_KEYS).next}
+      shortcut={SCORE_KEYS.next}
       side="bottom"
     >
       <button
@@ -161,6 +183,7 @@ export function LabelFlagSummary({
         )}
       >
         {face}
+        {prompt ? <KeyCaps keys={SCORE_KEYS.next} className="ml-1" /> : null}
       </button>
     </ChromeTooltip>
   );

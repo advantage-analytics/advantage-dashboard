@@ -45,6 +45,27 @@ function pair(
 const joins = (rows: LabelPoint[], shotId = "s1", sides = {}) =>
   letReplayPoint(rows, shotId, sides)?.id ?? null;
 
+test("a let hit back joins too, and the ball hit back goes", () => {
+  const rows = pair({
+    first: { shots: [serve("s1", 10), stroke("r1", 11)] },
+  });
+  expect(joins(rows)).toBe("b");
+  const plan = planPointCombine(rows, "a", "below", "let");
+  if ("error" in plan) throw new Error(plan.error);
+  expect(plan.write.cleared).toEqual(["r1"]);
+});
+
+test("where the serves were hit from stands in for a side nobody gave", () => {
+  const at = (x: number) => ({ contactX: x, contactY: 0 });
+  const rows = (x: number) =>
+    pair({
+      first: { serveSide: null, shots: [serve("s1", 10, at(1))] },
+      next: { serveSide: null, shots: [serve("s2", 21, at(x))] },
+    });
+  expect(joins(rows(1.2))).toBe("b");
+  expect(joins(rows(-1.2))).toBeNull();
+});
+
 test("a let that ends its point joins the same player's next serve from that side", () => {
   expect(joins(pair())).toBe("b");
   // The side the analysis read stands in for one nobody set.
@@ -60,8 +81,10 @@ test("anything short of a plain replay is left alone", () => {
     "another server": pair({ next: { server: "p2" } }),
     "no opening serve": pair({ next: { shots: [stroke("r2", 22)] } }),
     "too long after": pair({ next: { shots: [serve("s2", 90)] } }),
-    "strokes after the serve": pair({
-      first: { shots: [serve("s1", 10), stroke("r1", 11)] },
+    "a serve after it in its own point": pair({
+      first: {
+        shots: [serve("s1", 10), serve("s1b", 15, { stroke: "second_serve" })],
+      },
     }),
     "a point the score skips": pair({ first: { ending: "let_replayed" } }),
     "nothing after it": pair().slice(0, 1),

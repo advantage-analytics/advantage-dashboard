@@ -270,18 +270,16 @@ test.describe("the rail header's session menu", () => {
       close: () => {},
       startScore: START,
       missingShots: 3,
-      onShowShortcuts: () => {},
       onAddMissingShots: () => {},
       onEditStartScore: () => {},
       onClearEnteredScore: () => {},
     });
     expect(all.map((r) => r.props.label)).toEqual([
-      "Keyboard shortcuts",
       "Add all 3 missing shots",
       "Video starts mid-match…",
       "Use the match score again",
     ]);
-    expect(all[2].props.description).toBe("Starts at 2–0 · 15–0");
+    expect(all[1].props.description).toBe("Starts at 2–0 · 15–0");
   });
 });
 

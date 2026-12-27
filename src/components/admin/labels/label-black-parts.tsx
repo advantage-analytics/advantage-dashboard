@@ -4,6 +4,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { KeyLegend } from "@/components/ui/kbd";
+import { SCORE_MISMATCH_ANSWERS } from "@/lib/services/labels/marks-copy";
 import { cn } from "@/lib/utils";
 import { railAmber } from "./label-rail-tone";
 
@@ -23,12 +24,6 @@ export const ACCEPT_KEY = "Y";
  */
 export const REFUSE_KEY = "N";
 
-/**
- * Joins two points into one, as X splits one in two: the pair a combine hint
- * at the open point asks about, or else the open point and the next.
- */
-export const COMBINE_KEYS = "⇧X";
-
 const KEY_CAP_TONE = {
   dark: "bg-white/[0.08] text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)] group-hover/keys:text-white",
   /** On the blue primary button, where the dark cap's ink would sink. */
@@ -37,14 +32,17 @@ const KEY_CAP_TONE = {
 } as const;
 
 /** Typed marks that hang below the line: lifted to sit mid-key. */
-const HANGS = new Set(["]", "[", "/", ";"]);
+const HANGS = new Set(["]", "[", "/"]);
+
+/** Keys drawn as one word. */
+const NAMED_KEYS: Record<string, string[]> = { "⇧": ["Shift"], esc: ["Esc"] };
 
 /**
  * A shortcut as keycaps, one per key: "⇧A" is Shift, then A. The one chip of
  * the label console and Check match, so a key looks the same in both. A
  * hairline all round draws the key; the fill alone blurred into the rail.
  * Shift on its own is spelled out: with no letter after it, its arrow reads as
- * the up key.
+ * the up key. So is "esc": the key is one word, not three letters.
  */
 export function KeyCaps({
   keys,
@@ -60,7 +58,7 @@ export function KeyCaps({
       aria-hidden="true"
       className={cn("inline-flex shrink-0 gap-[2px]", className)}
     >
-      {(keys === "⇧" ? ["Shift"] : [...keys]).map((key, i) => (
+      {(NAMED_KEYS[keys] ?? [...keys]).map((key, i) => (
         <kbd
           key={i}
           className={cn(
@@ -244,6 +242,31 @@ export function playersSwitchDetail(count: number): string {
   return count === 1
     ? "Players switch on 1 point"
     : `Players switch on ${count} points`;
+}
+
+/**
+ * "Video ends early": the answer of a row that says points are missing when
+ * the recording stops before them. A plain function, as `gameSlot` is.
+ */
+export function endsEarlyAnswer(
+  onVideoEndsEarly: () => void,
+  ink: "amber" | "quiet",
+) {
+  const { label, description } = SCORE_MISMATCH_ANSWERS.endsEarly;
+  return (
+    <BlackTextAction
+      answer
+      ink={ink}
+      data-video-ends-early=""
+      aria-label={`${label}: ${description}`}
+      onClick={(event) => {
+        event.stopPropagation();
+        onVideoEndsEarly();
+      }}
+    >
+      {label}
+    </BlackTextAction>
+  );
 }
 
 /**

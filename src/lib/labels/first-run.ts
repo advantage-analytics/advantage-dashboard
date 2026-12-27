@@ -13,7 +13,7 @@ export type LabelFirstRunKind = "tour" | "news";
  * The day the news below was written. Move it when the list changes: everyone
  * who worked before it, and has not closed What's new since, sees it once.
  */
-export const LABEL_NEWS_AT = "2026-12-24T00:00:00Z";
+export const LABEL_NEWS_AT = "2026-12-27T00:00:00Z";
 
 /** A key and what it does, in the words its button on the rail uses. */
 export interface LabelKeyHint {
@@ -37,9 +37,9 @@ export const LABEL_TOUR_STEPS: readonly LabelTourStep[] = [
     targets: ["[data-label-rail-to-check]"],
     side: "bottom",
     align: "start",
-    title: "Start with the amber flags",
-    body: "These points are the most likely to be wrong. Click the count to go to the next one. Grey flags come after.",
-    keys: [{ label: "Next amber flag", keys: "]" }],
+    title: "Flags show where to look",
+    body: "Amber points are the most likely to be wrong, so watch them closely. A point’s flags are asked in the order of the rally.",
+    keys: [{ label: "Next flag", keys: "]" }],
   },
   {
     targets: ["[data-point-hint]", "[data-mark-chip]"],
@@ -75,7 +75,7 @@ export const LABEL_TOUR_STEPS: readonly LabelTourStep[] = [
     side: "bottom",
     align: "end",
     title: "Check each point",
-    body: "When no flag is left, Publish shows at the top of this list.",
+    body: "Watch it, flagged or not, then check it and the next one plays. Publish turns blue when nothing is left.",
     keys: [{ label: "This point is right", keys: "⌘↵" }],
   },
 ];
@@ -86,32 +86,82 @@ export interface LabelNewsItem {
   keys?: readonly LabelKeyHint[];
 }
 
-export const LABEL_NEWS: readonly LabelNewsItem[] = [
+export interface LabelNewsGroup {
+  heading: string;
+  items: readonly LabelNewsItem[];
+}
+
+/** Two columns: how a point is checked now, then what moved or was added. */
+export const LABEL_NEWS: readonly LabelNewsGroup[] = [
   {
-    title: "No more pop-ups",
-    body: "Changes save as you make them.",
-    keys: [{ label: "Undo", keys: "⌘Z" }],
-  },
-  {
-    title: "Questions sit on the row",
-    body: "Answer without leaving the point.",
-    keys: [
-      { label: "Yes", keys: "Y" },
-      { label: "No", keys: "N" },
+    heading: "Checking a point",
+    items: [
+      {
+        title: "Finish a point in one visit",
+        body: "Answer its flags in rally order, then check it. Grey flags you skip stay open.",
+        keys: [{ label: "Check", keys: "⌘↵" }],
+      },
+      {
+        title: "Fix a shot as it plays",
+        body: "↑ ↓ jump between shots. Shot keys and court clicks change the highlighted one.",
+        keys: [
+          { label: "Delete", keys: "⌫" },
+          { label: "Back to watching", keys: "esc" },
+        ],
+      },
+      {
+        title: "Mark errors as you check",
+        body: "A point that ends in an error asks until you answer.",
+        keys: [
+          { label: "Forced", keys: "E" },
+          { label: "Unforced", keys: "U" },
+        ],
+      },
+      {
+        title: "The next gap opens for you",
+        body: "Once a shot has everything, you go to the next one missing something.",
+      },
+      {
+        title: "Can’t see a point or game",
+        body: "Mark it in its menu. The winner counts, the shots don’t.",
+      },
     ],
   },
   {
-    title: "Hit and landing on one court",
-    body: "Switch between them as you place the ball.",
-    keys: [{ label: "Hold", keys: "⇧" }],
-  },
-  {
-    title: "Servers follow the game before",
-    body: "Set one game and the games after it take turns.",
-  },
-  {
-    title: "Can’t see a point or game",
-    body: "Mark it in its menu. The winner counts, the shots don’t.",
+    heading: "Keys and controls",
+    items: [
+      {
+        title: "Some keys do something new",
+        body: "C was hit or landing, X flip side, N net.",
+        keys: [
+          { label: "Call", keys: "C" },
+          { label: "Split", keys: "X" },
+          { label: "No", keys: "N" },
+        ],
+      },
+      {
+        title: "Hit and landing on one court",
+        body: "Switch between them as you place the ball.",
+        keys: [{ label: "Hold", keys: "⇧" }],
+      },
+      {
+        title: "No more pop-ups",
+        body: "Questions sit on the row, and Undo is instant.",
+        keys: [{ label: "Undo", keys: "⌘Z" }],
+      },
+      {
+        title: "Servers follow the game before",
+        body: "Set one game and the games after it take turns.",
+      },
+      {
+        title: "Flags between points count",
+        body: "An unfinished game adds one to the amber number.",
+      },
+      {
+        title: "Publish is at the bottom",
+        body: "It turns blue once every point is checked and nothing is left.",
+      },
+    ],
   },
 ];
 

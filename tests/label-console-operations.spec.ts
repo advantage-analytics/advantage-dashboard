@@ -56,8 +56,12 @@ function spies() {
       ok: true,
       point: labelSessionFixture().points.find((p) => p.id === P1),
     }),
-    setGameServer: record("setGameServer", { ok: true, points: [] }),
-    setGameType: record("setGameType", { ok: true, points: [] }),
+    setGameServer: record("setGameServer", {
+      ok: true,
+      points: [],
+      shots: [],
+    }),
+    setGameType: record("setGameType", { ok: true, points: [], shots: [] }),
     insertPoint: record("insertPoint", { error: "not in this spec" }),
   };
   return { calls, operations };
@@ -173,6 +177,7 @@ function railProps(props: Props): Props {
   let rail: Props = {};
   dialogs = [];
   const { LabelConsole } = createLoader({
+    globals: { setTimeout },
     stubs: {
       "@/components/ui/confirm-dialog": { ConfirmDialog: PrintProps },
       "@/components/admin/labels/label-black-rail": {
@@ -1229,7 +1234,11 @@ test.describe("how it ended follows the shot rows", () => {
       "src/components/admin/labels/label-console.tsx",
       "utf8",
     );
-    expect(source).toContain("if (served) setGestureSteps(2);");
+    // Kept, they are one step to begin with (`asOneStep`).
+    expect(source).toContain("if (served && !keeps) setGestureSteps(2);");
+    expect(source).toContain(
+      "void asOneStep(() => followServeHitter(shotId, follow));",
+    );
     expect(source).toContain("taken >= gestureSteps || result.remaining === 0");
     expect(source).toContain("taken >= redoSteps || result.remaining === 0");
   });

@@ -327,6 +327,33 @@ export function sessionScoreMismatch(input: {
   );
 }
 
+/**
+ * The session's last game (`gameKey`), when its points stop short of a game
+ * the match record already counts: the set's labelled games, that one given
+ * to whoever won its last point, make the entered pair. The score says it was
+ * won, so a point is missing. Null for a game still being played when the
+ * match or the video stopped, which the pair does not count: no score
+ * entered, the video said to end early, or a pair that differs (the set's own
+ * question, `sessionScoreMismatch`).
+ */
+export function lastGameOwed(
+  input: Parameters<typeof sessionScoreMismatch>[0],
+): string | null {
+  if (input.videoEndsEarly === true) return null;
+  const last = input.games.at(-1);
+  if (!last || last.outcome.kind !== "unfinished" || !last.winner) return null;
+  const set = labelSetScores(
+    input.points,
+    input.games,
+    input.startScore ?? null,
+  ).find((each) => each.setNumber === last.setNumber);
+  const entered = enteredScore(input.finalScore, input.matchScore);
+  const pair = set && entered?.[(set.setShown ?? set.setNumber) - 1];
+  return pair && pair[0] === set.games[0] && pair[1] === set.games[1]
+    ? gameKey(last)
+    : null;
+}
+
 /** "game 5 unfinished (30–40)" or "game 3 has 2 extra points". */
 export function scoreReasonText(reason: LabelScoreReason): string {
   if (reason.kind === "unfinished") {

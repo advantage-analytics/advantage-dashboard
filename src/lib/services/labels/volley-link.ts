@@ -4,10 +4,11 @@
  * so the labeller sets that place once. Pure; the console plans each of the
  * labeller's own shot writes through it (`patchShot`) and saves them together.
  *
- * A stroke with no landing stored reads the next air stroke's contact
- * (`filledLanding`) wherever a landing is read on the console: the rail and the
- * court. Nothing is written, so a vendor row stays as seeded and the fill keeps
- * up with the contact by itself. It never decides In / Out: a ball volleyed was
+ * A stroke with no landing stored, or still holding the vendor's own bounce
+ * (`vendorBounce`: predicted, since the ball never came down), reads the next
+ * air stroke's contact (`filledLanding`) wherever a landing is read on the
+ * console: the rail and the court. Nothing is written, so a vendor row stays as
+ * seeded and the fill keeps up with the contact by itself. It never decides In / Out: a ball volleyed was
  * played (`playedOnResult`). A stroke called out or net gets none: it never
  * reached anyone, so what follows is a dead ball. The publish takes the
  * placement of a ball met in the air but no landing, since it never bounced.
@@ -45,7 +46,11 @@ import {
   type LabelShot,
   type LiveOrderableShot,
 } from "./session";
-import { deriveShotResult, labellerCall } from "./shot-derived";
+import {
+  deriveShotResult,
+  labellerCall,
+  landingAsSeeded,
+} from "./shot-derived";
 
 /** A volley or an overhead: the ball is hit before it bounces. */
 export function isAirStroke(stroke: LabelShot["stroke"] | undefined): boolean {
@@ -68,8 +73,12 @@ type ShotEnds = Pick<
   LabelShot,
   "contactX" | "contactY" | "landingX" | "landingY"
 >;
+/** What says whether anybody placed a landing (`vendorBounce`). */
+type SeedRead = Partial<Pick<LabelShot, "seed" | "vendorSeed">>;
 /** What the link reads of the stroke whose landing it is. */
-type LinkShot = ShotEnds & Pick<LabelShot, "stroke" | "result" | "hitter">;
+type LinkShot = ShotEnds &
+  Pick<LabelShot, "stroke" | "result" | "hitter"> &
+  SeedRead;
 /** What the link reads of the stroke after it. */
 type NextShot = ShotEnds & Pick<LabelShot, "stroke" | "hitter">;
 
@@ -89,6 +98,16 @@ function touches(patch: LabelShotPatch, end: End): boolean {
 const samePlace = (a: Place, b: Place) => a.x === b.x && a.y === b.y;
 
 /**
+ * Whether the stored landing is still exactly where the seed put it, so nobody
+ * placed it: linked by default (the user, 2026-12-27), where one a labeller
+ * placed stays apart. A label session's rows alone (`vendorSeed`): Check
+ * match's seed from the saved report, drafts kept in a browser included.
+ */
+function vendorBounce(shot: ShotEnds & SeedRead): boolean {
+  return shot.vendorSeed === true && landingAsSeeded(shot);
+}
+
+/**
  * Whether `next` is an air stroke that met the ball `shot` hit. A serve bounces,
  * a stroke called out or net reached nobody, and a player does not return their
  * own ball: the same hitter twice means a stroke is missing between them.
@@ -105,19 +124,26 @@ function linked(
   );
 }
 
-/** The two ends a link joins: null when none applies or `next` has no contact. */
+/**
+ * The two ends a link joins: null when none applies or `next` has no contact.
+ * A vendor's bounce away from the contact counts as no landing.
+ */
 function linkEnds(
   shot: LinkShot,
   next: NextShot | null | undefined,
 ): { contact: Place; landing: Place | null } | null {
   if (!next || !linked(shot, next)) return null;
   const contact = placeOf(next, "contact");
-  return contact && { contact, landing: placeOf(shot, "landing") };
+  if (!contact) return null;
+  const landing = placeOf(shot, "landing");
+  const stored =
+    landing && (samePlace(landing, contact) || !vendorBounce(shot));
+  return { contact, landing: stored ? landing : null };
 }
 
 /**
- * Where `shot`'s landing reads from when none is stored: `next`'s contact, for
- * the stroke before an air stroke. Null when a landing is stored or nothing
+ * Where `shot`'s landing reads from when nobody placed one: `next`'s contact,
+ * for the stroke before an air stroke. Null when one was placed, or nothing
  * fills it.
  */
 export function filledLanding(
@@ -186,7 +212,9 @@ export function landingLink(
  * next stroke met the ball at a place that reads the same: that ball was played
  * and a stored miss would remove the strokes after it. A click that reads a miss
  * the next stroke's contact does not is the labeller saying the ball missed and
- * nothing met it, so it stands.
+ * nothing met it, so it stands. A contact placed while the landing reads the
+ * next stroke's says nothing of where the ball went: the miss would come from
+ * the vendor's bounce, which the console no longer draws.
  */
 export function playedOnPatch(
   patch: LabelShotPatch,
@@ -202,7 +230,8 @@ export function playedOnPatch(
     landing_x: ends.contact.x,
     landing_y: ends.contact.y,
   });
-  if (metReads !== patch.result) return patch;
+  const fromVendor = !ends.landing && !touches(patch, "landing");
+  if (metReads !== patch.result && !fromVendor) return patch;
   // The stored call stays, so whose call it is stays too: `positionPatch`'s
   // `result_called: false` belongs to the result it no longer writes.
   const { result: _result, result_called: _called, ...rest } = patch;
@@ -311,7 +340,7 @@ export function volleyLinkWrites({
 }: {
   point: Pick<LabelPoint, "shots">;
   shotId: string;
-  before: ShotEnds & Pick<LabelShot, "stroke">;
+  before: ShotEnds & Pick<LabelShot, "stroke"> & SeedRead;
   patch: LabelShotPatch;
   ghosts?: boolean;
   landingOnly?: boolean;
@@ -379,7 +408,9 @@ export function volleyLinkWrites({
     const landing = placeOf(shot, "landing");
     const contact = placeOf(next, "contact");
     const was = placeOf(before, "landing");
-    if (landing && (always || !contact || !was || samePlace(was, contact))) {
+    const together =
+      !contact || !was || samePlace(was, contact) || vendorBounce(before);
+    if (landing && (always || together)) {
       writes.push(...follow(next, "contact", landing));
     }
   }

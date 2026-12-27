@@ -41,10 +41,11 @@ import {
 } from "./player-swap";
 
 /**
- * Most games one write may give a server: a long set, with room. It also caps
- * the run one answer switches (game-serve-order.ts).
+ * Most games one write may give a server: a long match, since a server picked
+ * in its first game carries on to its last. It also caps the run one answer
+ * switches (game-serve-order.ts).
  */
-export const MAX_SERVER_GAMES = 20;
+export const MAX_SERVER_GAMES = 65;
 
 /** What a game operation reads of a point. A `LabelPoint` satisfies it. */
 export type GamePoint = Pick<

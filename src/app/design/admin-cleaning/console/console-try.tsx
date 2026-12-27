@@ -499,6 +499,7 @@ export function ConsoleTry({
   score = null,
   marks: given,
   show,
+  shortLastGame = false,
 }: {
   /** Another match than the made-up game, and the score it was entered with. */
   rows?: LabelPoint[];
@@ -507,10 +508,14 @@ export function ConsoleTry({
   marks?: LabelMarks;
   /** The first-login tour or What's new, open on arrival. */
   show?: LabelFirstRunKind;
+  /** Stop the made-up game a point short of the score it is entered with. */
+  shortLastGame?: boolean;
 } = {}) {
   const [{ session, marks, saves }] = useState(() => {
     const game = missingShotGame();
-    const points = rows ?? game.points;
+    // Four points of the game leave it at 40–15.
+    const points =
+      rows ?? (shortLastGame ? game.points.slice(0, 4) : game.points);
     const session: LabelSession = {
       id: SESSION_ID,
       jobId: null,
@@ -522,7 +527,7 @@ export function ConsoleTry({
       adScoring: true,
       marksEnabled: true,
       playOnLets: false,
-      finalScore: score,
+      finalScore: shortLastGame ? [[1, 0]] : score,
       videoEndsEarly: null,
       // The game's first two points are before the ones listed.
       startScore: null,

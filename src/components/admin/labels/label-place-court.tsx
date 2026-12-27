@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link2 } from "lucide-react";
 import { CleanCourtOverlay } from "@/components/dashboard/matches/match-detail/film/clean/clean-court-overlay";
 import {
@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import type { MatchShot } from "@/lib/data/match-points-server";
 import {
   isLetServe,
+  isServeStroke,
   liveShotsInOrder,
   type LabelPoint,
   type LabelShot,
@@ -24,6 +25,9 @@ import {
   nextLiveStroke,
   withFilledLandings,
 } from "@/lib/services/labels/volley-link";
+import { labelShotValues } from "@/lib/services/labels/edit";
+import { scoreServeSideAt } from "@/lib/services/labels/serve-contact-slip";
+import { landingMiss } from "@/lib/services/labels/shot-derived";
 import { cn } from "@/lib/utils";
 import {
   COURT_DRAWN_RATIO,
@@ -41,6 +45,7 @@ import {
   type PlacementState,
   type PlacementTarget,
 } from "./court-placement";
+import { AcceptKeyChip } from "./label-black-parts";
 import { LabelCourt, MAX_ZOOM } from "./label-court";
 import { RESULT_LABEL, STROKE_LABEL, type SideNames } from "./label-format";
 import { RAIL_TONE_CLASS } from "./label-rail-tone";
@@ -73,10 +78,13 @@ const NO_STROKES: [] = [];
 /**
  * The court panel while a stroke is selected and the console may write: Check
  * match's court (`CleanCourtOverlay`) over the console's drawing. The whole
- * court stays on screen; the half a click is on says hit or landing, both
- * marks drag, and the net takes a click. Only the selected stroke is drawn, as
- * in Check match. With nothing selected the console draws
- * `LabelCourtPanel` instead, whose marks follow the film.
+ * court stays on screen; the half a click is on says hit or landing, a click on
+ * a mark replaces it like any other, and the net takes a click. Over a spot
+ * outside a serve's box the pointer says by how much (`landingMiss`), the
+ * other box included: which one is the serve's is read off its hit, or off the
+ * score until that is placed. Only the
+ * selected stroke is drawn, as in Check match. With nothing selected the
+ * console draws `LabelCourtPanel` instead, whose marks follow the film.
  *
  * One row of words above it: which stroke, then only what applies to it. The
  * pointer says hit or landing, so nothing else explains the court.
@@ -87,6 +95,7 @@ export function LabelPlaceCourt({
   names,
   placement,
   startScore = null,
+  adScoring = true,
   ghosts = true,
   placedEnd = null,
   notice = null,
@@ -102,6 +111,7 @@ export function LabelPlaceCourt({
   names: SideNames;
   placement: PlacementState;
   startScore?: LabelStartScore | null;
+  adScoring?: boolean;
   /** Whether the site's removed strokes are drawn as ghosts, unnumbered. */
   ghosts?: boolean;
   /** The end the last click placed, which the estimate box speaks for. */
@@ -112,8 +122,7 @@ export function LabelPlaceCourt({
   landingOnly?: boolean;
   onLandingLink?: () => void;
   onEstimate?: (estimate: boolean) => void;
-  /** `dragged`: a mark moved, not a place clicked. */
-  onPlace: (end: PlacementTarget, at: CourtPoint, dragged: boolean) => void;
+  onPlace: (end: PlacementTarget, at: CourtPoint) => void;
   onNet: (x: number) => void;
 }) {
   const live = useMemo(() => {
@@ -129,23 +138,18 @@ export function LabelPlaceCourt({
     () => (shotId ? hitterFarAt(points, shotId, startScore) : null),
     [points, shotId, startScore],
   );
+  // Where the score stands the server, for a serve whose hit is not placed.
+  const stands = useMemo(() => {
+    if (shot?.contactX != null || far === null) return null;
+    const side = scoreServeSideAt(points, point.id, adScoring, startScore);
+    if (!side) return null;
+    // Deuce is right of the mark, which is −x from the far end.
+    return {
+      contact_x: (side === "deuce") === far ? -1 : 1,
+      contact_y: far ? COURT_LENGTH : 0,
+    };
+  }, [points, point.id, shot?.contactX, far, adScoring, startScore]);
   const { scroller, zoom } = useCourtScroll();
-
-  // The overlay does not say whether a mark was dragged or a place clicked,
-  // and only a click goes on to the next shot.
-  const press = useRef<{ x: number; y: number } | null>(null);
-  const dragged = useRef(false);
-  const watch = {
-    onPointerDownCapture: (e: PointerEvent) => {
-      press.current = { x: e.clientX, y: e.clientY };
-      dragged.current = false;
-    },
-    onPointerUpCapture: (e: PointerEvent) => {
-      const from = press.current;
-      dragged.current =
-        from !== null && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 3;
-    },
-  };
 
   const end = onEstimate
     ? estimateEnd(
@@ -183,6 +187,16 @@ export function LabelPlaceCourt({
         <span data-court-subtitle="" aria-live="polite" className="sr-only">
           {notice ?? (landingOnly ? "Next click moves the landing only" : null)}
         </span>
+        {/* Only where the row has nothing else to say. */}
+        {estimateShown || link !== null ? null : (
+          <span
+            data-court-shift-hint=""
+            className="flex shrink-0 items-center text-[11px] leading-4 whitespace-nowrap text-white/50"
+          >
+            Hold to switch hit and landing
+            <AcceptKeyChip letter="⇧" />
+          </span>
+        )}
         {estimateShown && onEstimate ? (
           <label
             data-court-estimate-box=""
@@ -222,7 +236,6 @@ export function LabelPlaceCourt({
           className="[container-type:size] absolute inset-0 flex [scrollbar-width:none] overflow-auto"
         >
           <div
-            {...watch}
             className="relative m-auto shrink-0"
             style={{
               // As tall as the panel, unless its width runs out first.
@@ -242,9 +255,19 @@ export function LabelPlaceCourt({
               youIsPlayer1
               youLow
               box={BOX}
-              onPlace={(_id, which, where) =>
-                onPlace(which, where, dragged.current)
+              replaces
+              missOf={
+                shot && isServeStroke(shot.stroke)
+                  ? (at) =>
+                      landingMiss({
+                        ...labelShotValues(shot),
+                        ...stands,
+                        landing_x: at.x,
+                        landing_y: at.y,
+                      })
+                  : undefined
               }
+              onPlace={(_id, which, where) => onPlace(which, where)}
               onNet={(_id, x) => onNet(x)}
             />
           </div>

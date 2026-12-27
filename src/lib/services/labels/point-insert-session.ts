@@ -75,6 +75,8 @@ export async function writeLabelPointInsert(params: {
   /** The anchor: the new point goes before it (the default) or after it. */
   anchorPointId: unknown;
   position?: unknown;
+  /** The new row's id, made by a console that has already drawn it. */
+  newId?: unknown;
 }): Promise<LabelInsertPointResult> {
   const { supabase } = params;
   const sessionId = normaliseId(params.sessionId);
@@ -114,7 +116,7 @@ export async function writeLabelPointInsert(params: {
     op: "insert",
     table: "label_points",
     values: {
-      id: randomUUID(),
+      id: normaliseId(params.newId) ?? randomUUID(),
       ...plan.write.insert,
       serve_side: null,
       winner: null,
@@ -143,11 +145,18 @@ export function insertLabelPoint(
   anchorPointId: unknown,
   position: unknown = "before",
   deps: LabelWriteDependencies = defaultLabelWriteDependencies,
+  newId?: unknown,
 ): Promise<LabelInsertPointResult> {
   return gated(
     deps,
     (supabase) =>
-      writeLabelPointInsert({ supabase, sessionId, anchorPointId, position }),
+      writeLabelPointInsert({
+        supabase,
+        sessionId,
+        anchorPointId,
+        position,
+        newId,
+      }),
     "add the point",
     { sessionId: targetId(sessionId) },
   );

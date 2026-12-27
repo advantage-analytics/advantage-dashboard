@@ -25,7 +25,6 @@ import {
   LANDING_EXPLANATION,
   REVIEW_STEP_QUESTION,
   endingWriteFor,
-  greyJumpFirstItem,
   nextReviewStop,
   openReviewItems,
   reviewStep,
@@ -231,19 +230,11 @@ test.describe("a grey jump across two gaps", () => {
       c: [placement("c", "shot")],
     });
     const order = (point: LabelPoint, marks: LabelMarks) =>
-      openReviewItems(point, marks, [point]).map((item) => [
-        item.id,
-        reviewStep(point, marks, [point], NAMES, true, undefined, item.id)
-          ?.target.shotId,
-      ]);
-    // Same stroke: id order, but the grey jump may ask its gap first.
-    expect(order(p, both)).toEqual([
-      [6, "a"],
-      [7, "a"],
-    ]);
-    expect(greyJumpFirstItem(p, both, [p])).toBe(7);
-    // Stroke 1 placed: "Shot placement" moves on to stroke 3. Kept first, it
-    // would go to stroke 3 and then back to stroke 1 for the amber question.
+      openReviewItems(point, marks, [point]).map((item) => item.id);
+    // Same stroke: id order.
+    expect(order(p, both)).toEqual([6, 7]);
+    // Stroke 1 placed: "Shot placement" moves on to stroke 3. The amber
+    // question on stroke 1 stays ahead of it.
     const placed: LabelPoint = {
       ...p,
       shots: p.shots.map((shot) =>
@@ -251,11 +242,10 @@ test.describe("a grey jump across two gaps", () => {
       ),
     };
     const next = marksOf(sides, { c: [placement("c", "shot")] });
-    expect(order(placed, next)).toEqual([
-      [6, "a"],
-      [7, "c"],
-    ]);
-    expect(greyJumpFirstItem(placed, next, [placed])).toBeUndefined();
+    expect(order(placed, next)).toEqual([6, 7]);
+    expect(reviewStep(placed, next, [placed], NAMES, true)?.target.shotId).toBe(
+      "a",
+    );
   });
 });
 
@@ -434,6 +424,7 @@ test.describe("targets", () => {
       { write: "dismiss", keys: ["missing_shot:102"] },
     ]);
     expect(answer(s!.answers, "looks-right").writes).toEqual([
+      { write: "dismiss", keys: ["missing_shot:102"] },
       { write: "check" },
     ]);
   });

@@ -631,13 +631,13 @@ const COUNT = (html: string) =>
   tag(header(html), 'data-label-rail-to-check=""');
 
 test.describe("a score that doesn't add up, in the amber count", () => {
-  test("no pill and no list of its own: one more on the count — and a render writes nothing", () => {
+  test("no pill and no list of its own: one more on the count, beside the unfinished game — and a render writes nothing", () => {
     const { called, operations } = countingOperations();
     const html = black(labelSessionFixture(), EMPTY_MARKS, operations);
     expect(called).toEqual([]);
     expect(html).not.toContain("data-label-score-chip");
     expect(COUNT(html)).toContain("data-score-mismatch");
-    expect(COUNT(html)).toContain('aria-label="1 point to fix"');
+    expect(COUNT(html)).toContain('aria-label="2 flags to fix"');
     expect(COUNT(html)).not.toContain("aria-haspopup");
   });
 
@@ -774,12 +774,13 @@ test.describe("the header's total", () => {
       EMPTY_MARKS,
     );
     const head = header(html);
-    // No mark that can move the score and no score to hold the rows to: the
-    // amber count reads zero. The rows' own hints are grey flags, so the
-    // control is named for them and is not amber.
+    // No mark that can move the score and no score to hold the rows to: only
+    // the fixture's unfinished game is amber, a row between points that
+    // counts as one flag like any other.
+    expect(html).toContain("isn’t finished at");
     const toCheck = tag(head, 'data-label-rail-to-check=""');
-    expect(toCheck).not.toContain("rail-amber");
-    expect(toCheck).toContain('aria-label="Nothing left to check"');
+    expect(toCheck).toContain("rail-amber");
+    expect(toCheck).toContain('aria-label="1 flag to fix"');
     // The grey list beside it is a control of its own.
     expect(tag(head, 'data-label-rail-data-count=""')).toMatch(
       /aria-label="\d+ points? worth a look"/,
@@ -791,7 +792,7 @@ test.describe("the header's total", () => {
     const session = labelSessionFixture();
     const head = header(black(session, EMPTY_MARKS));
     expect(tag(head, 'data-label-rail-to-check=""')).toContain(
-      'aria-label="1 point to fix"',
+      'aria-label="2 flags to fix"',
     );
     // Counted, and said at the set's end: not in the header.
     expect(head).not.toContain("Set 1 ends");
@@ -837,7 +838,8 @@ test.describe("the header's total", () => {
     };
     const head = header(black(session, marks));
     const toCheck = tag(head, 'data-label-rail-to-check=""');
-    expect(toCheck).toContain('aria-label="1 point to fix"');
+    // Point 4, and the unfinished game after it.
+    expect(toCheck).toContain('aria-label="2 flags to fix"');
 
     // Hints and hidden marks alone: nothing amber. The hints are the grey
     // count, and the control is named for them.
@@ -847,15 +849,28 @@ test.describe("the header's total", () => {
         [p4.id]: marks.points[p4.id].filter((m) => m.tier !== "count"),
       },
     };
+    // Beside an amber point the grey count waits: dimmed, and says so.
+    const both = black(
+      {
+        ...session,
+        points: session.points.map((p) =>
+          p.id === p2.id ? { ...p, checkedAt: null } : p,
+        ),
+      },
+      { ...quiet, points: { ...quiet.points, [p2.id]: marks.points[p2.id] } },
+    );
+    expect(tag(header(both), 'data-label-rail-data-count=""')).toContain(
+      "Fix the amber flags first",
+    );
     const quietCheck = tag(
       header(black(session, quiet)),
       'data-label-rail-to-check=""',
     );
-    expect(quietCheck).not.toContain("to fix");
-    expect(quietCheck).not.toContain("rail-amber");
-    expect(quietCheck).toContain('aria-label="Nothing left to check"');
+    // Only the unfinished game.
+    expect(quietCheck).toContain('aria-label="1 flag to fix"');
     expect(
       tag(header(black(session, quiet)), 'data-label-rail-data-count=""'),
     ).toMatch(/aria-label="\d+ points? worth a look"/);
+    expect(header(black(session, quiet))).not.toContain("data-flags-waiting");
   });
 });

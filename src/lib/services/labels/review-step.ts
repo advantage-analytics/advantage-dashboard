@@ -302,15 +302,13 @@ function rallyPosition(
  * after item 4 when that is open: the strokes after the point's end are the
  * follow-up to how it ended, not a question before it. `keep` names the items
  * the console's queue still has to ask, which an edit elsewhere on the point
- * may have settled (`reopenSettled`). `first`, while open, is asked before the
- * rest: a jump from the grey list (`greyJumpFirstItem`).
+ * may have settled (`reopenSettled`).
  */
 export function openReviewItems(
   point: LabelPoint,
   marks: LabelMarks,
   points: readonly LabelPoint[],
   keep?: readonly ReviewItemId[],
-  first?: ReviewItemId,
 ): ReviewItem[] {
   const flag = reviewFlag(point, marks, points);
   if (!flag) return [];
@@ -333,56 +331,7 @@ export function openReviewItems(
     const at = rest.indexOf(ending);
     asked = [...rest.slice(0, at + 1), followUp, ...rest.slice(at + 1)];
   }
-  return first === undefined
-    ? asked
-    : [
-        ...asked.filter((item) => item.id === first),
-        ...asked.filter((item) => item.id !== first),
-      ];
-}
-
-/**
- * What a jump from the grey list asks first: its first grey question down the
- * rally, where an amber
- * question on the same stroke would otherwise come before it, or the labeller
- * lands on that question from a list that said nothing about it. That is a
- * point in both lists (`openFlags`), or one whose settled amber question the
- * console's queue (`keep`) still asks. Never ahead of an amber question on an
- * earlier stroke: answering the gap would send the film back to it, so the
- * jump keeps the rally's order there. Undefined elsewhere: the usual order.
- */
-export function greyJumpFirstItem(
-  point: LabelPoint,
-  marks: LabelMarks,
-  points: readonly LabelPoint[],
-  keep?: readonly ReviewItemId[],
-): ReviewItemId | undefined {
-  const asked = openReviewItems(point, marks, points, keep);
-  const grey = asked.find((item) => item.tone === "data");
-  if (!grey || !asked.some((item) => item.tone === "score")) {
-    return undefined;
-  }
-  const at = rallyPosition(point, marks);
-  const gap = at(grey);
-  return asked.some((item) => item.tone === "score" && at(item) < gap)
-    ? undefined
-    : grey.id;
-}
-
-/**
- * What a point asks first everywhere else: its first amber question down the
- * rally, ahead of any grey one, since that is what its chip and the amber list
- * said. Undefined with nothing amber open: the usual order.
- */
-export function amberFirstItem(
-  point: LabelPoint,
-  marks: LabelMarks,
-  points: readonly LabelPoint[],
-  keep?: readonly ReviewItemId[],
-): ReviewItemId | undefined {
-  return openReviewItems(point, marks, points, keep).find(
-    (item) => item.tone === "score",
-  )?.id;
+  return asked;
 }
 
 // ── The step ────────────────────────────────────────────────────────────────
@@ -869,12 +818,20 @@ function stepAnswers(
     // "Looks right" confirms what this question is about. On the point's last
     // open question that is the whole point, so it is the check tick; before
     // then it closes this question alone (its marks dismissed), so the
-    // "Then:" line's next question still comes.
+    // "Then:" line's next question still comes. A tick leaves a grey question
+    // open, so there its marks are dismissed as well.
+    const check = { write: "check" } as const;
     answers.push({
       id: "looks-right",
       label: LOOKS_RIGHT_ANSWER,
       kind: "plain",
-      writes: last || !dismiss ? [{ write: "check" }] : dismiss.writes,
+      writes: !dismiss
+        ? [check]
+        : !last
+          ? dismiss.writes
+          : item.tone === "data"
+            ? [...dismiss.writes, check]
+            : [check],
     });
   }
   return answers;
@@ -955,10 +912,8 @@ export function reviewStep(
   ghosts: boolean,
   /** The console's queue: items still to ask though an edit settled them. */
   keep?: readonly ReviewItemId[],
-  /** Asked before the rest while open (`greyJumpFirstItem`). */
-  first?: ReviewItemId,
 ): ReviewStep | null {
-  const open = openReviewItems(point, marks, points, keep, first);
+  const open = openReviewItems(point, marks, points, keep);
   const item = open[0];
   if (!item) return null;
   const target = reviewStepTarget(item, point, marks, ghosts);

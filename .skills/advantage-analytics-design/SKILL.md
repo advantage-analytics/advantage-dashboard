@@ -237,4 +237,19 @@ inline/actions (`size-3.5`) · 13px menu items and metadata glyphs (ink-400; a d
 row's glyph and label turn `--danger` only on hover/focus — see Dropdown / Menu) ·
 12px chevrons (`size-3`) · 28–32px empty states (`size-8`).
 
+**Never give an icon a see-through colour.** A glyph is several lines, and with
+`text-white/45` or an `rgba()` colour each one shows through the next, so every
+crossing (the tip of a Redo arrow) turns into a brighter spot. Use a solid
+colour, or a solid colour with `opacity-*` on the icon itself, which fades it as
+one shape. Words may stay see-through.
+
+```tsx
+<Redo2 className="size-3.5 text-white opacity-45" />   // yes
+<button className="text-white [&>svg]:opacity-70">     // yes, icon-only button
+<Redo2 className="size-3.5 text-white/45" />           // no
+<button className="text-white/45"><Redo2 /></button>   // no: the icon inherits it
+```
+
+`tests/icon-ink.spec.ts` fails on a new one.
+
 The full icon Glyph Registry is in [`reference/chrome.md`](reference/chrome.md).

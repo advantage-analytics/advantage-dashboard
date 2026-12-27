@@ -50,12 +50,8 @@
  * it is handed.
  */
 
-import {
-  BASELINE_M,
-  serveCourtSide,
-} from "@/lib/services/splitstep/derivation/court";
-import { SIDE_DEAD_ZONE_M } from "@/lib/services/splitstep/derivation/flags";
 import type { LabelMark, LabelMarks, LabelSuggestion } from "./marks";
+import { contactSide } from "./serve-sides";
 import { lockedGameNeeds } from "./game-boundary";
 import {
   firstServeFaultAlone,
@@ -114,8 +110,8 @@ export function labelledServeSide(
       serve.seed === null ||
       serve.seed.contact_x !== serve.contactX ||
       serve.seed.contact_y !== serve.contactY;
-    if (placed && Math.abs(serve.contactX) >= SIDE_DEAD_ZONE_M) {
-      const side = serveCourtSide(serve.contactX, serve.contactY - BASELINE_M);
+    if (placed) {
+      const side = contactSide(serve.contactX, serve.contactY);
       if (side) return side;
     }
   }

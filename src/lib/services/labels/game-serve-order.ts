@@ -97,6 +97,21 @@ interface SetGame {
 type RepeatPoint = GameServerPoint &
   Partial<Pick<LabelPoint, "checkedAt" | "gameStartLocked">>;
 
+/**
+ * The games the video held as it was seeded, wherever their points sit now: a
+ * number the labeller emptied by moving its points into the games beside it is
+ * no game missing from the video.
+ */
+function seededGameNumbers(points: readonly RepeatPoint[]): Set<number> {
+  const seeded = new Set<number>();
+  for (const point of points) {
+    if (point.status === "deleted") continue;
+    const number = point.seed?.game_number;
+    if (typeof number === "number") seeded.add(number);
+  }
+  return seeded;
+}
+
 /** Every repeat on the rows, in point order. */
 export function gameServeRepeats(
   points: readonly RepeatPoint[],
@@ -116,15 +131,7 @@ export function gameServeRepeats(
     else games.set(point.gameNumber, [point]);
   }
 
-  // The games the video held as it was seeded, wherever their points sit
-  // now: a number the labeller emptied by moving its points into the games
-  // beside it is no game missing from the video.
-  const seeded = new Set<number>();
-  for (const point of points) {
-    if (point.status === "deleted") continue;
-    const number = point.seed?.game_number;
-    if (typeof number === "number") seeded.add(number);
-  }
+  const seeded = seededGameNumbers(points);
 
   const repeats: GameServeRepeat[] = [];
   for (const [setNumber, byNumber] of sets) {
@@ -218,12 +225,20 @@ function workedOn({ game, live }: SetGame): boolean {
 /**
  * The repeats to ask about: those the labeller has worked their way to. The
  * analysis often cuts one game in two, and then the game after it looks served
- * by the wrong player until the two are joined.
+ * by the wrong player until the two are joined. A server they picked
+ * themselves (`picked`, by `gameKey`) is asked about at once, on either game
+ * of the pair: they have just said who serves, and it clashes.
  */
 export function askedServeRepeats(
   repeats: readonly GameServeRepeat[],
+  picked: ReadonlySet<string> = NO_POINT_IDS,
 ): GameServeRepeat[] {
-  return repeats.filter((repeat) => repeat.reached);
+  return repeats.filter(
+    (repeat) =>
+      repeat.reached ||
+      picked.has(gameKey(repeat.game)) ||
+      picked.has(gameKey(repeat.other.game)),
+  );
 }
 
 /** The games whose points finish them, by `gameKey`. */
@@ -289,6 +304,65 @@ export function serveRepeatKey(
     .map((p) => p.id);
   const run = repeat.run.map((one) => `${gameKey(one.game)}:${one.server}`);
   return `${run.join(",")}|${gameKey(repeat.other.game)}:${repeat.server}:${other.join(",")}`;
+}
+
+/**
+ * The games a server picked in the band switches, in order: that game, then
+ * every one after it that alternated with the game before and would now
+ * repeat its server. Unlike `gameServeRepeats` it carries on into the next
+ * set: the games keep the turns they had, so nothing is said about who starts
+ * a set. It stops where that no longer holds: at a tiebreak, at games missing
+ * from the video, at a game with a checked point, and at one whose server the
+ * labeller picked (`picked`, by `gameKey`).
+ */
+export function pickedServerRun(
+  points: readonly RepeatPoint[],
+  game: LabelGame,
+  server: LabelSide,
+  {
+    picked = NO_POINT_IDS,
+    skipPointIds = NO_POINT_IDS,
+  }: {
+    picked?: ReadonlySet<string>;
+    skipPointIds?: ReadonlySet<string>;
+  } = {},
+): { game: LabelGame; server: LabelSide }[] {
+  const games = new Map<string, RepeatPoint[]>();
+  const numbers = seededGameNumbers(points);
+  for (const point of [...points].sort((a, b) => a.pointIndex - b.pointIndex)) {
+    if (point.status === "deleted") continue;
+    if (point.setNumber === null || point.gameNumber === null) continue;
+    numbers.add(point.gameNumber);
+    const key = gameKey(point);
+    const rows = games.get(key);
+    if (rows) rows.push(point);
+    else games.set(key, [point]);
+  }
+  const run = [{ game, server }];
+  const order = [...games.values()];
+  const at = order.findIndex((live) => gameKey(live[0]) === gameKey(game));
+  const follows = (live: readonly RepeatPoint[]) =>
+    gameTypeOf(live) === "game" && !live.some((p) => skipPointIds.has(p.id));
+  if (at === -1 || !follows(order[at])) return run;
+  for (
+    let i = at + 1;
+    i < order.length && run.length < MAX_SERVER_GAMES;
+    i += 1
+  ) {
+    const [before, live] = [order[i - 1][0], order[i]];
+    const [first] = live;
+    const last = run[run.length - 1].server;
+    if (!follows(live) || gameFirstServer(live) !== last) break;
+    if (picked.has(gameKey(first)) || live.some((p) => p.checkedAt)) break;
+    const sets = first.setNumber! - before.setNumber!;
+    if (sets !== 0 && sets !== 1) break;
+    if (missingBetween(before.gameNumber!, first.gameNumber!, numbers)) break;
+    run.push({
+      game: { setNumber: first.setNumber!, gameNumber: first.gameNumber! },
+      server: opponent(last),
+    });
+  }
+  return run;
 }
 
 const NO_POINT_IDS: ReadonlySet<string> = new Set();

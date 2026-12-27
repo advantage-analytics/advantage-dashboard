@@ -1,3 +1,4 @@
+import { shotToEdit } from "@/lib/services/labels/review-flow";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -160,7 +161,7 @@ test("the court is board 08's art, showing the rally one stroke at a time (T22)"
   // No switch until something is being placed.
   expect(still).not.toContain("data-court-steps");
 
-  // At the serve's contact (41:12.0): its ring, and the ball not yet down.
+  // At the serve's contact (41:12.0): its ring, and where the ball lands.
   const serve = render({
     session: labelSessionFixture(),
     video: null,
@@ -168,7 +169,7 @@ test("the court is board 08's art, showing the rally one stroke at a time (T22)"
     initialVideoTime: 2472.0,
   });
   expect(count(serve, /data-court-hit/g)).toBe(1);
-  expect(count(serve, /data-court-landed/g)).toBe(0);
+  expect(count(serve, /data-court-landed/g)).toBe(1);
   const serveAt = fromCourt({ x: -0.8, y: -0.32 });
   expect(serve).toContain(
     `data-court-hit="" cx="${serveAt.sx.toFixed(2)}%" cy="${serveAt.sy.toFixed(2)}%"`,
@@ -362,6 +363,16 @@ test.describe("editing (T6)", () => {
     );
     expect(saved).toContain('data-save-status="saved"');
     expect(text(saved)).toBe("Saved · just now");
+    // Check match's marks: a tick once saved, no mark while only held here.
+    expect(saved).toContain("lucide-check");
+    const held = renderToStaticMarkup(
+      React.createElement(LabelSaveStatus, {
+        status: { pending: 0, held: "waiting", last: { kind: "saved", at } },
+        now: at,
+      }),
+    );
+    expect(text(held)).toBe("Saved on this device");
+    expect(held).not.toMatch(/<svg|rounded-full/);
 
     const failed = renderToStaticMarkup(
       React.createElement(LabelSaveStatus, {
@@ -667,11 +678,12 @@ test.describe("the two layouts", () => {
       );
       // No way to save here, so it says so where it would say Checking.
       expect(text(header)).toContain("Read only");
-      expect(header).toContain("data-save-status");
+      const footer = from(html, "data-label-rail-footer");
+      expect(footer).toContain("data-save-status");
       expect(count(html, /data-save-status=/g)).toBe(1);
       // The way out is a link to the board: there is no page underneath.
-      const exit = tagOf(header, "data-label-black-exit");
-      expect(exit).toContain('aria-label="Back to Labels"');
+      const exit = tagOf(footer, "data-label-black-exit");
+      expect(text(footer)).toContain("Back to Labels");
       expect(exit).toContain('href="/admin/labels"');
       expect(count(html, /data-label-black-exit/g)).toBe(1);
       // The rows: one per live point, the tombstone's marker, the bands,
@@ -767,7 +779,7 @@ test.describe("a flag jump lands on the point's review step", () => {
 
   test("a court click answers the step only on its own stroke, once both ends are placed — closing its item outside review mode too", () => {
     const placeSource = consoleSource.slice(
-      consoleSource.indexOf("  function place(end: PlacementTarget"),
+      consoleSource.indexOf("  function place(\n"),
       consoleSource.indexOf("  function placeInNet("),
     );
     // Only once both ends are placed. The step's own stroke: in review mode
@@ -775,11 +787,11 @@ test.describe("a flag jump lands on the point's review step", () => {
     // stops asking the item and nothing lands. A stroke with no step about
     // it (the one an answer added) forces the move on, in review mode only.
     expect(placeSource).toMatch(
-      /if \(placesBothEnds\(withFilledLanding\(shot, following\), next\.patch\)\) \{\n\s+if \(step\?\.target\.shotId === shot\.id\) \{\n\s+if \(reviewMode\) noteAnswered\(\);\n\s+else closeQueuedItem\(\);\n\s+\} else if \(reviewMode && inlineAnchor\?\.strokeId === shot\.id\) \{\n\s+notePlaced\(\);\n\s+\}\n\s+\}/,
+      /if \(placesBothEnds\(withFilledLanding\(shot, following\), next\.patch\)\) \{\n\s+if \(step\?\.target\.shotId === shot\.id\) \{\n\s+if \(reviewMode\) noteAnswered\(shot\.id\);\n\s+else closeQueuedItem\(\);\n\s+\} else if \(reviewMode && inlineAnchor\?\.strokeId === shot\.id\) \{\n\s+notePlaced\(shot\.id\);\n\s+\}\n\s+if \(!reviewMode && !watched\) resumeQuestions\(shot\.id\);\n\s+\}/,
     );
-    expect(placeSource.match(/noteAnswered\(\)/g)).toHaveLength(1);
+    expect(placeSource.match(/noteAnswered\(/g)).toHaveLength(1);
     expect(placeSource.match(/closeQueuedItem\(\)/g)).toHaveLength(1);
-    expect(placeSource.match(/notePlaced\(\)/g)).toHaveLength(1);
+    expect(placeSource.match(/notePlaced\(/g)).toHaveLength(1);
     // No click grows the run-off any more: every contact moves on.
     expect(placeSource).not.toContain("growing");
     // The point's live strokes go in, so a landing moves on to the next.
@@ -799,9 +811,10 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(placeSource).toContain(
       "landingOnly: landingOnly || across !== null,",
     );
-    // A dragged mark keeps its stroke, and so does the last one's landing.
-    expect(placeSource).toContain(
-      "const state = dragged || next.state.shotId === null ? from : next.state;",
+    // Placed while watching, it stays; so does the last one's landing.
+    // Any other landing goes on by the spin's rule, a flag's included.
+    expect(placeSource).toMatch(
+      /const state =\s*watched \|\| next\.state\.shotId === null\s*\? from\s*: end === "landing" && owner\s*\? afterLanding\(owner, shot, patch, from, next\.state\)\s*: next\.state;/,
     );
     // The net: the landing on it and the call, answering the step as above.
     const netSource = consoleSource.slice(
@@ -811,7 +824,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(netSource).toContain("landing_y: BASELINE_M,");
     expect(netSource).toContain('result: "net",');
     expect(netSource).toContain("result_called: true,");
-    expect(netSource).toContain("noteAnswered();");
+    expect(netSource).toContain("noteAnswered(shot.id);");
     expect(netSource).toContain("closeQueuedItem();");
     // The toggle on ends apart puts the landing back to reading the contact.
     expect(consoleSource).toMatch(
@@ -824,7 +837,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     // replay, the game order) — lets go of the stroke the last answer placed;
     // with it still selected the block would keep asking where it was hit.
     expect(landSource).toMatch(
-      /\} else \{\n(\s+\/\/[^\n]*\n)*\s+setArmedSlot\(null\);\n\s+setPlacement\(NO_PLACEMENT\);\n\s+if \(film === null\) seekToPointStart\(point\);\n\s+\}/,
+      /\} else \{\n(\s+\/\/[^\n]*\n)*\s+setArmedSlot\(null\);\n\s+setPlacement\(NO_PLACEMENT\);\n\s+if \(!still && film === null\) seekToPointStart\(point\);\n\s+\}/,
     );
     // The rail notes the step under its stroke; no inline block asks it.
     expect(consoleSource).toContain("<ReviewNote");
@@ -833,21 +846,18 @@ test.describe("a flag jump lands on the point's review step", () => {
 
   test("`]` and the header's flag counts are the only jumps that arm", () => {
     expect(consoleSource).toMatch(
-      /stepToFlag\.current\(key === "\]" \? 1 : -1, "score"\)/,
+      /stepToFlag\.current\(key === "\]" \? 1 : -1\)/,
     );
+    expect(consoleSource).toMatch(/if \(!flag\) return;\s*landOnFlag\(flag\);/);
     expect(consoleSource).toMatch(
-      /if \(!flag\) return;\s*lastFlagPointId\.current = flag\.pointId;\s*flagWalk\.current = kind;\s*findGap\(flag\.pointId, \{ arm: true, list: kind \}\);/,
-    );
-    expect(consoleSource).toMatch(
-      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true, list \}\);/,
+      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true \}\);/,
     );
     expect(consoleSource).toContain("onGoToPoint={railHandlers.goToFlag}");
-    // And the walk those two start (`walkOnFrom`), on from a finished point.
     // Undo and Redo arm only inside a walk, back on the point they change.
     expect(consoleSource).toContain(
-      "findGap(point.id, list ? { arm: true, list } : {});",
+      "findGap(point.id, { arm: list !== null });",
     );
-    expect(consoleSource.match(/arm: true/g)).toHaveLength(4);
+    expect(consoleSource.match(/arm: true/g)).toHaveLength(2);
     // The old block focus and the older target are gone.
     expect(consoleSource).not.toContain("reviewFocusTarget");
     expect(consoleSource).not.toContain("focusItem");
@@ -860,16 +870,10 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(findGapSource).toMatch(/arm && editable && point && liveMarks/);
     expect(findGapSource).toContain("if (arm) setFoldedPointId(null);");
     expect(findGapSource).toMatch(
-      /landOnStep\(\s*point,\s*reviewStep\(\s*point,\s*liveMarks,\s*points,\s*names,\s*drawsGhosts\(liveMarks\),\s*queued,\s*first,\s*\),\s*\)/,
+      /landOnStep\(\s*point,\s*reviewStep\(\s*point,\s*liveMarks,\s*points,\s*names,\s*drawsGhosts\(liveMarks\),\s*queued,?\s*\),\s*\)/,
     );
-    // The grey jump's order lasts only as long as the review it opened, and
-    // is read again at every step, not kept from the landing.
-    expect(consoleSource).toMatch(
-      /const fromGreyJump =\s*reviewMode && askFirst !== null && askFirst\.pointId === expanded\?\.id/,
-    );
-    expect(consoleSource).toMatch(
-      /\(fromGreyJump \? greyJumpFirstItem : amberFirstItem\)\(\s*expanded,\s*liveMarks,\s*points,\s*keep,\s*\)/,
-    );
+    // Down the rally whichever list the jump came from.
+    expect(consoleSource).not.toContain("FirstItem");
     // With no step the point opens as before, at its first stroke.
     expect(findGapSource).toContain("seekToPointStart(point);");
     // The placement is cleared before the step is landed on, never after.
@@ -878,7 +882,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     );
     // A coordinate item: its stroke, on the end the step names.
     expect(landSource).toMatch(
-      /selectShot\(target\.shotId, target\.place, \{\n\s+seek: film === null,\n\s+review: true,\n\s+\}\);/,
+      /selectShot\(target\.shotId, target\.place, \{\n\s+seek: film === null && !still,\n\s+review: true,\n\s+\}\);/,
     );
     // An item with nothing to place: the film at its stroke, the court not
     // armed (no selection, the placement cleared).
@@ -890,12 +894,10 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(landSource).toContain(
       "setArmedSlot({ pointId: point.id, afterShotId: target.slot.afterShotId });",
     );
-    expect(landSource).toContain(
-      "if (after?.videoTime != null) player.current?.seekTo(after.videoTime);",
-    );
+    expect(landSource).toContain("player.current?.seekTo(after.videoTime);");
     expect(landSource).not.toContain("addShot(");
     // No target: the point at its first stroke, as a plain open.
-    expect(landSource).toContain("if (film === null) seekToPointStart(point);");
+    expect(landSource).toContain("seekToPointStart(point);");
     // The rail asks the point's review step, inline, and draws the slot.
     expect(consoleSource).toContain("reviewInline={reviewInline}");
     expect(consoleSource).toContain("step={step}");
@@ -983,18 +985,16 @@ test.describe("a flag jump lands on the point's review step", () => {
     );
     // Another item on the point lands; with none left the console stays on
     // the corrected point — the next flagged point is `]`'s to reach.
-    expect(effect).toContain(
-      'if (verdict === "advance") landOnStepRef.current(expanded, step);',
-    );
+    expect(effect).toContain("landOnStepRef.current(expanded, step, still);");
     expect(effect).not.toContain("reviewJumpRef");
     expect(effect).not.toContain("nextReviewStop");
     expect(effect).toContain("}, [stepKey, points, confirm, reviewMode]);");
     // The writes that arm it: a court placement, a dismiss.
     const place = consoleSource.slice(
-      consoleSource.indexOf("  function place(end: PlacementTarget"),
+      consoleSource.indexOf("  function place(\n"),
       consoleSource.indexOf("  function placeInNet("),
     );
-    expect(place).toContain("noteAnswered();");
+    expect(place).toContain("noteAnswered(shot.id);");
     expect(consoleSource).toContain(
       "if (pointId === currentPointId) noteAnswered();",
     );
@@ -1002,7 +1002,9 @@ test.describe("a flag jump lands on the point's review step", () => {
     // console's own.
     expect(findGapSource).toContain("pendingAdvance.current = null;");
     // Three callers: a placement, a click on the net and a dismiss.
-    expect(consoleSource.match(/noteAnswered\(\);/g)).toHaveLength(3);
+    expect(consoleSource.match(/\bnoteAnswered\((shot\.id)?\);/g)).toHaveLength(
+      3,
+    );
   });
 
   test("↓ and ] still step after a jump that selected a stroke", () => {
@@ -1016,11 +1018,50 @@ test.describe("a flag jump lands on the point's review step", () => {
       "shots.findIndex((shot) => shot.id === placement.shotId)",
     );
     const stepFlag = consoleSource.slice(
-      consoleSource.indexOf("stepToFlag.current = (direction, kind) => {"),
+      consoleSource.indexOf("stepToFlag.current = (direction) => {"),
       consoleSource.indexOf("stepShot.current = (direction) => {"),
     );
-    expect(stepFlag).toContain(
-      "stepFlag(flagStops[kind], points, from, direction)",
+    expect(stepFlag).toContain("walkStops(flagStops, greyHeld)");
+    expect(stepFlag).toContain("stepFlag(stops, points, from, direction)");
+  });
+
+  test("↑ / ↓ skip the film a shot while watching, and select none", () => {
+    expect(consoleSource).toContain(
+      "const watching = placement.shotId === null && armedSlot === null;",
+    );
+    const stepShot = consoleSource.slice(
+      consoleSource.indexOf("stepShot.current = (direction) => {"),
+      consoleSource.indexOf("addShotKey.current = () => {"),
+    );
+    expect(stepShot.indexOf("if (watching) {")).toBeLessThan(
+      stepShot.indexOf("liveShotsInOrder(expanded"),
+    );
+    expect(stepShot).toContain("watchFrom(expanded, to.id);");
+    expect(stepShot).not.toContain("playPoint(");
+  });
+
+  test("Enter edits the shot on the film, else the last one hit, else the first", () => {
+    const shots = [
+      { id: "a", videoTime: 10 },
+      { id: "b", videoTime: 12 },
+      { id: "c", videoTime: null },
+    ];
+    expect(shotToEdit(shots, "b", 10)?.id).toBe("b");
+    expect(shotToEdit(shots, null, 12.5)?.id).toBe("b");
+    expect(shotToEdit(shots, "gone", 11)?.id).toBe("a");
+    expect(shotToEdit(shots, null, 3)?.id).toBe("a");
+    expect(shotToEdit([], null, 3)).toBeNull();
+  });
+
+  test("Delete selects the next shot, or the one before at the rally's end", () => {
+    const body = consoleSource.slice(
+      consoleSource.indexOf("deleteShotKey.current = () => {"),
+    );
+    const fn = body.slice(0, body.indexOf("\n    };\n"));
+    expect(fn).toContain("(live[at + 1] ?? live[at - 1])");
+    // The delete lets go of its shot, so the next is selected after it.
+    expect(fn.indexOf("onAskDeleteShot(")).toBeLessThan(
+      fn.indexOf("selectShot(next.id"),
     );
   });
 
@@ -1049,28 +1090,31 @@ test.describe("a flag jump lands on the point's review step", () => {
 
   test("the flag keys step from the last flag landed on until the labeller moves off it", () => {
     const stepFlag = consoleSource.slice(
-      consoleSource.indexOf("stepToFlag.current = (direction, kind) => {"),
+      consoleSource.indexOf("stepToFlag.current = (direction) => {"),
       consoleSource.indexOf("stepShot.current = (direction) => {"),
     );
     expect(stepFlag).toMatch(
       /const from = flagStepOrigin\(\s*lastFlagPointId\.current,\s*currentPointId,\s*points,\s*\);/,
     );
-    expect(stepFlag).toContain("lastFlagPointId.current = flag.pointId;");
+    expect(stepFlag).toContain("landOnFlag(flag);");
+    expect(consoleSource).toMatch(
+      /function landOnFlag\([^)]*\) \{\s*lastFlagPointId\.current = flag\.pointId;\s*flagWalk\.current = flag\.list;\s*findGap\(/,
+    );
     // The header's flag rows land on a flag too.
     expect(consoleSource).toMatch(
-      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true, list \}\);/,
+      /goToFlag: \(pointId: string, list: FlagList = "score"\) => \{\s*lastFlagPointId\.current = pointId;\s*flagWalk\.current = list;\s*findGap\(pointId, \{ arm: true \}\);/,
     );
     // A row click, or ← / →, lets it go.
     const body = (name: string) => {
       const from = consoleSource.indexOf(`  function ${name}(`);
       return consoleSource.slice(from, consoleSource.indexOf("\n  }\n", from));
     };
-    expect(body("togglePoint")).toContain("lastFlagPointId.current = null;");
-    expect(body("stepFilm")).toContain("lastFlagPointId.current = null;");
+    expect(body("togglePoint")).toContain("leaveFlagWalk();");
+    expect(body("stepFilm")).toContain("leaveFlagWalk();");
     // Selecting a stroke of another point lets it go; one of the flag's own
     // (the jump's landing) keeps it.
     expect(body("selectShot")).toContain(
-      "if (owner?.id !== lastFlagPointId.current) lastFlagPointId.current = null;",
+      "if (owner?.id !== lastFlagPointId.current) leaveFlagWalk();",
     );
   });
 
@@ -1406,9 +1450,7 @@ test("several dismisses at once settle by merging, so none of them flickers back
     "utf8",
   );
   const body = source.slice(
-    source.indexOf(
-      "  function dismissSuggestion(pointId: string, key: string) {",
-    ),
+    source.indexOf("  async function dismissSuggestion("),
   );
   const fn = body.slice(0, body.indexOf("\n  }\n"));
   expect(fn).toContain("...new Set([...p.dismissed, ...result.dismissed])");
@@ -1460,15 +1502,27 @@ test.describe("Enter and ⌘ Enter", () => {
     expect(consoleSource).toMatch(
       /if \(chord\) \{\n(\s+\/\/[^\n]*\n)*\s+if \(event\.repeat\) return;[\s\S]{0,120}toggleOpenPointCheck\.current\(\);/,
     );
-    expect(consoleSource).toContain("void setChecked(expanded.id, checks);");
-    // Unchecking stays; checking takes the next point's first stroke.
-    expect(consoleSource).toContain("if (!checks) return;");
-    expect(consoleSource).toContain("if (first) selectShot(first.id);");
+    // It only ever ticks: on a ticked point it goes on and keeps the tick.
+    expect(consoleSource).toContain(
+      "if (checks) void setChecked(expanded.id, true);",
+    );
+    // On to an unchecked point, then back to the first one left behind.
+    expect(consoleSource).toMatch(
+      /points\.slice\(at \+ 1\)\.find\(uncheckedPoint\) \?\?\s*points\.slice\(0, at\)\.find\(uncheckedPoint\);/,
+    );
+    // The next point plays with no stroke in hand, so the court follows the
+    // film, and the list goes to it: the hold keeps it still.
+    expect(consoleSource).toMatch(
+      /setPlacement\(NO_PLACEMENT\);\s*setRestPointId\(point\.id\);[\s\S]{0,240}?holdPoint\(point\.id\);\s*const film = replayWindow\([\s\S]{0,400}?if \(film\) playFilmWindow\([^;]*\);\s*else seekToPointStart\(point\);\s*return true;\s*\}/,
+    );
+    expect(consoleSource).toMatch(
+      /if \(!watchFrom\(point, null\)\) return false;[\s\S]{0,300}?jumpToPointId\.current = point\.id;/,
+    );
   });
 
   test("every check takes the rows as true first, and no tick when that save fails", () => {
     const start = consoleSource.indexOf(
-      "async function setChecked(pointId: string, value: boolean) {",
+      "async function check(pointId: string, value: boolean) {",
     );
     expect(start).toBeGreaterThan(-1);
     const body = consoleSource.slice(
@@ -1477,14 +1531,21 @@ test.describe("Enter and ⌘ Enter", () => {
     );
     expect(body).toContain("acceptAsIs(point, marks)");
     expect(body).toContain(
-      // Sent at once (`now`): the tick waits on its answer.
-      "if (patch && !(await patchPoint(pointId, patch, true))) return;",
+      "if (patch && !(await patchPoint(pointId, patch))) return;",
     );
     expect(body.indexOf("await patchPoint(")).toBeLessThan(
       body.indexOf("writeChecked(pointId, value);"),
     );
+    // One press, one Undo: what it answers goes with the tick.
+    expect(consoleSource).toContain(
+      "return asOneStep(() => check(pointId, value));",
+    );
     // The tick and "Looks right" reach the same path.
     expect(consoleSource).toContain("onSetChecked: setChecked,");
+    // Ticking another row never opens the point its own tick folded.
+    expect(consoleSource).toContain(
+      "if (pointId === currentPointId) setFoldedPointId(value ? pointId : null);",
+    );
   });
 });
 
@@ -1503,11 +1564,27 @@ test.describe("Undo applies a diff (undo-diff.ts), never a whole re-read", () =>
     expect(fn).not.toContain("setPoints(result.points)");
   });
 
+  test("a flag resolved by hand asks the point's next one, and never leaves it", () => {
+    expect(consoleSource).toMatch(
+      /if \(!reviewMode && !watched\) resumeQuestions\(shot\.id\);/,
+    );
+    const body = consoleSource.slice(
+      consoleSource.indexOf("function resumeQuestions("),
+    );
+    const fn = body.slice(0, body.indexOf("\n  }\n"));
+    expect(fn).toContain("if (!greyHeld || !expanded || !liveMarks) return;");
+    expect(fn).toContain("if (!asked) return;");
+    // Neither it nor ⌘ Enter starts a walk: only the flag keys do.
+    expect(fn).not.toContain("flagWalk");
+    expect(consoleSource).not.toContain("flagWalk.current ??=");
+  });
+
   test("a forced or unforced mark taken back is asked for again", () => {
     // Not only while the walk goes on: `undoLast` lets go of the stroke, and
     // the last answer ends the walk, so `errorWalking` is already false here.
+    // A mark made while checking the point is asked for there instead.
     expect(consoleSource).toMatch(
-      /if \(to\.unmarked && errorsShown\) \{\s*goToError\(point\.id\);/,
+      /to\.wasMarked &&\s*!point\.errorKind &&\s*errorsShown &&\s*\(askedErrorPointId !== null \|\| errorsFinished\)\s*\) \{\s*goToError\(point\.id\);/,
     );
   });
 
@@ -1759,20 +1836,82 @@ test.describe("Publish with errors still unmarked", () => {
   });
 });
 
-test("a point answered or checked on a walk goes on to the next flag of the same list", () => {
+test("the point's last data flag answered leaves the film where it is", () => {
   const source = readFileSync(
     "src/components/admin/labels/label-console.tsx",
     "utf8",
   );
-  const body = source.slice(source.indexOf("  function walkOnFrom("));
-  const fn = body.slice(0, body.indexOf("\n  }\n"));
-  // Only from the point the walk landed on, and never back onto it.
-  expect(fn).toContain("lastFlagPointId.current !== pointId) return false;");
-  expect(fn).toContain(
-    "flagStops[list].filter((stop) => stop.pointId !== pointId)",
+  // Another question may still land; only a data flag takes the film to it.
+  // An amber one further down the rally does too: flags are asked in order.
+  expect(source).toMatch(
+    /const still =\s*pending\.data === true &&\s*\(to === -1 \|\|\s*\(step\?\.item\.tone !== "data" && \(from === -1 \|\| to < from\)\)\);/,
   );
-  expect(fn).toContain("findGap(next.pointId, { arm: true, list });");
-  expect(source).toContain("if (walkOnFrom(expanded.id)) return;");
+  const start = source.indexOf("  function landOnStep(");
+  const body = source.slice(start, source.indexOf("\n  }\n", start));
+  // Every way a landing moves the film asks `still` first.
+  expect(
+    body.match(/seekTo\(|seekToPointStart\(|replayWindow\(/g),
+  ).toHaveLength(4);
+  expect(body.match(/!still/g)).toHaveLength(6);
+  // Placing it does not pause the point either.
+  expect(
+    source.match(
+      /if \(step\?\.item\.tone !== "data" && !watched\) stopReplay\(\);/g,
+    ),
+  ).toHaveLength(2);
+});
+
+test("a landing that goes on to the next stroke takes the film there", () => {
+  const source = readFileSync(
+    "src/components/admin/labels/label-console.tsx",
+    "utf8",
+  );
+  expect(source).toContain(
+    "if (!reviewMode && state.shotId !== shot.id) filmToStroke(state.shotId);",
+  );
+  // And after the point's last question, with a stroke still in hand.
+  expect(source).toMatch(
+    /else if \(pending\.shotId && placement\.shotId !== pending\.shotId\) \{\s*filmToStroke\(placement\.shotId\);/,
+  );
+});
+
+test("a flag's landing waits for its stroke's spin before the next flag", () => {
+  const source = readFileSync(
+    "src/components/admin/labels/label-console.tsx",
+    "utf8",
+  );
+  expect(source).toContain("if (reviewMode) noteAnswered(shot.id);");
+  expect(source).toContain("notePlaced(shotId, true);");
+  const wait = source.indexOf("!shotProgress(expanded, pending.shotId");
+  expect(wait).toBeGreaterThan(-1);
+  // Before the answer is let go of, so the spin is what moves on.
+  expect(wait).toBeLessThan(
+    source.indexOf("pendingAdvance.current = null;\n    if (!reviewMode"),
+  );
+});
+
+test("⌘ Enter goes on to the next flag on a flag walk, else to the next unticked point", () => {
+  const source = readFileSync(
+    "src/components/admin/labels/label-console.tsx",
+    "utf8",
+  );
+  const body = source.slice(source.indexOf("toggleOpenPointCheck.current ="));
+  const fn = body.slice(0, body.indexOf("\n    };\n"));
+  // Only where a flag jump landed; a grey flag of its own comes round again.
+  expect(fn).toMatch(
+    /const walking =\s*flagWalk\.current !== null && lastFlagPointId\.current === expanded\.id;/,
+  );
+  expect(fn).toMatch(
+    /void setChecked\(expanded\.id, true\);\s*if \(flag\) \{\s*landOnFlag\(flag\);\s*return;\s*\}/,
+  );
+  // `]` steps on from the point just ticked, so the next one's flag is not
+  // passed over.
+  expect(fn).toMatch(
+    /!playPoint\(next\)\) return;[\s\S]*lastFlagPointId\.current = expanded\.id;/,
+  );
+  // Clicking a point, driving the film on, a stroke elsewhere and a point
+  // played on its own end the walk.
+  expect(source.match(/leaveFlagWalk\(\);/g)).toHaveLength(4);
 });
 
 test("a point with nothing left to ask shows the whole court; a spin key at a missing-shot slot is the stroke before it", () => {
@@ -1783,10 +1922,62 @@ test("a point with nothing left to ask shows the whole court; a spin key at a mi
   // Auto-advance's "done": no stroke selected, no slot armed, so the court
   // panel draws the whole point rather than the half the last click left.
   expect(source).toMatch(
-    /if \(verdict === "advance"\) landOnStepRef\.current\(expanded, step\);[\s\S]{0,260}else if \(!walkOnRef\.current\(expanded\.id\)\) \{\s+setArmedSlot\(null\);\s+setPlacement\(NO_PLACEMENT\);\s+\}/,
+    /landOnStepRef\.current\(expanded, step, still\);\s+\}[\s\S]{0,360}else if \(lastFlagPointId\.current === expanded\.id\) \{\s+setArmedSlot\(null\);\s+setPlacement\(NO_PLACEMENT\);\s+\}/,
   );
   // 1–4 with a slot armed and nothing selected: the stroke the slot follows.
   expect(source).toContain("? findShot(points, armedSlot.afterShotId)");
   expect(source).toContain("const spin = strokeKeyChange(key, before);");
   expect(source).toContain("if (spin) requestPatchShot(before.id, spin);");
+});
+
+test("the Now playing pill sits at the edge the playing point is past", () => {
+  const { LabelFollowPill } = createLoader().load(
+    "src/components/admin/labels/label-follow-pill.tsx",
+  ) as { LabelFollowPill: React.ComponentType<Record<string, unknown>> };
+  const pill = (side: string | null) =>
+    renderToStaticMarkup(
+      React.createElement(LabelFollowPill, {
+        affordance: {
+          label: "Now playing · Point 9",
+          ariaLabel: "",
+          inCut: true,
+        },
+        onFollow: () => {},
+        side,
+      }),
+    );
+  expect(pill("top")).toMatch(/data-label-follow-pill="top".*top-3.*<svg/);
+  expect(pill("bottom")).toMatch(
+    /data-label-follow-pill="bottom".*bottom-3.*<svg/,
+  );
+  // No row to point at: no chevron.
+  expect(pill(null)).not.toContain("<svg");
+});
+
+test("a court click while watching edits the lit stroke and stays on it", () => {
+  const source = readFileSync(
+    "src/components/admin/labels/label-console.tsx",
+    "utf8",
+  );
+  // The pointer over the court, watching: the real placing court, for the
+  // stroke the film is on. A press keeps its stroke until the release.
+  expect(source).toMatch(
+    /courtPress \?\?\s*\(courtHover && watching && playing\?\.pointId === expanded\?\.id/,
+  );
+  // Cleared after the court has read the release, never before it.
+  // On the window, so a press let go of off the court is not kept, and in the
+  // capture phase, since the court stops its own release from bubbling.
+  expect(source).toContain(
+    'window.addEventListener("pointerup", letGo, true);',
+  );
+  expect(source).toContain(
+    'window.addEventListener("pointercancel", letGo, true);',
+  );
+  expect(source).toContain("setTimeout(() => setCourtPress(null), 0)");
+  expect(source).not.toContain("onPointerUpCapture: () => setCourtPress");
+  // The edit starts on that stroke and does not move on from it.
+  expect(source).toContain("const watched = placement.shotId === null;");
+  expect(source).toContain(
+    "onPlace={(end, at) => place(end, at, courtPlacement)}",
+  );
 });

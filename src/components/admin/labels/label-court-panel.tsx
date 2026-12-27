@@ -56,7 +56,7 @@ import type { VideoClock } from "./video-clock";
  * (`LabelCourt` scales to fit).
  *
  * - Not placing: the whole court, read-only. With nothing selected the marks
- *   follow the film as the Video tab's court does (`label-court-marks.ts`). The
+ *   follow the film, one stroke at a time (`label-court-marks.ts`). The
  *   body subscribes to the console's `VideoClock` itself, with the marks'
  *   string key as its snapshot, so an opacity step re-renders this body and
  *   nothing else.
@@ -283,7 +283,11 @@ export function LabelCourtPanel({
   onTarget?: (target: PlacementTarget) => void;
   onFlip?: () => void;
 }) {
-  const shots = point?.shots ?? NO_SHOTS;
+  // A stroke the site removed is not in the rail's rally, so not on the court.
+  const shots = useMemo(
+    () => (point ? liveShots(point, ghosts) : NO_SHOTS),
+    [point, ghosts],
+  );
   const selected = selectedStroke(point, placement);
   const placing = editable && selected !== null;
   const slide = placing ? courtSlide(placement, selected) : null;

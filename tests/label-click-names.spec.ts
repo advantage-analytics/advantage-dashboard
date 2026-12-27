@@ -99,13 +99,14 @@ test("the point rail's rows and their buttons name their clicks by role", () => 
   );
 });
 
-test("the console's Submit buttons name their clicks", () => {
+test("the console's Submit button and closing strip name their clicks", () => {
   const labelConsole = read(`${CONSOLE}/label-console.tsx`);
   expect(
     between(labelConsole, "const statusActions =", "const readyToPublish"),
   ).toContain('{...controlName("label_submit_session")}');
   const ready = read(`${CONSOLE}/label-error-marking.tsx`);
-  expect(between(ready, 'data-ready-publish=""', "onClick")).toContain(
-    '{...controlName("label_ready_submit_session")}',
-  );
+  // One button, two jobs: each has its own fixed name.
+  const next = between(ready, 'data-ready-next=""', "onClick");
+  expect(next).toContain('"label_ready_next_unchecked"');
+  expect(next).toContain('"label_ready_mark_errors"');
 });

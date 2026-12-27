@@ -1342,11 +1342,16 @@ function counting(names: readonly string[]) {
   return { called, operations };
 }
 
-/** The rail's header: from its marker to the rows. */
+/** The rail's own chrome: its header, up to the rows, and its footer. */
 function headerOf(html: string): string {
   const at = html.indexOf("data-label-rail-header");
   expect(at).toBeGreaterThan(-1);
-  return html.slice(at, html.indexOf("data-label-rail-scroller", at));
+  const footer = html.indexOf("data-label-rail-footer", at);
+  expect(footer).toBeGreaterThan(at);
+  return (
+    html.slice(at, html.indexOf("data-label-rail-scroller", at)) +
+    html.slice(footer)
+  );
 }
 
 test.describe("the console header", () => {
