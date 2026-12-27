@@ -4064,7 +4064,9 @@ export function LabelConsole({
   function writeChecked(pointId: string, value: boolean) {
     const before = points.find((p) => p.id === pointId);
     if (!before || !operations || before.status === "deleted") return;
-    setFoldedPointId(value && pointId === currentPointId ? pointId : null);
+    // Only the open point's tick folds or unfolds it: ticking another row
+    // leaves a point folded by its own tick as it is.
+    if (pointId === currentPointId) setFoldedPointId(value ? pointId : null);
     void runOperation(
       (rows) =>
         replacePoint(rows, pointId, (p) => ({

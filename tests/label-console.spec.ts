@@ -1542,6 +1542,10 @@ test.describe("Enter and ⌘ Enter", () => {
     );
     // The tick and "Looks right" reach the same path.
     expect(consoleSource).toContain("onSetChecked: setChecked,");
+    // Ticking another row never opens the point its own tick folded.
+    expect(consoleSource).toContain(
+      "if (pointId === currentPointId) setFoldedPointId(value ? pointId : null);",
+    );
   });
 });
 
