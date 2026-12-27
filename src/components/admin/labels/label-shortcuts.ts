@@ -1,7 +1,10 @@
 /**
- * Every key the label console reads, as the shortcut sheet lists them
+ * The keys the label console reads, as the shortcut sheet lists them
  * (`LabelShortcutsDialog`): the one place the keys are listed. The strip of
  * keys under the court went on 2026-10-26; the sheet replaced it.
+ *
+ * Left off on purpose, though they work: ⌘ / and ? (the sheet itself), M
+ * (mute), esc held to leave full screen, and ⌃ scroll over the court.
  *
  * The handlers live in label-console.tsx (shot keys, ↑ ↓, enter, esc, the
  * flag walks, ⌘Z, ⌘⇧Z, ⌘ enter, ⌘ /) and label-video.tsx (⇧D, ⇧L, M). Key legends

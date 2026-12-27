@@ -115,11 +115,14 @@ test.describe("a tick", () => {
   });
 
   test("settles a point with no stroke left: there is no data to ask about", () => {
-    const guessed = marks(mark("winner_guessed", "count"));
-    expect(list(at(NEW), guessed)).toEqual([true]);
+    const asked = marks(
+      mark("winner_guessed", "count"),
+      mark("last_shot_untracked", "hint"),
+    );
+    expect(list(at(NEW), asked)).toEqual([true]);
     const [unseen] = planUnseen([at(null)], NEW);
     expect(unseen.checkedAt).toBe(NEW);
-    expect(list(unseen, guessed)).toEqual([]);
+    expect(list(unseen, asked)).toEqual([]);
   });
 
   test("keeps a serve landing nobody placed, asked behind an amber question", () => {
@@ -128,7 +131,7 @@ test.describe("a tick", () => {
       hitter: "p1" as const,
       stroke: "second_serve" as const,
       result: "in" as const,
-      status: "unchanged" as const,
+      status: "kept" as const,
       contactX: 1,
       contactY: 0,
       landingX: -1,
