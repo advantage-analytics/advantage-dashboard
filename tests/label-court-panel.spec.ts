@@ -675,3 +675,39 @@ test("the placing court says Shift switches the end, until its row has a link or
   expect(placed).toContain("data-court-estimate-box");
   expect(placed).not.toContain("data-court-shift-hint");
 });
+
+test("over the court a serve's landing says how far it misses its box", () => {
+  const { landingMiss } = createLoader().load(
+    "src/lib/services/labels/shot-derived.ts",
+  ) as { landingMiss: (shot: Record<string, unknown>) => string | null };
+  const serve = {
+    stroke: "first_serve",
+    contact_x: 1,
+    contact_y: 0,
+    landing_x: -1,
+  };
+  // The service line is 6.4 m past the net, which is 11.885 m up the court.
+  expect(landingMiss({ ...serve, landing_y: 18 })).toBeNull();
+  expect(landingMiss({ ...serve, landing_y: 18.785 })).toBe("0.5 m long");
+  expect(landingMiss({ ...serve, landing_x: -5, landing_y: 15 })).toBe(
+    "0.9 m wide",
+  );
+  // The console's court alone asks for it, and for a serve alone.
+  const court = readFileSync(
+    "src/components/admin/labels/label-place-court.tsx",
+    "utf8",
+  );
+  expect(court).toMatch(
+    /missOf=\{\s*shot && isServeStroke\(shot\.stroke\)\s*\?/,
+  );
+});
+
+test("a hit moved across the net leaves a landing read off the volley alone", () => {
+  const source = readFileSync(
+    "src/components/admin/labels/label-console.tsx",
+    "utf8",
+  );
+  expect(source).toMatch(
+    /end === "contact" && !filledLanding\(shot, following\)\s*\? landingAcross\(shot, point\.y\)\s*: null;/,
+  );
+});

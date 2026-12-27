@@ -80,6 +80,7 @@ import {
   PencilMark,
   firstHintAction,
   hintTakesNo,
+  letHintAction,
   otherHintAction,
   pointHints,
   shownHint,
@@ -360,6 +361,12 @@ export function BlackShotsWell({
         asks={hintTakesNo(shown)}
         refuseKey
         otherKey
+        letKey={
+          letHintAction(
+            shown,
+            point.shots.find((s) => s.id === edit.selectedShotId),
+          ) !== null
+        }
       />,
     );
   };
@@ -1333,6 +1340,7 @@ export function BlackEndedSuggestion({
   asks = false,
   refuseKey = false,
   otherKey = false,
+  letKey = true,
 }: {
   hint: PointHint;
   point: LabelPoint;
@@ -1346,6 +1354,8 @@ export function BlackEndedSuggestion({
   refuseKey?: boolean;
   /** ⇧Y gives its other answer here (`otherHintAction`). */
   otherKey?: boolean;
+  /** L gives its Let here; false while L is another serve's. */
+  letKey?: boolean;
 }) {
   const arrival = rowArrival(arrive);
   const operations = edit.editable ? edit.operations : undefined;
@@ -1401,7 +1411,9 @@ export function BlackEndedSuggestion({
             }}
           >
             {action.label}
-            {action.shortcut && accepted ? (
+            {action.shortcut &&
+            accepted &&
+            (action.shortcut !== "L" || letKey) ? (
               <AcceptKeyChip letter={action.shortcut} />
             ) : action === first ? (
               <AcceptKeyChip />

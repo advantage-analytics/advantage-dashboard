@@ -1367,10 +1367,20 @@ test.describe("the hints read off the rows, with their answers", () => {
 
 test("L answers “Let or fault?” with its Let, and no other question", () => {
   const { letHintAction } = createLoader().load(MARK) as {
-    letHintAction: (hint: unknown) => { label: string } | null;
+    letHintAction: (
+      hint: unknown,
+      selected?: unknown,
+    ) => { label: string } | null;
   };
   const actions = [{ label: "Let", shortcut: "L" }, { label: "Fault" }];
   expect(letHintAction({ code: "let_or_fault", actions })?.label).toBe("Let");
   expect(letHintAction({ code: "groundstroke_at_net", actions })).toBeNull();
   expect(letHintAction(null)).toBeNull();
+  // With another serve selected L is that serve's; a rally shot has no let.
+  const hint = { code: "let_or_fault", afterShotId: "s2", actions };
+  const picked = (id: string, stroke: string) =>
+    letHintAction(hint, { id, stroke })?.label ?? null;
+  expect(picked("s2", "second_serve")).toBe("Let");
+  expect(picked("s3", "forehand")).toBe("Let");
+  expect(picked("s1", "first_serve")).toBeNull();
 });

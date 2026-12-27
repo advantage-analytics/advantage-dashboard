@@ -81,6 +81,7 @@ import {
   playedOnPatch,
   saveInOrder,
   volleyLinkWrites,
+  filledLanding,
   withFilledLanding,
 } from "@/lib/services/labels/volley-link";
 import { gameKey, labelScores } from "@/lib/services/labels/score";
@@ -5218,7 +5219,14 @@ export function LabelConsole({
     letKey.current = () => {
       if (!operable || confirm) return false;
       // Asked "Let or fault?", L is its Let, which joins the replay as well.
-      const asked = armedHere() ? null : letHintAction(askedHint() || null);
+      const asked = armedHere()
+        ? null
+        : letHintAction(
+            askedHint() || null,
+            placement.shotId === null
+              ? null
+              : findShot(points, placement.shotId),
+          );
       if (asked) {
         asked.run();
         return true;
@@ -5285,7 +5293,7 @@ export function LabelConsole({
           )?.key
         : hint
           ? hint.dismissKey
-          : // Else the missing-shot row Y would fill, whose No wears the key.
+          : // Else the missing-shot row, whose No wears the key.
             liveMarks
             ? missingShotAt(expanded, liveMarks, placement.shotId)?.key
             : undefined;
@@ -5309,7 +5317,8 @@ export function LabelConsole({
         action.run();
         return true;
       }
-      // No question on a shot: the missing-shot row wearing the key.
+      // No question on a shot: the missing-shot row. It wears A alone, and Y
+      // still fills it.
       const missing =
         liveMarks && !hint
           ? missingShotAt(expanded, liveMarks, placement.shotId)
@@ -5691,9 +5700,19 @@ export function LabelConsole({
     const watched = placement.shotId === null;
     if (watched) holdPoint(expanded?.id ?? null);
     const from = setPlacementTarget(on, end, shot.contactY);
-    // A hit moved across the net keeps its ball going over it.
-    const across = end === "contact" ? landingAcross(shot, point.y) : null;
     const owner = pointOfShot(points, shot.id);
+    // The stroke after this one, and whether its contact moves with this
+    // landing (volley-link.ts).
+    const following = owner
+      ? nextLiveStroke(owner, shot.id, drawsGhosts(marks))
+      : null;
+    // A hit moved across the net keeps its ball going over it. Not a landing
+    // read off the volley after it: turning the vendor's bounce behind that
+    // one would store it as placed by hand.
+    const across =
+      end === "contact" && !filledLanding(shot, following)
+        ? landingAcross(shot, point.y)
+        : null;
     const strokes = owner ? liveShotsInOrder(owner, drawsGhosts(marks)) : [];
     const next = nextPlacement(
       from,
@@ -5704,11 +5723,6 @@ export function LabelConsole({
     if (!next) return;
     // A data flag placed while the point plays leaves it playing, to its end.
     if (step?.item.tone !== "data" && !watched) stopReplay();
-    // The stroke after this one, and whether its contact moves with this
-    // landing (volley-link.ts).
-    const following = owner
-      ? nextLiveStroke(owner, shot.id, drawsGhosts(marks))
-      : null;
     const patch = playedOnPatch({ ...across, ...next.patch }, shot, following);
     const state =
       watched || next.state.shotId === null

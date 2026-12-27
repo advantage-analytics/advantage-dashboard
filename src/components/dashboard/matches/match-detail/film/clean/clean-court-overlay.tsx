@@ -78,6 +78,7 @@ export function CleanCourtOverlay({
   youLow,
   box = COURT_BOX,
   replaces = false,
+  missOf,
   onPlace,
   onNet,
 }: {
@@ -100,6 +101,11 @@ export function CleanCourtOverlay({
    * analysts' console (the user, 2026-12-27).
    */
   replaces?: boolean;
+  /**
+   * How far past its line a landing at `at` misses ("0.4 m long"), said beside
+   * the pointer. Null, or absent: how far behind the baseline it is.
+   */
+  missOf?: (at: CourtPoint) => string | null;
   onPlace: (shotId: string, end: End, at: CourtPoint) => void;
   /**
    * A click on the net: the shot went into it, `x` metres across the court.
@@ -311,16 +317,18 @@ export function CleanCourtOverlay({
     marginTop: -size / 2,
   });
   /** The end's word, with how far behind the baseline it is. */
-  const words = (end: End, y: number) => {
-    const back = behindBaseline(y);
+  const words = (end: End, at: CourtPoint) => {
     const name = end === "contact" ? "Hit" : "Lands";
+    const miss = end === "landing" ? missOf?.(at) : null;
+    if (miss) return `${name} ${miss}`;
+    const back = behindBaseline(at.y);
     return back === null ? name : `${name} ${back.toFixed(1)} m`;
   };
   /** Said beside a mark while it is held, and for one off the drawing. */
   const labelOf = (s: MatchShot, end: End): string | null => {
     if (s !== selected) return null;
     if (drag?.mark && drag.end === end) {
-      return words(end, placedAt(drag.at, drag.mark.was).y);
+      return words(end, placedAt(drag.at, drag.mark.was));
     }
     const m = metresOf(s, end);
     if (!m) return null;
@@ -394,7 +402,7 @@ export function CleanCourtOverlay({
             }}
           />
           <span className={cn(LABEL, "top-[-7px]")} style={beside(hover.at.x)}>
-            {hover.net ? "Net" : words(hover.end, placedAt(hover.at, null).y)}
+            {hover.net ? "Net" : words(hover.end, placedAt(hover.at, null))}
           </span>
         </span>
       ) : null}

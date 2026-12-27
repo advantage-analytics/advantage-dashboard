@@ -693,7 +693,7 @@ test.describe("L: a serve's let", () => {
     expect(fn).toContain("otherHintAction(hint)");
   });
 
-  test("Y adds the missing shot whose row wears it, after the point's own question", () => {
+  test("Y still adds the missing shot, after the point's own question", () => {
     const body = source.slice(
       source.indexOf("    acceptKey.current = () => {"),
     );

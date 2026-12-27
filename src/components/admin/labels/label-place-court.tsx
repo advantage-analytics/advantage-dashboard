@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import type { MatchShot } from "@/lib/data/match-points-server";
 import {
   isLetServe,
+  isServeStroke,
   liveShotsInOrder,
   type LabelPoint,
   type LabelShot,
@@ -24,6 +25,8 @@ import {
   nextLiveStroke,
   withFilledLandings,
 } from "@/lib/services/labels/volley-link";
+import { labelShotValues } from "@/lib/services/labels/edit";
+import { landingMiss } from "@/lib/services/labels/shot-derived";
 import { cn } from "@/lib/utils";
 import {
   COURT_DRAWN_RATIO,
@@ -75,9 +78,10 @@ const NO_STROKES: [] = [];
  * The court panel while a stroke is selected and the console may write: Check
  * match's court (`CleanCourtOverlay`) over the console's drawing. The whole
  * court stays on screen; the half a click is on says hit or landing, a click on
- * a mark replaces it like any other, and the net takes a click. Only the selected stroke is drawn, as
- * in Check match. With nothing selected the console draws
- * `LabelCourtPanel` instead, whose marks follow the film.
+ * a mark replaces it like any other, and the net takes a click. Over a spot
+ * outside a serve's box the pointer says by how much (`landingMiss`). Only the
+ * selected stroke is drawn, as in Check match. With nothing selected the
+ * console draws `LabelCourtPanel` instead, whose marks follow the film.
  *
  * One row of words above it: which stroke, then only what applies to it. The
  * pointer says hit or landing, so nothing else explains the court.
@@ -236,6 +240,16 @@ export function LabelPlaceCourt({
               youLow
               box={BOX}
               replaces
+              missOf={
+                shot && isServeStroke(shot.stroke)
+                  ? (at) =>
+                      landingMiss({
+                        ...labelShotValues(shot),
+                        landing_x: at.x,
+                        landing_y: at.y,
+                      })
+                  : undefined
+              }
               onPlace={(_id, which, where) => onPlace(which, where)}
               onNet={(_id, x) => onNet(x)}
             />
