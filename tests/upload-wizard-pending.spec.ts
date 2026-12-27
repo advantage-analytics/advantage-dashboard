@@ -23,7 +23,10 @@ const loader = createLoader();
 const { UploadWizardPending } = loader.load(
   "src/components/dashboard/loading/upload-wizard-pending.tsx",
 ) as {
-  UploadWizardPending: React.ComponentType<{ pinned: boolean }>;
+  UploadWizardPending: React.ComponentType<{
+    pinned: boolean;
+    kind?: "import" | "processing";
+  }>;
 };
 const { STEP_CONFIG, STEP_CONFIG_PROCESSING, STEP_ORDER_BY_KIND } = loader.load(
   "src/components/dashboard/matches/new-match-wizard/types.ts",
@@ -132,4 +135,75 @@ for (const { name, pinned, step } of VARIANTS) {
 test("the two variants open on different steps", () => {
   expect(render(true)).toContain(escaped(STEP_CONFIG_PROCESSING.file.title!));
   expect(render(false)).toContain(escaped(STEP_CONFIG.provider.title));
+});
+
+test("a wizard opening on an import counts its three steps and holds its note", () => {
+  const video = render(false);
+  const html = renderToStaticMarkup(
+    React.createElement(UploadWizardPending, { pinned: false, kind: "import" }),
+  );
+  const count = STEP_ORDER_BY_KIND.import.length;
+  expect(count).toBe(3);
+  expect(html.replace(/<!-- -->/g, "")).toContain(`>Step 1 of ${count}</span>`);
+  expect(html).toContain(`aria-valuemax="${count}"`);
+  // `noteStripCls`, the strip the page draws under Source for an import.
+  expect(html).toContain("bg-[var(--surface-subtle)] px-3 py-2.5");
+  expect(video).not.toContain("bg-[var(--surface-subtle)] px-3 py-2.5");
+});
+
+test("the new-match route opens on the link's source, else the onboarding answer", () => {
+  let query = "";
+  let recordingSource: string | null = null;
+  let available: object[] = [{ kind: "personal" }];
+  const at = createLoader({
+    stubs: {
+      "next/navigation": { useSearchParams: () => new URLSearchParams(query) },
+      "@/components/dashboard/workspace-provider": {
+        useOptionalWorkspace: () => ({
+          viewer: { recordingSource },
+          active: available[0],
+          available,
+        }),
+      },
+    },
+  });
+  const { NewMatchPending } = at.load(
+    "src/components/dashboard/loading/new-match-pending.tsx",
+  ) as { NewMatchPending: React.ComponentType };
+  const draw = () => renderToStaticMarkup(React.createElement(NewMatchPending));
+  const steps = (q: string, answer: string | null) => {
+    query = q;
+    recordingSource = answer;
+    const html = draw();
+    return Number(/aria-valuemax="(\d+)"/.exec(html)?.[1]);
+  };
+  expect(steps("", null)).toBe(4);
+  expect(steps("", "video")).toBe(4);
+  expect(steps("", "swing-vision")).toBe(3);
+  expect(steps("source=swing-vision", "video")).toBe(3);
+  expect(steps("source=splitstep", "swing-vision")).toBe(4);
+  // These bring a source only the server has read.
+  expect(steps("draft=d1", "swing-vision")).toBe(4);
+
+  // The hours a video spends sit in the footer; an import spends none.
+  query = "";
+  recordingSource = "video";
+  expect(draw()).toContain("data-hours-pending");
+  recordingSource = "swing-vision";
+  expect(draw()).not.toContain("data-hours-pending");
+
+  // The first two rows end in what the viewer's workspaces give them.
+  const team = { kind: "team", role: "coach", uploadPolicy: "staff" };
+  const count = (part: string) => draw().split(part).length - 1;
+  const down = "lucide-chevron-down";
+  expect(count("lucide-chevrons-up-down")).toBe(0);
+  expect(count(down)).toBe(2);
+  expect(count("w-[131px]")).toBe(0);
+  available = [{ kind: "personal" }, team];
+  expect(count("lucide-chevrons-up-down")).toBe(1);
+  expect(count(down)).toBe(2);
+  expect(count("w-[131px]")).toBe(1);
+  available = [team, { kind: "personal" }];
+  expect(count(down)).toBe(3);
+  expect(count("w-[131px]")).toBe(0);
 });

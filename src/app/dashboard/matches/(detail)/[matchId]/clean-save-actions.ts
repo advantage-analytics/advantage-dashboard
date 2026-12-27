@@ -39,7 +39,10 @@ import type {
   LabelPoint,
   LabelStartScore,
 } from "@/lib/services/labels/session";
-import { withCorrectedScoring } from "@/lib/services/labels/ad-scoring";
+import {
+  readFormatAdScoring,
+  withCorrectedScoring,
+} from "@/lib/services/labels/ad-scoring";
 import { requireMatchChecker } from "@/lib/services/labels/clean-guard";
 import { reportedJobId } from "@/lib/services/splitstep/derivation-quality";
 import { summaryStateOf } from "@/lib/data/summary-state";
@@ -114,6 +117,11 @@ export interface SaveCleanMatchInput {
   sourceKey: string;
   rows: WirePoint[];
   adScoring: boolean;
+  /**
+   * Edit match's Scoring: the scoring is the owner's stated answer, kept on
+   * a match that stores none even when the points already count that way.
+   */
+  statesScoring?: boolean;
   startScore: LabelStartScore | null;
   /**
    * Nothing was left to check when this was saved (the room's own count).
@@ -343,8 +351,11 @@ export async function saveCleanMatch(
     }
     const before = toLabelPoints(source);
     const adScoring = input.adScoring === true;
+    const unstored =
+      input.statesScoring === true &&
+      readFormatAdScoring(match.format) === null;
     const format =
-      adScoring === adBefore
+      adScoring === adBefore && !unstored
         ? undefined
         : withCorrectedScoring(match.format, adScoring);
     const edited = unpackRows(input.rows);

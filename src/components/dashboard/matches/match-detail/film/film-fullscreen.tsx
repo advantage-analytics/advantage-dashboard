@@ -337,6 +337,8 @@ export interface FilmFullscreenProps {
     onDone: (left: boolean) => Promise<string | null>;
     /** Where the saving that goes on by itself is (`useCleanAutosave`). */
     status?: SaveStatus;
+    /** `CleanKit.counted`: false while "nothing left" may be nothing found. */
+    counted?: boolean;
     /** The last save, with the summary, before the check ends. */
     saving?: boolean;
     saveError?: string | null;
@@ -2594,6 +2596,7 @@ export function FilmFullscreen(p: FilmFullscreenProps) {
               onStart={startClean}
               onDone={endClean}
               status={p.clean?.status}
+              uncounted={p.clean?.counted === false}
               onGoTo={goToCheck}
               fixes={p.clean?.fixes}
               saving={p.clean?.saving}

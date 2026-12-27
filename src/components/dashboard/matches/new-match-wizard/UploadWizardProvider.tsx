@@ -207,6 +207,8 @@ export function UploadWizardProvider({
   const duplicate = useDuplicateMatch({
     enabled:
       step === "match" &&
+      // Saving creates the match: asked then, it would find itself.
+      !wizard.isCreating &&
       !preset &&
       !wizard.attachedLine &&
       scoutingRefill === null &&

@@ -140,6 +140,7 @@ export function CleanBar({
   status = NOTHING_YET,
   onGoTo = () => {},
   saving = false,
+  uncounted = false,
   error = null,
   saved = false,
   fixes = 0,
@@ -167,6 +168,11 @@ export function CleanBar({
   onGoTo?: (pointId: string) => void;
   /** Finishing: the last save, with the summary. */
   saving?: boolean;
+  /**
+   * The ball calls are not in yet, so nothing left may only be nothing
+   * found: Finish waits for them, or it would save as Finish later.
+   */
+  uncounted?: boolean;
   /** Why an undo did not happen, or what a save could not do. */
   error?: string | null;
   /** A check just ended, saved: the line says so, with Undo beside it. */
@@ -288,7 +294,9 @@ export function CleanBar({
           type="button"
           data-clean-action={cleaning ? "done" : "start"}
           onClick={cleaning ? onDone : onStart}
-          disabled={saving}
+          disabled={
+            saving || (cleaning && !verified && words === null && uncounted)
+          }
           aria-busy={saving || undefined}
           className={
             quiet

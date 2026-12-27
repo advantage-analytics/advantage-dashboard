@@ -132,7 +132,7 @@ import { resolveSplitstepDeploymentConfig } from "./deployment-config";
 import type { SplitstepDeploymentConfig } from "./deployment-config";
 import { createVideoUrlStrategy, videoContainerClient } from "./video-url";
 import type { MintVendorUrlInput, VendorVideoUrl } from "./video-url";
-import { releaseQuota, reserveQuota } from "./quota";
+import { hasPaidMatch, releaseQuota, reserveQuota } from "./quota";
 import type { QuotaReservation } from "./quota";
 import { adoptOrphanedDeliveries } from "./adopt-deliveries";
 import type { AdoptionResult } from "./adopt-deliveries";
@@ -280,6 +280,11 @@ export interface ResubmitIo {
     /** The parent's `verify`: a verified match is retried verified. */
     verify: boolean | null;
   }): Promise<QuotaReservation>;
+  /**
+   * Whether the uploader holds a verified match they paid for that no upload
+   * has used: `hasPaidMatch()` for kind `verified`. A paid check is not one.
+   */
+  hasPaidVerifiedMatch(userId: string): Promise<boolean>;
   /** `releaseQuota()`. */
   releaseQuota(jobId: string): Promise<void>;
   /** `createVideoUrlStrategy().mint()` — the vendor's read SAS. */
@@ -312,6 +317,8 @@ function defaultIo(
         ? loadEligibleRoster({ supabase: session, programId, userId, log: LOG })
         : Promise.resolve(null),
     reserveQuota: (params) => reserveQuota({ supabase, ...params }),
+    hasPaidVerifiedMatch: (userId) =>
+      hasPaidMatch(supabase, userId, new Date(), "verified"),
     releaseQuota: (jobId) => releaseQuota(supabase, jobId),
     mintVendorUrl: (input) => createVideoUrlStrategy(supabase).mint(input),
     markUrlRetired: (jobId) =>
@@ -1236,6 +1243,37 @@ async function loadChain(
 }
 
 /**
+ * What a retry tells the reservation about a person's check.
+ *
+ * A parent sent to be verified is retried verified. A false on the parent is
+ * also the default every job that never chose carries, so it is no answer by
+ * itself: the plan decides, as it did for the parent (null). One thing must
+ * not decide: a check the uploader paid for at Send that no upload has used.
+ * The reservation's default would spend it on this retry, a match it was not
+ * bought for, or refuse the retry when the check is shorter than the video.
+ * The match it was bought for carries `verify` true, so a parent without it
+ * on the Player plan is retried as AI unless a paid verified match is waiting.
+ * A failed read leaves the reservation to decide, as it always did.
+ */
+export async function retryVerify(input: {
+  parentVerify: boolean;
+  workspace: Workspace;
+  hasPaidVerifiedMatch: () => Promise<boolean>;
+}): Promise<boolean | null> {
+  if (input.parentVerify) return true;
+  const { workspace } = input;
+  // Only a Player can buy a check; every other plan is left to the default.
+  if (workspace.kind !== "personal" || workspace.plan !== "player") {
+    return null;
+  }
+  try {
+    return (await input.hasPaidVerifiedMatch()) ? null : false;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Reserve the child's quota. Both paths funnel through `reserveQuota()` — the
  * SAME policy gate a manual first submission uses — so an auto-retry cannot
  * spend a cent that current permission would refuse. See the file header.
@@ -1290,10 +1328,11 @@ async function reserveForChild(params: {
     userId: parent.created_by,
     workspace: effectiveWorkspace,
     seconds,
-    // A parent sent to be verified is retried verified. A false is also the
-    // default every job that never chose carries, so it is no answer: the
-    // plan decides, as it did for the parent.
-    verify: parent.verify === true ? true : null,
+    verify: await retryVerify({
+      parentVerify: parent.verify === true,
+      workspace: effectiveWorkspace,
+      hasPaidVerifiedMatch: () => io.hasPaidVerifiedMatch(parent.created_by),
+    }),
   });
   return reservation.ok
     ? { ok: true }

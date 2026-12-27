@@ -49,3 +49,22 @@ test("every bar is the shared PendingBar in its dark tone", () => {
   expect(html).not.toContain("bg-[var(--surface-skeleton)]");
   expect(html).toContain("bg-white/[0.08]");
 });
+
+test("the court is upright and the rows run past the window's foot", () => {
+  const html = render();
+  const box = /data-court-pending="" class="absolute" style="([^"]+)"/.exec(
+    html,
+  )?.[1];
+  expect(box).toBeTruthy();
+  const pct = (name: string) =>
+    Number(new RegExp(`${name}:([\\d.]+)%`).exec(box!)![1]);
+  const ratio = Number(/aspect-ratio:([\d.]+)/.exec(html)![1]);
+  expect(pct("height")).toBeGreaterThan(pct("width") * ratio);
+  expect(html.match(/h-\[52px\]/g)!.length * 52).toBeGreaterThan(1440);
+  expect(html).toContain("h-[46px]");
+  // The two flag counts beside the title, and the first game's grip.
+  expect(html.match(/data-flag-count-pending/g)).toHaveLength(2);
+  expect(html).toContain("data-grip-pending");
+  // 2 m and 4 m behind each baseline.
+  expect(html.match(/data-court-guide-pending/g)).toHaveLength(4);
+});
