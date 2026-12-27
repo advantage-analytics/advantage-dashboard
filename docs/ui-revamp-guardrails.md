@@ -1302,14 +1302,18 @@ to put a testable seam.
 > functions, plans, player pilots and every hour before January 1.
 > `tests/school-pilot-hours.spec.ts` pins it.
 
-> **A reviewed exception, 2026-12-26: a retry never spends a check bought for
-> another match.** A paid-hours bug the owner asked to have fixed in session.
+> **A reviewed exception, 2026-12-26: a retry does not spend a check bought for
+> another match, with one gap below.** A paid-hours bug the owner asked to have
+> fixed in session.
 > Frozen files:
 >
 > - `resubmit-job.ts` — `retryVerify()` decides what a retry tells the
 >   reservation: a parent sent to be verified is retried verified, as before;
 >   any other parent on the Player plan is retried as AI (`false`, not null)
 >   unless a paid verified match is waiting. A failed read leaves it null.
+>   Null leaves the choice to `reserve_plan_personal_quota`, so a Player who
+>   also holds an unspent check can still have it spent. Closing that needs a
+>   migration.
 > - `quota.ts` — `hasPaidMatch()` can be asked for one kind of paid match.
 >
 > Unchanged: `reserveQuota()` as the only authority, every other plan and
