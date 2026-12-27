@@ -142,10 +142,11 @@ export function LabelPointsSkeleton() {
           <PendingBar tone="dark" className="h-2.5 w-[50px]" />
         </div>
         <div className="min-h-0 flex-1 overflow-hidden">
-          {/* The game's name starts 32px further in where the band has a grip,
-              so the bar holds the part both cover. */}
-          <div className="flex h-[33px] shrink-0 items-center pt-2 pr-[14px] pl-[46px]">
-            <PendingBar tone="dark" className="h-2 w-[62px]" />
+          {/* A published match's game starts with its name; one being checked
+              has a grip first and the name 32px further in. The bar spans
+              both, so neither starts outside it. */}
+          <div className="flex h-[33px] shrink-0 items-center px-[14px] pt-2">
+            <PendingBar tone="dark" className="h-2 w-32" />
             <span className="flex-1" />
             <PendingBar tone="dark" className="h-2 w-40" />
           </div>
