@@ -2057,11 +2057,17 @@ function reviewItemTone(
  */
 export const TICK_KEEPS_DATA_FROM = "2026-12-27T18:00:00Z";
 
-/** Whether the point's tick left its grey questions open. */
-function tickKeepsData(point: Pick<LabelPoint, "checkedAt">): boolean {
+/**
+ * Whether the point's tick left its grey questions open. Not with no stroke
+ * left on it ("Can't see this point"): there is no data to ask about.
+ */
+function tickKeepsData(
+  point: Pick<LabelPoint, "checkedAt" | "shots">,
+): boolean {
   return (
     point.checkedAt !== null &&
-    Date.parse(point.checkedAt) >= Date.parse(TICK_KEEPS_DATA_FROM)
+    Date.parse(point.checkedAt) >= Date.parse(TICK_KEEPS_DATA_FROM) &&
+    liveShotsInOrder(point, false).length > 0
   );
 }
 
@@ -2128,13 +2134,22 @@ export function reviewFlag(
   const unticked = reviewFlag({ ...point, checkedAt: null }, marks, points);
   if (!unticked) return flag;
   const ticked = new Map(flag.items.map((item) => [item.id, item]));
-  return flagOf(
-    unticked.items.map((item) =>
-      item.state === "open" && item.tone === "data"
-        ? item
-        : (ticked.get(item.id) ?? item),
-    ),
+  const items = unticked.items.map((item) =>
+    item.state === "open" && item.tone === "data"
+      ? item
+      : (ticked.get(item.id) ?? item),
   );
+  // What no tick closes is asked on a ticked point alone where "Did the point
+  // end here?" was in its way (`serveLandingHint`, `returnInLandingOut`).
+  const asked = new Set(items.map((item) => item.id));
+  const extraOpen = items.some(
+    (item) => item.id === 2 && item.state === "open",
+  );
+  for (const item of flag.items) {
+    if (item.state !== "open" || asked.has(item.id) || extraOpen) continue;
+    items.push(item);
+  }
+  return flagOf(items.sort((a, b) => a.id - b.id));
 }
 
 /**

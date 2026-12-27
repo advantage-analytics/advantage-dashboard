@@ -14,6 +14,7 @@ import {
   TICK_KEEPS_DATA_FROM,
 } from "@/lib/services/labels/marks-state";
 import { openReviewItems } from "@/lib/services/labels/review-step";
+import { planUnseen } from "@/lib/services/labels/unseen";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
 import { labelSessionFixture } from "./fixtures/label-session";
@@ -111,6 +112,70 @@ test.describe("a tick", () => {
     expect(list(at(OLD), both)).toEqual([]);
     expect(list(at(OLD), greyOnly)).toEqual([]);
     expect(TICK_KEEPS_DATA_FROM).toBe("2026-12-27T18:00:00Z");
+  });
+
+  test("settles a point with no stroke left: there is no data to ask about", () => {
+    const guessed = marks(mark("winner_guessed", "count"));
+    expect(list(at(NEW), guessed)).toEqual([true]);
+    const [unseen] = planUnseen([at(null)], NEW);
+    expect(unseen.checkedAt).toBe(NEW);
+    expect(list(unseen, guessed)).toEqual([]);
+  });
+
+  test("keeps a serve landing nobody placed, asked behind an amber question", () => {
+    const serve = point.shots.find((s) => s.id === "s-p4-serve")!;
+    const put = {
+      hitter: "p1" as const,
+      stroke: "second_serve" as const,
+      result: "in" as const,
+      status: "unchanged" as const,
+      contactX: 1,
+      contactY: 0,
+      landingX: -1,
+      landingY: 23,
+      videoTime: 1,
+    };
+    const next = { ...put, id: "s-after", videoTime: 3 };
+    const p: LabelPoint = {
+      ...point,
+      winner: "p1",
+      ending: "winner",
+      endedBy: "p1",
+      dismissed: [],
+      shots: [
+        {
+          ...serve,
+          ...put,
+          seed: {
+            ...serve.seed!,
+            contact_x: 1,
+            contact_y: 0,
+            landing_x: -1,
+            landing_y: 23,
+          },
+        },
+        {
+          ...serve,
+          ...next,
+          stroke: "forehand",
+          hitter: "p2",
+          contactY: 23,
+          landingY: 5,
+        },
+      ],
+    };
+    const doubted = {
+      ...marks(mark("result_type_unknown", "count")),
+      shots: {},
+    };
+    const codes = (q: LabelPoint) =>
+      openReviewItems(q, doubted, [q]).flatMap((item) =>
+        item.members.map((m) => m.mark.code),
+      );
+    expect(codes(at(null, p))).toContain("shot_after_point_end");
+    expect(codes(at(null, p))).not.toContain("serve_in_landing_out");
+    expect(codes(at(OLD, p))).toContain("serve_in_landing_out");
+    expect(codes(at(NEW, p))).toContain("serve_in_landing_out");
   });
 
   test("a player's own tick settles the point, as before", () => {
