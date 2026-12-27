@@ -32,6 +32,7 @@ import {
   isHeldWrite,
   type HeldWrite,
 } from "./held-writes";
+import { isStep } from "./held-operations";
 import { actionOf, RUN_HELD } from "./held-operations-session";
 import { requireLabelActorSharingSignIn } from "./label-actor";
 import {
@@ -89,12 +90,15 @@ const FILED = / #([0-9a-f]{8})$/i;
 
 /** How long a request that may still be running is given to write a row. */
 const STILL_RUNNING_MS = 3_000;
+/** Looks with no new row before it is taken to have stopped. */
+const QUIET_LOOKS = 2;
 
 /**
  * How many of `writes`, from the first, an earlier request already did: its
  * answer was lost, or the tab closed on it. They were written in this order, so
  * the last one on the journal answers for all before it, also one that changed
- * nothing and left no row. None of those is done again: an edit older than a
+ * nothing and left no row (a change to the session's own fields never does, and
+ * is written again: the same values, in the same order). None of those is done again: an edit older than a
  * player switch would name the wrong player after it.
  */
 async function alreadyDone(
@@ -110,6 +114,7 @@ async function alreadyDone(
   const ops = [...new Set(sent.flatMap((write) => write?.op ?? []))];
   if (last === -1 || ops.length === 0) return 0;
   let rows = -1;
+  let quiet = 0;
   for (;;) {
     const filed = await readAllPages<{ action: string }>(
       db
@@ -124,8 +129,9 @@ async function alreadyDone(
     const done = sent.findLastIndex(
       (write) => write?.id !== undefined && ids.has(write.id.slice(0, 8)),
     );
-    // All of it, or no more of it since the last look: it is not running.
-    if (done === last || filed.length === rows) return done + 1;
+    // All of it, or no more of it for a while: it is not running.
+    quiet = filed.length === rows ? quiet + 1 : 0;
+    if (done === last || quiet === QUIET_LOOKS) return done + 1;
     rows = filed.length;
     await pause(STILL_RUNNING_MS);
   }
@@ -315,7 +321,9 @@ export async function saveHeldLabelWrites(
       : undefined;
   const answers: HeldWriteAnswer[] = [];
   for (const [i, write] of writes.entries()) {
-    if (i < done) {
+    const ownFields =
+      isHeldWrite(write) && write.kind === "op" && !isStep(write.name);
+    if (i < done && !ownFields) {
       answers.push({ ok: true });
       continue;
     }

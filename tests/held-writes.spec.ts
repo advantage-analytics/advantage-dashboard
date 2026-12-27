@@ -462,8 +462,27 @@ test.describe("row operations in the request", () => {
   test("one that never arrived is done, after a look for it", async () => {
     const { dependencies, ops, pauses } = deps();
     await send([setServer(ids[0], true)], dependencies);
-    expect(pauses).toHaveLength(1);
+    expect(pauses).toHaveLength(2);
     expect(ops).toHaveLength(1);
+  });
+
+  test("a change to the score leaves no row, so it is written again", async () => {
+    const { dependencies, ops } = deps([["Set server #bbbbbbbb"]]);
+    await send(
+      [
+        {
+          kind: "op",
+          name: "updateSessionFields",
+          args: [SESSION, { final_score: null }],
+          op: OP,
+          id: ids[0],
+          again: true,
+        },
+        setServer(ids[1], true),
+      ],
+      dependencies,
+    );
+    expect(ops).toEqual([["Edit score #aaaaaaaa", OP]]);
   });
 
   test("an edit made the other way round is refused, not written", async () => {

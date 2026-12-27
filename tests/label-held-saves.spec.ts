@@ -262,6 +262,33 @@ test("edits a closed tab left behind are sent by the next console", async ({
   await expect.poll(() => kept(page)).toEqual([]);
 });
 
+test("left-behind edits that do not arrive are kept, marked as sent", async ({
+  page,
+}) => {
+  await open(page);
+  await edit(page);
+  const [key] = await kept(page);
+  const left = await page.evaluate((k) => window.localStorage.getItem(k), key);
+  await page.addInitScript(
+    ([k, value]) => {
+      window.localStorage.setItem(`${k}-gone`, value!);
+      // As the harness starts up, before its first effect.
+      Object.defineProperty(window, "offline", { get: () => true, set() {} });
+    },
+    [key, left] as const,
+  );
+  await page.evaluate(() => window.localStorage.clear());
+  await page.goto(origin);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (k) => JSON.parse(window.localStorage.getItem(`${k}-gone`)!)[0].again,
+        key,
+      ),
+    )
+    .toBe(true);
+});
+
 /** What is kept, as the names of its operations and the kinds of the rest. */
 const keptNames = async (page: Page) => {
   const writes = await page.evaluate(() =>

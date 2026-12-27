@@ -259,6 +259,11 @@ export function useHeldSaves({
           .request(other, { ifAvailable: true }, async (lock) => {
             if (!lock) return;
             const writes = readHeldWrites(window.localStorage.getItem(other));
+            // Marked before they go: this tab may close on them as well.
+            window.localStorage.setItem(
+              other,
+              JSON.stringify(writes.map((w) => ({ ...w, again: true }))),
+            );
             for (let i = 0; i < writes.length; i += HELD_AT_ONCE) {
               await sendNow(writes.slice(i, i + HELD_AT_ONCE));
               recovered = true;
