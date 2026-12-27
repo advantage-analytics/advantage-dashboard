@@ -88,7 +88,7 @@ test.describe("LabelGuide", () => {
       "Publish",
     ]);
     expect(part("steps")).toContain(
-      "The match is done when every point is checked, no amber flags are left and the score matches.",
+      "The match is done when every point is checked, every flag is answered, every error is marked and the score matches.",
     );
     expect(GUIDE_STEPS.at(-1)!.body).toContain(
       "at the bottom of the point list",
@@ -100,7 +100,7 @@ test.describe("LabelGuide", () => {
     expect(GUIDE_RULES).toEqual([
       "Never delete a rally. If you’re unsure, it’s a point.",
       "Only place a landing when the console asks, or when it’s clearly wrong.",
-      "Leave anything you can’t work out flagged.",
+      "If you can’t work a flag out, leave it. You can still publish.",
     ]);
     for (const rule of GUIDE_RULES) expect(part("rules")).toContain(rule);
   });

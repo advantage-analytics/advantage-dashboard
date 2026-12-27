@@ -787,7 +787,7 @@ test.describe("a flag jump lands on the point's review step", () => {
     // stops asking the item and nothing lands. A stroke with no step about
     // it (the one an answer added) forces the move on, in review mode only.
     expect(placeSource).toMatch(
-      /if \(placesBothEnds\(withFilledLanding\(shot, following\), next\.patch\)\) \{\n\s+if \(step\?\.target\.shotId === shot\.id\) \{\n\s+if \(reviewMode\) noteAnswered\(shot\.id\);\n\s+else closeQueuedItem\(\);\n\s+\} else if \(reviewMode && inlineAnchor\?\.strokeId === shot\.id\) \{\n\s+notePlaced\(shot\.id\);\n\s+\}\n\s+if \(!reviewMode && !dragged\) resumeQuestions\(shot\.id\);\n\s+\}/,
+      /if \(placesBothEnds\(withFilledLanding\(shot, following\), next\.patch\)\) \{\n\s+if \(step\?\.target\.shotId === shot\.id\) \{\n\s+if \(reviewMode\) noteAnswered\(shot\.id\);\n\s+else closeQueuedItem\(\);\n\s+\} else if \(reviewMode && inlineAnchor\?\.strokeId === shot\.id\) \{\n\s+notePlaced\(shot\.id\);\n\s+\}\n\s+if \(!reviewMode && !watched\) resumeQuestions\(shot\.id\);\n\s+\}/,
     );
     expect(placeSource.match(/noteAnswered\(/g)).toHaveLength(1);
     expect(placeSource.match(/closeQueuedItem\(\)/g)).toHaveLength(1);
@@ -811,10 +811,10 @@ test.describe("a flag jump lands on the point's review step", () => {
     expect(placeSource).toContain(
       "landingOnly: landingOnly || across !== null,",
     );
-    // A dragged mark keeps its stroke, and so does the last one's landing.
+    // Placed while watching, it stays; so does the last one's landing.
     // Any other landing goes on by the spin's rule, a flag's included.
     expect(placeSource).toMatch(
-      /const state =\s*dragged \|\| next\.state\.shotId === null\s*\? from\s*: end === "landing" && owner\s*\? afterLanding\(owner, shot, patch, from, next\.state\)\s*: next\.state;/,
+      /const state =\s*watched \|\| next\.state\.shotId === null\s*\? from\s*: end === "landing" && owner\s*\? afterLanding\(owner, shot, patch, from, next\.state\)\s*: next\.state;/,
     );
     // The net: the landing on it and the call, answering the step as above.
     const netSource = consoleSource.slice(
@@ -1564,7 +1564,7 @@ test.describe("Undo applies a diff (undo-diff.ts), never a whole re-read", () =>
 
   test("a flag resolved by hand asks the point's next one, and never leaves it", () => {
     expect(consoleSource).toMatch(
-      /if \(!reviewMode && !dragged\) resumeQuestions\(shot\.id\);/,
+      /if \(!reviewMode && !watched\) resumeQuestions\(shot\.id\);/,
     );
     const body = consoleSource.slice(
       consoleSource.indexOf("function resumeQuestions("),
@@ -1975,5 +1975,7 @@ test("a court click while watching edits the lit stroke and stays on it", () => 
   expect(source).not.toContain("onPointerUpCapture: () => setCourtPress");
   // The edit starts on that stroke and does not move on from it.
   expect(source).toContain("const watched = placement.shotId === null;");
-  expect(source).toContain("const dragged = moved || watched;");
+  expect(source).toContain(
+    "onPlace={(end, at) => place(end, at, courtPlacement)}",
+  );
 });

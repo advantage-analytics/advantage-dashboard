@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link2 } from "lucide-react";
 import { CleanCourtOverlay } from "@/components/dashboard/matches/match-detail/film/clean/clean-court-overlay";
 import {
@@ -73,8 +73,8 @@ const NO_STROKES: [] = [];
 /**
  * The court panel while a stroke is selected and the console may write: Check
  * match's court (`CleanCourtOverlay`) over the console's drawing. The whole
- * court stays on screen; the half a click is on says hit or landing, both
- * marks drag, and the net takes a click. Only the selected stroke is drawn, as
+ * court stays on screen; the half a click is on says hit or landing, a click on
+ * a mark replaces it like any other, and the net takes a click. Only the selected stroke is drawn, as
  * in Check match. With nothing selected the console draws
  * `LabelCourtPanel` instead, whose marks follow the film.
  *
@@ -112,8 +112,7 @@ export function LabelPlaceCourt({
   landingOnly?: boolean;
   onLandingLink?: () => void;
   onEstimate?: (estimate: boolean) => void;
-  /** `dragged`: a mark moved, not a place clicked. */
-  onPlace: (end: PlacementTarget, at: CourtPoint, dragged: boolean) => void;
+  onPlace: (end: PlacementTarget, at: CourtPoint) => void;
   onNet: (x: number) => void;
 }) {
   const live = useMemo(() => {
@@ -130,22 +129,6 @@ export function LabelPlaceCourt({
     [points, shotId, startScore],
   );
   const { scroller, zoom } = useCourtScroll();
-
-  // The overlay does not say whether a mark was dragged or a place clicked,
-  // and only a click goes on to the next shot.
-  const press = useRef<{ x: number; y: number } | null>(null);
-  const dragged = useRef(false);
-  const watch = {
-    onPointerDownCapture: (e: PointerEvent) => {
-      press.current = { x: e.clientX, y: e.clientY };
-      dragged.current = false;
-    },
-    onPointerUpCapture: (e: PointerEvent) => {
-      const from = press.current;
-      dragged.current =
-        from !== null && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 3;
-    },
-  };
 
   const end = onEstimate
     ? estimateEnd(
@@ -222,7 +205,6 @@ export function LabelPlaceCourt({
           className="[container-type:size] absolute inset-0 flex [scrollbar-width:none] overflow-auto"
         >
           <div
-            {...watch}
             className="relative m-auto shrink-0"
             style={{
               // As tall as the panel, unless its width runs out first.
@@ -242,9 +224,8 @@ export function LabelPlaceCourt({
               youIsPlayer1
               youLow
               box={BOX}
-              onPlace={(_id, which, where) =>
-                onPlace(which, where, dragged.current)
-              }
+              replaces
+              onPlace={(_id, which, where) => onPlace(which, where)}
               onNet={(_id, x) => onNet(x)}
             />
           </div>

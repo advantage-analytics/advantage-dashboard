@@ -717,7 +717,7 @@ test.describe("a suggested point on the black rail", () => {
     expect(numberOf(html, P2)).toBe("2");
   });
 
-  test("the answers are the console's requests, each made on a click alone; ⇧X shows while Y is on another question", () => {
+  test("the answers are the console's requests, each made on a click alone; only the row asked wears keys", () => {
     const BlackSuggestedPoint = renderFunction<Record<string, unknown>>(
       createLoader().load(ROW).BlackSuggestedPoint,
     );
@@ -773,10 +773,8 @@ test.describe("a suggested point on the black rail", () => {
         ),
       ).match(/<kbd/g)?.length ?? 0;
     expect(keysOn({})).toBe(0);
-    // Y and N; Y stays the key where the row holds both.
-    expect(keysOn({ acceptKey: true, combineKey: true })).toBe(2);
-    // ⇧ and X, on Yes alone.
-    expect(keysOn({ combineKey: true })).toBe(2);
+    // Y and N, and never ⇧X (the user, 2026-12-27).
+    expect(keysOn({ acceptKey: true })).toBe(2);
   });
 
   test("after a replayed serve: the reason names the let, and Yes joins the earlier point with the flagged one", () => {

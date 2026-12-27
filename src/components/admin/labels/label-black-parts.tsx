@@ -23,12 +23,6 @@ export const ACCEPT_KEY = "Y";
  */
 export const REFUSE_KEY = "N";
 
-/**
- * Joins two points into one, as X splits one in two: the pair a combine hint
- * at the open point asks about, or else the open point and the next.
- */
-export const COMBINE_KEYS = "⇧X";
-
 const KEY_CAP_TONE = {
   dark: "bg-white/[0.08] text-white/80 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)] group-hover/keys:text-white",
   /** On the blue primary button, where the dark cap's ink would sink. */

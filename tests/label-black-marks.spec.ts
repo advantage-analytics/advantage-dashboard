@@ -1081,7 +1081,7 @@ test.describe("the hints read off the rows, with their answers", () => {
     ).toContain('hint.code !== "last_shot_untracked"');
   });
 
-  test("Let or fault? wears a key on every answer: Y the likely one, ⇧Y the other, N on No", () => {
+  test("Let or fault? wears a key on every answer: L on Let, Y or ⇧Y on Fault, N on No", () => {
     const { BlackEndedSuggestion } = createLoader().load(WELL) as {
       BlackEndedSuggestion: React.ComponentType<Record<string, unknown>>;
     };
@@ -1095,6 +1095,7 @@ test.describe("the hints read off the rows, with their answers", () => {
             dismissKey: "hint:let_or_fault",
             actions: ["Let", "Fault"].map((label) => ({
               label,
+              ...(label === "Let" ? { shortcut: "L" } : {}),
               likely: label === likely,
               run: () => {},
             })),
@@ -1109,8 +1110,8 @@ test.describe("the hints read off the rows, with their answers", () => {
       )
         .replace(/<[^>]+>/g, "|")
         .replace(/\|+/g, "|");
-    expect(row("Let")).toContain("|Let|Y|Fault|shift|Y|No|N|");
-    expect(row("Fault")).toContain("|Let|shift|Y|Fault|Y|No|N|");
+    expect(row("Let")).toContain("|Let|L|Fault|shift|Y|No|N|");
+    expect(row("Fault")).toContain("|Let|L|Fault|Y|No|N|");
   });
 
   test("“No placement” is grey, and waits for the amber question: the well asks one thing at a time", () => {
@@ -1362,4 +1363,14 @@ test.describe("the hints read off the rows, with their answers", () => {
     expect(inStep).not.toContain("data-point-hint");
     expect(review(fixturePoint(), marksOf(fixturePoint(), []))).toBeNull();
   });
+});
+
+test("L answers “Let or fault?” with its Let, and no other question", () => {
+  const { letHintAction } = createLoader().load(MARK) as {
+    letHintAction: (hint: unknown) => { label: string } | null;
+  };
+  const actions = [{ label: "Let", shortcut: "L" }, { label: "Fault" }];
+  expect(letHintAction({ code: "let_or_fault", actions })?.label).toBe("Let");
+  expect(letHintAction({ code: "groundstroke_at_net", actions })).toBeNull();
+  expect(letHintAction(null)).toBeNull();
 });

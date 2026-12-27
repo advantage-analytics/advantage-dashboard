@@ -374,6 +374,7 @@ import {
 } from "@/lib/services/labels/set-cut";
 import {
   firstHintAction,
+  letHintAction,
   otherHintAction,
   volleyKeyAction,
   pointHints,
@@ -4940,14 +4941,11 @@ export function LabelConsole({
       // open, after the stroke being watched. The well's "Add shot" button
       // still adds at the end of the rally.
       const slot =
-        selected === null && liveMarks
-          ? openMissingShot(expanded, liveMarks)
+        selected === null
+          ? (armedHere() ??
+            (liveMarks && missingShotAt(expanded, liveMarks, null)))
           : null;
-      const afterShotId =
-        selected ??
-        (slot && !("error" in planAddedShot(expanded, slot.afterShotId))
-          ? slot.afterShotId
-          : live);
+      const afterShotId = selected ?? slot?.afterShotId ?? live;
       addShot(expanded.id, afterShotId);
       return true;
     };
@@ -5219,6 +5217,12 @@ export function LabelConsole({
     // stroke does not take the key, and is never selected by it.
     letKey.current = () => {
       if (!operable || confirm) return false;
+      // Asked "Let or fault?", L is its Let, which joins the replay as well.
+      const asked = armedHere() ? null : letHintAction(askedHint() || null);
+      if (asked) {
+        asked.run();
+        return true;
+      }
       const shot = keyShot((s) => letKeyPatch(s) !== null);
       const patch = shot && letKeyPatch(shot);
       if (!shot || !patch) return false;
@@ -5671,13 +5675,12 @@ export function LabelConsole({
 
   /**
    * `end` of the selected stroke put at `point` on the court. A click goes on
-   * to what is placed next; a mark dragged (`dragged`) keeps its stroke, and
-   * so does the landing of the point's last stroke.
+   * to what is placed next, on top of a mark already there too; the landing of
+   * the point's last stroke stays on it.
    */
   function place(
     end: PlacementTarget,
     point: CourtPoint,
-    moved: boolean,
     on: PlacementState = placement,
   ) {
     if (on.shotId === null) return;
@@ -5686,7 +5689,6 @@ export function LabelConsole({
     // Placed while watching: the edit starts here and stays on this stroke,
     // with the point playing on to its end (the user, 2026-12-26).
     const watched = placement.shotId === null;
-    const dragged = moved || watched;
     if (watched) holdPoint(expanded?.id ?? null);
     const from = setPlacementTarget(on, end, shot.contactY);
     // A hit moved across the net keeps its ball going over it.
@@ -5709,7 +5711,7 @@ export function LabelConsole({
       : null;
     const patch = playedOnPatch({ ...across, ...next.patch }, shot, following);
     const state =
-      dragged || next.state.shotId === null
+      watched || next.state.shotId === null
         ? from
         : end === "landing" && owner
           ? afterLanding(owner, shot, patch, from, next.state)
@@ -5736,7 +5738,7 @@ export function LabelConsole({
       } else if (reviewMode && inlineAnchor?.strokeId === shot.id) {
         notePlaced(shot.id);
       }
-      if (!reviewMode && !dragged) resumeQuestions(shot.id);
+      if (!reviewMode && !watched) resumeQuestions(shot.id);
     }
     // A landing that moved the court on to the next stroke says so.
     const nextNumber =
@@ -6178,7 +6180,7 @@ export function LabelConsole({
         landingOnly={landingOnly}
         onLandingLink={placing ? toggleLandingLink : undefined}
         onEstimate={placing ? setEstimate : undefined}
-        onPlace={(end, at, dragged) => place(end, at, dragged, courtPlacement)}
+        onPlace={(end, at) => place(end, at, courtPlacement)}
         onNet={(x) => placeInNet(x, courtPlacement)}
       />
     ) : (

@@ -613,6 +613,12 @@ export function volleyKeyAction(
   return hint.actions.find((a) => a.shortcut === key.toUpperCase()) ?? null;
 }
 
+/** What L gives "Let or fault?": its Let, which joins the replay too. */
+export function letHintAction(hint: PointHint | null): PointHintAction | null {
+  if (hint?.code !== "let_or_fault") return null;
+  return hint.actions.find((a) => a.shortcut === "L") ?? null;
+}
+
 /** The hint's other answer, which ⇧Y gives: "Fault" where Y is "Let". */
 export function otherHintAction(hint: PointHint): PointHintAction | null {
   const first = firstHintAction(hint);
@@ -727,6 +733,7 @@ function hintActions(
       return [
         {
           label: "Let",
+          shortcut: "L",
           likely: mark.params.likely === "let",
           says: "Marks this serve a let. The next serve joins this point.",
           run: answer("let"),

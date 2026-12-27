@@ -76,7 +76,6 @@ import { PointMenu } from "./label-point-menu";
 import { isCombinedTombstone } from "@/lib/services/labels/point-combine";
 import {
   AMBER_SUGGESTION_INK,
-  COMBINE_KEYS,
   REFUSE_KEY,
   AcceptKeyChip,
   BLACK_SLOT,
@@ -651,12 +650,9 @@ export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
   point,
   edit,
   acceptKey = false,
-  combineKey = false,
 }: {
   /** The row Y and N answer: its answers wear the keys. */
   acceptKey?: boolean;
-  /** ⇧X combines this pair, while Y is on another question. */
-  combineKey?: boolean;
   suggestion: PointSuggestion;
   /** The flagged point — the second of the pair, whose row follows the slot. */
   point: LabelPoint;
@@ -728,11 +724,7 @@ export const BlackSuggestedPoint = memo(function BlackSuggestedPoint({
               }}
             >
               Yes
-              {acceptKey ? (
-                <AcceptKeyChip />
-              ) : combineKey ? (
-                <AcceptKeyChip letter={COMBINE_KEYS} />
-              ) : null}
+              {acceptKey ? <AcceptKeyChip /> : null}
             </BlackTextAction>
           ) : allows(edit, "insertPoint") ? (
             <BlackTextAction

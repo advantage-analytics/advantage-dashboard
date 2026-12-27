@@ -345,11 +345,9 @@ test.describe("A adds a shot, C changes the call", () => {
   test("A adds after the selected live stroke, else in the open Missing shot slot, else after the one being watched; C changes the call", () => {
     // Nothing selected: the point's open "Missing shot?" slot when its add
     // would write, the end of the rally (null) otherwise.
-    expect(source).toContain(
-      "selected === null && liveMarks\n          ? openMissingShot(expanded, liveMarks)",
-    );
+    expect(source).toContain("missingShotAt(expanded, liveMarks, null)");
     expect(source).toMatch(
-      /selected \?\?\n\s+\(slot && !\("error" in planAddedShot\(expanded, slot\.afterShotId\)\)\n\s+\? slot\.afterShotId\n\s+: live\);/,
+      /const afterShotId = selected \?\? slot\?\.afterShotId \?\? live;/,
     );
     expect(source).toContain("addShot(expanded.id, afterShotId);");
     // The well's own "Add shot" button still names no place: the end.

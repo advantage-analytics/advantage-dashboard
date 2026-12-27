@@ -1073,7 +1073,8 @@ export function LabelBlackRail({
     onAddPoint,
   ]);
   // The pair ⇧X combines: the combine row above the open point, or the one
-  // under it. It wears the key while Y is on another question.
+  // under it. The row never wears it: a question's key is Y, once it is the
+  // one asked (the user, 2026-12-27).
   const combineSlot =
     expandedPointId !== null && operations && allows(edit, "combinePoints")
       ? (slotBefore.get(expandedPointId) ?? slotAfter.get(expandedPointId))
@@ -1499,7 +1500,6 @@ export function LabelBlackRail({
                           (acceptRow?.kind === "point-below" &&
                             slot.beforePointId === expandedPointId)
                         }
-                        combineKey={slot === combineSlot}
                       />
                     ) : null}
                     {overflow &&

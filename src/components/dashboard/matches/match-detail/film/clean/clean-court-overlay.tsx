@@ -77,6 +77,7 @@ export function CleanCourtOverlay({
   youIsPlayer1,
   youLow,
   box = COURT_BOX,
+  replaces = false,
   onPlace,
   onNet,
 }: {
@@ -94,6 +95,11 @@ export function CleanCourtOverlay({
   youLow: boolean;
   /** Where the lines sit in the card's drawing (`CourtFrame.box`). */
   box?: CourtBox;
+  /**
+   * Every click places, on top of a mark too, and no mark is picked up: the
+   * analysts' console (the user, 2026-12-27).
+   */
+  replaces?: boolean;
   onPlace: (shotId: string, end: End, at: CourtPoint) => void;
   /**
    * A click on the net: the shot went into it, `x` metres across the court.
@@ -163,7 +169,7 @@ export function CleanCourtOverlay({
     };
   };
   const nearOf = (p: Pct, rect: DOMRect, shift: boolean): End | null => {
-    if (!selected || shift) return null;
+    if (!selected || shift || replaces) return null;
     const d = (q: Pct | null) =>
       q === null ? Infinity : markDistance(q, p, rect);
     const dh = d(pctOf(selected, "contact"));
@@ -329,7 +335,7 @@ export function CleanCourtOverlay({
     <div
       ref={boxRef}
       data-clean-court=""
-      aria-label="Court: click the hitter's half to place the hit, the other half to place the landing, the net for a shot into it; hold Shift to place the other one instead, on the net line too; drag a mark to move it"
+      aria-label={`Court: click the hitter's half to place the hit, the other half to place the landing, the net for a shot into it; hold Shift to place the other one instead, on the net line too${replaces ? "" : "; drag a mark to move it"}`}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -341,7 +347,7 @@ export function CleanCourtOverlay({
       onPointerCancel={() => setDrag(null)}
       className="absolute inset-0 z-[2] touch-none select-none"
       style={{
-        cursor: drag ? "grabbing" : near ? "grab" : "crosshair",
+        cursor: drag && !replaces ? "grabbing" : near ? "grab" : "crosshair",
       }}
     >
       {selHit && selLand && (

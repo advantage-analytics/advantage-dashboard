@@ -331,19 +331,14 @@ export function BlackShotsWell({
   const shown = armed
     ? null
     : shownHint(hints, point, edit.selectedShotId, suggested.length > 0);
-  // Where A adds, so the button it presses wears it (label-console.tsx
-  // `addShotKey`): after the selected stroke; with none, in the first "Missing
-  // shot?" gap; else at the end.
+  // Where A adds, so the "Missing shot?" it fills wears it (label-console.tsx
+  // `addShotKey`): after the selected stroke; with none, in the gap asked
+  // about; else at the end. The row wears A alone, never Y: adding a shot has
+  // its own key (the user, 2026-12-27).
   const picked =
     edit.selectedShotId !== null && live.has(edit.selectedShotId)
       ? edit.selectedShotId
       : null;
-  const gap = suggested[0];
-  const addsAfter =
-    picked ??
-    (gap && !("error" in planAddedShot(point, gap.afterShotId))
-      ? gap.afterShotId
-      : null);
   // The one gap Y fills and N dismisses while no other question takes them:
   // the slot a flag jump armed, else the console's own pick.
   const asked = armed
@@ -351,6 +346,7 @@ export function BlackShotsWell({
     : marks
       ? (missingShotAt(point, marks, edit.selectedShotId)?.afterShotId ?? null)
       : null;
+  const addsAfter = picked ?? asked;
   const hintLineAfter = (shotId: string) => {
     if (!shown || shown.afterShotId !== shotId) return;
     rows.push(
@@ -475,13 +471,7 @@ export function BlackShotsWell({
           point={point}
           edit={edit}
           arrive={arrive()}
-          addKey={
-            suggestion.afterShotId === asked && !shown
-              ? ACCEPT_KEY
-              : suggestion.afterShotId === addsAfter
-                ? ADD_KEY
-                : null
-          }
+          addKey={suggestion.afterShotId === addsAfter}
           refuseKey={suggestion.afterShotId === asked && !shown}
         />,
       );
@@ -1235,8 +1225,8 @@ function BlackSuggestedShot({
   point: LabelPoint;
   edit: EditContext;
   arrive?: number;
-  /** The key that adds the shot here (Y, or A), which the button wears. */
-  addKey: string | null;
+  /** A adds the shot here: the button wears it. */
+  addKey: boolean;
   /** N dismisses this one: its No wears it. */
   refuseKey: boolean;
 }) {
@@ -1302,7 +1292,7 @@ function BlackSuggestedShot({
             }}
           >
             Add
-            {addKey ? <AcceptKeyChip letter={addKey} /> : null}
+            {addKey ? <AcceptKeyChip letter={ADD_KEY} /> : null}
           </BlackTextAction>
           <BlackTextAction
             answer

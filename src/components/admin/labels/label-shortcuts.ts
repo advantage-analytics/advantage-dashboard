@@ -37,7 +37,7 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
     items: [
       {
         keys: ["Y"],
-        action: "Yes to the question, or add the missing shot",
+        action: "Yes to the question",
         note: "⇧Y gives the other answer, such as Fault",
       },
       {
@@ -123,7 +123,11 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
         note: "To the other player. A serve may ask about the rest of the point",
       },
       { keys: ["T"], action: "Time to this frame" },
-      { keys: ["L"], action: "Let", note: "On a serve. Again to undo" },
+      {
+        keys: ["L"],
+        action: "Let",
+        note: "On a serve, or Let on “Let or fault?”. Again to undo",
+      },
       { keys: ["⇧", "A"], action: "Add a shot before" },
       {
         keys: ["⇧", "click"],

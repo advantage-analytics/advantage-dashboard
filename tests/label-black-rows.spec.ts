@@ -770,7 +770,7 @@ test.describe("the black shots well", () => {
     expect(html).not.toContain("data-add-shot");
   });
 
-  test("the gap's answers wear Y and N, whichever stroke is selected, unless the point's own question takes them", () => {
+  test("the gap's Add wears A alone where A fills it, and its No wears N while no other question takes it", () => {
     const { BlackShotsWell } = well();
     const html = (selectedShotId: string | null, gap: boolean) =>
       renderToStaticMarkup(
@@ -804,8 +804,8 @@ test.describe("the black shots well", () => {
         markup.slice(at, markup.indexOf("</button>", at)),
       );
     };
-    // Y and N are one row's at a time: the point's own question before the
-    // gap's, whose Add then wears A where A would fill it.
+    // N is one row's at a time: the point's own question before the gap's. Add
+    // never wears Y: adding a shot has its own key (the user, 2026-12-27).
     const gapKeys = (selected: string | null) => {
       const markup = html(selected, true);
       const row = markup.slice(markup.indexOf("data-shot-suggestion="));
@@ -819,9 +819,9 @@ test.describe("the black shots well", () => {
     };
     for (const selected of [null, "w-serve", "w-return"]) {
       const { own, y, a, n } = gapKeys(selected);
-      expect(y, String(selected)).toBe(!own);
+      expect(y, String(selected)).toBe(false);
       expect(n, String(selected)).toBe(!own);
-      expect(a, String(selected)).toBe(own && selected !== "w-return");
+      expect(a, String(selected)).toBe(selected !== "w-return");
     }
   });
 

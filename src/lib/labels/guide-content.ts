@@ -22,7 +22,7 @@ export const GUIDE_SECTIONS = {
     id: "steps",
     heading: "Clean a match",
     intro:
-      "Work in this order. The match is done when every point is checked, no amber flags are left and the score matches.",
+      "Work in this order. The match is done when every point is checked, every flag is answered, every error is marked and the score matches.",
   },
   rules: { id: "rules", heading: "Rules", intro: null },
   questions: {
@@ -74,7 +74,7 @@ export const GUIDE_STEPS: readonly { title: string; body: string }[] = [
   },
   {
     title: "Publish",
-    body: "Publish is at the bottom of the point list. It turns blue once every point is checked, every flag is answered and every error is marked. The player sees the match straight away, and you can’t edit it after that unless an admin sends it back.",
+    body: "Publish is at the bottom of the point list. It turns blue once nothing is left to do. The player sees the match straight away, and you can’t edit it after that unless an admin sends it back.",
   },
 ];
 
@@ -82,7 +82,7 @@ export const GUIDE_STEPS: readonly { title: string; body: string }[] = [
 export const GUIDE_RULES: readonly string[] = [
   "Never delete a rally. If you’re unsure, it’s a point.",
   "Only place a landing when the console asks, or when it’s clearly wrong.",
-  "Leave anything you can’t work out flagged.",
+  "If you can’t work a flag out, leave it. You can still publish.",
 ];
 
 export interface GuideQuestion {
@@ -106,7 +106,7 @@ export const GUIDE_QUESTION_GROUPS: readonly {
         icon: "hook",
         title: "Missing shot by Near?",
         answers: [
-          { label: "Add", keys: "Y" },
+          { label: "Add", keys: "A" },
           { label: "No", keys: "N", quiet: true },
         ],
         means:
@@ -116,12 +116,12 @@ export const GUIDE_QUESTION_GROUPS: readonly {
         icon: "hook",
         title: "Let or fault?",
         answers: [
-          { label: "Let", keys: "Y" },
+          { label: "Let", keys: "L" },
           { label: "Fault", keys: "⇧Y" },
           { label: "No", keys: "N", quiet: true },
         ],
         means:
-          "A serve was called in, then the same player served again. Let or Fault joins the two into one point. No keeps them apart. Y is on the likelier answer, so read the row first.",
+          "A serve was called in, then the same player served again. Let or Fault joins the two into one point. No keeps them apart. Fault takes Y when it’s the likelier answer, so read the row first.",
       },
     ],
   },
