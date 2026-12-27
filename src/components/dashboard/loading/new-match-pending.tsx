@@ -5,6 +5,7 @@ import { providerForRecordingSource } from "@/app/onboarding/answers";
 import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
 import { resolveStartingProvider } from "@/components/dashboard/matches/new-match-wizard/resolve-starting-provider";
 import { providerKindOrNull } from "@/lib/services/upload/providers";
+import { canUploadForProgram } from "@/lib/workspace/types";
 import { UploadWizardPending } from "./upload-wizard-pending";
 
 /**
@@ -16,19 +17,35 @@ import { UploadWizardPending } from "./upload-wizard-pending";
  * it out of its own first paint (`firstPaintProvider`).
  *
  * A resumed draft or a match being filled brings its own source, which only the
- * server has read, so those keep the default.
+ * server has read, so those keep the default. The first two rows end in what
+ * the viewer's workspaces give them (`SourceStepContent`).
  */
 export function NewMatchPending() {
   const params = useSearchParams();
-  const viewer = useOptionalWorkspace()?.viewer;
+  const workspace = useOptionalWorkspace();
   const brings = params.has("draft") || params.has("match");
   const provider = brings
     ? null
     : resolveStartingProvider({
         linked: params.get("source"),
         stored: null,
-        preferred: providerForRecordingSource(viewer?.recordingSource),
+        preferred: providerForRecordingSource(
+          workspace?.viewer.recordingSource,
+        ),
       });
   const kind = provider ? providerKindOrNull(provider) : null;
-  return <UploadWizardPending pinned={false} kind={kind ?? undefined} />;
+  return (
+    <UploadWizardPending
+      pinned={false}
+      kind={kind ?? undefined}
+      switchable={(workspace?.available.length ?? 0) > 1}
+      forEnd={
+        workspace?.active.kind === "team"
+          ? "menu"
+          : workspace?.available.some(canUploadForProgram)
+            ? "teammate"
+            : null
+      }
+    />
+  );
 }

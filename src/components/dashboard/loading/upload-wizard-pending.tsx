@@ -1,4 +1,4 @@
-import { ChevronDown, Film } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, Film } from "lucide-react";
 import { StepIndicator } from "@/components/dashboard/matches/new-match-wizard/StepIndicator";
 import {
   CONTENT_CLS,
@@ -9,6 +9,7 @@ import {
   type Step,
 } from "@/components/dashboard/matches/new-match-wizard/types";
 import { stepHeading } from "@/components/dashboard/matches/new-match-wizard/wizard-view";
+import type { ProviderKind } from "@/lib/services/upload/types";
 import { cn } from "@/lib/utils";
 import { PendingBar, PendingFrame } from "./pending";
 import { PinnedLinePending } from "./score-flow-pending";
@@ -48,13 +49,21 @@ import { PinnedLinePending } from "./score-flow-pending";
  * itself. Nothing is focusable — a Continue that can be tabbed to lies.
  */
 
+type ForEnd = "menu" | "teammate" | null;
+
 export function UploadWizardPending({
   pinned,
   kind = "processing",
+  switchable = false,
+  forEnd = null,
 }: {
   pinned: boolean;
   /** The source's kind the wizard opens on; `DEFAULT_PROVIDER_KIND` if unsaid. */
-  kind?: keyof typeof STEP_ORDER_BY_KIND;
+  kind?: ProviderKind;
+  /** The Workspace row opens a menu: the viewer has more than one. */
+  switchable?: boolean;
+  /** What ends the For row: a team's menu, or "Upload for a teammate". */
+  forEnd?: ForEnd;
 }) {
   const step: Step = pinned ? "file" : "provider";
   const order = STEP_ORDER_BY_KIND[kind];
@@ -97,15 +106,28 @@ export function UploadWizardPending({
             {step === "file" ? (
               <FileStepBody />
             ) : (
-              <ProviderStepBody note={kind === "import"} />
+              <ProviderStepBody
+                note={kind === "import"}
+                switchable={switchable}
+                forEnd={forEnd}
+              />
             )}
           </div>
         </div>
 
-        {/* WizardShell's footer: Cancel · spacer · Save draft · primary */}
+        {/* WizardShell's footer: Cancel · the hours a video spends
+            (`FooterMeter`) · spacer · Save draft · primary */}
         <div className="sticky bottom-0 z-10 mt-auto border-t border-[var(--border-hairline)] bg-white">
           <div className={`${CONTENT_CLS} flex h-16 items-center gap-4`}>
             <PendingBar className="h-3 w-10" />
+            {kind === "processing" && (
+              <span
+                data-hours-pending=""
+                className="ml-3 inline-flex h-4 items-center border-l border-[var(--border-medium)] pl-4"
+              >
+                <PendingBar className="h-2.5 w-24" />
+              </span>
+            )}
             <div className="flex-1" />
             <PendingBar className="h-2.5 w-14" />
             <PendingBar className="h-9 w-[92px] rounded-[var(--radius-button)]" />
@@ -142,15 +164,31 @@ function CaptionBar({ className }: { className: string }) {
  * workspace kind, and a skeleton does not claim a field is being worked.
  * `note`: an import's strip under Source, its icon and two lines.
  */
-function ProviderStepBody({ note }: { note: boolean }) {
+function ProviderStepBody({
+  note,
+  switchable,
+  forEnd,
+}: {
+  note: boolean;
+  switchable: boolean;
+  forEnd: ForEnd;
+}) {
   const fields = [
     {
       caption: "w-[59px]",
       lead: "rounded-[var(--radius-button)]",
       value: "w-40",
       sub: "w-56",
+      switcher: switchable,
     },
-    { caption: "w-[17px]", lead: "rounded-full", value: "w-36", sub: "w-72" },
+    {
+      caption: "w-[17px]",
+      lead: "rounded-full",
+      value: "w-36",
+      sub: "w-72",
+      teammate: forEnd === "teammate",
+      chevron: forEnd === "menu",
+    },
     {
       caption: "w-[37px]",
       lead: "rounded-[var(--radius-button)]",
@@ -183,6 +221,18 @@ function ProviderStepBody({ note }: { note: boolean }) {
               </span>
             </span>
             {field.source && <PendingBar className="h-2.5 w-16" />}
+            {field.teammate && (
+              <>
+                <PendingBar className="h-2.5 w-[131px]" />
+                <span className="w-[13px] shrink-0" />
+              </>
+            )}
+            {field.switcher && (
+              <ChevronsUpDown
+                className="size-[13px] shrink-0 text-[var(--ink-400)]"
+                strokeWidth={1.5}
+              />
+            )}
             {field.chevron && (
               <ChevronDown
                 className="size-[13px] shrink-0 text-[var(--ink-400)]"

@@ -21,6 +21,14 @@ const LINES = {
   height: `${NEAR_RIGHT.sy - FAR_LEFT.sy}%`,
 };
 
+/** The depths drawn behind each baseline (`WHOLE_GUIDES`, label-court.tsx). */
+const GUIDES = [2, 4].flatMap((metres) =>
+  [COURT_LENGTH + metres, -metres].map((y) => ({
+    metres,
+    top: `${fromCourt({ x: 0, y }).sy}%`,
+  })),
+);
+
 /** More rows than a tall window shows: the list runs to its foot and clips. */
 const ROWS = 30;
 
@@ -49,7 +57,12 @@ export function LabelPointsSkeleton() {
         >
           <PendingBar tone="dark" className="h-full w-full rounded-none" />
           <div className="absolute inset-x-0 bottom-0 flex flex-col px-4 pb-1.5">
-            <PendingBar tone="dark" className="h-3 w-28" />
+            <div className="flex items-center gap-3.5">
+              <PendingBar tone="dark" className="h-3 w-28" />
+              <span className="flex-1" />
+              <PendingBar tone="dark" className="size-3.5" />
+              <PendingBar tone="dark" className="size-3.5" />
+            </div>
             <PendingBar tone="dark" className="mt-4 h-0.5 w-full" />
             <div className="mt-2 flex h-11 items-center gap-4">
               <PendingBar tone="dark" className="size-4" />
@@ -76,6 +89,17 @@ export function LabelPointsSkeleton() {
                   aspectRatio: COURT_DRAWN_RATIO.toFixed(4),
                 }}
               >
+                {GUIDES.map((guide) => (
+                  <span
+                    key={guide.top}
+                    data-court-guide-pending=""
+                    className="absolute inset-x-0 flex h-0 items-center gap-1.5"
+                    style={{ top: guide.top }}
+                  >
+                    <PendingBar tone="dark" className="h-2 w-[18px]" />
+                    <span className="h-0 flex-1 border-t border-dashed border-white/20" />
+                  </span>
+                ))}
                 <div data-court-pending="" className="absolute" style={LINES}>
                   <PendingBar
                     tone="dark"

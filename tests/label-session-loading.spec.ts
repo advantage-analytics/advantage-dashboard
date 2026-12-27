@@ -62,4 +62,6 @@ test("the court is upright and the rows run past the window's foot", () => {
   expect(pct("height")).toBeGreaterThan(pct("width") * ratio);
   expect(html.match(/h-\[52px\]/g)!.length * 52).toBeGreaterThan(1440);
   expect(html).toContain("h-[46px]");
+  // 2 m and 4 m behind each baseline.
+  expect(html.match(/data-court-guide-pending/g)).toHaveLength(4);
 });

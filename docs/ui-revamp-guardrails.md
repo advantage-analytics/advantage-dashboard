@@ -289,7 +289,8 @@ be. Doubles teams and existing users depend on it.
 > refused); it writes through `save_match_check` (20261223120000, replaced by
 > 20261226120000, which also answers the version it left), service
 > role only, which refuses a match that changed since the save read it, writes
-> `matches.format` when the scoring changed, and calls `write_match_rows`
+> `matches.format` when the scoring changed, or when Edit match states the
+> scoring of a match that stores none (2026-12-26), and calls `write_match_rows`
 > (20261218072419), which checks every row belongs to the match: all of it
 > lands or none; and "Undo last check" restores the backup, with the notes and
 > tags of a point the save had removed.
@@ -1300,6 +1301,20 @@ to put a testable seam.
 > Unchanged: what is sent to the vendor, how much is billed, the reservation
 > functions, plans, player pilots and every hour before January 1.
 > `tests/school-pilot-hours.spec.ts` pins it.
+
+> **A reviewed exception, 2026-12-26: a retry never spends a check bought for
+> another match.** A paid-hours bug the owner asked to have fixed in session.
+> Frozen files:
+>
+> - `resubmit-job.ts` — `retryVerify()` decides what a retry tells the
+>   reservation: a parent sent to be verified is retried verified, as before;
+>   any other parent on the Player plan is retried as AI (`false`, not null)
+>   unless a paid verified match is waiting. A failed read leaves it null.
+> - `quota.ts` — `hasPaidMatch()` can be asked for one kind of paid match.
+>
+> Unchanged: `reserveQuota()` as the only authority, every other plan and
+> every team, and what is sent to the vendor. `tests/retry-verify.spec.ts`
+> pins it.
 
 > **A reviewed exception, approved by the owner on 2026-12-25: a page skips
 > the vendor catch-up when no job is in flight.** One function added to a
