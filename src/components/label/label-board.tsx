@@ -430,40 +430,54 @@ function MineDialog({
   );
 }
 
+/** Under the lanes, on the board and while it loads. */
+function PublishingNote() {
+  return (
+    <p className="text-[12px] text-[var(--ink-600)]">
+      Publishing puts a match in front of the player straight away. An admin
+      checks it afterwards and can send it back.
+    </p>
+  );
+}
+
 /** The board while it loads: the lanes it will land on. */
 export function LabelBoardSkeleton() {
   return (
     <AdminPage className="gap-10">
       <div role="status" aria-label="Loading the board">
         <div className="flex flex-col gap-8" aria-hidden="true">
-          <PendingBar className="mt-1 h-7 w-56" />
-          <div className="flex flex-wrap items-start gap-4">
-            {["To do", "In progress", "Published"].map((title, lane) => (
-              <Lane
-                key={title}
-                id={`label-loading-${lane}`}
-                title={title}
-                count={<PendingBar className="h-3 w-24" />}
-              >
-                <div className="flex flex-col gap-1">
-                  {Array.from({ length: 4 - lane }, (_, i) => (
-                    <div
-                      key={i}
-                      className={cn(
-                        ROW_GRID,
-                        "h-[44px] rounded-[var(--radius-element)] bg-[var(--surface-card)] px-3",
-                      )}
-                    >
-                      <PendingBar className="h-3.5 w-10" />
-                      <PendingBar className="h-3 w-16" />
-                      <span className="col-span-2 flex justify-end">
-                        <PendingBar className="h-3 w-20" />
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </Lane>
-            ))}
+          {/* The heading's 36px line, so the lanes don't move as it lands. */}
+          <PendingBar className="my-1 h-7 w-56" />
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-start gap-4">
+              {["To do", "In progress", "Published"].map((title, lane) => (
+                <Lane
+                  key={title}
+                  id={`label-loading-${lane}`}
+                  title={title}
+                  count={<PendingBar className="h-3 w-24" />}
+                >
+                  <div className="flex flex-col gap-1">
+                    {Array.from({ length: 4 - lane }, (_, i) => (
+                      <div
+                        key={i}
+                        className={cn(
+                          ROW_GRID,
+                          "h-[44px] rounded-[var(--radius-element)] bg-[var(--surface-card)] px-3",
+                        )}
+                      >
+                        <PendingBar className="h-3.5 w-10" />
+                        <PendingBar className="h-3 w-16" />
+                        <span className="col-span-2 flex justify-end">
+                          <PendingBar className="h-3 w-20" />
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </Lane>
+              ))}
+            </div>
+            <PublishingNote />
           </div>
         </div>
       </div>
@@ -622,10 +636,7 @@ export function LabelBoard({
             </Lane>
           ) : null}
         </div>
-        <p className="text-[12px] text-[var(--ink-600)]">
-          Publishing puts a match in front of the player straight away. An admin
-          checks it afterwards and can send it back.
-        </p>
+        <PublishingNote />
       </div>
       {openRow && openRow.sessionId ? (
         <MineDialog
