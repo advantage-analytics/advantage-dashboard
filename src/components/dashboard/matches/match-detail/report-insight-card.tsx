@@ -423,6 +423,9 @@ const wordAt = (index: number) =>
 
 /** How often a summary being written is asked after. */
 const WRITING_POLL_MS = 5000;
+/** A reader's wait: a whole page read each time, so slower and bounded. */
+const READER_POLL_MS = 20_000;
+const READER_READS = 9;
 
 type SummaryUpdate = ReturnType<typeof useSummaryUpdate>;
 
@@ -435,7 +438,18 @@ function useSummaryUpdate() {
   const [refused, setRefused] = useState(false);
   const elsewhere = summaryState === "writing" && !asking;
   useEffect(() => {
-    if (!elsewhere || !updateSummary) return;
+    if (!elsewhere) return;
+    // A reader who may not check the match cannot ask whether it is still
+    // being written: the page is read again instead, a few times.
+    if (!updateSummary) {
+      let reads = 0;
+      const read = window.setInterval(() => {
+        reads += 1;
+        if (reads >= READER_READS) window.clearInterval(read);
+        router.refresh();
+      }, READER_POLL_MS);
+      return () => window.clearInterval(read);
+    }
     const poll = window.setInterval(() => {
       updateSummary.isWriting(matchId).then(
         (writing) => {

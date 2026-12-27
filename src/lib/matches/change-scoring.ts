@@ -78,6 +78,7 @@ export async function changeMatchScoring(input: {
         ).exact,
         rows: packRows(rows),
         adScoring,
+        statesScoring: true,
         startScore: null,
         // A checked match stays checked if it still adds up; one nobody has
         // finished checking is not finished by this.

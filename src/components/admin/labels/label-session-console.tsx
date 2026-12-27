@@ -12,10 +12,41 @@ import { LabelConsole } from "@/components/admin/labels/label-console";
 import { LabelDetailsDialog } from "@/components/admin/labels/label-details-dialog";
 import type { MatchDetailsOperations } from "@/components/label/match-details";
 import { fetchLabelMatch } from "@/components/label/match-reads";
+import { HELD_UNSENT } from "@/lib/services/labels/held-writes";
 import type { LabelSession } from "@/lib/services/labels/session";
 import { useHeldSaves, type SaveHeldWrites } from "./use-held-saves";
 
 const readAsAdmin = fetchLabelMatch("admin");
+
+/**
+ * The details' saves, each made only once every kept edit is on the server.
+ * A switch rewrites every row, and an edit sent after it would name the
+ * players the old way round; the others read the match again, which must
+ * hold every edit. When the kept edits cannot be sent, nothing is saved.
+ */
+export function detailsAfterHeld(
+  details: MatchDetailsOperations,
+  saveNow: (() => Promise<boolean>) | undefined,
+  onFieldsSaved: () => void,
+): MatchDetailsOperations {
+  const after =
+    <Args extends unknown[]>(save: (...args: Args) => Promise<object>) =>
+    async (...args: Args): Promise<object> => {
+      if (saveNow && !(await saveNow())) return { error: HELD_UNSENT };
+      return save(...args);
+    };
+  const { saveMatch } = details;
+  return {
+    saveFields: after(async (...args) => {
+      const result = await details.saveFields(...args);
+      if (!("error" in result)) onFieldsSaved();
+      return result;
+    }),
+    saveEdits: after(details.saveEdits),
+    switchPlayers: after(details.switchPlayers),
+    ...(saveMatch ? { saveMatch: after(saveMatch) } : {}),
+  };
+}
 
 /**
  * How long an answer about the players' order is trusted. The heartbeat
@@ -165,16 +196,9 @@ export function LabelSessionConsole({
           sessionId={sessionId}
           name={`${props.session.player1Name} vs ${props.session.player2Name}`}
           read={readAsAdmin}
-          operations={{
-            ...details,
-            saveFields: async (...args) => {
-              // The match is read again after this: with every edit in it.
-              await held.saveNow?.();
-              const result = await details.saveFields(...args);
-              if (!("error" in result)) setStale("saved");
-              return result;
-            },
-          }}
+          operations={detailsAfterHeld(details, held.saveNow, () =>
+            setStale("saved"),
+          )}
           onSaved={() => router.refresh()}
           onClose={() => setDetailsOpen(false)}
         />

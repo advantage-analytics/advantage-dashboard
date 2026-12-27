@@ -20,7 +20,7 @@ async function sentToBeVerified(
   db: AdminClient,
   matchId: string,
 ): Promise<boolean> {
-  const { data } = await db
+  const { data, error } = await db
     .from("processing_jobs")
     .select("verify")
     .eq("match_id", matchId)
@@ -28,6 +28,8 @@ async function sentToBeVerified(
     .order("completed_at", { ascending: false })
     .limit(1)
     .maybeSingle<{ verify: boolean | null }>();
+  // A failed read counts as sent: an edit must not land under an analyst.
+  if (error) return true;
   return data?.verify === true;
 }
 

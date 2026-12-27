@@ -1826,6 +1826,7 @@ export function FilmRoom({
           onStart: startCleaning,
           onDone: finishCleaning,
           status: cleanKit.saving.status,
+          counted: cleanKit.counted,
           saving: cleanSave.busy,
           saveError: cleanSave.error,
           justSaved: cleanSave.saved === true && canUndoSave,

@@ -716,14 +716,17 @@ export async function hasPaidMatch(
   supabase: SupabaseClient,
   userId: string,
   now: Date = new Date(),
+  /** Only a paid match of this kind; absent, a paid check counts too. */
+  kind?: CreditKind,
 ): Promise<boolean> {
-  const { data, error } = await supabase
+  const query = supabase
     .from("video_credits")
     .select("id")
     .eq("user_id", userId)
     .eq("pack", "match")
     .gt("remaining_seconds", 0)
     .gt("expires_at", now.toISOString());
+  const { data, error } = await (kind ? query.eq("kind", kind) : query);
   if (error) throw new Error(`Could not read a paid match: ${error.message}`);
   const ids = ((data ?? []) as { id: string }[]).map((row) => row.id);
   if (ids.length === 0) return false;
