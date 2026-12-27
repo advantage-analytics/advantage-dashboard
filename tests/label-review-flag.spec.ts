@@ -1442,7 +1442,7 @@ test.describe("acceptAsIs: a check takes the rows as true", () => {
     );
   });
 
-  test("an ending the rows cannot fix is dismissed, and the check then closes the flag", () => {
+  test("an ending the rows cannot fix is a data question, so a check leaves it to its own answer", () => {
     const p = point({
       server: "p1",
       winner: "p2",
@@ -1452,9 +1452,16 @@ test.describe("acceptAsIs: a check takes the rows as true", () => {
     });
     const { patch, dismiss } = acceptAsIs(p, marksOf({}));
     expect(patch).toBeNull();
-    expect(dismiss).toEqual(["hint:ending_contradicts_winner"]);
+    expect(dismiss).toEqual([]);
+    expect(openCodes({ ...p, checkedAt: CHECKED_AT })).toEqual([
+      "ending_contradicts_winner",
+    ]);
     expect(
-      openCodes({ ...p, dismissed: dismiss, checkedAt: CHECKED_AT }),
+      openCodes({
+        ...p,
+        dismissed: ["hint:ending_contradicts_winner"],
+        checkedAt: CHECKED_AT,
+      }),
     ).toEqual([]);
   });
 

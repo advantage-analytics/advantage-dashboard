@@ -58,7 +58,7 @@ export const GUIDE_STEPS: readonly { title: string; body: string }[] = [
   },
   {
     title: "Check every point, in order",
-    body: "Watch the point, fix what’s wrong, then press {⌘ enter}. It is checked and the next one plays. Points with no flag count too: two players swapped on a shot raises none.",
+    body: "Watch the point, fix what’s wrong, then press {⌘ enter}. It is checked and the next one plays. Any grey flag you didn’t answer stays open. Points with no flag count too: two players swapped on a shot raises none.",
   },
   {
     title: "Answer its flags as you go",

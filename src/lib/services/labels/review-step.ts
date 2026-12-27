@@ -818,12 +818,20 @@ function stepAnswers(
     // "Looks right" confirms what this question is about. On the point's last
     // open question that is the whole point, so it is the check tick; before
     // then it closes this question alone (its marks dismissed), so the
-    // "Then:" line's next question still comes.
+    // "Then:" line's next question still comes. A tick leaves a grey question
+    // open, so there its marks are dismissed as well.
+    const check = { write: "check" } as const;
     answers.push({
       id: "looks-right",
       label: LOOKS_RIGHT_ANSWER,
       kind: "plain",
-      writes: last || !dismiss ? [{ write: "check" }] : dismiss.writes,
+      writes: !dismiss
+        ? [check]
+        : !last
+          ? dismiss.writes
+          : item.tone === "data"
+            ? [...dismiss.writes, check]
+            : [check],
     });
   }
   return answers;

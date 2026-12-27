@@ -98,7 +98,7 @@ export const LABEL_NEWS: readonly LabelNewsGroup[] = [
     items: [
       {
         title: "Finish a point in one visit",
-        body: "Answer its flags in rally order, then check it. The next point plays.",
+        body: "Answer its flags in rally order, then check it. Grey flags you skip stay open.",
         keys: [{ label: "Check", keys: "⌘↵" }],
       },
       {

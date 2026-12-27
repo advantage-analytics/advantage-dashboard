@@ -7,20 +7,18 @@ import {
   saveStatusReducer,
   saveStatusView,
 } from "@/components/admin/labels/save-status";
-import { applyLabelPointPatch } from "@/lib/services/labels/edit";
-import {
-  amberFirst,
-  tickAmberFirst,
-  waitingCodes,
-} from "@/lib/services/labels/grey-wait";
+import { openFlags } from "@/lib/services/labels/flag-nav";
 import type { LabelMarks } from "@/lib/services/labels/marks";
-import { reviewFlag } from "@/lib/services/labels/marks-state";
+import {
+  reviewFlag,
+  TICK_KEEPS_DATA_FROM,
+} from "@/lib/services/labels/marks-state";
 import { openReviewItems } from "@/lib/services/labels/review-step";
 import type { LabelPoint } from "@/lib/services/labels/session";
 
 import { labelSessionFixture } from "./fixtures/label-session";
 
-/** A point asks amber and grey down the rally; one tick never takes both. */
+/** A point asks amber and grey down the rally; a tick answers the amber alone. */
 
 const mark = (code: string, tier: string, scope = "point") =>
   ({ code, tier, scope, params: {} }) as LabelMarks["points"][string][0];
@@ -41,17 +39,6 @@ const tones = (p: LabelPoint, m: LabelMarks) =>
   openReviewItems(p, m, points).map((item) => item.tone);
 
 test.describe("a point's amber and grey questions are asked together", () => {
-  test("only its own amber questions count", () => {
-    expect(amberFirst(point, both, points)).toBe(true);
-    // Another point's amber flag holds nothing back here.
-    const elsewhere = {
-      ...greyOnly,
-      points: { [points[2].id]: both.points[point.id] },
-    };
-    expect(amberFirst(point, elsewhere, points)).toBe(false);
-    expect(amberFirst(point, null, points)).toBe(false);
-  });
-
   test("the point asks both", () => {
     expect(new Set(tones(point, both))).toEqual(new Set(["score", "data"]));
     expect(tones(point, greyOnly)).not.toEqual([]);
@@ -83,33 +70,66 @@ test.describe("a point's amber and grey questions are asked together", () => {
   });
 });
 
-test.describe("a tick on a point with both", () => {
+test.describe("a tick", () => {
+  const at = (checkedAt: string | null, p = point) => ({ ...p, checkedAt });
+  const NEW = "2026-12-28T00:00:00Z";
+  const OLD = "2026-12-27T17:59:59Z";
+  const list = (p: LabelPoint, m: LabelMarks, rule?: "score") =>
+    openFlags([p], m, rule).map((flag) => flag.data);
+
   test("answers the amber questions and leaves the grey ones open", () => {
-    const tick = tickAmberFirst(point, both, points);
-    expect(tick).toMatchObject({ kind: "settle" });
-    if (tick.kind !== "settle") return;
-    const after = {
-      ...(tick.patch ? applyLabelPointPatch(point, tick.patch) : point),
-      dismissed: [...point.dismissed, ...tick.dismiss],
-    };
-    expect(reviewFlag(after, both, points)).toMatchObject({
+    expect(list(at(null), both)).toEqual([false]);
+    expect(list(at(NEW), both)).toEqual([true]);
+    expect(new Set(tones(at(NEW), both))).toEqual(new Set(["data"]));
+    expect(reviewFlag(at(NEW), both, points)).toMatchObject({
       tone: "data",
       state: "open",
+      demoted: false,
     });
-    expect(new Set(tones(after, both))).toEqual(new Set(["data"]));
   });
 
-  test("takes the grey ones where nothing amber hides them", () => {
-    expect(tickAmberFirst(point, greyOnly, points)).toEqual({ kind: "tick" });
+  test("closes no grey question on a point with nothing else", () => {
+    expect(list(at(NEW), greyOnly)).toEqual([true]);
+    expect(tones(at(NEW), greyOnly)).toEqual(tones(at(null), greyOnly));
   });
 
-  test("the row's tick says the grey ones come next", () => {
-    expect(
-      readFileSync(
-        "src/components/admin/labels/label-black-point-row.tsx",
-        "utf8",
-      ),
-    ).toContain('"Data flags come next"');
+  test("each grey question goes as it is dismissed, on the ticked point", () => {
+    let p = at(NEW);
+    // One a round: dismissing a gap can bring up the point's next one.
+    for (let round = 0; round < 12; round++) {
+      const [item] = openReviewItems(p, greyOnly, points);
+      if (!item) break;
+      const keys = item.members.flatMap((m) => m.dismissKey ?? []);
+      expect(keys.length).toBeGreaterThan(0);
+      p = { ...p, dismissed: [...p.dismissed, ...keys] };
+    }
+    expect(openReviewItems(p, greyOnly, points)).toEqual([]);
+    expect(list(p, greyOnly)).toEqual([]);
+  });
+
+  test("made before the rule still settles both, on either list", () => {
+    expect(list(at(OLD), both)).toEqual([]);
+    expect(list(at(OLD), greyOnly)).toEqual([]);
+    expect(TICK_KEEPS_DATA_FROM).toBe("2026-12-27T18:00:00Z");
+  });
+
+  test("a player's own tick settles the point, as before", () => {
+    expect(list(at(NEW), both, "score")).toEqual([]);
+    expect(list(at(NEW), greyOnly, "score")).toEqual([]);
+  });
+
+  test("goes through on one press, and a finished match goes back to what is left", () => {
+    const source = readFileSync(
+      "src/components/admin/labels/label-console.tsx",
+      "utf8",
+    );
+    const press = source.slice(
+      source.indexOf("toggleOpenPointCheck.current = () => {"),
+      source.indexOf("stepToFlag.current = (direction) => {"),
+    );
+    expect(press).toContain("void setChecked(expanded.id, true);");
+    expect(press).toMatch(/if \(!next\) \{[\s\S]*data: flagStops\.data,/);
+    expect(press).toContain("if (left) landOnFlag(left);");
   });
 
   test("the note is no failed save, and hides none", () => {
@@ -122,25 +142,5 @@ test.describe("a tick on a point with both", () => {
       { type: "failure", message: "Offline." },
     );
     expect(saveStatusReducer(failed, note)).toBe(failed);
-  });
-
-  test("is an ordinary tick with no grey one open", () => {
-    const plain = { ...points[1], checkedAt: null };
-    const none: LabelMarks = {
-      points: {},
-      shots: {},
-      suggestions: [],
-      serveSides: {},
-    };
-    if (waitingCodes(plain, none, points).size === 0) {
-      expect(tickAmberFirst(plain, none, points)).toEqual({ kind: "tick" });
-    }
-    expect(
-      tickAmberFirst(
-        { ...point, checkedAt: "2026-12-26T00:00:00Z" },
-        greyOnly,
-        points,
-      ).kind,
-    ).not.toBe("settle");
   });
 });

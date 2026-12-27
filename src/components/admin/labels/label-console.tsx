@@ -360,10 +360,6 @@ import {
   walkStops,
 } from "@/lib/services/labels/flag-nav";
 import {
-  tickAmberFirst,
-  type WaitingTick,
-} from "@/lib/services/labels/grey-wait";
-import {
   matchTiebreakSet,
   enteredScore,
   sessionScoreMismatch,
@@ -4047,9 +4043,8 @@ export function LabelConsole({
    * Check or uncheck a point — ⌘ Enter, the row's tick and "Looks right" all
    * come here. A check takes the rows as true: the open questions a check
    * alone leaves standing are answered first (`acceptAsIs`), the strokes'
-   * ending saved before the tick, and no tick if that save fails. While the
-   * grey flags wait it never takes a grey one nobody was shown
-   * (`tickAmberFirst`).
+   * ending saved before the tick, and no tick if that save fails. Its grey
+   * questions stay open (`TICK_KEEPS_DATA_FROM`, marks-state.ts).
    */
   function setChecked(pointId: string, value: boolean) {
     // One press, so one Undo: what it answers goes with the tick.
@@ -4058,28 +4053,12 @@ export function LabelConsole({
 
   async function check(pointId: string, value: boolean) {
     const point = points.find((p) => p.id === pointId);
-    const waits = value && point ? waitingTick(point) : null;
-    if (waits?.kind === "settle") {
-      const saves = waits.dismiss.map((key) => dismissSuggestion(pointId, key));
-      if (waits.patch) saves.push(patchPoint(pointId, waits.patch));
-      // One press, so one Undo.
-      const landed = (await Promise.all(saves)).filter(Boolean).length;
-      if (landed > 1 && !keeps) setGestureSteps(landed);
-      return;
-    }
     if (value && point && marks) {
       const { patch, dismiss } = acceptAsIs(point, marks);
       for (const key of dismiss) void dismissSuggestion(pointId, key);
       if (patch && !(await patchPoint(pointId, patch))) return;
     }
     writeChecked(pointId, value);
-  }
-
-  /** What a tick on `point` does; null once its grey ones are not held. */
-  function waitingTick(point: LabelPoint): WaitingTick | null {
-    return greyHeld && liveMarks
-      ? tickAmberFirst(point, liveMarks, points)
-      : null;
   }
 
   function writeChecked(pointId: string, value: boolean) {
@@ -4830,9 +4809,8 @@ export function LabelConsole({
     toggleOpenPointCheck.current = () => {
       if (!operable || confirm || !expanded) return;
       const checks = expanded.checkedAt === null;
-      const waits = checks ? waitingTick(expanded) : null;
-      // On a flag walk: the next flag past this point, its own being answered
-      // by the tick.
+      // On a flag walk: the next flag past this point. A grey one left on it
+      // is still counted, and comes round again.
       const walking =
         flagWalk.current !== null && lastFlagPointId.current === expanded.id;
       const past = (stop: { pointId: string }) => stop.pointId !== expanded.id;
@@ -4853,8 +4831,6 @@ export function LabelConsole({
       // A ticked point keeps its tick: the press only goes on. Its own tick
       // is what takes it back.
       if (checks) void setChecked(expanded.id, true);
-      // Its grey questions are next, on this same point.
-      if (waits?.kind === "settle") return;
       if (flag) {
         landOnFlag(flag);
         return;
@@ -4867,7 +4843,25 @@ export function LabelConsole({
       const next =
         points.slice(at + 1).find(uncheckedPoint) ??
         points.slice(0, at).find(uncheckedPoint);
-      if (!next || !playPoint(next)) return;
+      if (!next) {
+        // Every point is ticked: on to whatever flag is still open. This
+        // point's amber one is answered by its tick; a grey one is not.
+        const left = stepFlag(
+          walkStops(
+            {
+              score: flagStops.score.filter(past),
+              data: flagStops.data,
+            },
+            greyHeld,
+          ),
+          points,
+          expanded.id,
+          1,
+        );
+        if (left) landOnFlag(left);
+        return;
+      }
+      if (!playPoint(next)) return;
       // `]` steps on from the point just ticked, so a flag on this next one is
       // not passed over.
       lastFlagPointId.current = expanded.id;
@@ -6382,7 +6376,6 @@ export function LabelConsole({
           : undefined
       }
       slotStops={slotJumpStops}
-      greyHeld={greyHeld}
       amberLeft={greyHeld && greyFlagsWait(flagStops.score)}
       nextPointHint={nextPointHint}
       holdNewFlags={fixComing}

@@ -230,7 +230,6 @@ export function LabelBlackRail({
   onSwitchPlayersByEnd,
   onMoveGameBoundary,
   slotStops,
-  greyHeld = false,
   amberLeft = false,
   nextPointHint = false,
   holdNewFlags = false,
@@ -394,11 +393,6 @@ export function LabelBlackRail({
    * the header's count and jumps. Absent: none.
    */
   slotStops?: readonly ScoreStop[];
-  /**
-   * A tick on a point with both answers its amber questions and leaves the
-   * grey ones to a second (`tickAmberFirst`).
-   */
-  greyHeld?: boolean;
   /**
    * A point is still amber (`greyFlagsWait`): the list wears amber chips only,
    * but for the open point, and the grey count waits. Inside a point both are
@@ -588,7 +582,6 @@ export function LabelBlackRail({
       onRemoveShotsAfter: editable ? onRemoveShotsAfter : undefined,
       onRestoreShots: editable ? onRestoreShots : undefined,
       openGhostIds,
-      greyHeld,
       amberLeft,
       onToggleGhost,
       points,
@@ -616,7 +609,6 @@ export function LabelBlackRail({
       onRemoveShotsAfter,
       onRestoreShots,
       openGhostIds,
-      greyHeld,
       amberLeft,
       onToggleGhost,
       points,

@@ -424,6 +424,7 @@ test.describe("targets", () => {
       { write: "dismiss", keys: ["missing_shot:102"] },
     ]);
     expect(answer(s!.answers, "looks-right").writes).toEqual([
+      { write: "dismiss", keys: ["missing_shot:102"] },
       { write: "check" },
     ]);
   });

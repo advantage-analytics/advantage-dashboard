@@ -1506,8 +1506,6 @@ test.describe("Enter and ⌘ Enter", () => {
     expect(consoleSource).toContain(
       "if (checks) void setChecked(expanded.id, true);",
     );
-    // Its grey questions are asked before it is left, on the same point.
-    expect(consoleSource).toContain('if (waits?.kind === "settle") return;');
     // On to an unchecked point, then back to the first one left behind.
     expect(consoleSource).toMatch(
       /points\.slice\(at \+ 1\)\.find\(uncheckedPoint\) \?\?\s*points\.slice\(0, at\)\.find\(uncheckedPoint\);/,
@@ -1895,12 +1893,12 @@ test("⌘ Enter goes on to the next flag on a flag walk, else to the next untick
   );
   const body = source.slice(source.indexOf("toggleOpenPointCheck.current ="));
   const fn = body.slice(0, body.indexOf("\n    };\n"));
-  // Only where a flag jump landed; its own flags are answered by the tick.
+  // Only where a flag jump landed; a grey flag of its own comes round again.
   expect(fn).toMatch(
     /const walking =\s*flagWalk\.current !== null && lastFlagPointId\.current === expanded\.id;/,
   );
   expect(fn).toMatch(
-    /if \(waits\?\.kind === "settle"\) return;\s*if \(flag\) \{\s*landOnFlag\(flag\);\s*return;\s*\}/,
+    /void setChecked\(expanded\.id, true\);\s*if \(flag\) \{\s*landOnFlag\(flag\);\s*return;\s*\}/,
   );
   // `]` steps on from the point just ticked, so the next one's flag is not
   // passed over.

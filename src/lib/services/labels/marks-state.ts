@@ -1607,7 +1607,9 @@ export function staleEndingPatch(
  * A checked point leaves two hints open (`reviewFlag`): "Different ending?"
  * with the winner contradicted, which takes the strokes' ending
  * (`staleEndingPatch`), and "Ending and winner disagree", which the rows
- * cannot fix and so is dismissed. Null patch and no keys with neither open.
+ * cannot fix and so is dismissed while it doubts the winner; as a data
+ * question it waits for its own answer (`TICK_KEEPS_DATA_FROM`). Null patch
+ * and no keys with neither open.
  */
 export function acceptAsIs(
   point: LabelPoint,
@@ -1615,9 +1617,10 @@ export function acceptAsIs(
 ): { patch: LabelPointPatch | null; dismiss: string[] } {
   let patch: LabelPointPatch | null = null;
   const dismiss: string[] = [];
+  const contradicted = pointWinnerContradicted(point, marks);
   for (const mark of openHintMarks(point, marks)) {
     if (mark.code === "ending_stale") patch = staleEndingPatch(mark.params);
-    if (mark.code === "ending_contradicts_winner") {
+    if (mark.code === "ending_contradicts_winner" && contradicted) {
       dismiss.push(hintDismissKey(mark.code));
     }
   }
@@ -2045,6 +2048,24 @@ function reviewItemTone(
 }
 
 /**
+ * A tick says the point was watched. It answers the amber questions, and since
+ * this moment it leaves the grey ones open, each until it is fixed or
+ * dismissed, so no missing data goes by unseen (the user, 2026-12-27).
+ * Earlier ticks settled both, and still do: finished matches stay finished.
+ * Measured then on 40 finished matches: a tick had closed a median of 3 grey
+ * questions a match that nobody had answered.
+ */
+export const TICK_KEEPS_DATA_FROM = "2026-12-27T18:00:00Z";
+
+/** Whether the point's tick left its grey questions open. */
+function tickKeepsData(point: Pick<LabelPoint, "checkedAt">): boolean {
+  return (
+    point.checkedAt !== null &&
+    Date.parse(point.checkedAt) >= Date.parse(TICK_KEEPS_DATA_FROM)
+  );
+}
+
+/**
  * The point's review flag, or null for a deleted point or one with nothing
  * to ask. Members are gathered exactly as the row reads them today: the
  * `count` marks via `pointRowMarkList` with `markStates` (`points` lets
@@ -2059,6 +2080,10 @@ function reviewItemTone(
  * so does "Ending and winner disagree", which asks the same where "Different
  * ending?" has nothing to say. Only a Dismiss closes either. A serve landing
  * nobody placed (`untouched`) stays open too, until it is placed or dismissed.
+ *
+ * That is a tick made before `TICK_KEEPS_DATA_FROM`. A later one closes the
+ * amber items alone: a grey one reads as it would unticked. Check match's rule
+ * (`score`) is left as it was: a player's tick still settles the point.
  */
 export function reviewFlag(
   point: LabelPoint,
@@ -2098,7 +2123,18 @@ export function reviewFlag(
       dismissKey: memberDismissKey(mark),
     })),
   ];
-  return foldReviewItems(members, point, marks, contradicted, rule);
+  const flag = foldReviewItems(members, point, marks, contradicted, rule);
+  if (!flag || rule !== "first" || !tickKeepsData(point)) return flag;
+  const unticked = reviewFlag({ ...point, checkedAt: null }, marks, points);
+  if (!unticked) return flag;
+  const ticked = new Map(flag.items.map((item) => [item.id, item]));
+  return flagOf(
+    unticked.items.map((item) =>
+      item.state === "open" && item.tone === "data"
+        ? item
+        : (ticked.get(item.id) ?? item),
+    ),
+  );
 }
 
 /**
@@ -2161,6 +2197,11 @@ export function foldReviewItems(
   }
   if (items.length === 0) return null;
   if (rule === "first") extraShotFirst(items);
+  return flagOf(items);
+}
+
+/** The flag `items` add up to: its tone, its state and whether it is demoted. */
+function flagOf(items: ReviewItem[]): ReviewFlag {
   // Amber while an open item is one to fix first, or, with none open, while
   // any item was: a point whose amber question is answered and whose grey
   // one is still open is a data point to review, not a score one.
