@@ -22,6 +22,7 @@ import {
   REVIEW_ITEMS,
   reviewChip,
   reviewFlag,
+  TICK_KEEPS_DATA_FROM,
   reviewItemQuestion,
   type ReviewFlag,
   type ReviewItem,
@@ -940,6 +941,24 @@ test.describe("state", () => {
       expect(reviewChip(flag!)?.tone).toBe("data");
       // In the rail's list and the grey jump, as an open flag.
       expect(openFlags([p], marksOf({}))[0]).toMatchObject({ data: true });
+    });
+
+    test("a tick that closes the amber question it waited behind still leaves it open", () => {
+      const doubted = marksOf({
+        [POINT]: [sample("last_shot_untracked"), sample("result_type_unknown")],
+      });
+      const p = returnMissed();
+      const read = (checkedAt: string | null) => {
+        const q = { ...p, checkedAt };
+        return reviewFlag(q, doubted, [q])!
+          .items.filter(
+            // The rally's landings are asked about on their own (item 7).
+            (item) => item.state === "open" && item.id !== 7,
+          )
+          .map((item) => [item.id, item.tone]);
+      };
+      expect(read(null)).toEqual([[2, "score"]]);
+      expect(read(TICK_KEEPS_DATA_FROM)).toEqual([[4, "data"]]);
     });
 
     test("a stored winner or error is asked about with no strokes to read", () => {

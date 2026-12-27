@@ -2052,7 +2052,7 @@ function reviewItemTone(
  * this moment it leaves the grey ones open, each until it is fixed or
  * dismissed, so no missing data goes by unseen (the user, 2026-12-27).
  * Earlier ticks settled both, and still do: finished matches stay finished.
- * Measured then on 40 finished matches: a tick had closed a median of 3 grey
+ * Measured then on 40 finished matches: a tick had closed a median of 2 grey
  * questions a match that nobody had answered.
  */
 export const TICK_KEEPS_DATA_FROM = "2026-12-27T18:00:00Z";
