@@ -166,6 +166,27 @@ jobs:
       # uncapped ones could together outgrow the 16 GB runner.
       - name: Test
         if: ${{ !cancelled() }}
+        id: test
         env:
           NODE_OPTIONS: --max-old-space-size=2560
         run: npm test
+
+      # What each failed browser test did: its clicks, page and network calls.
+      # Download it from the run's page, then `npx playwright show-trace <zip>`.
+      #
+      # The repo is public, so anyone signed in to GitHub can download this too.
+      # It is safe because this workflow holds no secrets: a trace can only show
+      # what is already in the repo. `tests/failure-trace.spec.ts` keeps it so.
+      # Only the traces, and never `always()` (see the note above Format).
+      - name: Upload failure traces
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: failure-traces
+          path: test-results/**/trace.zip
+          retention-days: 3
+          # Traces are zips already.
+          compression-level: 0
+          if-no-files-found: ignore
+          # A re-run of the failed job replaces the first attempt's.
+          overwrite: true

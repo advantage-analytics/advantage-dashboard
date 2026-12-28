@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
+import { failureTrace } from "./tests/fixtures/failure-trace";
 import { LIVE_DB_PROJECT, LIVE_DB_SPECS } from "./tests/fixtures/live-db-specs";
 
 const liveSpecGlobs = LIVE_DB_SPECS.map((file) => `**/${file}`);
@@ -60,6 +61,9 @@ export default defineConfig({
   // flight, while the 40-minute job still has time to keep its log. A green
   // run takes 16–18 min.
   globalTimeout: process.env.CI ? 30 * 60_000 : 0,
+  // A failed test in CI keeps a trace, which ci.yml uploads. Read
+  // `failure-trace.ts` before changing when: the upload is public.
+  use: { trace: failureTrace(process.env) },
   globalSetup: "./tests/fixtures/live-db-lock.ts",
   projects: [
     {
