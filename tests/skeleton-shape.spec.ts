@@ -394,8 +394,6 @@ test("in every window the line under the title is as tall as the page's", async 
 test("a wall seen before keeps every card's place, the match's own too", async ({
   page,
 }) => {
-  const box = ({ x, width, height }: Card) =>
-    [x, width, height].map(Math.round).join(" ");
   for (const width of [640, 1000, 1280, 1440])
     for (const query of ["", "sample=1"]) {
       await page.setViewportSize({ width, height: 800 });
@@ -403,10 +401,19 @@ test("a wall seen before keeps every card's place, the match's own too", async (
       await open(page, view, "loaded");
       const loaded = await cards(page, "loaded");
       await open(page, view, "route");
+      const pending = await cards(page, "route");
+      const said = `${width} ${query}`;
+      expect(pending.length, said).toBe(loaded.length);
+      // Within a pixel: a wrapped key's lines round by the system's own font.
+      const off = loaded.filter((want, i) =>
+        (["x", "width", "height"] as const).some(
+          (side) => Math.abs(pending[i][side] - want[side]) > 1,
+        ),
+      );
       expect(
-        (await cards(page, "route")).map(box),
-        `${width} ${query}`,
-      ).toEqual(loaded.map(box));
+        off.map((card) => card.name),
+        said,
+      ).toEqual([]);
     }
 });
 
