@@ -1,6 +1,10 @@
 import { AdminPage } from "@/components/admin/admin-page";
 import { AssignedSessionsList } from "@/components/label/assigned-sessions-list";
-import { LabelBoard } from "@/components/label/label-board";
+import {
+  LabelBoard,
+  PracticeHeading,
+  RememberLabelBoard,
+} from "@/components/label/label-board";
 import { LabelBoardViewed } from "@/components/label/label-board-viewed";
 import { listAssignedLabelSessions } from "@/lib/data/label-assignments-server";
 import { loadLabellerBoard } from "@/lib/data/label-queue-server";
@@ -71,6 +75,12 @@ export default async function LabelHomePage() {
     // chrome comes with it.
     <AdminPage className="gap-10">
       <LabelBoard board={board} now={now} canClaim={canClaim} />
+      <RememberLabelBoard
+        board={board}
+        now={now}
+        canClaim={canClaim}
+        practice={practice.length}
+      />
       {/* Renders nothing: one analytics event with the board's counts. */}
       <LabelBoardViewed
         properties={labelBoardViewedProperties(board, canClaim, now)}
@@ -94,17 +104,7 @@ export default async function LabelHomePage() {
           aria-labelledby="label-practice"
           className="flex flex-col gap-3"
         >
-          <div className="flex items-baseline gap-2.5">
-            <h2
-              id="label-practice"
-              className="text-[13px] font-semibold text-[var(--ink-900)]"
-            >
-              Practice sets
-            </h2>
-            <span className="text-[12px] text-[var(--ink-600)]">
-              Graded, never published.
-            </span>
-          </div>
+          <PracticeHeading id="label-practice" />
           <AssignedSessionsList sessions={practice} />
         </section>
       ) : null}
