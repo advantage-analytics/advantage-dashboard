@@ -34,6 +34,7 @@ import {
 } from "./held-writes";
 import { isStep } from "./held-operations";
 import { actionOf, RUN_HELD } from "./held-operations-session";
+import { defaultLabelActorDependencies } from "@/lib/services/programs/admin-guard";
 import { requireLabelActorSharingSignIn } from "./label-actor";
 import {
   markLabelPointChecked,
@@ -76,7 +77,14 @@ export interface HeldWritesDependencies {
 const defaults: HeldWritesDependencies = {
   write: () => ({
     ...defaultLabelWriteDependencies,
-    requireLabelActor: requireLabelActorSharingSignIn(),
+    requireLabelActor: requireLabelActorSharingSignIn({
+      ...defaultLabelActorDependencies,
+      // Not a refusal: taken for one, the checks before the first write would
+      // be skipped and an edit already made could be made again.
+      onReadError: (message) => {
+        throw new Error(message);
+      },
+    }),
   }),
   asOp: (action, run, op) =>
     withLabelOp(action, run, op ? { id: op, action } : null),
@@ -303,7 +311,7 @@ export async function saveHeldLabelWrites(
     (await shared.requireLabelActor({ sessionId: session }))
       ? { session, read: deps.readBack, db: shared.createAdminClient() }
       : null;
-  // Both throw when they cannot be read: nothing is written, and it is sent
+  // All three throw when they cannot be read: nothing is written, and it is sent
   // again.
   const done = reader
     ? await alreadyDone(

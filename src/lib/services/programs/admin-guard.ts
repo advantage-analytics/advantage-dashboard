@@ -173,6 +173,11 @@ export interface LabelActorDependencies {
     };
   }>;
   createAdminClient: () => AdminClient;
+  /**
+   * Told when the labeller's row or the session could not be read, which is
+   * otherwise answered `null` like a refusal. It may throw instead.
+   */
+  onReadError?: (message: string) => void;
 }
 export const defaultLabelActorDependencies: LabelActorDependencies = {
   checkAdmin,
@@ -240,7 +245,11 @@ async function adminOrAssignedLabeller(
       .eq("id", sessionId)
       .maybeSingle<LabelSessionGateRow>(),
   ]);
-  if (labeller.error || session.error) return null;
+  const failed = labeller.error ?? session.error;
+  if (failed) {
+    deps.onReadError?.(failed.message);
+    return null;
+  }
   if (labeller.data?.is_labeller !== true) return null;
   if (!session.data) return null;
   if (session.data.assigned_to !== userId) return null;

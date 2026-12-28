@@ -429,6 +429,33 @@ test.describe("one verification per write", () => {
     expect(d.calls).toEqual({ checkAdmin: 1, getUser: 0 });
   });
 
+  test("a failed read is told apart from a refusal", async () => {
+    const d = counted({ ok: false, status: 403, id: LABELLER });
+    const failing = {
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () =>
+              table === "label_sessions"
+                ? { data: null, error: { message: "timed out" } }
+                : { data: { is_labeller: true }, error: null },
+          }),
+        }),
+      }),
+    } as unknown as AdminClient;
+    const broken = { ...d.deps, createAdminClient: () => failing };
+    expect(await requireLabelActor(SESSION_A, broken)).toBeNull();
+    // As the held saves ask it: thrown, so nothing is written.
+    await expect(
+      requireLabelActorSharingSignIn({
+        ...broken,
+        onReadError: (message) => {
+          throw new Error(message);
+        },
+      })({ sessionId: SESSION_A }),
+    ).rejects.toThrow("timed out");
+  });
+
   test("a 403 that names nobody still asks the auth server", async () => {
     const d = counted({ ok: false, status: 403 });
     expect(await requireLabelActor(SESSION_A, d.deps)).toEqual({
