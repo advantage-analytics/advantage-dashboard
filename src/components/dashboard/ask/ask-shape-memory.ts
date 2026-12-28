@@ -36,6 +36,7 @@ function isRailShape(value: unknown): value is AskRailShape {
   return (
     !!shape &&
     Array.isArray(shape.groups) &&
+    shape.groups.length <= MOST_GROUPS &&
     shape.groups.every(isCount) &&
     (shape.foot === "meter" || shape.foot === "lines" || shape.foot === "none")
   );
@@ -55,6 +56,9 @@ export function useRecalledAskShape(kind: AskScopeKind, workspaceId: string) {
       DEFAULT_STARTERS,
   };
 }
+
+/** More headings than the rail's rows could fall under. */
+const MOST_GROUPS = 40;
 
 const RAIL_CLOSED = "ask:rail-closed";
 const DEVICE = "device";

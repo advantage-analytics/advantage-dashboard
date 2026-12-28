@@ -304,3 +304,50 @@ test("the pay report loads with the notes it last had", () => {
   expect(html).not.toContain("no active time was recorded");
   expect(count(html, 'type="date"')).toBe(2);
 });
+
+test("a profile with nothing analyzed loads as it lands", () => {
+  const FILE = "src/app/dashboard/opponents/[playerId]/loading.tsx";
+  pathname = "/dashboard/opponents/o-1";
+  active = COACH;
+  const first = draw(FILE, "default");
+  expect(first).toContain('aria-label="Loading match picker"');
+  expect(first).not.toContain("<style>");
+
+  recalled = {
+    "profile-picker": false,
+    "profile-frame": { block: 150, actions: 2, foot: true, school: false },
+    "season-cards": { width: 796, insight: 113, columns: [[746, 226], [231]] },
+  };
+  const seen = draw(FILE, "default");
+  expect(seen).not.toContain('aria-label="Loading match picker"');
+  // The school's line is the one 96px bar the rail's block draws.
+  expect(count(first, "h-2.5 w-24")).toBe(count(seen, "h-2.5 w-24") + 1);
+  // Each box at its own height, at the width it was measured at alone.
+  expect(seen).toContain(
+    "@container (min-width:795px) and (max-width:797px){[data-season-pending]>:nth-child(1){height:113px;flex:none;",
+  );
+  expect(seen).toContain(
+    "[data-season-pending]>:nth-child(2)>:nth-child(2)>:nth-child(1){height:231px;flex:none;",
+  );
+});
+
+test("an admin's match loads with the rail and title it last had", () => {
+  const FILE = "src/components/admin/matches/admin-report-skeleton.tsx";
+  const props = { view: "statistics" };
+  const first = draw(FILE, "AdminMatchReportPending", props);
+  expect(first).toContain(">Video<");
+  expect(count(first, "h-3 w-20")).toBe(1);
+
+  recalled = {
+    "admin-report": {
+      video: false,
+      label: false,
+      facts: [{ kind: "status", width: 61 }],
+    },
+  };
+  const seen = draw(FILE, "AdminMatchReportPending", props);
+  expect(seen).not.toContain(">Video<");
+  expect(seen).toContain(">Visualizations<");
+  expect(count(seen, "h-3 w-20")).toBe(0);
+  expect(seen).toContain("width:61px");
+});

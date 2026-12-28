@@ -1,3 +1,4 @@
+import { RememberSeasonCards } from "@/components/dashboard/loading/season-cards-memory";
 import type { SeasonInsightSubject } from "@/lib/data/insight-voice";
 import type { SeasonEvidence } from "@/lib/data/player-insight";
 import {
@@ -103,6 +104,7 @@ export function ProfileStatisticsView({
 }) {
   return (
     <>
+      <RememberSeasonCards />
       <RememberSeasonShape
         split={tallies.outcomes.errorSplitJudged}
         net={[tallies.netGame.you.total > 0, tallies.netGame.opp.total > 0]}
@@ -126,7 +128,10 @@ export function ProfileStatisticsView({
       {/* `statistics-view.tsx`'s row, class for class. The row stretches;
           `*:shrink-0` so a column only ever gains height from the row, never
           gives it up. */}
-      <div className="flex shrink-0 flex-col gap-4 @min-[720px]:flex-row">
+      <div
+        data-season-row=""
+        className="flex shrink-0 flex-col gap-4 @min-[720px]:flex-row"
+      >
         <div className="flex min-w-0 flex-1 flex-col gap-4 *:shrink-0">
           <SeasonHeadToHeadCard
             playerName={playerName}

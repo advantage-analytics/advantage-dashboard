@@ -132,8 +132,11 @@ function SwitcherPending({
   active,
   playlists,
   eye = false,
+  views,
 }: {
   active: ReportView;
+  /** The views this reader has, where it is not all of them. */
+  views?: readonly ReportView[];
   /** Staff of the match's team: the open row ends in the players' eye. */
   eye?: boolean;
   playlists?: PlaylistsShape | null;
@@ -143,7 +146,9 @@ function SwitcherPending({
   return (
     <div className="px-3 pt-2.5" aria-hidden="true">
       <div className="flex flex-col gap-0.5">
-        {REPORT_VIEWS.map((view) => {
+        {REPORT_VIEWS.filter(
+          (view) => !views || views.includes(view.value),
+        ).map((view) => {
           const Icon = VIEW_ICONS[view.value];
           return (
             <div
@@ -1446,7 +1451,10 @@ export function MatchReportPendingFrame({
   readOnly,
   net,
   undecided = false,
+  views,
 }: ReportShape & {
+  /** See `SwitcherPending`. */
+  views?: readonly ReportView[];
   /** Statistics' cards wait for what `judged`, `flight` and `summary` say. */
   undecided?: boolean;
   readOnly?: { footer: ReactNode; actions: ReactNode };
@@ -1457,7 +1465,12 @@ export function MatchReportPendingFrame({
         <PendingRegion label="match summary">
           <ScoreboardPending />
         </PendingRegion>
-        <SwitcherPending active={view} playlists={playlists} eye={eye} />
+        <SwitcherPending
+          active={view}
+          playlists={playlists}
+          eye={eye}
+          views={views}
+        />
         <MatchReportSpacer />
         {readOnly?.footer ??
           (sample ? null : (

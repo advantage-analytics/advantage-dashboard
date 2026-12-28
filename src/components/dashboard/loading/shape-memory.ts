@@ -155,7 +155,21 @@ export function useRememberShape(
   }, [surface, workspaceId, serialised]);
 }
 
-/** A whole count ≥ 0 — the field type every remembered shape is built from. */
+/**
+ * More than any list here draws. The server sizes its skeletons by what the
+ * cookie says, and the cookie is the browser's to write: a count is never
+ * taken on trust.
+ */
+const MOST_COUNT = 500;
+
+/**
+ * A whole count from 0 to `MOST_COUNT` — the field type every remembered
+ * shape is built from.
+ */
 export function isCount(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 0;
+  return (
+    Number.isInteger(value) &&
+    (value as number) >= 0 &&
+    (value as number) <= MOST_COUNT
+  );
 }

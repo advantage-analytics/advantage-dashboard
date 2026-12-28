@@ -2,7 +2,12 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { isCount, rememberShape, useRecalledShape } from "./shape-memory";
+import {
+  isCount,
+  rememberShape,
+  useRecalledShape,
+  useRememberShape,
+} from "./shape-memory";
 
 /**
  * What a profile page last drew around its season: how tall the rail's player
@@ -15,6 +20,8 @@ interface ProfileFrameShape {
   block: number;
   actions: number;
   foot: boolean;
+  /** Whether a school stood under the name. Absent in an older record. */
+  school?: boolean;
 }
 
 const SURFACE = "profile-frame";
@@ -30,7 +37,8 @@ function isProfileFrameShape(value: unknown): value is ProfileFrameShape {
     shape.block <= MOST_BLOCK &&
     isCount(shape.actions) &&
     shape.actions <= 2 &&
-    typeof shape.foot === "boolean"
+    typeof shape.foot === "boolean" &&
+    (shape.school === undefined || typeof shape.school === "boolean")
   );
 }
 
@@ -51,10 +59,29 @@ export function useRememberProfileFrame(actions: number): void {
         block: block.getBoundingClientRect().height,
         actions,
         foot: document.querySelector("[data-rail-foot]") !== null,
+        school: block.querySelector("[data-school-line]") !== null,
       } satisfies ProfileFrameShape);
     });
     return () => {
       live = false;
     };
   }, [page, actions]);
+}
+
+const PICKER = "profile-picker";
+const isShown = (value: unknown): value is boolean =>
+  typeof value === "boolean";
+
+/**
+ * Whether this page's title last had its "N of M matches" picker: a season
+ * with nothing analyzed draws none. Undefined before the page has said.
+ */
+export function useRecalledMatchScope(): boolean | undefined {
+  return useRecalledShape(PICKER, usePathname(), isShown);
+}
+
+/** Rendered where the picker is, or would be. Draws nothing. */
+export function RememberMatchScope({ shown }: { shown: boolean }) {
+  useRememberShape(PICKER, usePathname(), shown);
+  return null;
 }

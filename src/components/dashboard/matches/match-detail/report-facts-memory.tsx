@@ -8,6 +8,7 @@ import {
   rememberShape,
   useRecalledShape,
 } from "@/components/dashboard/loading/shape-memory";
+import { shapeHash } from "@/components/dashboard/loading/shape-cookie";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { hasSavedChecks } from "./film/check-bar";
 import { FACT_ICONS, type FactKind } from "./report-fact-icons";
@@ -38,7 +39,7 @@ const KEEP = 40;
 /** The icon and its gap, which the words' width leaves out. */
 const ICON_SPACE = 19;
 
-function isFact(value: unknown): value is FactShape {
+export function isFact(value: unknown): value is FactShape {
   const fact = value as FactShape | null;
   return (
     !!fact &&
@@ -67,8 +68,10 @@ export function useRecalledReport(
   workspaceId: string,
   matchId: string | undefined,
 ): SeenReport | undefined {
+  // The cookie's copy names its match by hash (`RememberReportFacts`).
+  const hashed = matchId && shapeHash(matchId);
   return useRecalledShape(SURFACE, workspaceId, isSeen)?.find(
-    (seen) => seen.id === matchId,
+    (seen) => seen.id === matchId || seen.id === hashed,
   );
 }
 
@@ -78,6 +81,23 @@ export function withReport(
   report: SeenReport,
 ): SeenReport[] {
   return [report, ...seen.filter(({ id }) => id !== report.id)].slice(0, KEEP);
+}
+
+/** The facts line on screen, or null where the page has none. */
+export function measureReportFacts(): FactShape[] | null {
+  const line = document.querySelector("[data-report-facts]");
+  if (!line) return null;
+  // One left out at this width has no box, and no bar to come.
+  const drawn = [...line.children].filter(
+    (fact) => fact.getClientRects().length > 0,
+  );
+  return drawn.slice(0, 6).map((fact) => ({
+    kind: (fact.getAttribute("data-fact") ?? "status") as FactKind,
+    width: Math.min(
+      500,
+      Math.max(0, Math.round(fact.getBoundingClientRect().width) - ICON_SPACE),
+    ),
+  }));
 }
 
 /**
@@ -94,19 +114,8 @@ export function RememberReportFacts() {
     // Once the typeface is in: measured before it, every width is another
     // font's.
     void document.fonts.ready.then(() => {
-      const line = document.querySelector("[data-report-facts]");
-      if (!live || !line) return;
-      // One left out at this width has no box, and no bar to come.
-      const drawn = [...line.children].filter(
-        (fact) => fact.getClientRects().length > 0,
-      );
-      const facts = drawn.map((fact) => ({
-        kind: (fact.getAttribute("data-fact") ?? "status") as FactKind,
-        width: Math.max(
-          0,
-          Math.round(fact.getBoundingClientRect().width) - ICON_SPACE,
-        ),
-      }));
+      const facts = measureReportFacts();
+      if (!live || !facts) return;
       // In the page on every view, folded away on all but Video.
       const rows = document.querySelector("[data-playlist-rows]");
       const playlists = rows?.querySelectorAll("[data-playlist-row]").length;
@@ -117,7 +126,10 @@ export function RememberReportFacts() {
         playlists,
         checking: hasSavedChecks(match.scoringCorrected, points),
       };
-      rememberShape(SURFACE, active.id, withReport(seen, report), [report]);
+      // The cookie keeps this report alone, and not under the match's id.
+      rememberShape(SURFACE, active.id, withReport(seen, report), [
+        { ...report, id: shapeHash(match.id) },
+      ]);
     });
     return () => {
       live = false;

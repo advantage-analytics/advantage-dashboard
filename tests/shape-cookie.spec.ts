@@ -76,3 +76,24 @@ test("the server draws the shape the layout read, if it is one", () => {
   expect(draw({ [shapeHash(KEY)]: "seven" })).toBe("<i>default</i>");
   expect(draw()).toBe("<i>default</i>");
 });
+
+test("the server takes nothing bigger than a shape from the cookie", () => {
+  const big = withShape(undefined, KEY, {
+    groups: Array.from({ length: 400 }, () => 1),
+  });
+  expect(big.length).toBeLessThanOrEqual(SHAPE_COOKIE_MAX);
+  expect(readShapeCookie(big)).toEqual({});
+  const deep = withShape(big, "list-shape:ok:w", { rows: 3 });
+  expect(readShapeCookie(deep)).toEqual({
+    [shapeHash("list-shape:ok:w")]: { rows: 3 },
+  });
+});
+
+test("a count is never more than a list could draw", () => {
+  expect(isCount(0)).toBe(true);
+  expect(isCount(500)).toBe(true);
+  expect(isCount(501)).toBe(false);
+  expect(isCount(100_000_000)).toBe(false);
+  expect(isCount(-1)).toBe(false);
+  expect(isCount(2.5)).toBe(false);
+});

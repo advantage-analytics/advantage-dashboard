@@ -1,3 +1,4 @@
+import { RememberAdminReport } from "@/components/admin/matches/admin-report-memory";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -286,6 +287,11 @@ async function AdminMatchReport({
                 recordView={false}
                 ballPathsEndpoint={`/admin/matches/${encodeURIComponent(match.id)}/ball-paths`}
               >
+                <RememberAdminReport
+                  matchId={match.id}
+                  video={video !== null}
+                  label={labelHref !== null}
+                />
                 <MatchReportFrame>
                   <MatchReportRail>
                     <MatchReportScoreboard />
