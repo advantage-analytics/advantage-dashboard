@@ -8,7 +8,8 @@
  *   verified match paid for at Send ("Pay $X and send"). A paid match no
  *   upload has used yet turns it on by itself: the player bought it for this.
  * - Player Verified: on and locked. Every match is verified by the plan.
- * - A team on a season or pilot: on and locked. Every college match is.
+ * - A team on a season or pilot: on and locked. Every college match is,
+ *   scouting film included.
  * - Anyone else (before plans, an import, an admin's hours, a custom org):
  *   no card, and the upload sends no answer, so the plan decides.
  *
@@ -27,8 +28,10 @@ import type { AllowanceKind } from "@/lib/services/splitstep/allowance";
 export interface VerifyOfferInput {
   workspaceKind: "personal" | "team";
   /**
-   * Scouting film: no card. Nothing has ever queued film for a labeller, so
-   * the card would promise a check that may not happen.
+   * Scouting film. A team on a season or pilot gets the same locked card as
+   * its other matches: analysts verify its film like every team match
+   * (decided 2026-12-28; neither `label_review_eligibility()` nor the
+   * automatic To do leaves scouting out). Anywhere else, no card.
    */
   scouting?: boolean;
   /** The billed account's plan; ignored for a team. */
@@ -79,7 +82,7 @@ export const VERIFY_LOCKED_TITLE = "A person verifies this match";
 export const VERIFY_SWITCH_LABEL = "Verify this match";
 
 export function verifyOffer(input: VerifyOfferInput): VerifyOffer {
-  if (input.admin || !input.windowed || input.scouting) {
+  if (input.admin || !input.windowed) {
     return { kind: "none" };
   }
   const length = formatHoursLong(input.neededSeconds);
@@ -95,6 +98,8 @@ export function verifyOffer(input: VerifyOfferInput): VerifyOffer {
       send: null,
     };
   }
+  // Scouting film is a team's: nobody else is offered a check of it.
+  if (input.scouting) return { kind: "none" };
 
   if (input.allowanceKind !== "plan" && input.allowanceKind !== "none") {
     return { kind: "none" };
