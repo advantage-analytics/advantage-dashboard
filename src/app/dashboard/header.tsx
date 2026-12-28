@@ -100,6 +100,9 @@ const SCHEDULE_CRUMB = {
  */
 const ROSTER_PROFILE_PAGE = /^\/dashboard\/team\/roster\/[^/]+$/;
 
+/** An opponent's profile, the same page and the same slot, from Opponents. */
+const OPPONENT_PROFILE_PAGE = /^\/dashboard\/opponents\/[^/]+$/;
+
 /**
  * An event and its two flows: `/dashboard/team/schedule/<id>`, `/<id>/edit`,
  * `/<id>/score`. Those pages publish "Schedule › vs Stanford (› Edit)" through
@@ -275,10 +278,13 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
   // A page that publishes its own leading slot outranks every treatment below
   // — see `header-slot.tsx`. The profile route is the one that does, and
   // while its page is on its way the slot holds the trail's own skeleton.
+  const profileFrom = ROSTER_PROFILE_PAGE.test(pathname)
+    ? "roster"
+    : OPPONENT_PROFILE_PAGE.test(pathname)
+      ? "opponents"
+      : null;
   const pageOwnsSlot =
-    headerSlot !== null ||
-    ROSTER_PROFILE_PAGE.test(pathname) ||
-    EVENT_PAGE.test(pathname);
+    headerSlot !== null || profileFrom !== null || EVENT_PAGE.test(pathname);
 
   /**
    * The leading slot answers "where am I" once, never twice.
@@ -316,7 +322,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
    * title.
    *
    * ── The two per-path exceptions, and why there are two ──────────────────
-   * `showGreeting` above, and `ROSTER_PROFILE_PAGE` in `pageOwnsSlot`. The
+   * `showGreeting` above, and the two profile pages in `pageOwnsSlot`. The
    * second exists because a page that fills this slot itself
    * (`header-slot.tsx`) can only publish from an effect, so between the
    * route resolving and that effect there is a frame where the slot is empty
@@ -402,7 +408,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
             where it never shifts relative to Settings and Help. */}
         <div className="flex min-w-0 flex-1 items-center">
           {headerSlot ??
-            (ROSTER_PROFILE_PAGE.test(pathname) && <ProfileTrailPending />)}
+            (profileFrom && <ProfileTrailPending from={profileFrom} />)}
 
           {showGreeting && <HeaderGreeting workspaceName={greetingWorkspace} />}
 

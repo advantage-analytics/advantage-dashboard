@@ -147,7 +147,7 @@ test("rail: avatar, name and facts are bars, and a bar stands where New match la
     expect(html).toContain(`<span>${row}</span>`);
   // New match: advButton md's 36px, in the rail footer.
   expect(html).toMatch(
-    /<div class="p-3"><span aria-hidden="true" class="block[^"]*h-9 /,
+    /<div class="p-3" data-rail-foot=""><span aria-hidden="true" class="block[^"]*h-9 /,
   );
   // No player name, count or pill is invented.
   expect(html).not.toMatch(/\d+ (matches|opponents|analyzed)/);

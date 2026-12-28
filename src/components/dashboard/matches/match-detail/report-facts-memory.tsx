@@ -111,16 +111,13 @@ export function RememberReportFacts() {
       const rows = document.querySelector("[data-playlist-rows]");
       const playlists = rows?.querySelectorAll("[data-playlist-row]").length;
       const seen = recallShape(SURFACE, active.id, isSeen) ?? [];
-      rememberShape(
-        SURFACE,
-        active.id,
-        withReport(seen, {
-          id: match.id,
-          facts,
-          playlists,
-          checking: hasSavedChecks(match.scoringCorrected, points),
-        }),
-      );
+      const report: SeenReport = {
+        id: match.id,
+        facts,
+        playlists,
+        checking: hasSavedChecks(match.scoringCorrected, points),
+      };
+      rememberShape(SURFACE, active.id, withReport(seen, report), [report]);
     });
     return () => {
       live = false;

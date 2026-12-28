@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import {
   isCount,
   rememberShape,
@@ -9,7 +9,6 @@ import {
 } from "@/components/dashboard/loading/shape-memory";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { askGroupSizes } from "./ask-earlier";
-import { ASK_RAIL_STORAGE_KEY } from "./ask-frame";
 
 /**
  * What Ask last drew in this workspace, for its skeleton: how many earlier
@@ -57,21 +56,19 @@ export function useRecalledAskShape(kind: AskScopeKind, workspaceId: string) {
   };
 }
 
-const noSubscription = () => () => {};
+const RAIL_CLOSED = "ask:rail-closed";
+const DEVICE = "device";
+
+const isClosed = (value: unknown): value is boolean =>
+  typeof value === "boolean";
 
 /** Whether this device keeps the rail closed (`AskRail`). */
-export function useAskRailClosed(): boolean {
-  return useSyncExternalStore(
-    noSubscription,
-    () => {
-      try {
-        return localStorage.getItem(ASK_RAIL_STORAGE_KEY) === "closed";
-      } catch {
-        return false;
-      }
-    },
-    () => false,
-  );
+export function useRecalledRailClosed(): boolean {
+  return useRecalledShape(RAIL_CLOSED, DEVICE, isClosed) ?? false;
+}
+
+export function useRememberRailClosed(closed: boolean): void {
+  useRememberShape(RAIL_CLOSED, DEVICE, closed);
 }
 
 /** The first `MAX_ROWS` rows, under the headings they fall under. */

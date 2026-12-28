@@ -76,36 +76,38 @@ export function AdminActivityCard({
   ));
 
   return (
-    <SettingsCard className="bg-[var(--surface-card)]">
-      <SettingsCardTitle
-        trailing={
-          activity.length > 0 ? (
-            <span className="text-[11px] text-[var(--ink-500)]">
-              {activity.length} {activity.length === 1 ? "entry" : "entries"}
-            </span>
-          ) : undefined
-        }
-      >
-        Activity log
-      </SettingsCardTitle>
+    <div data-block="activity">
+      <SettingsCard className="bg-[var(--surface-card)]">
+        <SettingsCardTitle
+          trailing={
+            activity.length > 0 ? (
+              <span className="text-[11px] text-[var(--ink-500)]">
+                {activity.length} {activity.length === 1 ? "entry" : "entries"}
+              </span>
+            ) : undefined
+          }
+        >
+          Activity log
+        </SettingsCardTitle>
 
-      {limit != null && rows.length > limit ? (
-        <AdminActivityShowAll rows={rows} limit={limit} />
-      ) : (
-        rows
-      )}
+        {limit != null && rows.length > limit ? (
+          <AdminActivityShowAll rows={rows} limit={limit} />
+        ) : (
+          rows
+        )}
 
-      {/* A program with no audit rows yet is a real state — a freshly claimed
+        {/* A program with no audit rows yet is a real state — a freshly claimed
           program has nothing recorded — and the card keeps its own title and
           shape rather than rendering nothing, so the page's last section
           never reads as a bare heading. */}
-      {activity.length === 0 && (
-        <div className="border-t border-[var(--border-hairline)] py-3">
-          <span className="text-[12px] text-[var(--ink-500)]">
-            No activity recorded on this program yet.
-          </span>
-        </div>
-      )}
-    </SettingsCard>
+        {activity.length === 0 && (
+          <div className="border-t border-[var(--border-hairline)] py-3">
+            <span className="text-[12px] text-[var(--ink-500)]">
+              No activity recorded on this program yet.
+            </span>
+          </div>
+        )}
+      </SettingsCard>
+    </div>
   );
 }

@@ -1,3 +1,5 @@
+import { ShapeSeedProvider } from "@/components/dashboard/loading/shape-memory";
+import { readShapeSeed } from "@/components/dashboard/loading/shape-seed-server";
 import { MobileGate } from "@/components/dashboard/mobile-gate";
 import { LabelHeader } from "@/components/label/label-header";
 import { requireLabelViewerOrNotFound } from "@/lib/services/programs/admin-guard";
@@ -32,7 +34,9 @@ export default async function LabelLayout({
           the document. */}
       <MobileGate subject="the label console" mountOnlyWhenShown />
       <LabelHeader />
-      <div className="flex flex-1 shrink-0 items-stretch">{children}</div>
+      <ShapeSeedProvider value={await readShapeSeed()}>
+        <div className="flex flex-1 shrink-0 items-stretch">{children}</div>
+      </ShapeSeedProvider>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRecalledInsightShape } from "./insight-shape-memory";
+import { useRecalledProfileFrame } from "./profile-shape-memory";
 import { useRecalledWallShape } from "./wall-shape-memory";
 import { useParams } from "next/navigation";
 import { ScatterChart, Table2, type LucideIcon } from "lucide-react";
@@ -82,17 +83,19 @@ const VIEW_ICONS: Record<ProfileView, LucideIcon> = {
 /* ── Rail ──────────────────────────────────────────────────────────────── */
 
 /**
- * Whose rail: a roster or opponent profile's (`player`), the personal
- * Statistics page's (`personal`) or the team Statistics page's (`team`).
+ * Whose rail: a roster profile's, or a team's opponent's (`player`), an
+ * opponent's in a personal workspace (`opponent`), the personal Statistics
+ * page's (`personal`) or the team Statistics page's (`team`).
  */
-export type ProfileRailKind = "player" | "personal" | "team";
+export type ProfileRailKind = "player" | "opponent" | "personal" | "team";
 
 /**
  * `PlayerIdentity`'s geometry (header D): the 44px avatar top-aligned beside
  * the name (22px line, 1px down) and school line (18px, 3px under it), then
  * the list under a 16px gap: Record (the form strip's 28px slot), Lineup and
  * Plays (18px each, 6px apart), values on the name's edge. All three rows are
- * always drawn and their names are known, so the names are real text.
+ * always drawn and their names are known, so the names are real text. A
+ * personal workspace's opponent has no school to name and no lineup.
  */
 function PlayerBlockPending({ rail }: { rail: ProfileRailKind }) {
   if (rail === "personal") return <PersonalBlockPending />;
@@ -109,9 +112,11 @@ function PlayerBlockPending({ rail }: { rail: ProfileRailKind }) {
             <div className="flex h-[22px] items-center">
               <PendingBar className="h-3 w-32" />
             </div>
-            <div className="flex h-[18px] items-center">
-              <PendingBar className="h-2.5 w-24" />
-            </div>
+            {rail === "player" && (
+              <div className="flex h-[18px] items-center">
+                <PendingBar className="h-2.5 w-24" />
+              </div>
+            )}
           </div>
         </div>
         <div className="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-y-1.5 text-[12px] leading-[18px] text-[var(--ink-600)]">
@@ -120,10 +125,14 @@ function PlayerBlockPending({ rail }: { rail: ProfileRailKind }) {
             <PendingBar className="h-2.5 w-8" />
             <PendingBar className="h-3 w-16" />
           </div>
-          <span>Lineup</span>
-          <div className="flex h-[18px] items-center">
-            <PendingBar className="h-2.5 w-16" />
-          </div>
+          {rail === "player" && (
+            <>
+              <span>Lineup</span>
+              <div className="flex h-[18px] items-center">
+                <PendingBar className="h-2.5 w-16" />
+              </div>
+            </>
+          )}
           <span>Plays</span>
           <div className="flex h-[18px] items-center">
             <PendingBar className="h-2.5 w-28" />
@@ -244,7 +253,9 @@ function RailLinksPending({ rail }: { rail: ProfileRailKind }) {
       >
         {(rail === "team"
           ? ["Matches", "Players", "Opponents"]
-          : ["Matches", "Opponents"]
+          : rail === "opponent"
+            ? ["Matches"]
+            : ["Matches", "Opponents"]
         ).map((label) => (
           <div
             key={label}
@@ -398,12 +409,18 @@ export function PlayerProfilePending({
   view,
   rail = "player",
   actions = 1,
+  block,
+  foot = true,
 }: {
   view: ProfileView;
   /** Whose rail (`ProfileRailKind`). */
   rail?: ProfileRailKind;
   /** The title row's icon buttons: Ask alone, or Ask and ⋯. */
   actions?: number;
+  /** The player block's height last time, border included. */
+  block?: number;
+  /** Whether the rail ends in a button. */
+  foot?: boolean;
 }) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
@@ -414,14 +431,21 @@ export function PlayerProfilePending({
           <PendingRegion
             label={rail === "team" ? "team summary" : "player summary"}
           >
-            <PlayerBlockPending rail={rail} />
+            <div
+              className="grid"
+              style={block ? { height: block, overflow: "hidden" } : undefined}
+            >
+              <PlayerBlockPending rail={rail} />
+            </div>
           </PendingRegion>
           <SwitcherPending active={view} />
           <RailLinksPending rail={rail} />
           <MatchReportSpacer />
-          <MatchReportRailFooter>
-            <PendingBar className="h-9 rounded-[var(--radius-button)]" />
-          </MatchReportRailFooter>
+          {foot && (
+            <MatchReportRailFooter>
+              <PendingBar className="h-9 rounded-[var(--radius-button)]" />
+            </MatchReportRailFooter>
+          )}
         </MatchReportRail>
         <MatchReportPane>
           <TitleRowPending view={view} actions={actions} />
@@ -450,20 +474,24 @@ export function PlayerProfileSkeleton({
 }) {
   const { active, viewer } = useWorkspace();
   const { playerId } = useParams<{ playerId?: string }>();
+  // What this page last drew outranks the guesses below.
+  const seen = useRecalledProfileFrame();
   // Who gets ⋯: the viewer on their own page, and whoever may edit the
   // player it is about. The team's own page edits nobody.
   const edits =
     rail === "personal" ||
+    rail === "opponent" ||
     (rail === "player" &&
-      (active.kind === "personal" ||
-        isProgramStaff(active) ||
+      (isProgramStaff(active) ||
         playerId === active.myPlayerId ||
         playerId === viewer.id));
   return (
     <PlayerProfilePending
       view={useProfileView()}
       rail={rail}
-      actions={edits ? 2 : 1}
+      actions={seen?.actions ?? (edits ? 2 : 1)}
+      block={seen?.block}
+      foot={seen?.foot}
     />
   );
 }

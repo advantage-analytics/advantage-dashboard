@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { AlertCircle } from "lucide-react";
 
 import { AdminPage } from "@/components/admin/admin-page";
+import { EmptyHeaderSlot } from "@/components/dashboard/header-slot";
 import { advButton } from "@/lib/ui/adv-button";
 import { useReportBoundaryError } from "@/lib/ui/report-boundary-error";
 
@@ -33,6 +34,7 @@ export default function AdminError({
 
   return (
     <AdminPage>
+      <EmptyHeaderSlot />
       <div
         role="alert"
         className="flex flex-col items-center justify-center px-6 py-24 text-center"
