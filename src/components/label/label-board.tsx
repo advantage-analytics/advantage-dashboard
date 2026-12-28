@@ -20,6 +20,7 @@ import {
 import { PendingBar } from "@/components/dashboard/loading/pending";
 import {
   isCount,
+  isTally,
   useRecalledShape,
   useRememberShape,
 } from "@/components/dashboard/loading/shape-memory";
@@ -472,17 +473,15 @@ const DEFAULT_BOARD: BoardShape = {
   lede: false,
 };
 
+/** The Published lane's rows the loading screen draws at most. */
+const MOST_PUBLISHED_PENDING = 60;
+
 function isBoardShape(value: unknown): value is BoardShape {
   const shape = value as BoardShape | null;
   return (
     !!shape &&
-    [
-      shape.todo,
-      shape.mine,
-      shape.others,
-      shape.published,
-      shape.practice,
-    ].every(isCount) &&
+    [shape.todo, shape.mine, shape.others, shape.practice].every(isCount) &&
+    isTally(shape.published) &&
     typeof shape.lede === "boolean"
   );
 }
@@ -568,7 +567,12 @@ export function LabelBoardSkeleton() {
   const lanes = [
     { title: "To do", mine: 0, rows: shape.todo },
     { title: "In progress", mine: shape.mine, rows: shape.others },
-    { title: "Published", mine: 0, rows: shape.published },
+    {
+      title: "Published",
+      mine: 0,
+      // Every match ever published is listed; the rest is far below the fold.
+      rows: Math.min(shape.published, MOST_PUBLISHED_PENDING),
+    },
   ];
   return (
     <AdminPage className="gap-10">

@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import {
-  isCount,
+  isTally,
   useRecalledShape,
   useRememberShape,
 } from "@/components/dashboard/loading/shape-memory";
@@ -49,9 +49,9 @@ function isOpponentsShape(value: unknown): value is OpponentsShape {
   const shape = value as OpponentsShape | null;
   return (
     !!shape &&
-    isCount(shape.rows) &&
-    (shape.unnamed === undefined || isCount(shape.unnamed)) &&
-    (shape.scouted === undefined || isCount(shape.scouted)) &&
+    isTally(shape.rows) &&
+    (shape.unnamed === undefined || isTally(shape.unnamed)) &&
+    (shape.scouted === undefined || isTally(shape.scouted)) &&
     (shape.programPicker === undefined ||
       typeof shape.programPicker === "boolean")
   );
