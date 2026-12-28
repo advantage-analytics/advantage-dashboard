@@ -79,7 +79,11 @@ export function MatchReportSpacer() {
 }
 
 export function MatchReportRailFooter({ children }: { children: ReactNode }) {
-  return <div className="p-3">{children}</div>;
+  return (
+    <div className="p-3" data-rail-foot="">
+      {children}
+    </div>
+  );
 }
 
 /**

@@ -75,6 +75,10 @@ import {
   ASK_RAIL_STORAGE_KEY,
   ASK_SCROLL,
 } from "./ask-frame";
+import {
+  useRecalledRailClosed,
+  useRememberRailClosed,
+} from "./ask-shape-memory";
 import { newQuestionKeys, readIsMac } from "./ask-shortcut";
 
 export interface AskRailProps {
@@ -264,11 +268,14 @@ function AskRailPanel({
   deleteDisabled = false,
   mac,
 }: AskRailViewProps) {
+  // The server draws the rail as this device last had it.
+  const wasClosed = useRecalledRailClosed();
   const open = useSyncExternalStore(
     subscribeRailChoice,
     readRailOpen,
-    () => true,
+    () => !wasClosed,
   );
+  useRememberRailClosed(!open);
   // The width eases only once the viewer has toggled it: the stored choice
   // arriving after hydration should land, not perform.
   const [toggled, setToggled] = useState(false);

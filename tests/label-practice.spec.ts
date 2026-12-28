@@ -27,7 +27,8 @@ import {
 } from "@/lib/services/labels/practice-session";
 import type { LabelSeed } from "@/lib/services/labels/seed";
 import { writeLabelSessionComplete } from "@/lib/services/labels/session-status-session";
-import { jobVideoSeconds, parseDay } from "@/lib/data/practice-server";
+import { parseDay } from "@/lib/data/pay-range";
+import { jobVideoSeconds } from "@/lib/data/practice-server";
 import type { AdminClient } from "@/lib/supabase/admin";
 import { fakeLabelClient } from "./fixtures/label-session";
 

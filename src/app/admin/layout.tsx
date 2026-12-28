@@ -5,6 +5,8 @@ import { HeaderSlotProvider } from "@/components/dashboard/header-slot";
 import { LeaveGuardProvider } from "@/components/dashboard/leave-guard-context";
 import { ToastProvider } from "@/components/dashboard/toast/toast-provider";
 import { UploadFailureListener } from "@/components/dashboard/toast/upload-failure-listener";
+import { ShapeSeedProvider } from "@/components/dashboard/loading/shape-memory";
+import { readShapeSeed } from "@/components/dashboard/loading/shape-seed-server";
 import { MobileGate } from "@/components/dashboard/mobile-gate";
 import { loadAdminNav } from "@/lib/data/admin-nav-server";
 import { getInitials } from "@/lib/data/match-utils";
@@ -93,7 +95,11 @@ export default async function AdminLayout({
           column, flush to the viewport's right edge — see admin-page.tsx.
           `shrink-0` here and on the header: inside the fixed-height scroll
           root a long page would otherwise squeeze the 44px header to fit. */}
-            <div className="flex flex-1 shrink-0 items-stretch">{children}</div>
+            <ShapeSeedProvider value={await readShapeSeed()}>
+              <div className="flex flex-1 shrink-0 items-stretch">
+                {children}
+              </div>
+            </ShapeSeedProvider>
           </HeaderSlotProvider>
         </AdminScrollRoot>
       </LeaveGuardProvider>

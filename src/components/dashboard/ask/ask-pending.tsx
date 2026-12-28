@@ -17,7 +17,7 @@ import {
   AskFrame,
   AskIntro,
 } from "./ask-frame";
-import { useAskRailClosed, useRecalledAskShape } from "./ask-shape-memory";
+import { useRecalledAskShape, useRecalledRailClosed } from "./ask-shape-memory";
 import { PERSONAL_ASK_SCOPE } from "@/lib/services/ask/scope";
 
 const ROW_WIDTHS = ["w-44", "w-36", "w-48", "w-40"];
@@ -38,7 +38,7 @@ export function AskPending() {
     : "personal";
   const { active, viewer } = useWorkspace();
   const { rail, starters } = useRecalledAskShape(kind, active.id);
-  const closed = useAskRailClosed();
+  const closed = useRecalledRailClosed();
   // A first visit: a month of questions, long enough for the filter field.
   const groups = rail?.groups ?? [ASK_RAIL_FILTER_MIN];
   const foot =

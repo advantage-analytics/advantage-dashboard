@@ -8,7 +8,11 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AdminAccountMenu } from "@/components/admin/admin-account-menu";
 import { useConfirmLeave } from "@/components/dashboard/leave-guard-context";
-import { useHeaderSlot } from "@/components/dashboard/header-slot";
+import {
+  PendingBar,
+  PendingRegion,
+} from "@/components/dashboard/loading/pending";
+import { EMPTY_SLOT, useHeaderSlot } from "@/components/dashboard/header-slot";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { reportBackHref } from "@/components/admin/matches/admin-report-header";
 import { AdminSearch } from "@/components/admin/admin-search";
@@ -34,7 +38,8 @@ import { AdminSearch } from "@/components/admin/admin-search";
  * On one match the area's name gives way to the way back, "Matches › Avery vs
  * Ellis", as the player's own header has it, so the report needs no bar of
  * its own. The link comes from the address; the page publishes the names
- * (`AdminReportCrumb`), and its skeleton a bar in their place.
+ * (`AdminReportCrumb`), and a bar holds their place until it does. A page with
+ * no match to name publishes `EmptyHeaderSlot`.
  *
  * Nav active is the neutral wash (`--surface-subtle` + `--ink-900`), never
  * blue: blue is reserved for actions, and being where you already are is not
@@ -150,15 +155,17 @@ export function AdminHeader({
                 Matches
               </Link>
             </ChromeTooltip>
-            {crumb && (
-              <>
-                <ChevronRight
-                  className="size-3 shrink-0 text-[#CCCCCC]"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-                {crumb}
-              </>
+            {crumb !== EMPTY_SLOT && (
+              <ChevronRight
+                className="size-3 shrink-0 text-[#CCCCCC]"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            )}
+            {crumb ?? (
+              <PendingRegion label="the match" className="min-w-0">
+                <PendingBar className="h-3 w-24" />
+              </PendingRegion>
             )}
           </nav>
         ) : (

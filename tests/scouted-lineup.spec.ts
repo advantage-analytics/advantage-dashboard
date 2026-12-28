@@ -167,6 +167,8 @@ interface Harness {
   state: unknown[];
   /** The viewer's role in the active team. */
   role: string;
+  /** The title's button count, as last recorded for the skeleton. */
+  frame?: number;
 }
 
 function load(h: Harness, react: unknown = React) {
@@ -276,6 +278,11 @@ function load(h: Harness, react: unknown = React) {
       "@/components/dashboard/team/player-profile/profile-actions": {
         ICON_BUTTON: "profile-icon-button",
       },
+      "@/components/dashboard/loading/profile-shape-memory": {
+        useRememberProfileFrame: (actions: number) => {
+          h.frame = actions;
+        },
+      },
       "@/components/dashboard/team/player-profile/edit-opponent-team-dialog": {
         EditOpponentTeamDialog: () => null,
       },
@@ -382,6 +389,16 @@ test("Edit team is offered exactly where a write would reach a match", () => {
       actions(player, { team: { ...TEAM, editableMatchIds: ["m1", "m2"] } }),
     ),
   ).toEqual(["Edit team"]);
+});
+
+test("the page records how many buttons its title drew", () => {
+  const h = harness();
+  actions(h, { scouted: { canSetLineup: true } });
+  expect(h.frame).toBe(2);
+  actions(h, { scouted: null });
+  expect(h.frame).toBe(1);
+  actions(h, { askHref: null });
+  expect(h.frame).toBe(0);
 });
 
 test("a viewer who may change nothing gets Ask and no ⋯", () => {

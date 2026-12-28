@@ -4,7 +4,11 @@ import {
   useRecalledAdminTable,
   RememberAdminTable,
 } from "@/components/admin/admin-table-shape";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
+import {
+  RememberBlockHeights,
+  useRecalledBlockHeights,
+} from "@/components/admin/admin-block-heights";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ExternalLink } from "lucide-react";
@@ -23,6 +27,7 @@ import {
 import {
   OUTREACH_STATE_LABEL,
   OutreachRecipientTable,
+  OutreachRecipientTableSkeleton,
   formatOutreachWhen,
 } from "@/components/admin/outreach/outreach-recipient-table";
 import { OutreachTemplateEditor } from "@/components/admin/outreach-template-editor";
@@ -616,6 +621,7 @@ export function OutreachPageContent({
 
   return (
     <AdminPage>
+      <RememberBlockHeights key={emailNo} recordId={`outreach:${emailNo}`} />
       <RememberAdminTable
         table={`outreach:${emailNo}`}
         rows={Math.min(rows.length, SHOWN)}
@@ -959,7 +965,10 @@ export function OutreachPageContent({
                     </div>
                   </form>
                 ) : (
-                  <dl className="m-0 grid grid-cols-[70px_minmax(0,1fr)] gap-x-3 gap-y-2 border-b border-[var(--border-hairline)] px-4 py-3.5 text-[12px]">
+                  <dl
+                    data-block="details"
+                    className="m-0 grid grid-cols-[70px_minmax(0,1fr)] gap-x-3 gap-y-2 border-b border-[var(--border-hairline)] px-4 py-3.5 text-[12px]"
+                  >
                     <dt className="text-[var(--ink-600)]">To</dt>
                     <dd className="break-words text-[var(--ink-900)]">
                       {selected.recipient.toName
@@ -1057,7 +1066,7 @@ export function OutreachPageContent({
                     )}
                   </dl>
                 )}
-                <div className="bg-[var(--surface-subtle)]">
+                <div className={previewError ? undefined : PREVIEW_BOX}>
                   {previewError ? (
                     <p className="text-body-sm p-4 text-[var(--danger)]">
                       {previewError}
@@ -1067,7 +1076,7 @@ export function OutreachPageContent({
                       aria-label={`Email ${emailNo} as ${selected.recipient.label} gets it`}
                       srcDoc={preview.html}
                       sandbox=""
-                      className="block h-[720px] w-full border-0"
+                      className="block h-full w-full border-0"
                     />
                   ) : (
                     <p className="text-body-sm p-4">
@@ -1299,6 +1308,9 @@ export function OutreachPageContent({
   );
 }
 
+/** The rendered email's frame, held at its height before the email is in it. */
+const PREVIEW_BOX = "h-[720px] bg-[var(--surface-subtle)]";
+
 /** A no-op for the skeleton's inert controls. */
 function ignore() {}
 
@@ -1314,8 +1326,7 @@ export function OutreachPageSkeleton() {
   const emailNo = outreachEmailNoFrom(useSearchParams().get("email"));
   const programs = outreachEmail(emailNo)?.programs ?? true;
   const { rows = 8, pills } = useRecalledAdminTable(`outreach:${emailNo}`);
-  const header =
-    "eyebrow-sm border-b border-[var(--border-hairline)] pt-3.5 pb-2.5";
+  const { details } = useRecalledBlockHeights(`outreach:${emailNo}`);
   return (
     <AdminPage>
       <div className="flex flex-wrap items-end gap-4">
@@ -1370,61 +1381,37 @@ export function OutreachPageSkeleton() {
               className="w-[240px]"
             />
             <div className="flex-1" />
-            <PendingBar className="h-3 w-14" />
+            <span className="text-[12px] text-[var(--ink-600)] tabular-nums">
+              0 ticked
+            </span>
           </div>
           <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
             <div className="max-h-[760px] overflow-hidden px-6 pt-0.5 pb-1.5">
-              <div className="min-w-[640px]">
-                <div className="flex items-center">
-                  <span className={cn(header, "w-[30px] shrink-0")} />
-                  <span className={cn(header, "min-w-0 flex-1")}>
-                    Recipient
-                  </span>
-                  {programs ? (
-                    <span className={cn(header, "min-w-0 flex-1")}>
-                      Program
-                    </span>
-                  ) : null}
-                  <span className={cn(header, "w-[180px] shrink-0")}>
-                    Status
-                  </span>
-                </div>
-                <PendingRegion label="recipients">
-                  {Array.from({ length: rows || 8 }, (_, i) => (
-                    <div key={i} className="flex h-[52px] items-center">
-                      <span className="w-[30px] shrink-0 pl-1">
-                        <PendingBar className="size-3.5" />
-                      </span>
-                      <span className="flex min-w-0 flex-1 flex-col gap-1.5 pr-4">
-                        <PendingBar className="h-3 w-40" />
-                        <PendingBar className="h-2.5 w-52" />
-                      </span>
-                      {programs ? (
-                        <span className="flex min-w-0 flex-1 items-center gap-2 pr-4">
-                          <PendingBar className="size-4 shrink-0" />
-                          <PendingBar className="h-3 w-36" />
-                        </span>
-                      ) : null}
-                      <span className="w-[180px] shrink-0">
-                        <PendingBar className="h-3 w-20" />
-                      </span>
-                    </div>
-                  ))}
-                </PendingRegion>
-              </div>
+              <OutreachRecipientTableSkeleton
+                rows={rows || 8}
+                programs={programs}
+              />
             </div>
           </div>
         </div>
 
-        <PendingRegion
-          label="preview"
-          className="min-w-0"
-          innerClassName="flex flex-col gap-3 rounded-[12px] border border-[var(--border-hairline)] p-4"
-        >
-          <PendingBar className="h-3 w-48" />
-          <PendingBar className="h-3 w-72" />
-          <PendingBar className="mt-2 h-[320px] w-full" />
-          <PendingBar className="h-8 w-40" />
+        <PendingRegion label="preview" className="min-w-0">
+          <div className="overflow-hidden rounded-[12px] border border-[var(--border-hairline)]">
+            <div
+              style={details ? { height: details } : undefined}
+              className="grid grid-cols-[70px_minmax(0,1fr)] content-start gap-x-3 gap-y-2 overflow-hidden border-b border-[var(--border-hairline)] px-4 py-3.5 text-[12px]"
+            >
+              {["To", "CC", "Subject", "Status"].map((label) => (
+                <Fragment key={label}>
+                  <span className="text-[var(--ink-600)]">{label}</span>
+                  <span className="flex h-[1lh] items-center">
+                    <PendingBar className="h-2.5 w-56" />
+                  </span>
+                </Fragment>
+              ))}
+            </div>
+            <div className={PREVIEW_BOX} />
+          </div>
         </PendingRegion>
       </div>
     </AdminPage>

@@ -3,7 +3,8 @@ import {
   PayReportHeading,
   PayReportTable,
 } from "@/components/admin/labels-practice/pay-report-table";
-import { getLabelPayReport, parseDay } from "@/lib/data/practice-server";
+import { payRange } from "@/lib/data/pay-range";
+import { getLabelPayReport } from "@/lib/data/practice-server";
 import { advButton } from "@/lib/ui/adv-button";
 import { advField } from "@/lib/ui/adv-field";
 
@@ -18,21 +19,13 @@ export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Pay report" };
 
-function thisMonth(): { from: string; to: string } {
-  const today = new Date().toISOString().slice(0, 10);
-  return { from: `${today.slice(0, 7)}-01`, to: today };
-}
-
 export default async function LabelPayPage({
   searchParams,
 }: {
   searchParams: Promise<{ from?: string; to?: string }>;
 }) {
   const params = await searchParams;
-  const fallback = thisMonth();
-  let from = parseDay(params.from) ?? fallback.from;
-  let to = parseDay(params.to) ?? fallback.to;
-  if (from > to) [from, to] = [to, from];
+  const { from, to } = payRange(params.from, params.to);
   const report = await getLabelPayReport({ from, to });
 
   return (

@@ -57,8 +57,11 @@ has counted anything, so the only way it can draw the right number of rows is
 from memory. Every list that loads behind a skeleton records what it drew and
 reads it back next time, through `src/components/dashboard/loading/shape-memory.ts`
 (`useRememberShape` in the loaded view, `useRecalledShape` in the skeleton).
-The store is `localStorage`, per device and per workspace; never a cookie, a
-server read or a guess from another list.
+The store is `localStorage`, per device and per workspace; never a server
+read or a guess from another list. Its newest few shapes are mirrored into one
+cookie (`loading/shape-cookie.ts`, 2.8 KB at most, keys hashed) so a hard
+load's HTML is the right size too: each area's layout reads it and wraps the
+area in `ShapeSeedProvider`. Never write that cookie by hand.
 
 - **What to remember:** whatever changes the skeleton's height or structure —
   a row count, plus any section that appears only sometimes (the Roster's
@@ -77,8 +80,10 @@ server read or a guess from another list.
   own icons in place. Draw a fact's icon only where it is the same whatever
   the value; a check mark is a claim, so its fact loads as bars alone.
 - **The default is a mid-sized list**, used on a device that has never
-  rendered the page. A hard load renders the default on the server and swaps
-  to the remembered shape at hydration.
+  rendered the page, and on a hard load of a page the cookie has let go (it
+  then swaps to the remembered shape at hydration). A record that grows with
+  use, like the report facts, passes `rememberShape` a `reload` part: what the
+  page on screen needs and no more.
 - **A list that was empty** comes back as its empty state's own ghost rows
   (three), not as zero rows and not as the default.
 - **Rows take the loaded row's shape:** the same height, the same leading
@@ -87,7 +92,8 @@ server read or a guess from another list.
 - **Size it before the first paint where the data can beat hydration.** On a
   hard load a streamed region often resolves before React hydrates, so a
   skeleton that learns its size at hydration draws the default and then jumps
-  by a row. Where that happens (the Home lists), the server renders every row
+  by a row. The cookie settles most of it. Where a first paint must hold even
+  without it (the Home lists), the server renders every row
   the list could have and a script inline in the same HTML hides the extras
   from `localStorage` before paint; once hydrated, the count is read directly
   (`HomeListPending` in `home-feed/home-shape-memory.tsx`).

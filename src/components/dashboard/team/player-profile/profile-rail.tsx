@@ -180,7 +180,7 @@ function RailRow({
  */
 function PlayerBlock({ children }: { children: React.ReactNode }) {
   return (
-    <div className="px-3">
+    <div className="px-3" data-profile-block="">
       <div
         className="border-b border-[var(--border-hairline)]"
         style={{ padding: "18px 13px 20px" }}

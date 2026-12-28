@@ -189,13 +189,20 @@ test("Settings › Plan and Usage draw only what the account will get", () => {
   expect(draw(FILE, "SettingsUsagePending")).toContain("No analysis hours");
 });
 
-test("the header says Roster and holds the name while a player loads", () => {
-  const html = draw(
-    "src/components/dashboard/loading/profile-trail-pending.tsx",
-    "ProfileTrailPending",
+test("the header names the list and holds the name while a player loads", () => {
+  const trail = (from: string) =>
+    draw(
+      "src/components/dashboard/loading/profile-trail-pending.tsx",
+      "ProfileTrailPending",
+      { from },
+    );
+  expect(trail("roster")).toContain(
+    '<a href="/dashboard/team/roster">Roster</a>',
   );
-  expect(html).toContain('<a href="/dashboard/team/roster">Roster</a>');
-  expect(count(html, "data-pending-bar")).toBe(2);
+  expect(trail("opponents")).toContain(
+    '<a href="/dashboard/opponents">Opponents</a>',
+  );
+  expect(count(trail("roster"), "data-pending-bar")).toBe(2);
 });
 
 test("a Visualizations wall draws the cards it last had", () => {
@@ -251,4 +258,49 @@ test("a team's Details and People hold the height they last had", () => {
       "AdminPeopleListSkeleton",
     ),
   ).toContain("height:270px");
+});
+
+test("an opponent's page loads as what it will be", () => {
+  const FILE = "src/app/dashboard/opponents/[playerId]/loading.tsx";
+  pathname = "/dashboard/opponents/o-1";
+  const own = draw(FILE, "default");
+  expect(own).not.toContain("Lineup");
+  expect(own).not.toContain(">Opponents<");
+  expect(own).toContain("Plays");
+
+  active = COACH;
+  const team = draw(FILE, "default");
+  expect(team).toContain("Lineup");
+  expect(team).toContain(">Opponents<");
+
+  // What the page itself last drew outranks both.
+  recalled = { "profile-frame": { block: 171.5, actions: 1, foot: false } };
+  const seen = draw(FILE, "default");
+  expect(seen).toContain("height:171.5px");
+  expect(count(seen, "size-8 rounded")).toBe(count(team, "size-8 rounded") - 1);
+  expect(count(seen, "h-9 rounded")).toBe(0);
+});
+
+test("a team's activity log is held open", () => {
+  const html = draw(
+    "src/components/admin/team-page-skeleton.tsx",
+    "TeamPageSkeleton",
+  );
+  expect(html).toContain("Activity log");
+  recalled = { "admin-blocks": { activity: 212 } };
+  expect(
+    draw("src/components/admin/team-page-skeleton.tsx", "TeamPageSkeleton"),
+  ).toContain("height:212px");
+});
+
+test("the pay report loads with the notes it last had", () => {
+  const FILE = "src/components/admin/labels-practice/pay-report-table.tsx";
+  expect(draw(FILE, "PayReportPageSkeleton")).not.toContain("Greyed sessions");
+  recalled = {
+    "admin-table:label-pay": { rows: 2, counts: { waiting: 1, untracked: 0 } },
+  };
+  const html = draw(FILE, "PayReportPageSkeleton");
+  expect(html).toContain("Greyed sessions");
+  expect(html).not.toContain("no active time was recorded");
+  expect(count(html, 'type="date"')).toBe(2);
 });

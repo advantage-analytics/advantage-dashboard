@@ -7,6 +7,7 @@ import { MessageSquare, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { EditPlayerDialog } from "@/components/dashboard/team/edit-player-dialog";
 import { mayRemoveStaffProfile } from "@/components/dashboard/team/staff-profile-rules";
 import { ROSTER_PATH } from "@/components/dashboard/team/roster-table";
+import { useRememberProfileFrame } from "@/components/dashboard/loading/profile-shape-memory";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import {
   FloatMenu,
@@ -115,6 +116,7 @@ export function ProfileActions({
         member.userId === viewer.id,
       ));
   const hasMenu = mode === "self" || canEditPlayer;
+  useRememberProfileFrame((askHref ? 1 : 0) + (hasMenu ? 1 : 0));
 
   const askLabel =
     mode === "self"

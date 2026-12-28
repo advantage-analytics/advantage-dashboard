@@ -1,0 +1,78 @@
+import { expect, test } from "@playwright/test";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import {
+  readShapeCookie,
+  SHAPE_COOKIE_MAX,
+  shapeHash,
+  withShape,
+} from "@/components/dashboard/loading/shape-cookie";
+import {
+  isCount,
+  ShapeSeedProvider,
+  useRecalledShape,
+} from "@/components/dashboard/loading/shape-memory";
+
+/** The reload copy of the shape memory: what a hard load's HTML is sized by. */
+
+const KEY = "list-shape:roster:ws-1";
+
+test("a shape comes back under its hash, never its key", () => {
+  const cookie = withShape(undefined, KEY, { rows: 3, label: "José" });
+  expect(cookie).toMatch(/^[\w-]+$/);
+  expect(readShapeCookie(cookie)).toEqual({
+    [shapeHash(KEY)]: { rows: 3, label: "José" },
+  });
+  expect(atob(cookie.replaceAll("-", "+").replaceAll("_", "/"))).not.toContain(
+    "ws-1",
+  );
+});
+
+test("the newest shapes stay and the oldest go, within the limit", () => {
+  let cookie: string | undefined;
+  for (let i = 0; i < 200; i++)
+    cookie = withShape(cookie, `list-shape:s${i}:w`, { rows: i, more: [i, i] });
+  // Drawn again, an old one is new.
+  cookie = withShape(cookie, "list-shape:s199:w", { rows: 1 });
+  const seed = readShapeCookie(cookie);
+  expect(cookie!.length).toBeLessThanOrEqual(SHAPE_COOKIE_MAX);
+  expect(Object.keys(seed).length).toBeGreaterThan(20);
+  expect(seed[shapeHash("list-shape:s199:w")]).toEqual({ rows: 1 });
+  expect(seed[shapeHash("list-shape:s198:w")]).toBeDefined();
+  expect(seed[shapeHash("list-shape:s0:w")]).toBeUndefined();
+});
+
+test("a shape too big to travel leaves the rest behind it alone", () => {
+  const held = withShape(undefined, KEY, 4);
+  const next = withShape(held, "list-shape:big:w", "x".repeat(5000));
+  expect(readShapeCookie(next)).toEqual({ [shapeHash(KEY)]: 4 });
+});
+
+test("a cookie edited by hand is no shapes at all", () => {
+  for (const value of [undefined, "", "%%%", btoa("{}"), btoa('[1,["a"]]')])
+    expect(readShapeCookie(value)).toEqual({});
+});
+
+test("the server draws the shape the layout read, if it is one", () => {
+  function Rows() {
+    return React.createElement(
+      "i",
+      null,
+      useRecalledShape("roster", "ws-1", isCount) ?? "default",
+    );
+  }
+  const draw = (seed?: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      seed
+        ? React.createElement(
+            ShapeSeedProvider,
+            { value: seed },
+            React.createElement(Rows),
+          )
+        : React.createElement(Rows),
+    );
+  expect(draw({ [shapeHash(KEY)]: 7 })).toBe("<i>7</i>");
+  expect(draw({ [shapeHash(KEY)]: "seven" })).toBe("<i>default</i>");
+  expect(draw()).toBe("<i>default</i>");
+});

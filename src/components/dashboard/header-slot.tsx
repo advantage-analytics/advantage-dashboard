@@ -63,7 +63,8 @@ export function usePublishHeaderSlot(slot: React.ReactNode | null): void {
   }, [slot, setSlot]);
 }
 
-const NOTHING = <></>;
+/** A slot with nothing in it, as against null: no page has spoken yet. */
+export const EMPTY_SLOT = <></>;
 
 /**
  * For a page that owns the slot but has nothing to put in it (a player who
@@ -71,6 +72,6 @@ const NOTHING = <></>;
  * waiting for a name. Renders nothing.
  */
 export function EmptyHeaderSlot() {
-  usePublishHeaderSlot(NOTHING);
+  usePublishHeaderSlot(EMPTY_SLOT);
   return null;
 }

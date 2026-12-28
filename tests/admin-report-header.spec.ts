@@ -13,6 +13,8 @@ import { createLoader } from "./fixtures/vm-modules";
 const PASS = ({ children }: { children?: React.ReactNode }) =>
   React.createElement(React.Fragment, null, children);
 
+const EMPTY = React.createElement(React.Fragment);
+
 function header(pathname: string, slot: React.ReactNode = null) {
   const { AdminHeader } = createLoader({
     stubs: {
@@ -27,7 +29,14 @@ function header(pathname: string, slot: React.ReactNode = null) {
       "@/components/admin/matches/admin-report-header": {
         reportBackHref: (id: string) => `/admin/matches?id=${id}`,
       },
-      "@/components/dashboard/header-slot": { useHeaderSlot: () => slot },
+      "@/components/dashboard/header-slot": {
+        EMPTY_SLOT: EMPTY,
+        useHeaderSlot: () => slot,
+      },
+      "@/components/dashboard/loading/pending": {
+        PendingBar: () => React.createElement("i", { "data-bar": "" }),
+        PendingRegion: PASS,
+      },
       "@/components/dashboard/leave-guard-context": {
         useConfirmLeave: () => () => false,
       },
@@ -55,7 +64,16 @@ test("one match: the way back, then its names", () => {
 test("before the names land, the way back already works", () => {
   const html = header("/admin/matches/m-1");
   expect(html).toContain('href="/admin/matches?id=m-1"');
+  // The names' place is held, so nothing moves when they arrive.
+  expect(html.split("<svg").length - 1).toBe(1);
+  expect(html.split("data-bar").length - 1).toBe(1);
+});
+
+test("a page with no match to name holds nothing and waits for nothing", () => {
+  const html = header("/admin/matches/m-1", EMPTY);
+  expect(html).toContain('href="/admin/matches?id=m-1"');
   expect(html).not.toContain("<svg");
+  expect(html).not.toContain("data-bar");
 });
 
 test("every other admin page says Admin", () => {

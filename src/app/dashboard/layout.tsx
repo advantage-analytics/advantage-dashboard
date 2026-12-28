@@ -11,6 +11,8 @@ import { getWorkspacePresence } from "@/lib/workspace/presence-server";
 import { HoursLeftProvider } from "@/components/dashboard/hours-left-provider";
 import { readHoursLeft } from "@/lib/services/splitstep/hours-left-server";
 import { cookies } from "next/headers";
+import { ShapeSeedProvider } from "@/components/dashboard/loading/shape-memory";
+import { readShapeSeed } from "@/components/dashboard/loading/shape-seed-server";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { SIDEBAR_COOKIE } from "@/components/dashboard/sidebar/sidebar-cookie";
 import { ToastProvider } from "@/components/dashboard/toast/toast-provider";
@@ -57,6 +59,9 @@ export default async function Layout({
   // The sidebar's last width in this browser, so the shell renders it as the
   // reader left it rather than opening it after hydration.
   const sidebarExpanded = (await cookies()).get(SIDEBAR_COOKIE)?.value === "1";
+
+  // How big this browser last drew each list, for the loading screens below.
+  const shapes = await readShapeSeed();
 
   // Middleware refreshes the session; this covers the case where it has already
   // expired by the time the layout renders. Checked before anything else is
@@ -116,16 +121,18 @@ export default async function Layout({
           host scoped to any one page would miss every one of those. */}
           <ToastProvider>
             <UploadFailureListener />
-            <DashboardShell
-              sidebarExpanded={sidebarExpanded}
-              activitySlot={
-                <Suspense fallback={<ActivityTrayFallback />}>
-                  <ActivityTrayLoader />
-                </Suspense>
-              }
-            >
-              {children}
-            </DashboardShell>
+            <ShapeSeedProvider value={shapes}>
+              <DashboardShell
+                sidebarExpanded={sidebarExpanded}
+                activitySlot={
+                  <Suspense fallback={<ActivityTrayFallback />}>
+                    <ActivityTrayLoader />
+                  </Suspense>
+                }
+              >
+                {children}
+              </DashboardShell>
+            </ShapeSeedProvider>
           </ToastProvider>
         </HoursLeftProvider>
       </PresenceProvider>

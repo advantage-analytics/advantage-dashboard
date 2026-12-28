@@ -2,12 +2,8 @@
 
 import { useRecalledNetSides } from "@/components/dashboard/matches/match-detail/net-game-memory";
 import { useParams, useSearchParams } from "next/navigation";
-import { usePublishHeaderSlot } from "@/components/dashboard/header-slot";
 import { MatchReportPendingFrame } from "@/components/dashboard/loading/match-report-pending";
-import {
-  PendingBar,
-  PendingRegion,
-} from "@/components/dashboard/loading/pending";
+import { PendingBar } from "@/components/dashboard/loading/pending";
 import { ADMIN_REPORT_BOX } from "@/components/admin/matches/admin-report-box";
 import { ReadOnlyRailNote } from "@/components/admin/matches/admin-report-header";
 import {
@@ -15,13 +11,6 @@ import {
   type ReportView,
 } from "@/components/dashboard/matches/match-detail/report-view";
 import type { AdminReportHint } from "@/lib/data/admin-matches-server";
-
-/** The names' place in the header; "Matches" beside it works already. */
-const NAMES_PENDING = (
-  <PendingRegion label="the match" className="min-w-0">
-    <PendingBar className="h-3 w-24" />
-  </PendingRegion>
-);
 
 /**
  * The player's report pending, as the dashboard report's own skeleton draws it
@@ -58,8 +47,8 @@ export function AdminMatchReportPending({
 
 /**
  * `/admin/matches/[matchId]` while its match loads: the page's bounded box and
- * the report pending. The header keeps its way back and gets a bar for the
- * players.
+ * the report pending. The header (`AdminHeader`) keeps its way back and holds
+ * a bar for the players.
  *
  * The route's own wait (`[matchId]/loading.tsx`) is the hint's read, so it
  * draws this without one: the rail, the title and the view, and white where
@@ -74,7 +63,6 @@ export function AdminMatchReportPageSkeleton({
   hint?: AdminReportHint;
 }) {
   const search = useSearchParams();
-  usePublishHeaderSlot(NAMES_PENDING);
 
   return (
     <div className={ADMIN_REPORT_BOX}>

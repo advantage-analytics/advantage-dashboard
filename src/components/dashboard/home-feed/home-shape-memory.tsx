@@ -89,10 +89,11 @@ const noSubscription = () => () => {};
  * The count lives in `localStorage`, which the server cannot read — and on a
  * hard load the list's data often arrives before React hydrates, so a
  * skeleton that waited for hydration to learn its size would draw the default
- * and then jump. So the server-rendered skeleton draws every row the list
- * could have, and a script inline in the same HTML hides the ones this
- * workspace did not have, before the first paint. Once hydrated (and on every
- * client navigation) the count is read directly and no script is rendered.
+ * and then jump. The server usually has the count from the shape cookie.
+ * Where it does not, its skeleton draws every row the list could have, and a
+ * script inline in the same HTML hides the ones this workspace did not have,
+ * before the first paint. Once hydrated (and on every client navigation) the
+ * count is read directly and no script is rendered.
  */
 export function HomeListPending({ list }: { list: ListKind }) {
   const { active } = useWorkspace();
@@ -102,7 +103,7 @@ export function HomeListPending({ list }: { list: ListKind }) {
     () => false,
     () => true,
   );
-  if (!hydrating) {
+  if (!hydrating || recalled !== undefined) {
     const rows = rowsFor(list, recalled);
     // A list that is absent when empty draws no skeleton either.
     if (rows === 0) return null;

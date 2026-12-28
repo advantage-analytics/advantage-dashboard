@@ -426,14 +426,6 @@ export const SITTING_GAP_MINUTES = 15;
 
 const MINUTE_MS = 60_000;
 
-/** `YYYY-MM-DD` or null. */
-export function parseDay(value: unknown): string | null {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
-    return null;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? null : value;
-}
-
 /** The next calendar day after `day` (`YYYY-MM-DD`), for an exclusive end. */
 function dayAfter(day: string): string {
   const date = new Date(`${day}T00:00:00Z`);
