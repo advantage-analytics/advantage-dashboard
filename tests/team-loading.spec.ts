@@ -6,6 +6,8 @@ import * as React from "react";
 import * as jsx from "react/jsx-runtime";
 import ts from "typescript";
 
+import { createLoader } from "./fixtures/vm-modules";
+
 const pending = new Promise<never>(() => {});
 const emptyRoster = {
   members: [],
@@ -13,6 +15,13 @@ const emptyRoster = {
   seats: { used: 0, seats: 10 },
   playersCanUpload: false,
   uploadPolicy: "staff",
+};
+
+const workspaceTypes = {
+  isProgramStaff: (w: { role: string }) => w.role !== "player",
+  canUploadForProgram: (w: { role: string }) => w.role !== "player",
+  canManageTeamSchedule: (w: { role: string }) => w.role !== "player",
+  teamLabel: () => "Men's tennis",
 };
 
 function route(
@@ -106,13 +115,11 @@ function route(
                     },
                   },
           };
-        if (id.includes("workspace/types"))
-          return {
-            isProgramStaff: (w: { role: string }) => w.role !== "player",
-            canUploadForProgram: (w: { role: string }) => w.role !== "player",
-            canManageTeamSchedule: (w: { role: string }) => w.role !== "player",
-            teamLabel: () => "Men's tennis",
-          };
+        if (id.includes("workspace/types")) return workspaceTypes;
+        if (id.endsWith("/start-cards-for"))
+          return createLoader({
+            stubs: { "@/lib/workspace/types": workspaceTypes },
+          }).load("src/components/dashboard/home-feed/start-cards-for.ts");
         if (id.includes("team-home-server"))
           return {
             getTeamHomePresence: async () => {

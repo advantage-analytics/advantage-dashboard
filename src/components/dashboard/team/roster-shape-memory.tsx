@@ -23,10 +23,13 @@ export interface RosterShape {
   staffLine: boolean;
 }
 
-/** Before anything has been read: a mid-sized squad, nobody benched or invited. */
+/**
+ * Before anything has been read: a mid-sized squad with no lineup set, which
+ * is how a roster starts, so under the "Not in the lineup" divider.
+ */
 export const DEFAULT_ROSTER_SHAPE: RosterShape = {
-  ranked: 6,
-  benched: 0,
+  ranked: 0,
+  benched: 6,
   invites: 0,
   staffLine: true,
 };
