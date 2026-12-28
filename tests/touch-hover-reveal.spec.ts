@@ -47,6 +47,11 @@ const ALLOWED: { file: string; line: RegExp; why: string }[] = [
     line: /text-\[var\(--ink-400\)\] opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100/,
     why: "Lineup grip shares its cell with the spot number; a touch focuses the row, so group-focus-within shows it on the touched row only.",
   },
+  {
+    file: "src/components/dashboard/matches/match-detail/shots/hex-layer.tsx",
+    line: /onCard && "opacity-0 group-hover\/hex:opacity-100"/,
+    why: "The ring marks which hexagon the pointer's label is about. A card is a link, so a touch opens the court instead, where a tap rings its hexagon.",
+  },
 ];
 
 function walk(dir: string): string[] {

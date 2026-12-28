@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { RequestCreateTeamPreview } from "./request-create-team-preview";
 
+export const metadata = { title: "Create a team from a request" };
+
 /**
  * Admin › Requests: an unlisted-program request answered with Create team.
  *

@@ -400,8 +400,11 @@ test.describe("a typed position and a picked spin", () => {
     };
     // The same vendor value, on the row the Video tab would draw it on.
     for (const spin of ["topspin", "flat", "backspin", "sidespin"]) {
+      // Backspin on a serve is no serve spin: here it is still to be set.
       expect(spinLabel("second_serve", spin)).toBe(
-        shotSpinLabel({ shotType: "Second Serve", spinType: spin }),
+        spin === "backspin"
+          ? null
+          : shotSpinLabel({ shotType: "Second Serve", spinType: spin }),
       );
       expect(spinLabel("backhand", spin)).toBe(
         shotSpinLabel({ shotType: "Backhand", spinType: spin }),
@@ -653,20 +656,19 @@ test.describe("forced or unforced, through undo and redo", () => {
           "data-error-kind" in element.props,
       );
       return {
-        kind:
-          buttons.find((b) => b.props.pressed)?.props["data-error-kind"] ??
-          null,
-        click: (kind: string) =>
+        kind: buttons[0].props["data-error-kind"] || null,
+        click: () =>
           (
-            buttons.find((b) => b.props["data-error-kind"] === kind)!.props
-              .onClick as (e: { stopPropagation: () => void }) => void
+            buttons[0].props.onClick as (e: {
+              stopPropagation: () => void;
+            }) => void
           )({ stopPropagation: () => {} }),
       };
     };
 
     expect(pressed().kind).toBeNull();
     // The tray's click: Forced.
-    pressed().click("forced");
+    pressed().click();
     expect(pressed().kind).toBe("forced");
     // E on the same stroke: on to Unforced, through the same point write.
     save("u-point", errorKindKeyPatch(row, "u-last")!);

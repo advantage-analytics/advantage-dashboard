@@ -33,17 +33,24 @@ const SOURCE = ts.transpileModule(
 async function invoke({
   bearer,
   createdBy = OWNER,
+  hiddenFromCaller = false,
 }: {
   bearer?: string;
   createdBy?: string | null;
+  /** The matches read rule hides the match from the caller (a hold). */
+  hiddenFromCaller?: boolean;
 }) {
   let handler!: (request: Request) => Promise<Response>;
   const events: string[] = [];
 
-  const from = (table: string) => {
+  // `asCaller`: a client signed with the caller's own bearer, which row
+  // security applies to; any other client reads past it.
+  const from = (table: string, asCaller = false) => {
     const resolve = () => {
       if (table === "matches") {
-        return { data: { created_by: createdBy }, error: null };
+        return asCaller && hiddenFromCaller
+          ? { data: null, error: { code: "PGRST116", message: "0 rows" } }
+          : { data: { created_by: createdBy }, error: null };
       }
       if (table === "match_stats_with_percentages") {
         return {
@@ -75,7 +82,11 @@ async function invoke({
     return query;
   };
 
-  const createClient = (_url: string, key: string) => ({
+  const createClient = (
+    _url: string,
+    key: string,
+    options?: { global?: { headers?: Record<string, string> } },
+  ) => ({
     auth: {
       getUser: async (token: string) => {
         events.push(`getUser:${key === ANON_KEY ? "anon" : "service"}`);
@@ -85,7 +96,14 @@ async function invoke({
           : { data: { user: null }, error: { message: "invalid JWT" } };
       },
     },
-    from,
+    from: (table: string) =>
+      from(
+        table,
+        key === ANON_KEY &&
+          Boolean(
+            options?.global?.headers?.Authorization?.startsWith("Bearer "),
+          ),
+      ),
   });
 
   const env: Record<string, string> = {
@@ -179,6 +197,17 @@ test("the service role reaches Gemini and writes the review", async () => {
   expect(events).not.toContain("read:matches:created_by");
   expect(events).toContain("fetch:gemini");
   expect(events.at(-1)).toBe("update:matches");
+});
+
+test("the uploader is refused a match the read rule hides from them (a hold)", async () => {
+  // The service role would see them as the uploader; the read as the caller
+  // does not see the match at all, so nothing is generated or written.
+  const { status, events } = await invoke({
+    bearer: "owner-token",
+    hiddenFromCaller: true,
+  });
+  expect(status).toBe(403);
+  expect(events).toEqual(["getUser:anon", "read:matches:created_by"]);
 });
 
 test("the uploader's own token reaches Gemini and writes the review", async () => {

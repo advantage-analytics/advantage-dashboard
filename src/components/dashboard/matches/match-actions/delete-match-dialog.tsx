@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { ConfirmDialog, Em } from "@/components/ui/confirm-dialog";
-import posthog from "posthog-js";
-import { isPostHogConfigured } from "@/lib/posthog-client";
+import { isUuid } from "@/lib/admin/validation";
+import { track } from "@/lib/analytics";
 
 interface DeleteMatchDialogProps {
   matchId: string;
@@ -35,11 +35,15 @@ export function DeleteMatchDialog({
         const body = await res.json().catch(() => ({}));
         throw new Error(body?.error ?? "Failed to delete match");
       }
-      if (isPostHogConfigured) posthog.capture("match_deleted");
+      const onDetail = !!pathname?.startsWith(`/dashboard/matches/${matchId}`);
+      track("match_deleted", {
+        match_id: isUuid(matchId) ? matchId : null,
+        source: onDetail ? "match_detail" : "list",
+      });
       onOpenChange(false);
       if (onDeleted) {
         onDeleted();
-      } else if (pathname?.startsWith(`/dashboard/matches/${matchId}`)) {
+      } else if (onDetail) {
         router.replace("/dashboard/matches");
       } else {
         router.refresh();

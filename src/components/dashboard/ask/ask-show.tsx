@@ -264,7 +264,7 @@ function AskShowMatches({
   return (
     <section
       data-ask-show-matches=""
-      className="flex max-w-[420px] flex-col gap-1"
+      className="flex max-w-[600px] flex-col gap-1"
     >
       <button
         type="button"

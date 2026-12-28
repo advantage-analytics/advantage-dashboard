@@ -4581,7 +4581,8 @@ test.describe("a pair-shaped result", () => {
     expect(events.find((event) => event.type === "visual")).toMatchObject({
       visual: {
         kind: "table",
-        columns: ["You", "Marek Dvorsky"],
+        // The opponent by surname, as the match report names them.
+        columns: ["You", "Dvorsky"],
         rows: [
           { label: "Break points converted", cells: ["6", "13"] },
           { label: "Unforced errors", cells: ["134", "112"] },

@@ -67,6 +67,7 @@ next-env.d.ts
 .claude/skills/*
 !.claude/skills/create-migration/
 !.claude/skills/pr-check/
+!.claude/skills/pr-ready/
 !.claude/skills/trace-route/
 !.claude/skills/task-next/
 !.claude/skills/task-add/

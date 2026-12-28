@@ -134,6 +134,20 @@ export function readGameScore(
     : point.gameScore;
 }
 
+/**
+ * A point's games read you-first ("2–1"), for a line that names a player beside
+ * them. Null when the score stream never read them.
+ */
+export function gamesYouFirst(
+  point: Pick<MatchPoint, "gameScore" | "gameScoreRaw" | "serverIsPlayer1">,
+  youIsPlayer1: boolean,
+): string | null {
+  const stored = readGameScore(point);
+  return stored
+    ? youFirstScore(stored, point.serverIsPlayer1, youIsPlayer1)
+    : null;
+}
+
 export function readPointScore(
   point: Pick<MatchPoint, "pointScore" | "pointScoreRaw">,
 ): string | null {

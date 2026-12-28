@@ -788,6 +788,7 @@ test.describe("the lob rows", () => {
     });
     expect(passed.note).toBeUndefined();
     // The opponents never lobbed and never had the player at the net to pass.
+    // Match B has no ball flight data, so the season cannot say "none".
     expect(lobs.opp).toEqual({ value: null, display: "", matches: 0 });
     expect(passed.opp).toEqual({ value: null, display: "", matches: 0 });
   });

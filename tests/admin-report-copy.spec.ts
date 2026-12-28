@@ -12,7 +12,7 @@ import {
 
 /**
  * The admin report strip's "Copied" / "Copy failed" line beside the ⋯ menu
- * (admin-report-strip.tsx): what a copy answers, and how long it is shown.
+ * (admin-report-header.tsx): what a copy answers, and how long it is shown.
  */
 
 test.describe("copyText", () => {
@@ -101,9 +101,9 @@ test.describe("copyFeedback", () => {
   });
 });
 
-test("the strip announces the result in a polite status region", () => {
+test("the copy menu announces the result in a polite status region", () => {
   const source = readFileSync(
-    "src/components/admin/matches/admin-report-strip.tsx",
+    "src/components/admin/matches/admin-report-header.tsx",
     "utf8",
   );
   expect(source).toMatch(

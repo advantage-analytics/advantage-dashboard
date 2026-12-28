@@ -7,10 +7,9 @@ import { createLoader } from "./fixtures/vm-modules";
 /**
  * `SupportThreadDialog` (T7): "Message Advantage". Offline — Radix portals
  * draw nothing in a static render, so `RosterDialog` is swapped for a stub
- * that prints its title, description, body and footer, and `MenuSelect` for
- * one that prints every option it is handed (its real menu only renders
- * while open). Everything else — the fold, the author lines, the option
- * builder — is the real code.
+ * that prints its title, description, body and footer, and the float
+ * menu for one that prints its rows whether it is open or not. Everything
+ * else is the real code.
  */
 
 const DIALOG = "src/components/dashboard/support/support-thread-dialog.tsx";
@@ -32,38 +31,30 @@ function RosterDialogStub(props: {
   );
 }
 
-function MenuSelectStub(props: {
+/** The menu's rows print beside its trigger, open or not. */
+function FloatMenuStub(props: {
+  trigger: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return React.createElement(
+    React.Fragment,
+    null,
+    props.trigger,
+    React.createElement("div", { "data-menu": "" }, props.children),
+  );
+}
+
+function FloatMenuItemStub(props: {
   label: string;
-  placeholder?: string;
-  scroll?: boolean;
-  options: {
-    value: string;
-    label: string;
-    description?: string;
-    group?: string;
-  }[];
+  description?: string;
+  chosen?: boolean;
+  icon?: React.ReactNode;
 }) {
   return React.createElement(
     "div",
-    {
-      "data-menu": props.label,
-      "data-placeholder": props.placeholder,
-      "data-scroll": props.scroll ? "true" : "false",
-    },
-    props.options.map((option) =>
-      React.createElement(
-        "div",
-        {
-          key: option.value,
-          "data-option": option.value,
-          "data-group": option.group ?? "",
-        },
-        React.createElement("span", { "data-label": "" }, option.label),
-        option.description
-          ? React.createElement("span", { "data-sub": "" }, option.description)
-          : null,
-      ),
-    ),
+    { "data-row": props.label, "data-chosen": String(props.chosen) },
+    props.icon,
+    props.description,
   );
 }
 
@@ -72,39 +63,38 @@ const loader = createLoader({
     "@/components/dashboard/team/dialog-shell": {
       RosterDialog: RosterDialogStub,
     },
-    "@/components/ui/menu-select": { MenuSelect: MenuSelectStub },
+    "@/components/ui/float-menu": {
+      FloatMenu: FloatMenuStub,
+      FloatMenuItem: FloatMenuItemStub,
+      FloatMenuLabel: (props: { children: React.ReactNode }) =>
+        React.createElement("h4", null, props.children),
+      FloatMenuDivider: () => React.createElement("hr"),
+    },
   },
 });
 
 type Mod = {
   SupportThreadDialog: React.ComponentType<Record<string, unknown>>;
-  supportAboutOptions: (
-    matches: unknown[],
-    isTeam: boolean,
-  ) => { value: string; label: string; group?: string }[];
-  supportSelection: (value: string | undefined) => {
-    topic: string | null;
-    matchId: string | null;
-  };
 };
 const mod = loader.load(DIALOG) as unknown as Mod;
 
 const MATCHES = [
   {
+    id: "m-9",
+    label: "vs. Raphael Perot",
+    shortLabel: "vs. Perot",
+    isCurrent: true,
+    dayLabel: "Nov 18",
+    scoreText: "",
+  },
+  {
     id: "m-1",
     label: "vs. Rafael Nadal",
+    shortLabel: "vs. Nadal",
+    isCurrent: false,
     dayLabel: "Oct 10",
     scoreText: "6-7, 0-2",
   },
-  { id: "m-2", label: "vs. Roger Federer", dayLabel: "Oct 3", scoreText: "" },
-];
-
-const OTHER_LABELS = [
-  "Uploading a video",
-  "Plan and billing",
-  "My team",
-  "An idea or request",
-  "Something else",
 ];
 
 function render(props: Record<string, unknown>) {
@@ -121,74 +111,65 @@ function render(props: Record<string, unknown>) {
   );
 }
 
-function optionsIn(html: string, group: string): string[] {
-  const re = new RegExp(
-    `data-group="${group}"><span data-label="">([^<]+)</span>`,
-    "g",
-  );
-  return [...html.matchAll(re)].map((m) => m[1].replace(/&#x27;/g, "'"));
-}
+const ready = (matches: unknown[]) => ({
+  status: "ready",
+  thread: null,
+  messages: [],
+  matches,
+});
+/** The pills outside the menu, as their words. */
+const pills = (html: string) =>
+  [
+    ...html.matchAll(/<button[^>]*aria-pressed="(\w+)"[^>]*>(.*?)<\/button>/g),
+  ].map(([, on, inner]) => [inner.replace(/<[^>]*>/g, ""), on]);
 
 test.describe("SupportThreadDialog compose form", () => {
-  test("a team workspace offers all five 'Something else' topics after the matches", () => {
-    const html = render({
-      isTeamWorkspace: true,
-      state: { status: "ready", thread: null, messages: [], matches: MATCHES },
-    });
+  test("every topic is in view, and the match on screen is already chosen", () => {
+    const html = render({ isTeamWorkspace: true, state: ready(MATCHES) });
     expect(html).toContain("<h2>Message Advantage</h2>");
-    expect(html).toContain(
-      "Goes straight to the people building Advantage. We answer here, and you&#x27;ll see it in Activity.",
-    );
-    expect(html).toContain('data-placeholder="Choose one"');
-    // Ten options under the dialog outgrow a laptop window: the menu must cap
-    // its height and scroll, not run off the bottom of the screen.
-    expect(html).toContain('data-scroll="true"');
-    expect(optionsIn(html, "Something else")).toEqual(OTHER_LABELS);
-    expect(optionsIn(html, "Your matches")).toEqual([
-      "vs. Rafael Nadal",
-      "vs. Roger Federer",
-    ]);
-    // The match's day and score ride as its second line.
-    expect(html).toContain('<span data-sub="">Oct 10 · 6-7, 0-2</span>');
-    expect(html).toContain("A stuck upload, or a question about format");
-    expect(html).toContain("Pro, credit packs, receipts");
-    expect(html).toContain("Something you&#x27;d like Advantage to do");
-    expect(html).toContain(
-      'placeholder="What happened, or what would make Advantage better"',
-    );
-    expect(html).toContain("About");
     expect(html).toContain("· optional");
+    expect(pills(html)).toEqual([
+      ["Uploading a video", "false"],
+      ["Plan and billing", "false"],
+      ["My team", "false"],
+      ["An idea", "false"],
+    ]);
+    expect(html).toContain('<span class="truncate">vs. Perot</span>');
+    expect(html).toMatch(
+      /This match<\/h4><div data-row="vs. Raphael Perot" data-chosen="true"/,
+    );
+    expect(html).toMatch(
+      /Recent matches<\/h4><div data-row="vs. Rafael Nadal" data-chosen="false"/,
+    );
+    expect(html).toContain("Oct 10 · 6-7, 0-2");
     expect(html).toContain(">Cancel<");
     expect(html).toContain(">Send<");
   });
 
-  test("a personal workspace omits 'My team'", () => {
-    const html = render({
-      isTeamWorkspace: false,
-      state: { status: "ready", thread: null, messages: [], matches: MATCHES },
-    });
-    expect(optionsIn(html, "Something else")).toEqual(
-      OTHER_LABELS.filter((label) => label !== "My team"),
-    );
+  test("away from a match nothing is chosen; a personal workspace has no team", () => {
+    const html = render({ state: ready(MATCHES.slice(1)) });
+    expect(html).toContain('<span class="truncate">A match</span>');
+    expect(html).not.toContain("This match");
+    expect(html).not.toContain('data-chosen="true"');
     expect(html).not.toContain("My team");
   });
 
-  test("the selection maps to the action's topic and match id", () => {
-    expect(mod.supportSelection(undefined)).toEqual({
-      topic: null,
-      matchId: null,
-    });
-    expect(mod.supportSelection("match:m-1")).toEqual({
-      topic: "match",
-      matchId: "m-1",
-    });
-    for (const topic of ["upload", "billing", "team", "idea", "other"]) {
-      expect(mod.supportSelection(topic)).toEqual({ topic, matchId: null });
-    }
-    expect(mod.supportSelection("bogus")).toEqual({
-      topic: null,
-      matchId: null,
-    });
+  test("with no matches there is no match pill", () => {
+    expect(render({ state: ready([]) })).not.toContain("A match");
+  });
+
+  test("the message can be written while the matches load", () => {
+    const html = render({ state: { status: "loading", hasThread: false } });
+    expect(html).toContain("Loading your matches");
+    expect(html).toContain("Uploading a video");
+    expect(html.match(/<textarea[^>]*>/)?.[0]).not.toContain("disabled=");
+    expect(html).not.toContain("Loading messages");
+  });
+
+  test("a returning conversation loads as one", () => {
+    const html = render({ state: { status: "loading", hasThread: true } });
+    expect(html).toContain("Loading messages");
+    expect(html).not.toContain("Uploading a video");
   });
 });
 

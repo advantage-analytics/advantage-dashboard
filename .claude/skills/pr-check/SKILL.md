@@ -69,6 +69,16 @@ it to `git diff ...HEAD --stat`, which succeeds with empty output and exit 0. Th
 exists to catch. Fail loud instead: if `merge-base` fails, stop and say so
 rather than reviewing anything.
 
+**A cloud session's clone may have no local `splitstep-integration`.** Fetch
+it once before anything else, so every `merge-base` in this file resolves:
+
+```bash
+git rev-parse -q --verify splitstep-integration >/dev/null || git fetch origin splitstep-integration:splitstep-integration
+```
+
+If `merge-base` still fails, the clone is shallow: `git fetch --unshallow
+origin`, then try again.
+
 Pass that same range to `code-review`, which accepts a branch target, and
 scope `simplify` to the files it lists.
 
@@ -304,7 +314,13 @@ established mechanically by that command. Do not skip it because the change
 
 **It runs in a fresh subagent, never in this session.** Dispatch
 `.claude/agents/ui-verifier.md` — `Agent` with `subagent_type: "ui-verifier"`
-and **no `model` arg**. The implementer reviewing its own screens sees what it
+and **no `model` arg**. If that type is not registered (a cloud or project
+session that did not start in this repo), dispatch `general-purpose` with
+`model: "opus"` instead and make its first instruction "Read
+`.claude/agents/ui-verifier.md` and follow it exactly"; it gets the same four
+things below and nothing more. That is the same fresh pair of eyes, not a skip.
+Only when this session has no `Agent` tool at all is the stage blocked:
+`BLOCKED-ENV: no subagent access`. The implementer reviewing its own screens sees what it
 meant to build; a verifier that has never seen the conversation, the run log
 or memory sees what is there. Do not hand it any of those. Hand it exactly:
 
@@ -324,7 +340,8 @@ or memory sees what is there. Do not hand it any of those. Hand it exactly:
 4. **The harness command and a scratch dir** —
    `node --no-warnings scripts/eyes-on/capture.mjs --out "$OUT" <paths…>`,
    with `$OUT` under the session scratchpad. The script starts (or attaches
-   to) a dev server, signs in as the `EYES_ON_*` account from `.env.local`,
+   to) a dev server, signs in as the `EYES_ON_*` account (from the
+   shell in a cloud session, else `.env.local`),
    dismisses the beta welcome dialog, selects the `EYES_ON_TEAM_WORKSPACE`
    program for `/dashboard/team` paths and for any path prefixed `team:`
    (e.g. `team:/dashboard/opponents`, which keeps its URL), signs in as the
@@ -336,13 +353,21 @@ or memory sees what is there. Do not hand it any of those. Hand it exactly:
    `labeller:` prefix through unchanged. It never prints the credentials, and
    neither do you.
 
-**Credentials unset** — the harness exits 2 and the agent's verdict is
-`unverifiable`. That is an explicit skip, named in stage 4 as
-`ui-verifier: EYES_ON credentials unset` (or `EYES_ON_LABELLER credentials
-unset`, when a labeller path was asked for without that account), and by the rule in "Do not" below a
-skipped stage makes the branch **`not-ready`**. Say so plainly; a UI branch
-nobody has looked at is not ready. `.env.example` documents the one-time
-account setup.
+**Setup missing** — the harness exits 2 and prints one line starting
+`BLOCKED-ENV:` that names what is missing (a variable, the Supabase host, a
+browser), and the agent's verdict is `unverifiable`. That is an explicit skip,
+named in stage 4 with that line, and by the rule in "Do not" below a skipped
+stage makes the branch **`not-ready`**. Say so plainly; a UI branch nobody has
+looked at is not ready. Do not look for another way in, and never ask for a
+value: name the variable and where it is set. `.env.example` documents the
+account and what a cloud environment needs.
+
+**A cloud session has no service-role key or video storage, on purpose.**
+`report.json` lists those under `notConfigured`, and a page whose server asked
+for one carries a `BLOCKED-ENV:` note. A changed page that cannot be judged
+without them (match video, Settings › Plan) is blocked, not broken: record
+`not-ready` with `BLOCKED-ENV: <page> needs <names>; run /pr-check on a machine
+with .env.local`.
 
 **Fail-closed**, same standard as `/task-next` 5b: the first line of the
 report must be the literal `VERDICT: pass`. `VERDICT: needs-work`,
@@ -377,13 +402,13 @@ sort. Always include a filter or tab on a page that has one.
 ```bash
 W=$PWD
 S=<scratch dir>; P=("/dashboard/…" "/dashboard/team/…?tab=visualizations::All serves*::Filters::T")
-npm run build > "$S/head-build.log" 2>&1 || { echo "head build FAILED"; tail -20 "$S/head-build.log"; }
+node --no-warnings scripts/speed/build.mjs > "$S/head-build.log" 2>&1 || { echo "head build FAILED"; tail -20 "$S/head-build.log"; }
 node --no-warnings scripts/speed/measure.mjs --state <3b's out>/storage-state.json --out "$S/head.json" "${P[@]}"
 
 # The base, built in its own checkout so .next is never shared.
 base=$(git merge-base HEAD splitstep-integration) || { echo "no merge base — stop"; exit 1; }
-git worktree add -q --detach "$S/base" "$base" && cp -Rc node_modules "$S/base/node_modules"
-( cd "$S/base" && node "$W/scripts/link-env-local.mjs" && npm run build > "$S/base-build.log" 2>&1 )
+git worktree add -q --detach "$S/base" "$base" && { cp -Rc node_modules "$S/base/node_modules" 2>/dev/null || cp -R node_modules "$S/base/"; }
+( cd "$S/base" && node "$W/scripts/link-env-local.mjs" && node --no-warnings "$W/scripts/speed/build.mjs" > "$S/base-build.log" 2>&1 )
 node --no-warnings scripts/speed/measure.mjs --dir "$S/base" --state <3b's out>/storage-state.json --out "$S/base.json" "${P[@]}"
 
 node --no-warnings scripts/speed/measure.mjs --compare "$S/head.json" "$S/base.json"
@@ -392,6 +417,8 @@ git worktree remove --force "$S/base"; rm -f <3b's out>/storage-state.json
 
 - **Use `scripts/link-env-local.mjs`, never `cp`, for the base's `.env.local`.**
   `guard-secrets.sh` denies the copy on purpose.
+- `scripts/speed/build.mjs` is `next build` with fake Stripe secrets when none
+  are set, because the build fails without them. Never set real ones for this.
 - The storage state is a signed-in session. Delete it when the stage ends.
 - Run the script from THIS checkout for both measurements (`--dir` names the
   build to serve), so a base without `scripts/speed/` still measures.
@@ -420,7 +447,8 @@ where the time goes. Only `select`s are run this way; a migration not yet
 applied is created inside the same rolled-back transaction, and only with the
 user's go-ahead, since a lock on a live table is real even when rolled back.
 
-No storage state (exit 2, so 3b had no credentials) or a build that will not
+No storage state (exit 2, so 3b was blocked: carry its `BLOCKED-ENV:` line
+over) or a build that will not
 run is an explicit skip, named in stage 4 and 5, and a skipped stage makes the
 branch `not-ready`.
 
@@ -438,7 +466,7 @@ Give the user:
 4. The eyes-on verdict, route by route (`[ok]`, `[finding]`, `[bounced]`,
    `[error]`, `[not covered]`), the screenshot filenames sent, and any
    `## Not covered` intent — or the skip and its reason: `no UI surface
-touched` (legitimate) or `EYES_ON credentials unset` (a `not-ready`).
+touched` (legitimate) or its `BLOCKED-ENV:` line (a `not-ready`).
 5. The speed verdict (`pass`, `warn` or `fail`) with the head and base numbers
    for each page and click, and each `EXPLAIN`'s time, or the skip and its
    reason: `speed: no page or data surface touched` (legitimate) or anything
@@ -461,10 +489,26 @@ Run this once, last, **whatever the verdict was**:
 
 `eyes-on` goes in `--ran` only when `ui-verifier` returned a verdict; otherwise
 name it in `--skipped` with the reason (`ui-verifier: no UI surface touched`,
-or `ui-verifier: EYES_ON credentials unset`). A receipt that lists neither
+or `ui-verifier: BLOCKED-ENV: EYES_ON_EMAIL unset`). A receipt that lists neither
 says the stage was forgotten, which is the state this stage was added to end.
 `speed` follows the same rule: in `--ran` when the comparison printed a
 verdict, else in `--skipped` with its reason.
+
+**When a stage could not run because of setup**, the verdict stays `not-ready`
+and `--note` starts with `BLOCKED-ENV:` and names what is missing, so a reader
+can tell "nobody could look" from "somebody looked and it is wrong":
+
+```bash
+.claude/hooks/pr-check-receipt.sh record --verdict not-ready \
+  --reviewed branch-range \
+  --note "BLOCKED-ENV: EYES_ON_EMAIL, EYES_ON_PASSWORD unset" \
+  --ran lint,tsc,test,simplify,code-review \
+  --skipped "ui-verifier: BLOCKED-ENV: EYES_ON_EMAIL, EYES_ON_PASSWORD unset; speed: BLOCKED-ENV: no storage state"
+```
+
+The helper refuses `ready` with a `BLOCKED-ENV:` in it, and a blocked stage
+whose note does not start with it. If a stage that did run also failed, put
+that after the missing names in the same note.
 
 `--reviewed` must match the target you picked in "What to review" above. A
 `working-tree` receipt does not attest that the commit was gated, and the

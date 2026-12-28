@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import posthog from "posthog-js";
-import { createClient } from "@/lib/supabase/client";
-import { isPostHogConfigured } from "@/lib/posthog-client";
+import {
+  readSignedInAccount,
+  signOutThisDevice,
+  type SignedInAccount,
+} from "@/lib/auth/signed-in-account";
 import { safeNext } from "@/lib/auth/safe-next";
 import { getInitials } from "@/lib/data/match-utils";
 import { PersonAvatar } from "@/components/ui/person-avatar";
@@ -14,12 +16,6 @@ import AuthFooter, { AUTH_LINK } from "./auth-footer";
 
 /** Which auth page the card stands in for: it only changes the copy. */
 export type SignedInMode = "login" | "sign-up";
-
-/** The account the browser is signed in as. `name` is null when none is on file. */
-export interface SignedInAccount {
-  name: string | null;
-  email: string;
-}
 
 const COPY: Record<SignedInMode, { eyebrow: string; description: string }> = {
   login: {
@@ -67,20 +63,13 @@ export function SignedInCard({
   const switchAccount = async () => {
     setBusy(true);
     setFailed(false);
-    // auth-js reports a failed sign-out by returning `error`, not throwing,
-    // and leaves the session in place — reloading then would only draw this
-    // card again, so a failure stays here and says so.
-    const { error } = await createClient()
-      .auth.signOut({ scope: "local" })
-      .catch((caught: unknown) => ({ error: caught }));
-    if (error) {
+    // Reloading after a failed sign-out would only draw this card again, so a
+    // failure stays here and says so.
+    if (!(await signOutThisDevice())) {
       setBusy(false);
       setFailed(true);
       return;
     }
-    // As every other sign-out does: the next account's activity must not be
-    // filed under this one's person.
-    if (isPostHogConfigured) posthog.reset();
     // A full load: every cached route belongs to the session that just
     // ended, and the same address (query string included) re-reads the
     // session to draw the form.
@@ -94,7 +83,7 @@ export function SignedInCard({
     >
       <FormHeader
         eyebrow={copy.eyebrow}
-        title="You're Already Signed In."
+        title="You're already signed in."
         description={copy.description}
       />
 
@@ -185,47 +174,4 @@ export function SignedInGate({
   if (account)
     return <SignedInCard mode={mode} account={account} next={next} />;
   return <>{children}</>;
-}
-
-async function readSignedInAccount(): Promise<SignedInAccount | null> {
-  const supabase = createClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session) return null;
-
-  // The profile read runs beside the confirmation rather than after it: it
-  // needs only the id the cookie already holds, and RLS limits it to that
-  // row. Its result is used only once `getUser()` confirms the session.
-  // The profile's name is the one the dashboard shows; the identity
-  // provider's stands in when the profile has none yet (a Google account
-  // before onboarding).
-  const [
-    {
-      data: { user },
-    },
-    { data: row },
-  ] = await Promise.all([
-    supabase.auth.getUser(),
-    supabase
-      .from("users")
-      .select("first_name, last_name")
-      .eq("id", session.user.id)
-      .maybeSingle(),
-  ]);
-  if (!user?.email) return null;
-  const profileName = [row?.first_name, row?.last_name]
-    .map((part) => part?.trim())
-    .filter(Boolean)
-    .join(" ");
-  const meta = user.user_metadata ?? {};
-  const providerName =
-    typeof meta.full_name === "string"
-      ? meta.full_name
-      : typeof meta.name === "string"
-        ? meta.name
-        : "";
-  const name = profileName || providerName.trim() || null;
-
-  return { name, email: user.email };
 }

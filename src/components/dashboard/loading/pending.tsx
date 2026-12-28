@@ -20,9 +20,12 @@ import { cn } from "@/lib/utils";
  */
 export function PendingBar({
   className = "w-full",
+  style,
   tone = "default",
 }: {
   className?: string;
+  /** A measured width. */
+  style?: React.CSSProperties;
   /**
    * `inverse` for a bar on the brand gradient (the header's Beta pill), where
    * the grey skeleton token all but vanishes: white at 30%, the same wash the
@@ -45,6 +48,7 @@ export function PendingBar({
             : "bg-[var(--surface-skeleton)]",
         className,
       )}
+      style={style}
       data-pending-bar=""
     />
   );

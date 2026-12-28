@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { opponentFormBars } from "@/components/dashboard/opponents/opponent-form-links";
 import { playerFormBar, type FormBar } from "@/lib/data/form-bar";
 import { UNKNOWN_OPPONENT_NAME } from "@/lib/data/personal-opponents";
-import { opponentRowControl } from "@/components/dashboard/opponents/opponents-table-layout";
+import { opponentRowLink } from "@/components/dashboard/opponents/opponents-table-layout";
 import type {
   PersonalOpponentForm,
   PersonalOpponentRecentMatch,
@@ -15,8 +15,8 @@ import type {
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
- * The links inside an Opponents row: the name to Matches searched for them, each
- * form bar and the Last match cell to that match's report. Rendered offline from
+ * An Opponents row: it opens the opponent's profile, and each form bar inside
+ * it opens that match's report. Rendered offline from
  * the real `opponent-cells.tsx`; only `next/link` and the Radix tooltip are
  * stubbed, so a closed readout's text can still be read back.
  */
@@ -122,48 +122,32 @@ test.describe("opponentFormBars", () => {
   });
 });
 
-test.describe("the row's links", () => {
-  test("the name opens Matches searched for this opponent", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(cells.OpponentNameCell, { name: "Tomas Oliveira" }),
-    );
-    expect(html).toContain('href="/dashboard/matches?q=Tomas%20Oliveira"');
-    expect(html).toContain('data-prefetch="false"');
-  });
-
-  test("a group nobody named has nothing to search for, so it is not a link", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(cells.OpponentNameCell, { name: "Unknown opponent" }),
-    );
+test.describe("the row's cells", () => {
+  test("the name and the last match are plain text: the row is the link", () => {
+    const html =
+      renderToStaticMarkup(
+        React.createElement(cells.OpponentNameCell, { name: "Tomas Oliveira" }),
+      ) +
+      renderToStaticMarkup(
+        React.createElement(cells.OpponentLastMatchCell, {
+          lastMatch: {
+            id: "m1",
+            date: "2026-10-12",
+            won: false,
+            sets: [{ player1: 4, player2: 6 }],
+          },
+        }),
+      );
+    expect(html).toContain("Tomas Oliveira");
     expect(html).not.toContain("<a");
-    expect(html).toContain("Unknown opponent");
   });
 
-  test("Last match is one link to the report, ending in the chevron", () => {
-    const html = renderToStaticMarkup(
-      React.createElement(cells.OpponentLastMatchCell, {
-        lastMatch: {
-          id: "m1",
-          date: "2026-10-12",
-          won: false,
-          sets: [{ player1: 4, player2: 6 }],
-        },
-      }),
-    );
-    expect(html.match(/<a /g)).toHaveLength(1);
-    expect(html).toContain('href="/dashboard/matches/m1"');
-    expect(html).toContain('data-prefetch="false"');
-    expect(html).toContain("lucide-chevron-right");
-    expect(html).toContain("Open last match:");
-  });
-
-  test("Last match with nothing known still draws the dashes and the link", () => {
+  test("Last match with nothing known still draws the dashes", () => {
     const html = renderToStaticMarkup(
       React.createElement(cells.OpponentLastMatchCell, {
         lastMatch: { id: "m2", date: null, won: null, sets: [] },
       }),
     );
-    expect(html).toContain('href="/dashboard/matches/m2"');
     for (const label of ["No date", "No result yet", "No score"]) {
       expect(html).toContain(label);
     }
@@ -321,13 +305,23 @@ test.describe("FormStrip beyond Opponents", () => {
   });
 });
 
-test.describe("the row stays the drawer's control", () => {
+test.describe("a row opens the opponent's profile", () => {
+  const HREF = "/dashboard/opponents/o-1";
+  const open = () => {
+    const calls: [string, boolean][] = [];
+    const row = opponentRowLink(HREF, (href, newTab) =>
+      calls.push([href, newTab]),
+    );
+    return { calls, row };
+  };
   const key = (name: string, sameTarget = true) => {
     const row = {};
     let prevented = false;
     return {
       event: {
         key: name,
+        metaKey: false,
+        ctrlKey: false,
         target: sameTarget ? row : {},
         currentTarget: row,
         preventDefault: () => {
@@ -338,68 +332,57 @@ test.describe("the row stays the drawer's control", () => {
     };
   };
 
-  test("a click toggles it, not as a keyboard press", () => {
-    const calls: [string, boolean][] = [];
-    opponentRowControl("k", false, (...a) => calls.push(a)).onClick();
-    expect(calls).toEqual([["k", false]]);
+  test("a click goes there; ⌘ or Ctrl asks for a new tab", () => {
+    const { calls, row } = open();
+    for (const keys of [{}, { metaKey: true }, { ctrlKey: true }]) {
+      row.onClick({
+        metaKey: false,
+        ctrlKey: false,
+        ...keys,
+      } as unknown as React.MouseEvent<HTMLElement>);
+    }
+    expect(calls).toEqual([
+      [HREF, false],
+      [HREF, true],
+      [HREF, true],
+    ]);
   });
 
-  test("Enter or Space on the row itself opens it, for the keyboard", () => {
+  test("Enter or Space on the row itself goes there; from a link inside it does not", () => {
     for (const name of ["Enter", " "]) {
-      const calls: [string, boolean][] = [];
+      const { calls, row } = open();
       const press = key(name);
-      opponentRowControl("k", false, (...a) => calls.push(a)).onKeyDown(
-        press.event,
-      );
-      expect(calls).toEqual([["k", true]]);
+      row.onKeyDown(press.event);
+      expect(calls).toEqual([[HREF, false]]);
       expect(press.prevented()).toBe(true);
+    }
+    const { calls, row } = open();
+    const inner = key("Enter", false);
+    row.onKeyDown(inner.event);
+    expect(calls).toEqual([]);
+    expect(inner.prevented()).toBe(false);
+  });
+
+  test("both tables draw their row from it, and neither page opens a drawer", () => {
+    const dir = "src/components/dashboard/opponents/";
+    for (const scope of ["", "team-"]) {
+      const table = readFileSync(`${dir}${scope}opponents-table.tsx`, "utf8");
+      expect(table.replace(/\s+/g, " ")).toContain(
+        "{...opponentRowLink(opponentProfileHref(opponent), onOpen)}",
+      );
+      expect(table).toContain("<OpponentRowChevron />");
+      const page = readFileSync(
+        `${dir}${scope}opponents-page-content.tsx`,
+        "utf8",
+      );
+      expect(page).not.toMatch(/useRowSelection|PeekDrawer|OpponentDrawer/);
     }
   });
 
-  test("Enter on a link inside the row is left to the link", () => {
-    const calls: [string, boolean][] = [];
-    const press = key("Enter", false);
-    opponentRowControl("k", false, (...a) => calls.push(a)).onKeyDown(
-      press.event,
-    );
-    expect(calls).toEqual([]);
-    expect(press.prevented()).toBe(false);
-  });
-
-  test("only the selected row reads as current", () => {
-    const noop = () => {};
-    expect(opponentRowControl("k", true, noop)["aria-current"]).toBe("true");
-    expect(
-      opponentRowControl("k", false, noop)["aria-current"],
-    ).toBeUndefined();
-  });
-
-  test("the personal table draws its row from that control, with no button", () => {
-    const source = readFileSync(
-      "src/components/dashboard/opponents/opponents-table.tsx",
-      "utf8",
-    );
-    expect(source.replace(/\s+/g, " ")).toContain(
-      "{...opponentRowControl(opponent.key, selected, onToggle)}",
-    );
-    expect(source).not.toContain("<button");
-  });
-
-  test("the team table's row opens the profile, and nothing opens a drawer", () => {
-    const dir = "src/components/dashboard/opponents/";
-    const source = readFileSync(`${dir}team-opponents-table.tsx`, "utf8");
-    expect(source.replace(/\s+/g, " ")).toContain(
-      "{...opponentRowLink(opponentProfileHref(opponent), onOpen)}",
-    );
-    expect(source).not.toContain("opponentRowControl");
-    const page = readFileSync(`${dir}team-opponents-page-content.tsx`, "utf8");
-    expect(page).not.toMatch(/useRowSelection|PeekDrawer|OpponentDrawer/);
-  });
-
-  test("a link saved while a team row opened the drawer redirects to the profile", () => {
+  test("a link saved while a row opened the drawer redirects to the profile, on both pages", () => {
     const route = readFileSync("src/app/dashboard/opponents/page.tsx", "utf8");
-    expect(route).toContain(
-      "if (linked) redirect(opponentProfileHref(linked));",
-    );
+    expect(
+      route.match(/if \(linked\) redirect\(opponentProfileHref\(linked\)\);/g),
+    ).toHaveLength(2);
   });
 });

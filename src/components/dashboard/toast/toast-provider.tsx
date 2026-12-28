@@ -71,6 +71,16 @@ export function useToast(): ToastContextValue {
   return context;
 }
 
+/**
+ * The same context, or `null` outside a provider — for a part mounted both
+ * under `/dashboard` and on a page with no toasts at all (the match report on
+ * `/m/[token]`), where the notice it would raise has no reader to reach.
+ * Everything that only ever mounts under the dashboard keeps {@link useToast}.
+ */
+export function useOptionalToast(): ToastContextValue | null {
+  return useContext(ToastContext);
+}
+
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   // Timers are cleared on unmount so a navigation mid-countdown cannot fire

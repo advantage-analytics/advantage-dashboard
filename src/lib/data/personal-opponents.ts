@@ -34,7 +34,7 @@ import { scoreSetsFrom, type ScoreLineSet } from "@/lib/ui/score-format";
  * grouping on it would invent one opponent out of every match nobody labelled.
  */
 
-/** The four figures the drawer shows, in the order it shows them. */
+/** The four figures measured per opponent, in order. */
 export const PERSONAL_OPPONENT_MEASURE_KEYS = [
   "total_points_won_pct",
   "first_serve_won_pct",
@@ -48,7 +48,7 @@ export type PersonalOpponentMeasureKey =
 /** How many recent matches the form ticks look at. */
 const FORM_WINDOW = 5;
 
-/** How many matches the drawer plots, lists from, and averages over. */
+/** How many matches `recent` holds and the measures average over. */
 const RECENT_WINDOW = 6;
 
 /**
@@ -68,7 +68,7 @@ export interface PersonalOpponentMatchInput {
   opponent_hand: string | null;
   opponent_backhand: string | null;
   /**
-   * `matches.tournament_name` — what the drawer's recent-match row is called.
+   * `matches.tournament_name` — what a recent match is called.
    * Optional so a caller with no use for it need not spell it.
    */
   tournament_name?: string | null;
@@ -79,6 +79,31 @@ export interface PersonalOpponentMatchInput {
    * that side — a video still in analysis, a hand-entered result.
    */
   values: Record<string, number | null> | null;
+}
+
+/**
+ * A `matches` row as the grouping reads it — the one mapping the list
+ * (`loadPersonalOpponents`) and the profile (`personalOpponentRows`) share, so
+ * the two cannot key or name somebody differently.
+ */
+export function personalOpponentInput(
+  match: Omit<PersonalOpponentMatchInput, "isUserPlayer1" | "values">,
+  isUserPlayer1: boolean,
+  values: PersonalOpponentMatchInput["values"],
+): PersonalOpponentMatchInput {
+  return {
+    id: match.id,
+    date: match.date,
+    isUserPlayer1,
+    player1_name: match.player1_name,
+    player2_name: match.player2_name,
+    opponent_player_id: match.opponent_player_id,
+    opponent_hand: match.opponent_hand,
+    opponent_backhand: match.opponent_backhand,
+    tournament_name: match.tournament_name,
+    score: match.score,
+    values,
+  };
 }
 
 export type PersonalOpponentForm = "win" | "loss" | "pending";
@@ -94,7 +119,7 @@ export interface PersonalOpponentLastMatch {
 }
 
 /**
- * One of the last six meetings, as the drawer draws it — the shape of
+ * One of the last six meetings — the shape of
  * `RosterRecentMatch` minus the opponent's name, which is the group's.
  */
 export interface PersonalOpponentRecentMatch extends PersonalOpponentLastMatch {
@@ -103,7 +128,7 @@ export interface PersonalOpponentRecentMatch extends PersonalOpponentLastMatch {
   /** Whether this match falls in the current academic season. */
   inSeason: boolean;
   /**
-   * The viewer's side of each drawer measure for this match. Null where the
+   * The viewer's side of each measure for this match. Null where the
    * match carries no stats; the sparkline skips the point rather than drawing
    * a zero.
    */
@@ -111,7 +136,7 @@ export interface PersonalOpponentRecentMatch extends PersonalOpponentLastMatch {
 }
 
 /**
- * One of the drawer's four figures — `RosterMeasure`'s shape.
+ * One of the four figures — `RosterMeasure`'s shape.
  *
  * `value` is the mean over `recent`'s non-null points, null when nothing
  * measured it. `trend` is that mean against the mean of every earlier meeting,
@@ -304,7 +329,7 @@ export function groupPersonalOpponents(
 
     const measures: PersonalOpponentMeasure[] =
       PERSONAL_OPPONENT_MEASURE_KEYS.map((measureKey) => {
-        // Whole points, as on the roster drawer: "63.4%" claims a precision a
+        // Whole points, as on the roster: "63.4%" claims a precision a
         // six-match window does not have.
         const value = meanOfPresent(
           recentResults.map((r) => r.values[measureKey]),

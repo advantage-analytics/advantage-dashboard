@@ -21,7 +21,8 @@
  * clicks cannot both derive) → derive once, bounded by a deadline.
  *
  * Rebuilding a `completed` job re-creates every point, and bookmarks on the
- * old points go with them (`point_bookmarks` cascades). The dialog says so
+ * old points go with them (`point_bookmarks` cascades). Playlist items are
+ * moved onto the nearest new point (`persistTranscript`). The dialog says so
  * before it calls this; the "ready" email is deduped per job, so it does not
  * go out again.
  */
@@ -71,6 +72,13 @@ export interface RederiveDeps {
   loadJob(
     jobId: string,
   ): Promise<{ job: RederiveJobRow | null; error: string | null }>;
+  /**
+   * Can the caller read this match under their own session (row security)?
+   * Owning the job is not enough: a team can hold the match from its players
+   * after a player uploaded it, and a held match is not theirs to touch. A
+   * failed read is "no", so the route refuses rather than acts.
+   */
+  callerReadsMatch(matchId: string): Promise<boolean>;
   /**
    * `status = 'deriving'` where `id = jobId AND status = from`.
    * `claimed` is false when zero rows matched — someone else got there first.
@@ -127,6 +135,11 @@ export async function handleRederive(
     return refuse("Could not load the job", 500);
   }
   if (!job || job.created_by !== userId) return refuse("Job not found", 404);
+  // A rebuild re-creates every point, which takes staff's playlists, notes
+  // and bookmarks with it: never for a match the caller can no longer read.
+  if (!(await deps.callerReadsMatch(job.match_id))) {
+    return refuse("Job not found", 404);
+  }
 
   if (job.status !== "derivation_failed" && job.status !== "completed") {
     return refuse("This match isn't ready for a statistics rebuild.", 409);

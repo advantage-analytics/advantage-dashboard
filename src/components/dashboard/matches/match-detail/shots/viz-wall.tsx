@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
+import { useRememberWallShape } from "@/components/dashboard/loading/wall-shape-memory";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { useVizPoints } from "@/components/dashboard/matches/match-detail/shots/use-viz-points";
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
@@ -92,6 +93,14 @@ export function VizWall({
     (tile) => tile.subject === player && tile.total > 0,
   );
 
+  const wall = useRef<HTMLDivElement>(null);
+  useRememberWallShape(
+    wall,
+    collection === "default" && visibleTiles.length > 0
+      ? visibleTiles.map((tile) => tile.cut).join()
+      : false,
+  );
+
   function choosePlayer(next: PlayerFilter) {
     if (next === player) return;
     setState((prev) => ({
@@ -103,8 +112,15 @@ export function VizWall({
   }
 
   return (
-    <div data-viz-wall="" className="@container flex flex-col gap-[18px]">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div
+      ref={wall}
+      data-viz-wall=""
+      className="@container flex flex-col gap-[18px]"
+    >
+      <div
+        data-wall-strip=""
+        className="flex flex-wrap items-center gap-x-4 gap-y-2"
+      >
         {hasSaved && (
           <div className="flex gap-2" role="group" aria-label="View">
             {(["default", "saved"] as const).map((value) => (
@@ -158,7 +174,7 @@ export function VizWall({
                 <WallCard
                   name={tile.name}
                   playerName={tile.playerName}
-                  possessive={tile.subject === "you" ? "your" : "their"}
+                  playerLabel={chipLabels[tile.subject]}
                   cut={tile.cut}
                   dots={tile.dots}
                   summary={tile.summary!}

@@ -69,6 +69,11 @@ test.describe("TOURS", () => {
       "workspace-switcher": "workspace_hint_done_at",
       "activity-tray": "activity_hint_done_at",
       "first-match-feedback": "first_match_feedback_done_at",
+      "label-tour": "label_tour_done_at",
+      "label-news": "label_news_seen_at",
+      "whats-new": "whats_new_seen_at",
+      "playlist-hint": "playlist_hint_done_at",
+      "check-match-tour": "check_match_tour_done_at",
     });
   });
 

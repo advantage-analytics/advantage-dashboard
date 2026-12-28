@@ -13,6 +13,7 @@ import {
 } from "@/lib/data/pending-invites-server";
 import { readOwnReferralGrants } from "@/lib/data/own-rows-server";
 import { getSetupSteps } from "@/lib/data/setup-progress-server";
+import { loadMatchNews, NO_NEWS } from "@/lib/data/match-news";
 import { getSupportUnread } from "@/lib/data/support-server";
 import { NO_SUPPORT, type SupportUnread } from "@/lib/data/support-view";
 import { ActivityTray } from "./activity-tray";
@@ -58,6 +59,10 @@ import { ActivityTray } from "./activity-tray";
  *
  * The seventh is the bonus hours the viewer's invites earned lately (board 4
  * of the affiliate plan): news, personal workspace only, `[]` on a failure.
+ *
+ * The eighth is what people did on the team's matches: playlists shared with
+ * the viewer, notes they have not read (`match_news`). A personal workspace
+ * has one person in it, so it is not asked.
  */
 export async function ActivityTrayLoader() {
   const workspace = await getWorkspaceContext();
@@ -83,6 +88,7 @@ export async function ActivityTrayLoader() {
     setup,
     support,
     referrals,
+    news,
   ] = await Promise.all([
     getActivityFeed(supabase, workspace.active),
     invitesPromise,
@@ -98,6 +104,11 @@ export async function ActivityTrayLoader() {
       undefined,
       () => readOwnReferralGrants(workspace.viewer.id),
     ),
+    workspace.active.kind === "team"
+      ? loadMatchNews(supabase, { programId: workspace.active.id }).catch(
+          () => NO_NEWS,
+        )
+      : NO_NEWS,
   ]);
 
   return (
@@ -110,6 +121,7 @@ export async function ActivityTrayLoader() {
       setup={setup}
       support={support}
       referrals={referrals}
+      news={news}
     />
   );
 }

@@ -151,7 +151,7 @@ export function ApprovePilotPopover({
           {begun ? (
             <>
               <Fact label="Video hours" value="None until a plan or pilot" />
-              <Fact label="Pilot" value="Grant from the team's Usage view" />
+              <Fact label="Pilot" value="Start one from the team's page" />
               <Fact label="Ends" value="Not set" />
             </>
           ) : (

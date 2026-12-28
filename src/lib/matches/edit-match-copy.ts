@@ -91,6 +91,18 @@ export function formatPhrase(f: FormatFacts): string {
 }
 
 /**
+ * An event's format is not this match's. Names both: a hand-scored match has
+ * no `formatLine` above this to say its own.
+ */
+export function formatDiffersLine(
+  eventKind: "dual" | "tournament",
+  eventFormat: FormatFacts,
+  matchFormat: FormatFacts,
+): string {
+  return `The ${eventKind} is set to ${formatPhrase(eventFormat)}. This match stays ${formatPhrase(matchFormat)}, and the line shows the score as entered.`;
+}
+
+/**
  * The closing line under the form.
  *
  * - analyzed video: "Analyzed as best of 3, no-ad, play on lets · 1:18 of video"

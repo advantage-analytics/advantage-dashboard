@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { UUID_RE } from "@/lib/admin/validation";
 import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import {
   getRecentMatchesForSupport,
@@ -115,7 +116,7 @@ export async function markPlayerThreadRead(): Promise<SupportActionResult> {
 export interface SupportDialogData {
   thread: SupportThread | null;
   messages: SupportMessage[];
-  /** The composer's "Your matches" group; empty when the read failed. */
+  /** The composer's matches, the one on screen first; empty when the read failed. */
   matches: SupportMatchOption[];
 }
 
@@ -130,7 +131,9 @@ export type SupportDialogLoad =
  * read fails the load, since without it the dialog cannot tell a reply from a
  * first message.
  */
-export async function loadSupportDialog(): Promise<SupportDialogLoad> {
+export async function loadSupportDialog(
+  currentMatchId: string | null,
+): Promise<SupportDialogLoad> {
   try {
     const [supabase, workspace] = await Promise.all([
       createClient(),
@@ -140,7 +143,15 @@ export async function loadSupportDialog(): Promise<SupportDialogLoad> {
       getSupportThread(supabase),
       // The thread is the person's; the match picker is the workspace's.
       workspace
-        ? getRecentMatchesForSupport(supabase, workspace.active)
+        ? getRecentMatchesForSupport(
+            supabase,
+            workspace.active,
+            // Whatever the network sent; the read below still decides
+            // whether it is theirs.
+            typeof currentMatchId === "string" && UUID_RE.test(currentMatchId)
+              ? currentMatchId
+              : null,
+          )
         : Promise.resolve([]),
     ]);
     if (thread.status === "rejected") {

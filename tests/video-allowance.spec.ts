@@ -168,7 +168,7 @@ test.describe("a plan bought in December: its hours start that day (decision 8)"
     });
     const before = allowanceFor(player, LAST_BETA_INSTANT);
     const after = allowanceFor(player, FIRST_PLAN_INSTANT);
-    expect([before.kind, before.capSeconds]).toEqual(["plan", 5 * H]);
+    expect([before.kind, before.capSeconds]).toEqual(["plan", 10 * H]);
     expect(iso(before)).toEqual(iso(after));
     expect(before.windowed).toBe(true);
   });
@@ -238,13 +238,13 @@ test.describe("from January 1, 2027: a personal workspace draws its plan", () =>
     expect([allowance.kind, allowance.capSeconds]).toEqual(["none", 0]);
   });
 
-  test("Player is 5 hours and Player Pro 10, over the hours window", () => {
+  test("Player and Player Verified are both 10 hours, over the hours window", () => {
     const anchor = "2027-01-31T12:00:00Z";
     const player = allowanceFor(
       personal({ plan: "player", planPeriodStart: anchor }),
       FEB_10,
     );
-    expect([player.kind, player.capSeconds]).toEqual(["plan", 5 * H]);
+    expect([player.kind, player.capSeconds]).toEqual(["plan", 10 * H]);
     expect(iso(player)).toEqual(
       window("2027-01-31T12:00:00Z", "2027-02-28T12:00:00Z"),
     );
@@ -264,7 +264,7 @@ test.describe("from January 1, 2027: a personal workspace draws its plan", () =>
         personal({ plan: "player", planPeriodStart }),
         FEB_10,
       );
-      expect([allowance.kind, allowance.capSeconds]).toEqual(["plan", 5 * H]);
+      expect([allowance.kind, allowance.capSeconds]).toEqual(["plan", 10 * H]);
       expect(iso(allowance)).toEqual(FEBRUARY);
     }
   });
@@ -347,13 +347,13 @@ test.describe("a failed renewal: the plan stays, the unpaid window has no plan h
     const paid = allowanceFor(player({ planStatus: "active" }), FEB_10);
     expect([paid.kind, paid.capSeconds, paid.pastDue]).toEqual([
       "plan",
-      5 * H,
+      10 * H,
       undefined,
     ]);
     // Every other status, and none at all, is a paid window.
     for (const planStatus of [null, undefined, "canceled", "trialing"]) {
       expect(allowanceFor(player({ planStatus }), FEB_10).capSeconds).toBe(
-        5 * H,
+        10 * H,
       );
     }
   });
@@ -403,7 +403,7 @@ test.describe("a failed renewal: the plan stays, the unpaid window has no plan h
     );
     expect([season.kind, season.capSeconds, season.pastDue]).toEqual([
       "season",
-      80 * H,
+      90 * H,
       undefined,
     ]);
   });
@@ -592,7 +592,7 @@ test.describe("from January 1, 2027: a team draws a season, a pilot, or nothing"
       const allowance = seasonAt(now);
       expect([allowance.kind, allowance.capSeconds]).toEqual([
         "season",
-        80 * H,
+        90 * H,
       ]);
       expect(iso(allowance)).toEqual(
         window("2027-01-01T00:00:00Z", "2027-06-01T00:00:00Z"),
@@ -626,7 +626,7 @@ test.describe("from January 1, 2027: a team draws a season, a pilot, or nothing"
     const allowance = seasonAt("2027-03-14T15:00:00Z", {
       programPlan: { ...SPRING, hoursFrom: saved },
     });
-    expect([allowance.kind, allowance.capSeconds]).toEqual(["season", 80 * H]);
+    expect([allowance.kind, allowance.capSeconds]).toEqual(["season", 90 * H]);
     expect(iso(allowance)).toEqual(window(saved, "2027-06-01T00:00:00Z"));
     // The same instants reach the window-keyed RPCs and the ledger read.
     expect(windowArgs(allowance)).toEqual({
@@ -699,7 +699,7 @@ test.describe("from January 1, 2027: a team draws a season, a pilot, or nothing"
       hours("program", "full_year"),
       hours("elite", "spring"),
       hours("elite", "full_year"),
-    ]).toEqual([80, 130, 225, 325, 400, 550]);
+    ]).toEqual([90, 145, 225, 325, 400, 550]);
     // A plan this build does not know is no plan.
     expect(hours("platinum", "spring")).toBe(0);
   });

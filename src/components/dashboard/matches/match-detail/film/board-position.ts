@@ -115,17 +115,18 @@ export function anchorPosition(
   return clampBoardPosition({ left, top }, board, room);
 }
 
-/** The resting corner whose position is closest to where the board was let go. */
-export function nearestAnchor(
+/**
+ * The corner whose resting spot (as `spotOf` places it) is closest to where
+ * the object was let go.
+ */
+export function nearestAnchorBy(
   position: BoardPosition,
-  board: BoardSize,
-  room: BoardSize,
-  insets: BoardInsets,
+  spotOf: (anchor: BoardAnchor) => BoardPosition,
 ): BoardAnchor {
   let best: BoardAnchor = DEFAULT_BOARD_ANCHOR;
   let bestDistance = Infinity;
   for (const anchor of BOARD_ANCHORS) {
-    const spot = anchorPosition(anchor, board, room, insets);
+    const spot = spotOf(anchor);
     const distance = Math.hypot(
       spot.left - position.left,
       spot.top - position.top,
@@ -136,6 +137,18 @@ export function nearestAnchor(
     }
   }
   return best;
+}
+
+/** The resting corner whose position is closest to where the board was let go. */
+export function nearestAnchor(
+  position: BoardPosition,
+  board: BoardSize,
+  room: BoardSize,
+  insets: BoardInsets,
+): BoardAnchor {
+  return nearestAnchorBy(position, (anchor) =>
+    anchorPosition(anchor, board, room, insets),
+  );
 }
 
 /** A stored value, or null when it is missing or not a resting spot. */

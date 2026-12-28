@@ -11,8 +11,8 @@
  * claim already asked about; the player still presses send, so arriving
  * spends no question.
  *
- * "Ask about this match" on a match page, "Ask about <name>" in an
- * opponent's drawer and on a player's profile, and the command palette's
+ * "Ask about this match" on a match page, "Ask about <name>" on an
+ * opponent's or a player's profile, and the command palette's
  * "Ask about …" rows all build one of these with `askEntryHref()`. The
  * route reads the parameters back with `askTagsFromQuery()`, which answers
  * only tags the page's own menu offers (`AskTagOptions`): a value that

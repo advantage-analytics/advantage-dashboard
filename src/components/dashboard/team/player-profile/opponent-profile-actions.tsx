@@ -9,6 +9,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { MENU_ROW_ICON } from "@/components/dashboard/matches/match-actions/menu-row-classes";
+import { useRememberProfileFrame } from "@/components/dashboard/loading/profile-shape-memory";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import {
   teamAction,
@@ -79,6 +80,8 @@ export function OpponentProfileActions({
       team.matchIds.length,
     ) !== null;
   const canEditLineup = scouted?.canSetLineup === true;
+  const hasMenu = canEditTeam || canEditLineup;
+  useRememberProfileFrame((askHref ? 1 : 0) + (hasMenu ? 1 : 0));
 
   return (
     <div className="flex shrink-0 items-center gap-1">
@@ -101,7 +104,7 @@ export function OpponentProfileActions({
         </ChromeTooltip>
       )}
 
-      {(canEditTeam || canEditLineup) && (
+      {hasMenu && (
         <ChromeTooltip label="More" hidden={menuOpen || editing !== null}>
           {/* The tooltip and the popover each want to own the trigger's props
               (both are `asChild`), so the tooltip anchors to this span, as in

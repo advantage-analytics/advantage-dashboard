@@ -6,10 +6,14 @@ import type {
 } from "@/lib/services/upload/types";
 import type { ClaimRoleValue } from "@/lib/services/programs/claim-roles";
 import type { ConnectorApp } from "@/lib/auth/oauth-consent";
-import type { StepViewedProps } from "@/app/onboarding/steps";
+import type { AskErrorCode } from "@/lib/services/ask/events";
+import type {
+  OnboardingRefusalReason,
+  StepViewedProps,
+} from "@/app/onboarding/steps";
 import type { LoginDestination } from "@/lib/auth/next-area";
 import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
-import type { AuthErrorField } from "@/lib/auth/error-messages";
+import type { AuthErrorField, PasswordPart } from "@/lib/auth/error-messages";
 import type { AuthErrorPageReason } from "@/lib/auth/auth-error-reason";
 import type { SignUpRefusalReason } from "@/lib/auth/sign-up-refusal";
 import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-viewed";
@@ -45,6 +49,11 @@ import type {
  */
 export type MatchViewSource = "list" | "share_link" | "dashboard";
 export type ShareMethod = "copy_link" | "native_share" | "email";
+
+/** The transfer milestones `upload_progress` marks, once each per match. */
+export const UPLOAD_PROGRESS_MILESTONES = [25, 50, 75] as const;
+export type UploadProgressMilestone =
+  (typeof UPLOAD_PROGRESS_MILESTONES)[number];
 
 /**
  * What a picked video measured as, on `video_selected` and `upload_failed`.
@@ -90,6 +99,7 @@ export type ContinueBlockedReason =
   | "camera_position_unanswered"
   | "saving"
   | "score_check"
+  | "duplicate_match"
   | "roster_loading"
   | "eligibility"
   | "import_identity"
@@ -107,6 +117,15 @@ export interface AnalyticsEvents {
   // sees. `match_id` only when the address held a UUID, so nothing typed into
   // it is sent. Never whose match it was: the browser does not know.
   match_not_found: { match_id: string | null };
+  // A match the viewer deleted, once the delete route answered ok, so it can be
+  // tied to a later `match_not_found` for the same id. `source` is where the
+  // dialog was opened: "match_detail" on that match's own page, "list" on any
+  // other (the matches list, or the schedule drawer while it is built). No
+  // label, score or name: the id alone, and only when it is a UUID.
+  match_deleted: {
+    match_id: string | null;
+    source: "match_detail" | "list";
+  };
   stat_clicked: { match_id: string; stat_name: string; section: string };
   key_moment_clicked: {
     match_id: string;
@@ -175,7 +194,24 @@ export interface AnalyticsEvents {
     failure_reason: VideoRejectionReason | null;
     error_message: string;
     file_size_mb: number | null;
+    /**
+     * How far the transfer got (0–100, whole percent) and seconds since it
+     * started, so a cancel after 31 minutes at 90% reads apart from one at
+     * 2%. Null where no transfer had started (a refusal at the picker).
+     */
+    percent_uploaded: number | null;
+    upload_elapsed_sec: number | null;
   } & VideoFacts;
+  // A transfer crossed 25, 50 or 75% — once each per match. Between
+  // `match_created` and `upload_completed` nothing else is sent, so a stalled
+  // upload could not be told from a slow one still moving.
+  upload_progress: {
+    milestone: UploadProgressMilestone;
+    percent_uploaded: number;
+    bytes_uploaded_mb: number;
+    file_size_mb: number;
+    elapsed_sec: number;
+  };
   upload_completed: { file_size_mb: number; upload_duration_sec: number };
   // The browser could not cut/convert the picked video, so the ORIGINAL is
   // being uploaded whole — the one record of why, which otherwise reached only
@@ -233,14 +269,18 @@ export interface AnalyticsEvents {
   // Same event name as the player's finish so one insight counts both; the
   // player's is still captured directly in `onboarding-flow.tsx` and carries
   // no `path`. Bands and the source are enums; Skip sends them null.
-  onboarding_completed: {
-    path: "claim";
-    persona: "coach";
-    skipped: boolean;
-    roster_size_band: RosterSizeBand | null;
-    weekly_film_band: WeeklyFilmBand | null;
-    acquisition_source: AcquisitionSource | null;
-  };
+  // `path: "guardian"` is the junior branch's finish (`/onboarding` step 4):
+  // the persona only — never the player's name, class year or the consent.
+  onboarding_completed:
+    | {
+        path: "claim";
+        persona: "coach";
+        skipped: boolean;
+        roster_size_band: RosterSizeBand | null;
+        weekly_film_band: WeeklyFilmBand | null;
+        acquisition_source: AcquisitionSource | null;
+      }
+    | { path: "guardian"; persona: "junior" };
   // The player's first run (`/onboarding`). One `onboarding_step_viewed` per
   // page turn, forward or back, and step 1 on mount: the last one before a
   // visit ends is where the person stopped. `step` is the `Step` id from
@@ -251,6 +291,13 @@ export interface AnalyticsEvents {
   // redirecting. Never the error text or any answer; the age gate's refusal
   // is not sent at all (`isAgeRefusal`), since it would mark a minor.
   onboarding_submit_failed: Pick<StepViewedProps, "step" | "persona">;
+  // A Continue that refused a press before any action ran: a sleeping button
+  // (which fires no click, so autocapture never saw it) or step 1's date
+  // check. The step, the persona and the check's slug (`stepRefusalReason`,
+  // `steps.ts`); never a value typed or picked, and never the age gate.
+  onboarding_step_refused: Pick<StepViewedProps, "step" | "persona"> & {
+    reason: OnboardingRefusalReason;
+  };
   // "Request an invite" to a directory program, sent only once the request is
   // on file. `claimed` is a program with an owner or a claim in progress (the
   // request reaches them), `unclaimed` one with nobody yet (it waits for the
@@ -291,6 +338,23 @@ export interface AnalyticsEvents {
   // once it answers: the session id, `ok` and a fixed code
   // (`session-submitted.ts`). Never the refusal's sentence or any label.
   label_session_submitted: LabelSessionSubmittedProperties;
+  // The labelling console's film never became playable, or failed
+  // (`use-label-video-problem-report.ts`): at most once per source per
+  // mount. Never the URL, its signature or an id beyond the collapsed route.
+  label_video_problem: {
+    /** `slow`: no `canplay` within `LABEL_VIDEO_SLOW_MS` of the source. */
+    reason: "error" | "slow";
+    /** `MediaError.code` (1–4) for `error`; null for `slow`. */
+    error_code: number | null;
+    /** Milliseconds from the source being set to this event, rounded. */
+    waited_ms: number;
+    /** Whether the film had become playable before this event. */
+    ready: boolean;
+    /** The page was in a background tab, where Chrome defers media loads. */
+    hidden: boolean;
+    /** The path with every id and token collapsed (`mobileGateRoute`). */
+    route: string;
+  };
 
   // Ask (`/dashboard/ask`, `/dashboard/team/ask`). The server's `ask_run`
   // only sees a question that reached the run; these also catch one refused
@@ -313,6 +377,12 @@ export interface AnalyticsEvents {
     /** The route's refusal slug; `other` for any slug not listed; null when not refused. */
     refusal_code: AskRefusalCode | null;
     http_status: number | null;
+    /**
+     * The stream's `error` event code (`cannot_answer`, `llm_unavailable`, …);
+     * `other` for any code not listed; null for every other status, and for an
+     * `error` whose flight threw before any event said why.
+     */
+    error_code: AskStreamErrorCode | null;
   };
 
   // Sign-in and sign-up attempts that go nowhere. `login_started` is sent
@@ -327,6 +397,11 @@ export interface AnalyticsEvents {
   sign_up_refused: {
     field: AuthErrorField;
     reason: SignUpRefusalReason;
+    /**
+     * `password_rule` only: the parts of the rule missed (`passwordMissing`),
+     * never the password, its length or a character of it.
+     */
+    password_missing?: PasswordPart[];
   };
 
   // The "Built for the bigger screen" gate (`MobileGate`), once per mount
@@ -419,6 +494,25 @@ export const ASK_REFUSAL_CODES = [
 ] as const;
 
 export type AskRefusalCode = (typeof ASK_REFUSAL_CODES)[number] | "other";
+
+/**
+ * The codes an Ask stream's `error` event carries. Keyed by `AskErrorCode`,
+ * so a code added there fails the build here instead of reading as `other`.
+ */
+const ASK_STREAM_ERROR_CODE_KEYS = {
+  cannot_answer: true,
+  no_data: true,
+  llm_unavailable: true,
+  answer_failed: true,
+  needs_clarification: true,
+  app_help: true,
+} as const satisfies Record<AskErrorCode, true>;
+
+export const ASK_STREAM_ERROR_CODES = Object.keys(
+  ASK_STREAM_ERROR_CODE_KEYS,
+) as AskErrorCode[];
+
+export type AskStreamErrorCode = AskErrorCode | "other";
 
 export type AnalyticsEvent = keyof AnalyticsEvents;
 

@@ -23,12 +23,11 @@ import {
 const UNKNOWN_SHAPE: MatchesListShape = {
   rows: 5,
   needsYear: false,
-  paged: false,
 };
 
 /**
  * The populated page's frame with the data blanked — same toolbar, same card,
- * the scope's own tracks, the first page's row count, Date track and footer —
+ * the scope's own tracks, the row count, Date track and footer —
  * so nothing moves when the rows arrive. The team table carries a Player
  * column the personal one does not.
  */
@@ -47,8 +46,8 @@ export function MatchesSkeleton({
   } as React.CSSProperties;
   return (
     <PendingRegion label="matches" innerClassName="flex flex-col gap-[18px]">
-      {/* Toolbar skeleton — four view pills left, Filters and the sort right. */}
-      <MatchesToolbarPending />
+      {/* Toolbar skeleton — view pills left, Filters and the sort right. */}
+      <MatchesToolbarPending scope={scope} />
 
       {/* Table card skeleton — same surface-card frame as the real table. */}
       <div
@@ -119,22 +118,9 @@ export function MatchesSkeleton({
         ))}
       </div>
 
-      {/* Footer skeleton — the range on the left at the micro line's 15px, and
-          the quiet paging link (a 17px button) only when a second page exists. */}
-      <div
-        aria-hidden="true"
-        className={cn(
-          "flex items-center gap-2",
-          shape.paged ? "h-[17px]" : "h-[15px]",
-        )}
-      >
-        <PendingBar className="h-2.5 w-11" />
-        {shape.paged && (
-          <>
-            <div className="flex-1" />
-            <PendingBar className="h-2.5 w-[72px]" />
-          </>
-        )}
+      {/* Footer skeleton — the count, at the pager's 28px (`ListPager`). */}
+      <div aria-hidden="true" className="flex h-7 items-center">
+        <PendingBar className="h-2.5 w-14" />
       </div>
     </PendingRegion>
   );

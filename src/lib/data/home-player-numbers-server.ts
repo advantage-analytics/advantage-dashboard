@@ -10,6 +10,7 @@ import {
   getPlayerMatchSides,
   profileResultsFrom,
 } from "@/lib/data/player-profile-server";
+import { sidesPlayersMaySee, viewerRoleIn } from "@/lib/data/players-see-sides";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -28,10 +29,22 @@ export const getPlayerHomeKpis = cache(async function getPlayerHomeKpis(
 ): Promise<ProfileKpi[]> {
   const sides = await getPlayerMatchSides(programId, playerId);
   if (!sides) return [];
-  const results = profileResultsFrom(sides.own);
+  // A player's own Home strip follows their profile's rule: only matches
+  // whose statistics staff let players see (`players-see-sides.ts`).
+  const [supabase, role] = await Promise.all([
+    createClient(),
+    viewerRoleIn(programId),
+  ]);
+  const own = await sidesPlayersMaySee(
+    supabase,
+    programId,
+    role,
+    "statistics",
+    sides.own,
+  );
+  const results = profileResultsFrom(own);
   if (results.length === 0) return [];
 
-  const supabase = await createClient();
   const { data, error } = await supabase
     .from("match_stats_with_percentages")
     .select(STAT_COLUMNS)

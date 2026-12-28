@@ -1,3 +1,4 @@
+import type { RowCheckFacts } from "@/lib/data/match-change";
 import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,6 +22,7 @@ const { RowLifecycle } = loader.load(
     label: string;
     verification?: { verifiedAt: string } | null;
     verificationPending?: boolean;
+    check?: RowCheckFacts;
   }>;
 };
 const { VERIFICATION_PENDING, VERIFIED_BY_ADVANTAGE } = loader.load(
@@ -43,10 +45,10 @@ const CASES: {
     word: "Cancelled",
     analysis: { status: "cancelled", providerId: null },
     sr: "Cancelled:",
-    cls: "bg-[var(--ink-100)]",
+    cls: "border-[var(--ink-200)]",
   },
   {
-    word: "Not analyzed",
+    word: "Score only",
     analysis: { status: "manual", providerId: null },
     sr: "Not analyzed:",
     cls: "border-[var(--ink-200)]",
@@ -100,15 +102,21 @@ test.describe("RowLifecycle leads every settled word with a mark", () => {
     });
   }
 
-  test("a cancelled row is the grey cross, not the red one", () => {
-    const html = render({ status: "cancelled", providerId: null });
-    expect(html).toContain("text-[var(--ink-600)]");
-    expect(html).not.toContain("var(--danger)");
+  test("no statistics is one solid ring: cancelled, score only, stats unavailable", () => {
+    for (const { word, analysis } of CASES) {
+      const none = ["Cancelled", "Score only", "Stats unavailable"];
+      expect(render(analysis).includes("border-[var(--ink-200)]")).toBe(
+        none.includes(word),
+      );
+    }
   });
 
-  test("the never-analysed ring is solid, not dashed", () => {
-    const html = render({ status: "manual", providerId: null });
-    expect(html).not.toContain("border-dashed");
+  test("a failed row is a triangle; no status draws a cross, the lost match", () => {
+    for (const { word, analysis } of CASES) {
+      const html = render(analysis);
+      expect(html.includes("lucide-triangle-alert")).toBe(word === "Failed");
+      expect(html).not.toMatch(/lucide-(x|circle-x)\b/);
+    }
   });
 
   test("settled words stay ink-600; Failed keeps ink-900", () => {
@@ -176,10 +184,10 @@ test.describe("RowLifecycle: Verification pending", () => {
     }
   });
 
-  test("Failed, Cancelled, Not analyzed and Stats unavailable render as before", () => {
+  test("Failed, Cancelled, Score only and Stats unavailable render as before", () => {
     for (const { word, analysis } of CASES) {
       if (
-        !["Failed", "Cancelled", "Not analyzed", "Stats unavailable"].includes(
+        !["Failed", "Cancelled", "Score only", "Stats unavailable"].includes(
           word,
         )
       )
@@ -196,5 +204,69 @@ test.describe("RowLifecycle: Verification pending", () => {
     expect(renderWith(uploading, { verificationPending: true })).toBe(
       renderWith(uploading, {}),
     );
+  });
+});
+
+test.describe("Check match in the Analysis cell", () => {
+  const done: MatchAnalysis = { status: "completed", providerId: "splitstep" };
+  const cell = (props: {
+    check?: RowCheckFacts;
+    verification?: { verifiedAt: string } | null;
+    verificationPending?: boolean;
+    analysis?: MatchAnalysis;
+  }) =>
+    renderToStaticMarkup(
+      React.createElement(RowLifecycle, {
+        analysis: done,
+        label: "Maya v Sofia",
+        ...props,
+      }),
+    );
+  const text = (html: string) => html.replace(/<[^>]+>/g, "");
+
+  test("what is left to check, in the cell's own grey", () => {
+    const html = cell({ check: { toCheck: 3, checked: false } });
+    expect(text(html)).toBe("3 to check");
+    expect(html).toContain("text-[var(--ink-700)]");
+    // Amber stays on the report's flag: a list of these is not a wall of warnings.
+    expect(html).not.toContain("warning");
+  });
+
+  test("Checked once a check left nothing, whatever the count says", () => {
+    expect(text(cell({ check: { toCheck: 0, checked: true } }))).toBe(
+      "Checked",
+    );
+    const by = { you: false, name: "Cj Gimena" };
+    expect(text(cell({ check: { toCheck: 0, checked: true, by } }))).toBe(
+      "Checked by Cj Gimena",
+    );
+  });
+
+  test("nothing counted, or nothing to check: the row says Analyzed, as before", () => {
+    for (const check of [
+      undefined,
+      { toCheck: null, checked: false },
+      { toCheck: 0, checked: false },
+    ]) {
+      expect(text(cell({ check }))).toContain("Analyzed");
+    }
+  });
+
+  test("verified and pending win: nobody is asked to check those", () => {
+    const check = { toCheck: 3, checked: false };
+    expect(
+      text(cell({ check, verification: { verifiedAt: "2026-12-19" } })),
+    ).toBe(VERIFIED_BY_ADVANTAGE);
+    expect(text(cell({ check, verificationPending: true }))).toBe(
+      VERIFICATION_PENDING,
+    );
+  });
+
+  test("a match still analysing keeps its own words", () => {
+    const html = cell({
+      check: { toCheck: 3, checked: false },
+      analysis: { status: "processing", providerId: "splitstep" },
+    });
+    expect(text(html)).not.toContain("to check");
   });
 });

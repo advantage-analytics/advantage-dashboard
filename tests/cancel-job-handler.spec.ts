@@ -29,6 +29,7 @@ const EXTERNAL = "vendor-job-1";
 function jobRow(overrides: Partial<CancelJobRow> = {}): CancelJobRow {
   return {
     id: JOB,
+    match_id: "22222222-2222-4222-8222-222222222222",
     created_by: VIEWER,
     status: "queued",
     external_job_id: EXTERNAL,
@@ -48,6 +49,8 @@ function harness({
   job = jobRow() as CancelJobRow | null,
   vendor = { kind: "removed" } as VendorDeleteOutcome,
   marked = "cancelled" as string | null,
+  /** The caller's own read of the match (row security); false for a held one. */
+  readable = true,
   /** Per-call answers for `markCancelled`; the last one repeats. Beats `marked`. */
   markResults = undefined as
     { status: string | null; error: string | null }[] | undefined,
@@ -67,6 +70,9 @@ function harness({
       async loadJob() {
         calls.push("loadJob");
         return { job, error: null };
+      },
+      async callerReadsMatch() {
+        return readable;
       },
       async deleteAtVendor(externalJobId) {
         calls.push("deleteAtVendor");
@@ -125,6 +131,17 @@ test.describe("cancel job handler", () => {
     for (const h of [foreign, missing]) {
       expect(h.calls).toEqual(["currentUserId", "loadJob"]);
     }
+  });
+
+  test("404 for a match the caller can no longer read (a hold), and the vendor is never asked", async () => {
+    const held = harness({ readable: false });
+    const result = await run(held);
+    const missing = await run(harness({ job: null }));
+    expect(result.status).toBe(404);
+    expect(result.body.error).toBe(missing.body.error);
+    expect(held.calls).toEqual(["currentUserId", "loadJob"]);
+    expect(held.vendorIds).toEqual([]);
+    expect(held.markArgs).toEqual([]);
   });
 
   for (const status of ["processing", "completed", "failed", "cancelled"]) {

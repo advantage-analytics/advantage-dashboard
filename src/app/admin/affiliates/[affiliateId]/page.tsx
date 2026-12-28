@@ -1,7 +1,10 @@
 import { notFound } from "next/navigation";
 
 import { AffiliateDetail } from "@/components/admin/affiliates/affiliate-detail";
-import { readAdminAffiliate } from "@/lib/data/admin-affiliates-server";
+import {
+  readAdminAffiliate,
+  readAdminAffiliateName,
+} from "@/lib/data/admin-affiliates-server";
 
 type Params = Promise<{ affiliateId: string }>;
 type Search = Promise<{ [key: string]: string | string[] | undefined }>;
@@ -13,7 +16,11 @@ type Search = Promise<{ [key: string]: string | string[] | undefined }>;
  */
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Affiliate" };
+export async function generateMetadata({ params }: { params: Params }) {
+  const { affiliateId } = await params;
+  const name = await readAdminAffiliateName(affiliateId).catch(() => null);
+  return { title: name ?? "Affiliate" };
+}
 
 export default async function AdminAffiliatePage({
   params,

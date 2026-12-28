@@ -18,7 +18,7 @@
 import { isUuid } from "@/lib/admin/validation";
 import { requireAdmin } from "@/lib/services/programs/admin-guard";
 import { createAdminClient, type AdminClient } from "@/lib/supabase/admin";
-import { readAllPages } from "@/lib/data/admin-range-read";
+import { readPointFlags } from "@/lib/data/point-flags-server";
 import {
   classifyFlags,
   type FlagCounts,
@@ -547,17 +547,7 @@ export async function getLabelJobFlagCounts(
   const viewer = await deps.requireAdmin();
   if (!viewer) return counts;
   const db = deps.createAdminClient();
-  const rows = await readAllPages<{ match_id: string; flags: unknown }>(
-    db.from("points").select("match_id, flags").in("match_id", ids).order("id"),
-    "Could not read the matches' flags",
-  );
-  const byMatch = new Map<string, string[][]>();
-  for (const row of rows) {
-    if (!Array.isArray(row.flags) || row.flags.length === 0) continue;
-    const list = byMatch.get(row.match_id) ?? [];
-    list.push(row.flags.filter((f): f is string => typeof f === "string"));
-    byMatch.set(row.match_id, list);
-  }
+  const byMatch = await readPointFlags(db, ids);
   for (const id of ids) counts.set(id, classifyFlags(byMatch.get(id) ?? []));
   return counts;
 }

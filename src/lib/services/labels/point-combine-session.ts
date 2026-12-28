@@ -40,6 +40,7 @@ import {
 import {
   CLEARED_REASON,
   isCombineDirection,
+  isOpeningServeCall,
   planPointCombine,
   type CombinablePoint,
   type PointCombineSaved,
@@ -70,6 +71,7 @@ export async function writeLabelPointCombine(params: {
   supabase: AdminClient;
   pointId: unknown;
   direction: unknown;
+  openingServe?: unknown;
 }): Promise<LabelCombinePointsResult> {
   const { supabase } = params;
   const pointId = normaliseId(params.pointId);
@@ -78,6 +80,13 @@ export async function writeLabelPointCombine(params: {
     return { error: "Say whether to combine with the point above or below." };
   }
   const direction = params.direction;
+  if (
+    params.openingServe !== undefined &&
+    !isOpeningServeCall(params.openingServe)
+  ) {
+    return { error: "Say whether the serve was a let or a fault." };
+  }
+  const openingServe = params.openingServe;
 
   const { data: point, error: pointError } = await supabase
     .from("label_points")
@@ -134,6 +143,7 @@ export async function writeLabelPointCombine(params: {
     withShots(points, read.shots),
     pointId,
     direction,
+    openingServe,
   );
   // A refusal here — including a serve retype that would leave a let on a
   // stroke that is not a serve (`combineRetypeError`, judged on the rows just
@@ -249,11 +259,13 @@ export async function writeLabelPointCombine(params: {
 export function combineLabelPoints(
   pointId: unknown,
   direction: unknown,
+  openingServe?: unknown,
   deps: LabelWriteDependencies = defaultLabelWriteDependencies,
 ): Promise<LabelCombinePointsResult> {
   return gated(
     deps,
-    (supabase) => writeLabelPointCombine({ supabase, pointId, direction }),
+    (supabase) =>
+      writeLabelPointCombine({ supabase, pointId, direction, openingServe }),
     "combine the points",
     { pointId: targetId(pointId) },
   );

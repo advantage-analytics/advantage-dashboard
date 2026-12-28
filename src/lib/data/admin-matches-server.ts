@@ -12,10 +12,13 @@ import {
   type BandSettingsDbRow,
 } from "@/lib/data/viz-bands";
 import { BAND_COLUMNS } from "@/lib/data/viz-bands-write";
+import { errorSplitJudged } from "@/lib/data/error-split";
 import { loadMatchDetail } from "@/lib/data/match-detail-server";
 import {
   analysisFor,
   loadMatchAnalysis,
+  OWN_JOB_COLUMNS,
+  type OwnJobRow,
 } from "@/lib/data/match-analysis-server";
 import {
   isAnalysisFailed,
@@ -26,7 +29,9 @@ import {
 } from "@/lib/data/match-analysis";
 import { scoreWinner, type MatchScore } from "@/lib/data/match-utils";
 import {
+  cleanedByFor,
   verificationFor,
+  type CleanedBy,
   type MatchVerification,
 } from "@/lib/data/match-verification";
 import { programDisplayName } from "@/lib/data/programs-server";
@@ -105,6 +110,8 @@ export interface AdminMatchRow {
   views: number | null;
   analysis: MatchAnalysis;
   verification: MatchVerification | null;
+  /** Its own people checked it, with nothing left (`matches.cleaned_at`). */
+  checkedBy: CleanedBy;
   bucket: AdminMatchBucket;
   /** New since this admin last looked. */
   fresh: boolean;
@@ -166,10 +173,20 @@ interface DbListMatch {
   source_provider: string | null;
   verified: boolean | null;
   verified_at: string | null;
+  cleaned_at: string | null;
+  cleaned_by: string | null;
+  cleaned_by_name: string | null;
 }
 
+/** The job columns the list reads beyond `OWN_JOB_COLUMNS`. */
+const LIST_JOB_COLUMNS = "start_time_seconds, end_time_seconds, provider";
+
+/** The upload-moment reads, by table (`FileMoment`, `StatsMoment`). */
+const FILE_COLUMNS = "match_id, uploaded_at";
+const STATS_COLUMNS = "match_id, created_at";
+
 const LIST_COLUMNS =
-  "id, player1_id, player2_id, player1_name, player2_name, created_by, program_id, tournament_name, date, score, source_provider, verified, verified_at";
+  "id, player1_id, player2_id, player1_name, player2_name, created_by, program_id, tournament_name, date, score, source_provider, verified, verified_at, cleaned_at, cleaned_by, cleaned_by_name";
 
 /** The seen-store key for one match row. */
 export function matchSeenKey(matchId: string): string {
@@ -228,13 +245,7 @@ interface JobFacts extends LabelJobCandidate, JobVideoSpan {
 async function uploadMoments(
   db: SupabaseClient,
   ids: string[],
-): Promise<{
-  uploadedAt: Map<string, string>;
-  withStats: Set<string>;
-  jobs: Map<string, JobFacts>;
-  newestJob: Map<string, JobFacts>;
-  labelJob: Map<string, string>;
-}> {
+): Promise<UploadMoments> {
   const [jobs, files, stats] = await Promise.all([
     readByIds<JobFacts>(
       db,
@@ -243,22 +254,34 @@ async function uploadMoments(
       "match_id",
       ids,
     ),
-    readByIds<{ match_id: string; uploaded_at: string | null }>(
-      db,
-      "match_files",
-      "match_id, uploaded_at",
-      "match_id",
-      ids,
-    ),
-    readByIds<{ match_id: string; created_at: string | null }>(
-      db,
-      "match_stats",
-      "match_id, created_at",
-      "match_id",
-      ids,
-    ),
+    readByIds<FileMoment>(db, "match_files", FILE_COLUMNS, "match_id", ids),
+    readByIds<StatsMoment>(db, "match_stats", STATS_COLUMNS, "match_id", ids),
   ]);
+  return momentsFrom(jobs, files, stats);
+}
 
+interface FileMoment {
+  match_id: string;
+  uploaded_at: string | null;
+}
+interface StatsMoment {
+  match_id: string;
+  created_at: string | null;
+}
+interface UploadMoments {
+  uploadedAt: Map<string, string>;
+  withStats: Set<string>;
+  jobs: Map<string, JobFacts>;
+  newestJob: Map<string, JobFacts>;
+  labelJob: Map<string, string>;
+}
+
+/** `uploadMoments`, from rows already read. */
+function momentsFrom(
+  jobs: readonly JobFacts[],
+  files: readonly FileMoment[],
+  stats: readonly StatsMoment[],
+): UploadMoments {
   const primary = new Map<string, string>();
   const note = (id: string, at: string | null | undefined) => {
     const next = earlier(primary.get(id), at);
@@ -386,7 +409,14 @@ async function labelSessions(
     "match_id",
     ids,
   );
-  const best = new Map<string, (typeof rows)[number]>();
+  return bestLabelSessions(rows);
+}
+
+/** `labelSessions`, from rows already read. */
+function bestLabelSessions(
+  rows: readonly LabelSessionRow[],
+): Map<string, LabelSessionFacts> {
+  const best = new Map<string, LabelSessionRow>();
   const rank = (kind: string | null) => (kind === "analyst" ? 1 : 0);
   for (const row of rows) {
     // A practice copy is never the match's session ("Open in Labels").
@@ -439,38 +469,45 @@ function labelHrefFor(
   return null;
 }
 
+const WORKSPACE_COLUMNS = "id, school_name, school_abbrev, team, crest_path";
+
+interface WorkspaceRow {
+  id: string;
+  school_name: string | null;
+  school_abbrev: string | null;
+  team: string | null;
+  crest_path: string | null;
+}
+
+function workspaceOf(
+  db: SupabaseClient,
+  program: WorkspaceRow,
+): AdminMatchWorkspace {
+  return {
+    kind: "team",
+    programId: program.id,
+    name: programDisplayName(program.school_name ?? "Team", program.team),
+    crestUrl: program.crest_path
+      ? db.storage.from(PROGRAM_CRESTS_BUCKET).getPublicUrl(program.crest_path)
+          .data.publicUrl
+      : null,
+    shortCode: program.school_abbrev,
+  };
+}
+
 async function workspaces(
   db: SupabaseClient,
   programIds: string[],
 ): Promise<Map<string, AdminMatchWorkspace>> {
-  const programs = await readByIds<{
-    id: string;
-    school_name: string | null;
-    school_abbrev: string | null;
-    team: string | null;
-    crest_path: string | null;
-  }>(
+  const programs = await readByIds<WorkspaceRow>(
     db,
     "programs",
-    "id, school_name, school_abbrev, team, crest_path",
+    WORKSPACE_COLUMNS,
     "id",
     programIds,
   );
   return new Map(
-    programs.map((program) => [
-      program.id,
-      {
-        kind: "team" as const,
-        programId: program.id,
-        name: programDisplayName(program.school_name ?? "Team", program.team),
-        crestUrl: program.crest_path
-          ? db.storage
-              .from(PROGRAM_CRESTS_BUCKET)
-              .getPublicUrl(program.crest_path).data.publicUrl
-          : null,
-        shortCode: program.school_abbrev,
-      },
-    ]),
+    programs.map((program) => [program.id, workspaceOf(db, program)]),
   );
 }
 
@@ -480,7 +517,9 @@ async function analyses(
   ids: string[],
 ): Promise<Map<string, MatchAnalysis>> {
   const maps = await Promise.all(
-    chunks(ids).map((chunk) => loadMatchAnalysis(db, chunk)),
+    chunks(ids).map((chunk) =>
+      loadMatchAnalysis(db, chunk, { allJobsReadable: true }),
+    ),
   );
   return new Map(maps.flatMap((map) => [...map]));
 }
@@ -530,32 +569,65 @@ function seatNames(
 export async function listAdminMatches(
   seenRead: Promise<SeenState>,
 ): Promise<AdminMatchesResult> {
-  await requireAdminOrNotFound();
+  const { id: viewerId } = await requireAdminOrNotFound();
   const db = createAdminClient();
 
-  const [seen, matches, views] = await Promise.all([
-    seenRead,
-    readAllPages<DbListMatch>(
-      db
-        .from("matches")
-        .select(LIST_COLUMNS)
-        .order("id")
-        .returns<DbListMatch[]>(),
-      "matches read failed",
-    ),
-    getMatchViews30d(),
-  ]);
-  const ids = matches.map((m) => m.id);
-
-  const [moments, jobAnalysis, programMap, sessions] = await Promise.all([
-    uploadMoments(db, ids),
-    analyses(db, ids),
-    workspaces(
-      db,
-      matches.flatMap((m) => (m.program_id ? [m.program_id] : [])),
-    ),
-    labelSessions(db, ids),
-  ]);
+  // Every table is read whole, side by side: this list is every match, so
+  // reading the rest by its ids would only add a step the page waits for.
+  const [seen, matches, jobs, files, stats, sessionRows, views] =
+    await Promise.all([
+      seenRead,
+      readAllPages<DbListMatch & { programs: WorkspaceRow | null }>(
+        db
+          .from("matches")
+          .select(
+            `${LIST_COLUMNS}, programs!matches_program_id_fkey(${WORKSPACE_COLUMNS})`,
+          )
+          .order("id")
+          .returns<(DbListMatch & { programs: WorkspaceRow | null })[]>(),
+        "matches read failed",
+      ),
+      readAllPages<JobFacts & OwnJobRow>(
+        db
+          .from("processing_jobs")
+          .select(`${OWN_JOB_COLUMNS}, ${LIST_JOB_COLUMNS}`)
+          .order("id")
+          .returns<(JobFacts & OwnJobRow)[]>(),
+        "processing_jobs read failed",
+      ),
+      readAllPages<FileMoment>(
+        db
+          .from("match_files")
+          .select(FILE_COLUMNS)
+          .order("id")
+          .returns<FileMoment[]>(),
+        "match_files read failed",
+      ),
+      readAllPages<StatsMoment>(
+        db
+          .from("match_stats")
+          .select(STATS_COLUMNS)
+          .order("id")
+          .returns<StatsMoment[]>(),
+        "match_stats read failed",
+      ),
+      readAllPages<LabelSessionRow>(
+        db
+          .from("label_sessions")
+          .select(SESSION_COLUMNS)
+          .order("id")
+          .returns<LabelSessionRow[]>(),
+        "label_sessions read failed",
+      ),
+      getMatchViews30d(),
+    ]);
+  const moments = momentsFrom(jobs, files, stats);
+  const sessions = bestLabelSessions(sessionRows);
+  const jobAnalysis = await loadMatchAnalysis(
+    db,
+    matches.map((m) => m.id),
+    { allJobsReadable: true, jobRows: jobs },
+  );
 
   const ordered = matches
     .map((m) => ({ m, uploadedAt: moments.uploadedAt.get(m.id) ?? null }))
@@ -595,7 +667,7 @@ export async function listAdminMatches(
       won: adminRowWon(winner, seat),
       sets,
       workspace:
-        (m.program_id && programMap.get(m.program_id)) ||
+        (m.programs && workspaceOf(db, m.programs)) ||
         (m.program_id
           ? {
               kind: "team",
@@ -610,6 +682,7 @@ export async function listAdminMatches(
       views: views ? (views.get(m.id) ?? 0) : null,
       analysis,
       verification,
+      checkedBy: cleanedByFor(m, viewerId),
       bucket,
       fresh: isFresh(seen, matchSeenKey(m.id), uploadedAt),
       labelHref: labelHrefFor(session?.id, m.source_provider, analysis),
@@ -641,6 +714,9 @@ type DbProgramMatch = Pick<
   | "source_provider"
   | "verified"
   | "verified_at"
+  | "cleaned_at"
+  | "cleaned_by"
+  | "cleaned_by_name"
 >;
 
 /**
@@ -661,7 +737,7 @@ export async function latestMatchesForPrograms(
   programIds: readonly string[],
   limit: number = ADMIN_TEAM_LATEST_MATCHES,
 ): Promise<{ matches: AdminTeamLatestMatch[]; total: number }> {
-  await requireAdminOrNotFound();
+  const { id: viewerId } = await requireAdminOrNotFound();
   const ids = [...new Set(programIds)];
   if (ids.length === 0) return { matches: [], total: 0 };
   const db = createAdminClient();
@@ -673,7 +749,7 @@ export async function latestMatchesForPrograms(
         db
           .from("matches")
           .select(
-            "id, program_id, player2_id, player1_name, player2_name, created_by, date, source_provider, verified, verified_at",
+            "id, program_id, player2_id, player1_name, player2_name, created_by, date, source_provider, verified, verified_at, cleaned_at, cleaned_by, cleaned_by_name",
           )
           .in("program_id", chunk)
           .order("id")
@@ -723,6 +799,7 @@ export async function latestMatchesForPrograms(
             analysis,
             bucket: bucketFor(analysis),
             verification: verificationFor(m),
+            checkedBy: cleanedByFor(m, viewerId),
           },
         ];
       }),
@@ -844,6 +921,58 @@ async function bandsFor(
   return rowToBandSettings((data as BandSettingsDbRow | null) ?? null);
 }
 
+/** The match's own row, read once for the hint and the report. */
+const adminReportRow = cache(async function adminReportRow(matchId: string) {
+  await requireAdminOrNotFound();
+  if (!UUID_RE.test(matchId)) return null;
+  const { data, error } = await createAdminClient()
+    .from("matches")
+    .select(
+      "created_by, program_id, source_provider, verified, verified_at, errors_judged_at, summary1:insights->player1->>summary, summary2:insights->player2->>summary",
+    )
+    .eq("id", matchId)
+    .maybeSingle();
+  if (error) throw error;
+  return data as {
+    created_by: string | null;
+    program_id: string | null;
+    source_provider: string | null;
+    verified: boolean | null;
+    verified_at: string | null;
+    errors_judged_at: string | null;
+    summary1: string | null;
+    summary2: string | null;
+  } | null;
+});
+
+/** What the report's placeholder draws by, before the match is here. */
+export interface AdminReportHint {
+  judged: boolean;
+  flight: boolean;
+  summary: boolean;
+}
+
+/**
+ * The hint for `matchId`, by the rules `getMatchPageHint` has for the match's
+ * own readers, or null for an id that is not a match. The report needs the
+ * same row, so it costs no read of its own.
+ */
+export async function getAdminReportHint(
+  matchId: string,
+): Promise<AdminReportHint | null> {
+  const row = await adminReportRow(matchId);
+  if (!row) return null;
+  return {
+    judged: errorSplitJudged({
+      sourceProvider: row.source_provider,
+      verified: verificationFor(row) !== null,
+      errorsJudgedAt: row.errors_judged_at,
+    }),
+    flight: row.source_provider === "splitstep",
+    summary: Boolean(row.summary1?.trim() || row.summary2?.trim()),
+  };
+}
+
 /**
  * The match report's data through the SERVICE-ROLE client, for an admin who
  * is in neither seat nor the program. Same loader as the dashboard
@@ -858,29 +987,17 @@ async function bandsFor(
 export const getAdminMatchReport = cache(async function getAdminMatchReport(
   matchId: string,
 ): Promise<AdminMatchReport | null> {
-  await requireAdminOrNotFound();
-  if (!UUID_RE.test(matchId)) return null;
+  // Behind the admin gate, which it asks first.
+  const row = await adminReportRow(matchId);
+  if (!row) return null;
   const db = createAdminClient();
-
-  const { data: owner, error } = await db
-    .from("matches")
-    .select("created_by, program_id, source_provider")
-    .eq("id", matchId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!owner) return null;
-  const row = owner as {
-    created_by: string | null;
-    program_id: string | null;
-    source_provider: string | null;
-  };
 
   const [detail, jobs, programMap, sessions, bands] = await Promise.all([
     loadMatchDetail(db, matchId, {
       myPlayerIds: async () => (row.created_by ? [row.created_by] : []),
       kpiHistory: false,
     }),
-    loadMatchAnalysis(db, [matchId]),
+    loadMatchAnalysis(db, [matchId], { allJobsReadable: true }),
     workspaces(db, row.program_id ? [row.program_id] : []),
     labelSessions(db, [matchId]),
     bandsFor(db, row.program_id ?? row.created_by),

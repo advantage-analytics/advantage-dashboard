@@ -35,7 +35,7 @@ export interface WorkBeatDependencies {
   now: () => number;
 }
 
-const defaults: WorkBeatDependencies = {
+export const defaultWorkBeatDependencies: WorkBeatDependencies = {
   requireLabelActor: (sessionId) => requireLabelActor(sessionId),
   createAdminClient,
   now: Date.now,
@@ -45,7 +45,7 @@ export const WORK_BEAT_CONFLICT = "session_id,user_id,minute";
 
 export async function recordLabelWorkBeat(
   sessionId: unknown,
-  deps: WorkBeatDependencies = defaults,
+  deps: WorkBeatDependencies = defaultWorkBeatDependencies,
 ): Promise<LabelWorkBeatResult> {
   try {
     const id = targetId(sessionId);

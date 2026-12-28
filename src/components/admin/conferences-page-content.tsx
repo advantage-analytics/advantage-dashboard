@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
@@ -119,6 +123,13 @@ export function ConferencesPageContent({
         count: applyConferenceView(narrowed, option.value).length,
       })),
     [narrowed],
+  );
+
+  useRememberAdminTable(
+    "conferences",
+    visible.length,
+    viewOptions,
+    view === "all" && !division && !query,
   );
 
   // "Show all" belongs to the cut it was pressed on. Keyed rather than reset
@@ -316,6 +327,7 @@ function ignore() {}
  * The summary carries counts, so it is a bar.
  */
 export function ConferencesPageSkeleton() {
+  const { rows, pills } = useRecalledAdminTable("conferences");
   return (
     <AdminPage className="gap-4">
       <div className="flex flex-wrap items-end gap-4">
@@ -336,7 +348,12 @@ export function ConferencesPageSkeleton() {
           placeholder="Conference"
           label="Search conferences"
         />
-        <CountPills options={VIEW_OPTIONS} value="all" onChange={ignore} />
+        <CountPills
+          held
+          options={pills(VIEW_OPTIONS)}
+          value="all"
+          onChange={ignore}
+        />
         <FilterDivider />
         <FilterMenuPill<string>
           label="Division"
@@ -349,7 +366,7 @@ export function ConferencesPageSkeleton() {
         <SortTrigger>{SORT_OPTIONS[0].label}</SortTrigger>
       </div>
 
-      <ConferencesTableSkeleton />
+      <ConferencesTableSkeleton rows={rows} />
     </AdminPage>
   );
 }

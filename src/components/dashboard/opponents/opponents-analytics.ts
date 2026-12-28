@@ -15,6 +15,13 @@ export function trackOpponentCutChange(
   if (prev.view !== next.view) {
     track("filter_changed", { view, filter_name: "view", value: next.view });
   }
+  if (prev.program !== next.program) {
+    track("filter_changed", {
+      view,
+      filter_name: "program",
+      value: next.program === null ? "any" : "1",
+    });
+  }
   if (prev.sort !== next.sort) {
     track("filter_changed", { view, filter_name: "sort", value: next.sort });
   }
@@ -22,7 +29,6 @@ export function trackOpponentCutChange(
     "hand",
     "backhand",
     "source",
-    "programs",
     "facedBy",
   ];
   for (const facet of facets) {

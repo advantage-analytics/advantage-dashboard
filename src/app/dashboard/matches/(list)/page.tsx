@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import {
   enrichMatches,
+  loadMatchesListRows,
   withRosterProfiles,
   withViewerSide,
 } from "@/lib/data/matches-page-server";
@@ -8,6 +9,8 @@ import {
   loadVerificationPending,
   withVerificationPending,
 } from "@/lib/data/match-verification-server";
+import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
+import { loadOpenedReportIds } from "@/lib/data/report-views";
 import { WidgetBoundary } from "@/components/dashboard/loading/widget-boundary";
 import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
@@ -15,7 +18,6 @@ import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { canUploadForProgram } from "@/lib/workspace/types";
 import { isPracticeMatch, isScoutingMatch } from "@/lib/matches/match-type";
 import {
-  type DbMatch,
   type DisplayMatch,
   transformDbMatch,
 } from "@/lib/data/matches-list-types";
@@ -32,6 +34,10 @@ import {
   type OpponentMatchesCut,
 } from "@/lib/data/opponent-profile";
 import { getOpponentRows } from "@/lib/data/opponent-profile-server";
+import {
+  getPersonalOpponentRows,
+  personalOpponentMatchesCut,
+} from "@/lib/data/personal-opponent-profile-server";
 import { listMatchDrafts } from "@/lib/wizard/actions";
 import { loginRedirectPath } from "@/lib/auth/request-path";
 
@@ -54,20 +60,25 @@ export const metadata = { title: "Matches" };
  * meanings. `matches.program_id` is nullable precisely so "no program" is the
  * personal workspace.
  *
- * Team — `program_id = <active program>`, and nothing else. Who may see which
+ * Team — `program_id = <active program>`, and nothing else. Who may READ which
  * of those rows is already decided by `visible_match_ids()`: every member of
  * the program reads that program's matches, staff and player alike. Repeating
  * that rule here would be a second answer that can drift from the one actually
  * enforcing it.
  *
+ * What a team keeps from its PLAYERS (a match staff hold) row security
+ * answers too, since 20261217120000 (`kept_from_me_ids()`). `loadMatchesListRows`
+ * (`matches-page-server.ts`) applies the same rule again in TypeScript, so
+ * this page's counts and empty states agree with what the database returns.
+ *
  * ── A known limit, not an oversight ─────────────────────────────────────────
  * The realtime subscription filters `created_by=eq.<viewer>`, because
  * `processing_jobs` has no program column to filter on and Realtime takes only
- * simple column predicates. So in a team workspace a coach sees live progress
- * for their own uploads and needs a refresh for a player's. `players_can_upload`
- * defaults to false, which makes the coach the uploader in the ordinary case;
- * closing the gap properly means a program column on `processing_jobs`, not a
- * fan-out of per-match channels.
+ * simple column predicates. Row security would drop a teammate's rows anyway.
+ * So in a team workspace every reader sees where a teammate's match stands as
+ * of the page load (`match_analysis_states()`), live progress for their own
+ * uploads, and needs a refresh for the rest. Following those live too means a
+ * status-only table Realtime can publish, not a fan-out of per-match channels.
  */
 const RECORD_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -103,29 +114,22 @@ export default async function MatchesPage({
   const user = workspace.viewer;
   const supabase = await createClient();
   const isTeam = workspace.active.kind === "team";
-  const query = supabase
-    .from("matches")
-    .select(
-      "id, created_by, player1_id, player1_name, player2_name, tournament_name, round, date, score, result, match_type, scouting, court_type, verified, verified_at, duration, source_provider, player2_id",
-    )
-    .order("date", { ascending: false });
-  const [drafts, { data, error }] = await Promise.all([
+  // The rows of this scope, less a match the team holds from a player: the
+  // loader owns both the query and that rule.
+  const [drafts, rows] = await Promise.all([
     listMatchDrafts({ programId: isTeam ? workspace.active.id : null }),
-    isTeam
-      ? query.eq("program_id", workspace.active.id)
-      : query.eq("created_by", user.id).is("program_id", null),
+    loadMatchesListRows(supabase, {
+      programId: isTeam ? workspace.active.id : null,
+      role: workspace.active.role,
+      viewerId: user.id,
+    }),
   ]);
-  if (error) throw new Error("Could not load matches", { cause: error });
   if (
     typeof linkedMatch === "string" &&
-    (data ?? []).some((row) => row.id === linkedMatch)
+    rows.some((row) => row.id === linkedMatch)
   ) {
     redirect(`/dashboard/matches/${linkedMatch}`);
   }
-  const rows = (data ?? []) as (DbMatch & {
-    player2_id: string | null;
-    created_by: string | null;
-  })[];
   const matches = rows
     .map((row) => transformDbMatch(row, user.id))
     .filter((m): m is DisplayMatch => m !== null);
@@ -173,13 +177,20 @@ export default async function MatchesPage({
     supabase,
     rows.map((row) => row.id),
   );
+  // Which reports this account has opened, for the unread dots; also beside.
+  const opened = loadOpenedReportIds(
+    supabase,
+    rows.map((row) => row.id),
+  );
   const enriched = withVerificationPending(
     isTeam
       ? withRosterProfiles(
           supabase,
           workspace.active.id,
-          enrichMatches(supabase, rows, user),
+          enrichMatches(supabase, rows, user, workspace.active),
           rows,
+          // The All players pill draws each of them.
+          getMemberAvatarUrls(supabase, workspace.active.id),
         )
       : withViewerSide(rows, user.id, enrichMatches(supabase, rows, user)),
     pending,
@@ -188,19 +199,23 @@ export default async function MatchesPage({
   // the Opponents page's own answer, read only when the link asks. A read that
   // fails lists everything rather than failing the page.
   const opponentCut =
-    isTeam && typeof versus === "string"
-      ? getOpponentRows(workspace.active.id, user.id).then(
-          ({ opponents }) => opponentMatchesCut(opponents, versus),
-          (cause) => {
-            console.error("[matches] could not read the opponent cut", cause);
-            return null;
-          },
-        )
+    typeof versus === "string"
+      ? (isTeam
+          ? getOpponentRows(workspace.active.id, user.id).then(
+              ({ opponents }) => opponentMatchesCut(opponents, versus),
+            )
+          : getPersonalOpponentRows(user.id).then((opponentRows) =>
+              personalOpponentMatchesCut(opponentRows, versus),
+            )
+        ).catch((cause) => {
+          console.error("[matches] could not read the opponent cut", cause);
+          return null;
+        })
       : Promise.resolve(null);
   const scope = isTeam ? "team" : "personal";
   const canUpload = !isTeam || canUploadForProgram(workspace.active);
   const scopeKey = `${user.id}:${workspace.active.id}`;
-  // Counted already, so the fallback draws the first page at its real size.
+  // Counted already, so the fallback draws the rows it is about to receive.
   const shape = matchesListShape(
     matches.map((m) => m.date),
     drafts.map((d) => d.matchDate),
@@ -215,6 +230,7 @@ export default async function MatchesPage({
           >
             <MatchesResolvedTitle
               enriched={enriched}
+              opened={opened}
               scope={scope}
               canUpload={canUpload}
             />
@@ -224,6 +240,7 @@ export default async function MatchesPage({
           <Suspense fallback={<MatchesSkeleton scope={scope} shape={shape} />}>
             <MatchesResolvedContent
               enriched={enriched}
+              opened={opened}
               drafts={drafts}
               userId={user.id}
               scope={scope}
@@ -239,14 +256,17 @@ export default async function MatchesPage({
 
 async function MatchesResolvedTitle({
   enriched,
+  opened,
   scope,
   canUpload,
 }: {
   enriched: Promise<DisplayMatch[]>;
+  opened: Promise<string[] | null>;
   scope: "team" | "personal";
   canUpload: boolean;
 }) {
-  const readyMatches = (await enriched).map((m) => ({
+  const [matches, openedIds] = await Promise.all([enriched, opened]);
+  const readyMatches = matches.map((m) => ({
     id: m.id,
     status: m.analysis?.status,
     practice: isPracticeMatch(m.matchType),
@@ -257,11 +277,13 @@ async function MatchesResolvedTitle({
       scope={scope}
       canUpload={canUpload}
       readyMatches={readyMatches}
+      openedIds={openedIds}
     />
   );
 }
 async function MatchesResolvedContent({
   enriched,
+  opened,
   drafts,
   userId,
   scope,
@@ -269,18 +291,24 @@ async function MatchesResolvedContent({
   opponentCut,
 }: {
   enriched: Promise<DisplayMatch[]>;
+  opened: Promise<string[] | null>;
   drafts: Awaited<ReturnType<typeof listMatchDrafts>>;
   userId: string;
   scope: "team" | "personal";
   scopeKey: string;
   opponentCut: Promise<OpponentMatchesCut | null>;
 }) {
-  const [matches, cut] = await Promise.all([enriched, opponentCut]);
+  const [matches, cut, openedIds] = await Promise.all([
+    enriched,
+    opponentCut,
+    opened,
+  ]);
   return (
     <MatchesPageContent
       key={scopeKey}
       opponentCut={cut}
       matches={matches}
+      openedIds={openedIds}
       drafts={drafts}
       userId={userId}
       scope={scope}

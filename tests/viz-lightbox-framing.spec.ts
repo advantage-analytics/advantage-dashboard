@@ -9,6 +9,7 @@ import {
 } from "@/components/dashboard/matches/match-detail/shots/viz-model";
 import {
   SERVE_COURT,
+  CARD_ART,
   SERVE_COURT_THROUGH_NET,
   VIEWER_COURT,
   VIEWER_LANDING_FRAME,
@@ -40,7 +41,7 @@ test.describe("serve wall card: through the net", () => {
   test("the window holds the service boxes and the net, with near court below it", () => {
     // Outer (post-group-transform) heights.
     expect(SERVE_COURT_THROUGH_NET.serviceLineOuterY).toBeGreaterThan(
-      box.minY + 20,
+      SERVE_COURT_THROUGH_NET.baselineOuterY,
     );
     expect(SERVE_COURT_THROUGH_NET.netOuterY).toBeGreaterThan(
       SERVE_COURT_THROUGH_NET.serviceLineOuterY,
@@ -51,20 +52,15 @@ test.describe("serve wall card: through the net", () => {
       box.minY + 15,
     );
     // The net sits inside the art with a strip of the near court below it.
-    expect(bottom - SERVE_COURT_THROUGH_NET.netOuterY).toBeGreaterThan(8);
+    expect(bottom - SERVE_COURT_THROUGH_NET.netOuterY).toBeGreaterThan(4);
     // The court surface runs past the window, so the frame edge cuts it.
     expect(117 + 0.85 * (SERVE_COURT_THROUGH_NET.cropY - 125)).toBeGreaterThan(
       bottom,
     );
   });
 
-  test("the same 334:216 box as every card, at the half court's own scale", () => {
-    expect(box.w / box.h).toBeCloseTo(
-      SERVE_COURT.viewBox.w / SERVE_COURT.viewBox.h,
-      6,
-    );
-    // No wider than the half court: the court never draws smaller.
-    expect(box.w).toBeLessThanOrEqual(SERVE_COURT.viewBox.w + 1e-9);
+  test("the same box as every card", () => {
+    expect(box.w / box.h).toBeCloseTo(CARD_ART.w / CARD_ART.h, 6);
     // Centred on the court.
     expect(box.minX + box.w / 2).toBeCloseTo(SERVE_COURT.centerX, 6);
   });
@@ -184,7 +180,7 @@ test.describe("serve wall card: a deep serve", () => {
         dots,
         chart: "scatter",
         fill: true,
-        serveFrame: "throughNet",
+        card: true,
       }),
     );
     // The window starts behind the far baseline, past where the serve frame

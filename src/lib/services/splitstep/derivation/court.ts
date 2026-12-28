@@ -192,8 +192,12 @@ export function serveZone(
  * and SwingVision's zones come from the twin in
  * supabase/functions/process-match — change both together.
  *
- * Returns null when the hitter stood on the centre line or either position is
- * missing — "unmeasured", never a guess.
+ * A ball struck from exactly on the centre line (x = 0) has no side to stay
+ * on: landing out of the middle, it was angled away from the centre, so it is
+ * Crosscourt (the user, 2026-12-24).
+ *
+ * Returns null when a position the answer needs is missing — "unmeasured",
+ * never a guess.
  */
 export function directionZone(
   landingX: number | null,
@@ -201,7 +205,7 @@ export function directionZone(
 ): "Crosscourt" | "Middle" | "Down the Line" | null {
   if (landingX === null) return null;
   if (Math.abs(landingX) <= 1.0) return "Middle";
-  if (contactX === null || contactX === 0) return null;
+  if (contactX === null) return null;
   return Math.sign(contactX) !== Math.sign(landingX)
     ? "Crosscourt"
     : "Down the Line";

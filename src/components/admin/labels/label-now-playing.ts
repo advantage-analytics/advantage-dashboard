@@ -39,8 +39,11 @@ export function nowPlayingReadout(
     lastStroke ? STROKE_LABEL[lastStroke] : null,
   ].filter((part) => part !== null);
   const game = scores.points.get(point.id)?.gameInSet ?? null;
+  const set =
+    scores.games.find((band) => band.setNumber === point.setNumber)?.setShown ??
+    point.setNumber;
   const subtitle = [
-    point.setNumber !== null ? `Set ${point.setNumber}` : null,
+    set !== null ? `Set ${set}` : null,
     game !== null ? `Game ${game}` : null,
     point.server ? `${names[point.server]} serves` : null,
   ].filter((part) => part !== null);

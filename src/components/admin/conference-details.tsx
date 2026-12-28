@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 
 import { SettingsField } from "@/components/dashboard/settings/settings-card";
@@ -165,7 +164,6 @@ function ConferenceDetailsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const router = useRouter();
   const [draft, setDraft] = useState<ConferenceDraft>(() =>
     draftFrom(conference),
   );
@@ -210,7 +208,6 @@ function ConferenceDetailsDialog({
         return;
       }
       onOpenChange(false);
-      router.refresh();
     });
   };
 

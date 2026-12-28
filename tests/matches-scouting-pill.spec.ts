@@ -6,9 +6,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
- * The Matches page's Scouting pill (`lifecycle-chips.tsx`): a fourth view
- * beside All · New · In progress, drawn for program staff alone, the only
- * readers of scouting film. On a program with no film at all its empty body
+ * The Matches page's Scouting pill (`lifecycle-chips.tsx`): drawn
+ * with Team for program staff alone, the only readers of scouting film; every
+ * other reader keeps All · New · In progress. On a program with no film at all its empty body
  * is the shared "no film yet" offer (`shared/scouting-empty-body.tsx`), with
  * the Matches page's own line; a cut that finds no film names the cut.
  */
@@ -29,9 +29,10 @@ const loader = createLoader({
   stubs: { "next/link": { __esModule: true, default: LinkStub } },
 });
 
-const { LifecycleChips } = loader.load(
+const { LifecycleChips, matchViews } = loader.load(
   "src/components/dashboard/matches/lifecycle-chips.tsx",
 ) as {
+  matchViews: (canScout: boolean) => string[];
   LifecycleChips: React.ComponentType<{
     active: string;
     onSelect: (v: string) => void;
@@ -46,7 +47,7 @@ const { ScoutingEmptyBody } = loader.load(
 const labels = (html: string) =>
   [...html.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map((m) => m[1]);
 
-test("staff get a Scouting pill after In progress; everyone else does not", () => {
+test("staff get Team and Scouting; everyone else keeps In progress", () => {
   const draw = (showScouting?: boolean) =>
     renderToStaticMarkup(
       React.createElement(LifecycleChips, {
@@ -55,7 +56,7 @@ test("staff get a Scouting pill after In progress; everyone else does not", () =
         showScouting,
       }),
     );
-  expect(labels(draw(true))).toEqual(["All", "New", "In progress", "Scouting"]);
+  expect(labels(draw(true))).toEqual(["All", "New", "Team", "Scouting"]);
   expect(labels(draw(false))).toEqual(["All", "New", "In progress"]);
   expect(labels(draw())).toEqual(["All", "New", "In progress"]);
 });
@@ -84,7 +85,10 @@ test("the page gates the pill on program staff and filters it to film", () => {
   expect(page).toContain("const canScout = isProgramStaff(active);");
   expect(page).toContain("showScouting={canScout}");
   // A shared ?lifecycle=scouting link opened by a player falls back to All.
-  expect(page).toContain('if (v === "scouting") return canScout ? v : "all";');
+  expect(matchViews(false)).not.toContain("scouting");
+  expect(page).toMatch(
+    /matchViews\(canScout\)\.find\(\(view\) => view === asked\) \?\? "all"/,
+  );
   expect(page).toMatch(
     /lifecycle === "scouting"\) \{\s*result = result\.filter\(\(m\) => isScoutingMatch\(m\)\);/,
   );

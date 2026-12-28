@@ -1,6 +1,11 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import type {
   PayLabellerRow,
@@ -14,6 +19,7 @@ import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
+import { payRange } from "@/lib/data/pay-range";
 import { formatHoursMinutes } from "@/lib/format/duration";
 import { advField } from "@/lib/ui/adv-field";
 import { cn } from "@/lib/utils";
@@ -66,6 +72,32 @@ function PayHeaderRow() {
         </span>
       ))}
     </div>
+  );
+}
+
+/** The lines under the table, the loaded page's and its skeleton's. */
+function PayNotes({
+  waiting,
+  untracked,
+}: {
+  waiting: boolean;
+  untracked: boolean;
+}) {
+  return (
+    <>
+      {waiting ? (
+        <p className="text-[11px] text-[var(--ink-600)]">
+          Greyed sessions are not checked yet. They count in the range an admin
+          first checks them.
+        </p>
+      ) : null}
+      {untracked ? (
+        <p className="text-[11px] text-[var(--ink-600)]">
+          — means no active time was recorded for the session; a + on a total
+          means it leaves such sessions out.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -138,6 +170,13 @@ export function PayReportTable({
   rows: readonly PayLabellerRow[];
   lines: readonly PaySessionLine[];
 }) {
+  const waiting = rows.some((r) => r.outstandingSessions > 0);
+  const untracked = rows.some((r) => r.untrackedSessions > 0);
+  // No view pills here: the counts say which notes stood under the table.
+  useRememberAdminTable("label-pay", rows.length, [
+    { value: "waiting", count: Number(waiting) },
+    { value: "untracked", count: Number(untracked) },
+  ]);
   const [openLabeller, setOpenLabeller] = useState<string | null>(null);
   const [openSession, setOpenSession] = useState<string | null>(null);
 
@@ -285,18 +324,7 @@ export function PayReportTable({
               })}
             </div>
           </div>
-          {rows.some((r) => r.outstandingSessions > 0) ? (
-            <p className="text-[11px] text-[var(--ink-600)]">
-              Greyed sessions are not checked yet. They count in the range an
-              admin first checks them.
-            </p>
-          ) : null}
-          {rows.some((r) => r.untrackedSessions > 0) ? (
-            <p className="text-[11px] text-[var(--ink-600)]">
-              — means no active time was recorded for the session; a + on a
-              total means it leaves such sessions out.
-            </p>
-          ) : null}
+          <PayNotes waiting={waiting} untracked={untracked} />
         </>
       )}
     </section>
@@ -371,33 +399,38 @@ function SessionLine({
 
 /**
  * Admin › Labels › Pay report while it loads (`labels/pay/loading.tsx`): the
- * heading, the range form's labels and the table's column labels as
- * themselves; the two dates (they come off the URL), the buttons and the rows
- * as bars.
+ * heading, the range form with the dates the URL names (inert until the page
+ * lands), the table's column labels and the notes it last had under it as
+ * themselves; the downloads and the rows as bars.
  */
 export function PayReportPageSkeleton() {
+  const { rows, counts } = useRecalledAdminTable("label-pay");
+  const search = useSearchParams();
+  const range = payRange(search.get("from"), search.get("to"));
   return (
     <AdminPage className="gap-6">
       <PayReportHeading />
 
-      <PendingRegion
-        label="the date range"
-        innerClassName="flex flex-wrap items-end gap-4"
-      >
-        {["From", "To"].map((label) => (
+      <div inert className="flex flex-wrap items-end gap-4">
+        {[
+          ["From", range.from],
+          ["To", range.to],
+        ].map(([label, value]) => (
           <span key={label} className="flex flex-col gap-1.5">
             <span className="eyebrow-sm">{label}</span>
-            <span
-              className={cn(advField("boxed"), "flex w-[150px] items-center")}
-            >
-              <PendingBar className="h-3 w-20" />
-            </span>
+            <input
+              type="date"
+              readOnly
+              aria-label={label}
+              value={value}
+              className={advField("boxed")}
+            />
           </span>
         ))}
         <InertButton variant="primary" size="md">
           Show
         </InertButton>
-      </PendingRegion>
+      </div>
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap justify-end gap-2">
@@ -408,7 +441,7 @@ export function PayReportPageSkeleton() {
           <div className={TABLE_INNER}>
             <PayHeaderRow />
             <PendingRegion label="the pay report">
-              {Array.from({ length: 4 }, (_, i) => (
+              {Array.from({ length: rows || 4 }, (_, i) => (
                 <div key={i} className={`${GRID} h-[52px]`}>
                   <span className="flex items-center gap-2.5">
                     <PendingBar className="size-3" />
@@ -424,6 +457,10 @@ export function PayReportPageSkeleton() {
             </PendingRegion>
           </div>
         </div>
+        <PayNotes
+          waiting={Boolean(counts?.waiting)}
+          untracked={Boolean(counts?.untracked)}
+        />
       </section>
     </AdminPage>
   );

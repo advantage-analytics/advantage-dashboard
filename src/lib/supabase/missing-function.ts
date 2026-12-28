@@ -19,6 +19,15 @@ export function isMissingColumn(error: { code?: string }): boolean {
 }
 
 /**
+ * Whether an error says an embedded table is not on this database: PostgREST's
+ * `PGRST200`, "no relationship found", which is how it answers a select that
+ * embeds a table its schema cache does not hold. The whole select fails.
+ */
+export function isMissingRelationship(error: { code?: string }): boolean {
+  return error.code === "PGRST200";
+}
+
+/**
  * Run a window-keyed RPC and, if this database does not have it yet, the
  * month-keyed one instead — a meter then shows the month's figure rather than
  * an error. Any other error is the primary's, returned as is.

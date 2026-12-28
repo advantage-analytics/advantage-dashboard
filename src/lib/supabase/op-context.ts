@@ -17,13 +17,34 @@ import { randomUUID } from "node:crypto";
  */
 const store = new AsyncLocalStorage<Record<string, string>>();
 
-/** Run one console action with its writes grouped as one undo step. */
+/** An undo step already on the journal, for later writes to be filed under. */
+export interface LabelOp {
+  id: string;
+  action: string;
+}
+
+/**
+ * A header takes plain characters only: `fetch` throws on a curly apostrophe
+ * or a dash, before the write is sent, and the action never saves.
+ */
+const headerSafe = (action: string) =>
+  action.replace(/[‘’]/g, "'").replace(/[^\x20-\x7e]/g, "");
+
+/**
+ * Run one console action with its writes grouped as one undo step: its own,
+ * or `joined`, the step a fix of the console's own followed from
+ * (labels/joined-op.ts), so one Undo takes both back.
+ */
 export function withLabelOp<T>(
   action: string,
   run: () => Promise<T>,
+  joined: LabelOp | null = null,
 ): Promise<T> {
   return store.run(
-    { "x-label-op": randomUUID(), "x-label-action": action },
+    {
+      "x-label-op": joined?.id ?? randomUUID(),
+      "x-label-action": headerSafe(joined?.action ?? action),
+    },
     run,
   );
 }

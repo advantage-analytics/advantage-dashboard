@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: { params: Params }) {
   const { conferenceId } = await params;
   const { rows } = await listAdminConferences();
   const conference = rows.find((row) => row.id === conferenceId);
-  return conference ? { title: conference.name } : {};
+  return { title: conference?.name ?? "Conference" };
 }
 
 /**

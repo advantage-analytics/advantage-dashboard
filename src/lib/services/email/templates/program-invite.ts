@@ -33,7 +33,7 @@ const ROLE_NOTE: Record<InviteRole, string> = {
     "As a coach you'll see every match the program logs, and you can invite the rest of the team.",
   staff: "As staff you'll see every match the program logs.",
   player:
-    "As a player you'll see your own matches, and the coaching staff will see them too.",
+    "Matches uploaded for you on the team can be seen by its coaches, staff and teammates. Your personal matches stay private.",
 };
 
 export interface ProgramInviteInput {

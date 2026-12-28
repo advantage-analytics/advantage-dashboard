@@ -63,8 +63,8 @@ that decides which of two conflicting patterns wins.
 > `DESIGN.md` disagree on anything v3 did not touch, `DESIGN.md` is newer.
 > The supersessions so far: nav active is a neutral wash; the Matches column
 > order is Date-first; event rows peek in a drawer and carry no chevron,
-> while match, player and team opponent rows open their page and carry one
-> (2026-11-17, opponents 2026-11-29);
+> while match, player and opponent rows open their page and carry one
+> (2026-11-17, team opponents 2026-11-29, personal opponents 2026-12-24);
 > status pills
 > carry no counts; the page title is the first thing in the scroll body with
 > no eyebrow above it; the selected-row check is Signal Blue site-wide; what
@@ -236,5 +236,20 @@ Sizes **(v3)**: 16px rail nav (`size-4`) · 15px header chrome · 14px
 inline/actions (`size-3.5`) · 13px menu items and metadata glyphs (ink-400; a destructive
 row's glyph and label turn `--danger` only on hover/focus — see Dropdown / Menu) ·
 12px chevrons (`size-3`) · 28–32px empty states (`size-8`).
+
+**Never give an icon a see-through colour.** A glyph is several lines, and with
+`text-white/45` or an `rgba()` colour each one shows through the next, so every
+crossing (the tip of a Redo arrow) turns into a brighter spot. Use a solid
+colour, or a solid colour with `opacity-*` on the icon itself, which fades it as
+one shape. Words may stay see-through.
+
+```tsx
+<Redo2 className="size-3.5 text-white opacity-45" />   // yes
+<button className="text-white [&>svg]:opacity-70">     // yes, icon-only button
+<Redo2 className="size-3.5 text-white/45" />           // no
+<button className="text-white/45"><Redo2 /></button>   // no: the icon inherits it
+```
+
+`tests/icon-ink.spec.ts` fails on a new one.
 
 The full icon Glyph Registry is in [`reference/chrome.md`](reference/chrome.md).

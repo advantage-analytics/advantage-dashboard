@@ -2,23 +2,23 @@
  * Who is offered for human review ("Verified by Advantage") from the 2027
  * plans on (docs/plans/2027-pricing.md, decision 5 and stage D).
  *
- * From `PLANS_BEGIN` a match is offered for the labellers' To do only when it
- * was analysed on a PAID PLAN: a Player / Player Pro plan, a team's season
- * plan or a team's pilot. Extra hours bought by a Free player are NOT a plan:
- * the match is analysed, and it is not offered for review. (A subscriber
- * spending extra hours is still on a plan, and keeps review.) A match sent
- * for analysis before `PLANS_BEGIN` stays eligible whatever it drew. Before
- * that date nothing is read and nothing changes.
+ * From `PLANS_BEGIN` a match is offered for the labellers' To do only when a
+ * person checks it: a live job of the match was reserved with
+ * `processing_jobs.verify` (every Player Verified match, a paid single
+ * verified match, a Player match with Verify on), or a team's season or
+ * pilot paid for it (every college match is verified). A Player match sent
+ * as AI analysis is not offered, plan or no plan. A match sent for analysis
+ * before `PLANS_BEGIN` stays eligible whatever it drew. Before that date
+ * nothing is read and nothing changes.
  *
- * The answer is the database's: `label_review_eligibility()` (migration
- * `20261126090000_plans_2027_gating`, replaced by
- * `20261127060000_plans_2027_final_pricing`) reads the marker the reservation
- * wrote (`processing_usage.paid_basis`) and counts `plan`, `season` and
- * `pilot`; `extra_hours` is still written, as a record of how the match was
- * paid for, and is not counted. This file asks it and hands the queue's
- * rule (`canAddToTodo` in `queue.ts`) one boolean per job. The gate is on the
- * server, where the Not in To do list is built and where an add re-reads it
- * (`addToLabelTodo`); no button is hidden to make it hold.
+ * The answer is the database's: `label_review_eligibility()` (last replaced by
+ * `20261217191754_plans_2027_hour_kinds`). It reports the newest paying
+ * marker (`processing_usage.paid_basis`: `plan`, `season` or `pilot`) beside
+ * its answer as a record; `extra_hours` and `free_match` are written but never
+ * reported. This file asks it and hands the queue's rule (`canAddToTodo` in
+ * `queue.ts`) one boolean per job. The gate is on the server, where the Not
+ * in To do list is built and where an add re-reads it (`addToLabelTodo`); no
+ * button is hidden to make it hold.
  *
  * Only To do is gated. Work already past it (held, sent back, handed in,
  * published and waiting for a check) stays on the boards, so no labeller's
@@ -35,13 +35,14 @@ import { isMissingFunction } from "@/lib/supabase/missing-function";
 const LOG = "[labels:review-eligibility]";
 
 /** What a paid reservation drew (`processing_usage.paid_basis`). */
-export type PaidBasis = "plan" | "extra_hours" | "season" | "pilot";
+export type PaidBasis =
+  "plan" | "extra_hours" | "season" | "pilot" | "free_match";
 
 /**
- * The markers that earn human review: every `PaidBasis` but `extra_hours`.
- * The same list `label_review_eligibility()` spells.
+ * The paying markers `label_review_eligibility()` reports beside its answer:
+ * every `PaidBasis` but `extra_hours` and `free_match`.
  */
-export type ReviewBasis = Exclude<PaidBasis, "extra_hours">;
+export type ReviewBasis = Exclude<PaidBasis, "extra_hours" | "free_match">;
 
 export const REVIEW_BASES: readonly ReviewBasis[] = ["plan", "season", "pilot"];
 

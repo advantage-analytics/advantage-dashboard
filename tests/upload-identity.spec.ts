@@ -48,6 +48,7 @@ const WIZARD = "src/components/dashboard/matches/new-match-wizard";
 interface NoticeProps {
   comparison: IdentityMatchStatus;
   workspaceKind: "personal" | "team";
+  uploaderIsPlayer?: boolean;
   confirmed: boolean;
   rejected: boolean;
   onConfirm: () => void;
@@ -207,6 +208,17 @@ test("a personal mismatch asks the uploader and names the export's player", () =
   // Two stacked answers, each naming its subject — "No" can't read as denying
   // the export's player. Escape hatches wait for the answer.
   expect(buttons.map((b) => b.label)).toEqual([CONFIRM, REJECT]);
+});
+
+test("a parent's personal mismatch asks about their junior, never the parent", () => {
+  const { text } = render({
+    comparison: comparisonOf("Avery Reid", "Dana Reid"),
+    workspaceKind: "personal",
+    uploaderIsPlayer: false,
+  });
+
+  expect(text).toContain("Is Avery Reid player 1?");
+  expect(text).not.toContain("Are you player 1?");
 });
 
 test("a team mismatch asks about the chosen athlete by name", () => {

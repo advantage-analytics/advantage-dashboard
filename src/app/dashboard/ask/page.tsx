@@ -1,4 +1,5 @@
 import { AskPage } from "@/components/dashboard/ask/ask-page";
+import { RememberAskShape } from "@/components/dashboard/ask/ask-shape-memory";
 import { WidgetBoundary } from "@/components/dashboard/loading/widget-boundary";
 import { isUuid } from "@/lib/admin/validation";
 import {
@@ -91,23 +92,30 @@ async function AskContent({ searchParams }: AskRouteProps) {
   ]);
 
   return (
-    <AskPage
-      key={conversation?.id ?? "new"}
-      scope={PERSONAL_ASK_SCOPE}
-      timeZone={workspace?.active.timeZone}
-      tagOptions={tagOptions}
-      starters={askStarters(starterOptions, PERSONAL_ASK_SCOPE)}
-      quota={quota}
-      conversations={conversations}
-      conversation={conversation}
-      sentMatchId={hasStats ? null : sentId}
-      // `?match=` / `?opponent=`: "Ask about this match" from a match page
-      // or an opponent's drawer. Checked against the menu's own options, so
-      // an id that names nothing taggable is simply not a tag.
-      initialTags={askTagsFromQuery(params, tagOptions, PERSONAL_ASK_SCOPE)}
-      // `?q=`: a question to put in the composer ("Why this" on a report),
-      // never sent by arriving.
-      initialQuestion={askQuestionFromQuery(params)}
-    />
+    <>
+      <RememberAskShape
+        kind="personal"
+        conversations={conversations}
+        quota={quota}
+      />
+      <AskPage
+        key={conversation?.id ?? "new"}
+        scope={PERSONAL_ASK_SCOPE}
+        timeZone={workspace?.active.timeZone}
+        tagOptions={tagOptions}
+        starters={askStarters(starterOptions, PERSONAL_ASK_SCOPE)}
+        quota={quota}
+        conversations={conversations}
+        conversation={conversation}
+        sentMatchId={hasStats ? null : sentId}
+        // `?match=` / `?opponent=`: "Ask about this match" from a match page
+        // or an opponent's profile. Checked against the menu's own options, so
+        // an id that names nothing taggable is simply not a tag.
+        initialTags={askTagsFromQuery(params, tagOptions, PERSONAL_ASK_SCOPE)}
+        // `?q=`: a question to put in the composer ("Why this" on a report),
+        // never sent by arriving.
+        initialQuestion={askQuestionFromQuery(params)}
+      />
+    </>
   );
 }

@@ -64,6 +64,17 @@ record)
     *) die "--reviewed must be 'branch-range' or 'working-tree' (got '${reviewed}'). It must match the target /pr-check picked in 'What to review' — a working-tree receipt does not attest that the commit was gated." ;;
   esac
 
+  # A stage that setup kept from running is not a pass, and the note has to say
+  # so first: it is the line a reader sees.
+  case "$note$skipped" in
+    *BLOCKED-ENV:*)
+      [ "$verdict" = not-ready ] || die "a BLOCKED-ENV stage did not run, so the verdict must be 'not-ready'"
+      case "$note" in
+        BLOCKED-ENV:*) ;;
+        *) die "--note must start with 'BLOCKED-ENV:' and name what is missing when a stage was blocked by setup" ;;
+      esac ;;
+  esac
+
   # Facts are derived here, never passed in. Nothing the caller can get wrong.
   head_sha=$(git rev-parse HEAD 2>/dev/null) || die "no HEAD to record against"
   branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
@@ -80,7 +91,7 @@ record)
   else
     # No --base given: best effort. A null base is harmless — nothing depends on
     # it. `splitstep-integration` degrades quietly once that branch is gone.
-    for cand in splitstep-integration main; do
+    for cand in splitstep-integration origin/splitstep-integration main; do
       base_sha=$(git merge-base HEAD "$cand" 2>/dev/null) && [ -n "$base_sha" ] && break
       base_sha=""
     done

@@ -11,6 +11,7 @@
  */
 
 import {
+  CONTAINER_FRAME_RATE_DEADLINE_MS,
   readAverageFrameRate,
   readContainerVideoFormat,
 } from "@/lib/video/container-frame-rate";
@@ -49,8 +50,44 @@ export interface VideoProbe {
   sizeBytes: number;
 }
 
-/** Milliseconds to wait for `loadedmetadata` before giving up. */
+/** Milliseconds to wait for `loadedmetadata` on a small file. */
 const METADATA_TIMEOUT_MS = 15_000;
+
+/** Extra wait per gigabyte, so a multi-gigabyte recording gets longer. */
+const METADATA_TIMEOUT_PER_GB_MS = 10_000;
+
+/** The longest one attempt waits, however large the file. */
+const MAX_METADATA_TIMEOUT_MS = 60_000;
+
+/**
+ * How long one attempt waits for `loadedmetadata` on a file this size.
+ *
+ * A flat 15 s refused a good 2.4 GB recording, and a 644 MB one that opened
+ * on the next pick, while the same tab's other uploads kept the browser busy
+ * (replay 01a29ca2, 2026-12-22). Opening a large MP4 can mean reading its
+ * index from the end of the file, and that read queues behind those uploads.
+ */
+export function metadataTimeoutMs(sizeBytes: number): number {
+  const gigabytes = Math.max(0, sizeBytes) / 1_000_000_000;
+  return Math.min(
+    MAX_METADATA_TIMEOUT_MS,
+    Math.round(METADATA_TIMEOUT_MS + gigabytes * METADATA_TIMEOUT_PER_GB_MS),
+  );
+}
+
+/**
+ * The browser did not finish opening the file in time.
+ *
+ * Not evidence the file is bad: a busy browser is the usual cause, and the
+ * same file opens when picked again. Callers tell it apart from a decode
+ * error so the person is not told to download a good file again.
+ */
+export class VideoProbeTimeoutError extends Error {
+  constructor() {
+    super("Timed out reading video metadata.");
+    this.name = "VideoProbeTimeoutError";
+  }
+}
 
 /** Milliseconds to spend sampling frames for the frame-rate estimate. */
 const FPS_SAMPLE_TIMEOUT_MS = 2_000;
@@ -196,14 +233,44 @@ function measureFps(video: FrameCallbackVideo): Promise<number | null> {
  * @throws Error when the browser cannot decode the file at all — that is a real
  * validation failure (corrupt file, unsupported codec) and callers should
  * surface it.
+ * @throws VideoProbeTimeoutError when the metadata did not arrive in time on
+ * two attempts — not a verdict on the file.
  */
-export async function probeVideo(file: File): Promise<VideoProbe> {
+export async function probeVideo(
+  file: File,
+  // Tests pass a short wait; the wizard always uses the size-scaled one.
+  options: { metadataTimeoutMs?: number } = {},
+): Promise<VideoProbe> {
   // Started first and awaited last, so the container read runs alongside the
   // metadata load and frame sample instead of after them. readAverageFrameRate
   // never rejects (it resolves null on any failure or timeout), so no .catch
   // is needed here.
   const averageFpsPromise = readAverageFrameRate(file);
   const formatPromise = readContainerVideoFormat(file);
+  const timeoutMs = options.metadataTimeoutMs ?? metadataTimeoutMs(file.size);
+  const startedAt = performance.now();
+
+  const attempt = () =>
+    probeOnce(file, timeoutMs, startedAt, averageFpsPromise, formatPromise);
+
+  try {
+    return await attempt();
+  } catch (err) {
+    if (!(err instanceof VideoProbeTimeoutError)) throw err;
+    // One more try on a fresh element: the timeouts seen were transient, and
+    // a refusal costs the person a re-pick they cannot tell is needed.
+    return attempt();
+  }
+}
+
+async function probeOnce(
+  file: File,
+  timeoutMs: number,
+  /** When the container reads were started (`performance.now()`). */
+  startedAt: number,
+  averageFpsPromise: Promise<number | null>,
+  formatPromise: ReturnType<typeof readContainerVideoFormat>,
+): Promise<VideoProbe> {
   const objectUrl = URL.createObjectURL(file);
   const video = document.createElement("video") as FrameCallbackVideo;
 
@@ -214,9 +281,12 @@ export async function probeVideo(file: File): Promise<VideoProbe> {
     video.src = objectUrl;
 
     await new Promise<void>((resolve, reject) => {
+      // Only rejects: `finally` releases the element. The timer can outlive a
+      // promise that already settled (an element that threw while wiring its
+      // listeners), and a reject then is a no-op where a cleanup would throw.
       const timer = setTimeout(
-        () => reject(new Error("Timed out reading video metadata.")),
-        METADATA_TIMEOUT_MS,
+        () => reject(new VideoProbeTimeoutError()),
+        timeoutMs,
       );
       const cleanup = () => {
         clearTimeout(timer);
@@ -239,6 +309,13 @@ export async function probeVideo(file: File): Promise<VideoProbe> {
       video.addEventListener("error", onError);
     });
 
+    // The container reads give up after their own short deadline. A browser
+    // busy enough to open the file later than that may have starved them too,
+    // and a null from them skips the average frame rate check. Read again
+    // below, now that the file has opened, instead of trusting that null.
+    const openedLate =
+      performance.now() - startedAt > CONTAINER_FRAME_RATE_DEADLINE_MS;
+
     const width = video.videoWidth;
     const height = video.videoHeight;
     const durationSeconds = Number.isFinite(video.duration)
@@ -252,8 +329,14 @@ export async function probeVideo(file: File): Promise<VideoProbe> {
     }
 
     const fps = await measureFps(video);
-    const averageFps = await averageFpsPromise;
-    const format = await formatPromise;
+    let averageFps = await averageFpsPromise;
+    let format = await formatPromise;
+    if (openedLate && (averageFps === null || format === null)) {
+      [averageFps, format] = await Promise.all([
+        averageFps ?? readAverageFrameRate(file),
+        format ?? readContainerVideoFormat(file),
+      ]);
+    }
 
     return {
       width,

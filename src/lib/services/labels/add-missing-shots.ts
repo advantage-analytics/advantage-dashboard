@@ -14,8 +14,12 @@ import { isUuid } from "@/lib/admin/validation";
 import { readLabelSessionRows } from "@/lib/data/labels-server";
 import type { LabelActor } from "@/lib/services/programs/admin-guard";
 import { createAdminClient, type AdminClient } from "@/lib/supabase/admin";
-import { ACTOR_REQUIRED } from "./edit-session";
-import { requireLabelActorFor, type LabelActorTarget } from "./label-actor";
+import { ACTOR_REQUIRED, defaultLabelWriteDependencies } from "./edit-session";
+import {
+  requireLabelActorFor,
+  requireLabelActorSharingSignIn,
+  type LabelActorTarget,
+} from "./label-actor";
 import { addLabelShot, type LabelAddShotResult } from "./operations-session";
 import type { LabelPoint } from "./session";
 
@@ -52,10 +56,27 @@ const defaults: AddMissingShotsDependencies = {
 /** The most one call adds: a match's worth, never an unbounded loop. */
 export const MAX_MISSING_SHOT_ADDS = 400;
 
+/**
+ * The defaults with one sign-in check for the whole call: up to 400 adds
+ * would otherwise each verify the session with the auth server.
+ */
+function sharedSignInDefaults(): AddMissingShotsDependencies {
+  const requireLabelActor = requireLabelActorSharingSignIn();
+  return {
+    ...defaults,
+    requireLabelActor,
+    addShot: (pointId, afterShotId) =>
+      addLabelShot(pointId, afterShotId, null, null, {
+        ...defaultLabelWriteDependencies,
+        requireLabelActor,
+      }),
+  };
+}
+
 export async function addMissingShots(
   sessionId: string,
   adds: readonly MissingShotAdd[],
-  deps: AddMissingShotsDependencies = defaults,
+  deps: AddMissingShotsDependencies = sharedSignInDefaults(),
 ): Promise<LabelAddMissingShotsResult> {
   const viewer = await deps.requireLabelActor({ sessionId });
   if (!viewer) return { error: ACTOR_REQUIRED };

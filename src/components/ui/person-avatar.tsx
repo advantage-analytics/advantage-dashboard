@@ -14,11 +14,18 @@ export function PersonAvatar({
   initials,
   photoUrl,
   className,
+  eager = false,
 }: {
   initials: string;
   photoUrl?: string | null;
   /** Size and initials type, e.g. `size-[26px] text-[9px]`. */
   className?: string;
+  /**
+   * Draw the photo with the row, not after it: for the one or two circles
+   * that arrive on an action (a note just sent, a playlist's cover), where a
+   * photo popping in a frame late is seen.
+   */
+  eager?: boolean;
 }) {
   if (photoUrl) {
     return (
@@ -29,12 +36,11 @@ export function PersonAvatar({
         aria-hidden="true"
         // Rosters and match lists render dozens of these; offscreen rows
         // should not compete with the page's first paint.
-        loading="lazy"
-        decoding="async"
-        className={cn(
-          "shrink-0 rounded-full bg-[var(--surface-subtle)] object-cover",
-          className,
-        )}
+        loading={eager ? "eager" : "lazy"}
+        decoding={eager ? "sync" : "async"}
+        // No fill behind it: Safari lets one show round the edge, a pale ring
+        // on the dark film room (as `WorkspaceMark`).
+        className={cn("shrink-0 rounded-full object-cover", className)}
       />
     );
   }

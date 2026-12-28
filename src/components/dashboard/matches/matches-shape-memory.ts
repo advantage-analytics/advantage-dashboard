@@ -9,9 +9,8 @@ import type { MatchesListShape } from "./match-list-layout";
 
 /**
  * The last list shape each workspace rendered, for the route's `loading.tsx`
- * — `loading/shape-memory.ts` keyed to the Matches list. The first page's row
- * count, whether the Date track needs the year, and whether a second page
- * exists.
+ * — `loading/shape-memory.ts` keyed to the Matches list. The row count
+ * and whether the Date track needs the year.
  */
 const SURFACE = "matches";
 
@@ -21,8 +20,7 @@ function isMatchesShape(value: unknown): value is MatchesListShape {
     !!shape &&
     isCount(shape.rows) &&
     shape.rows > 0 &&
-    typeof shape.needsYear === "boolean" &&
-    typeof shape.paged === "boolean"
+    typeof shape.needsYear === "boolean"
   );
 }
 

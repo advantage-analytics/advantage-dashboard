@@ -2,13 +2,17 @@
 
 import { useMemo } from "react";
 import {
-  isCount,
+  isTally,
   useRecalledShape,
   useRememberShape,
 } from "@/components/dashboard/loading/shape-memory";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import type { OpponentsScope } from "./opponents-table-layout";
-import { applyOpponentCut, RESTING_OPPONENT_CUT } from "./opponents-views";
+import {
+  applyOpponentCut,
+  OPPONENTS_PAGE_SIZE,
+  RESTING_OPPONENT_CUT,
+} from "./opponents-views";
 
 /**
  * What each Opponents page drew at rest the last time this workspace opened
@@ -31,24 +35,25 @@ interface OpponentsShape {
    * divider, which is ~40px the skeleton must hold open too. Absent reads 0.
    */
   scouted?: number;
+  /** Team only: the toolbar drew the program pill. Absent reads false. */
+  programPicker?: boolean;
 }
 
 /** Before anything has been counted. */
 export const DEFAULT_OPPONENTS_ROWS = 5;
 
-/**
- * The table has no paging, so a long list draws every row — but rows below
- * the fold move nothing anybody sees. Hold open no more than fill a screen.
- */
-const MAX_PENDING_ROWS = 12;
+/** A visit starts on page 1, so hold open at most one page. */
+const MAX_PENDING_ROWS = OPPONENTS_PAGE_SIZE;
 
 function isOpponentsShape(value: unknown): value is OpponentsShape {
   const shape = value as OpponentsShape | null;
   return (
     !!shape &&
-    isCount(shape.rows) &&
-    (shape.unnamed === undefined || isCount(shape.unnamed)) &&
-    (shape.scouted === undefined || isCount(shape.scouted))
+    isTally(shape.rows) &&
+    (shape.unnamed === undefined || isTally(shape.unnamed)) &&
+    (shape.scouted === undefined || isTally(shape.scouted)) &&
+    (shape.programPicker === undefined ||
+      typeof shape.programPicker === "boolean")
   );
 }
 
@@ -57,7 +62,7 @@ const surface = (scope: OpponentsScope) => `opponents:${scope}`;
 /**
  * What the skeleton should draw: day zero, or this many rows — `scouted` of
  * them under the scouted divider. Capped as a whole, faced rows first, so a
- * long faced list pushes the scouted group below the fold the way the page
+ * long faced list pushes the scouted group to a later page the way the page
  * does.
  */
 export function useRecalledOpponentsShape(scope: OpponentsScope): {
@@ -65,11 +70,21 @@ export function useRecalledOpponentsShape(scope: OpponentsScope): {
   rows: number;
   scouted: number;
   unnamed: number;
+  programPicker: boolean;
+  /** The list ran past one page, so its footer drew the page buttons. */
+  pager: boolean;
 } {
   const { active } = useWorkspace();
   const shape = useRecalledShape(surface(scope), active.id, isOpponentsShape);
   if (shape?.rows === 0) {
-    return { dayZero: true, rows: 0, scouted: 0, unnamed: shape.unnamed ?? 0 };
+    return {
+      dayZero: true,
+      rows: 0,
+      scouted: 0,
+      unnamed: shape.unnamed ?? 0,
+      programPicker: false,
+      pager: false,
+    };
   }
   const total = shape?.rows ?? DEFAULT_OPPONENTS_ROWS;
   const scouted = Math.min(shape?.scouted ?? 0, total);
@@ -79,12 +94,16 @@ export function useRecalledOpponentsShape(scope: OpponentsScope): {
     rows: faced + Math.min(scouted, MAX_PENDING_ROWS - faced),
     scouted: Math.min(scouted, MAX_PENDING_ROWS - faced),
     unnamed: 0,
+    // Nothing remembered: a team's opponents play for more than one program
+    // far more often than not, so its first visit holds the pill open.
+    programPicker: shape ? (shape.programPicker ?? false) : scope === "team",
+    pager: total > OPPONENTS_PAGE_SIZE,
   };
 }
 
 export function useRememberOpponentsRows<
   T extends Parameters<typeof applyOpponentCut>[0][number],
->(scope: OpponentsScope, opponents: readonly T[]): void {
+>(scope: OpponentsScope, opponents: readonly T[], programPicker = false): void {
   const { active } = useWorkspace();
   const { rows, scouted } = useMemo(() => {
     const { visible } = applyOpponentCut(opponents, RESTING_OPPONENT_CUT);
@@ -98,7 +117,9 @@ export function useRememberOpponentsRows<
   useRememberShape(
     surface(scope),
     active.id,
-    rows > 0 ? { rows, scouted } : { rows: DEFAULT_OPPONENTS_ROWS },
+    rows > 0
+      ? { rows, scouted, programPicker }
+      : { rows: DEFAULT_OPPONENTS_ROWS, programPicker },
   );
 }
 

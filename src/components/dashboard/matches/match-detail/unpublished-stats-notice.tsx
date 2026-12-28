@@ -19,9 +19,9 @@ export interface UnpublishedStatsNoticeProps {
    * this timeline didn't reconcile against the entered score, so the "checked
    * against the final score" claim below would be false — omit only that
    * clause; the rest of the notice still holds (the cards are still hidden
-   * for the same measurement reason). `statistics-view.tsx` draws its own
-   * `noteStripCls` strip above this notice in that case, so the caveat is
-   * still said once, just not here.
+   * for the same measurement reason). `statistics-view.tsx` says it in
+   * the grey bar above this notice in that case, so the caveat is still said
+   * once, just not here.
    */
   foldUnreconciled?: boolean;
 }

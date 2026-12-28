@@ -570,9 +570,8 @@ test.describe("what the card shows", () => {
       playersSwitched: false,
       player1: { hand: null, backhand: null },
     });
-    // And the page passes it through that, never the whole of it.
+    // And the console's page does not read the upload at all.
     const page = readFileSync("src/app/label/[sessionId]/page.tsx", "utf8");
-    expect(page).toContain("upload={labellerUploadInfo(upload, session.kind)}");
-    expect(page).not.toContain("saveMatchFields");
+    expect(page).not.toMatch(/upload=|getLabelUploadInfo|saveMatchFields/);
   });
 });

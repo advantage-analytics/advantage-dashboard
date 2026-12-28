@@ -47,6 +47,7 @@ enabled = true
 sql_paths = [
   "../tests/fixtures/local-supabase/live-baseline.sql",
   "./migrations/20260911000000_upload_eligibility.sql",
+  "./migrations/20261222161942_upload_requires_match_creator.sql",
 ]
 
 [realtime]

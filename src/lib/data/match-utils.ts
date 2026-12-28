@@ -71,11 +71,42 @@ function nameWords(name: string): string[] {
   return words;
 }
 
+/**
+ * Words that open a surname rather than end a given name: "van", "de la".
+ * Counted only as written in lowercase: a capitalised "Van", "Le" or "Da" in
+ * the middle of a name is as often a given or middle name ("Thanh Van
+ * Nguyen", "Li Da Wei"), and reads as one.
+ */
+const SURNAME_PARTICLES = new Set([
+  "van",
+  "von",
+  "de",
+  "del",
+  "della",
+  "der",
+  "den",
+  "di",
+  "da",
+  "das",
+  "dos",
+  "du",
+  "la",
+  "le",
+  "ten",
+  "ter",
+  "st.",
+  "bin",
+  "ibn",
+  "al",
+  "el",
+]);
+
 /** Doubles sides are stored as "Name & Partner" (see `getInitials`). */
 const PARTNER_SEPARATOR = /\s+[&/]\s+/;
 
 /**
- * "Reid" out of "Marcus Reid". The settled match report's cards (design 04
+ * "Reid" out of "Marcus Reid", "van Loben Sels" out of "Emon van Loben
+ * Sels". The settled match report's cards (design 04
  * F1) label players by surname only, where `shortName()` still returns a full
  * "Marcus Reid" at 11 characters. A generational suffix is skipped ("Marcus
  * Reid Jr." → "Reid"), a doubles side keeps both partners ("Marcus Reid &
@@ -86,7 +117,19 @@ export function surname(name: string): string {
     return name.split(PARTNER_SEPARATOR).map(surname).join(" & ");
   }
   const words = nameWords(name);
-  return words.length > 0 ? words[words.length - 1] : name.trim();
+  if (words.length === 0) return name.trim();
+  // A surname that opens with a particle keeps it, and everything after it:
+  // "Emon van Loben Sels" is "van Loben Sels", "Ana de la Cruz" is
+  // "de la Cruz", not "Sels" or "Cruz". Only a lowercase particle counts
+  // (`SURNAME_PARTICLES`), and never the first word: that is the given name,
+  // whatever it spells.
+  const particle = words.findIndex(
+    (word, index) =>
+      index > 0 && index < words.length - 1 && SURNAME_PARTICLES.has(word),
+  );
+  return particle > 0
+    ? words.slice(particle).join(" ")
+    : words[words.length - 1];
 }
 
 /**
@@ -96,24 +139,35 @@ export function surname(name: string): string {
  * back. Two identical labels would make every readout unattributable.
  */
 export function surnameLabels(you: string, opp: string): [string, string] {
-  const youSurname = surname(you);
-  const oppSurname = surname(opp);
-  if (youSurname.toLowerCase() !== oppSurname.toLowerCase()) {
-    return [youSurname, oppSurname];
-  }
+  const [youLabel, oppLabel] = surnameList([you, opp]);
+  return [youLabel, oppLabel];
+}
 
-  const initialled = (name: string, last: string): string => {
-    const words = nameWords(name);
-    return words.length > 1 && !PARTNER_SEPARATOR.test(name)
+/**
+ * `surnameLabels()` for any number of players, in the order given: a team's
+ * comparison table names five teammates where a card names two. Each is its
+ * surname, unless another in the list shares it, case ignored — then every
+ * one of that surname gains a first initial ("A. Kim" / "J. Kim"), and any
+ * still alike come back as full names. No two labels read the same unless
+ * the names themselves do.
+ */
+export function surnameList(names: readonly string[]): string[] {
+  const clash = (labels: readonly string[], index: number) =>
+    labels.some(
+      (other, at) =>
+        at !== index && other.toLowerCase() === labels[index].toLowerCase(),
+    );
+  const surnames = names.map(surname);
+  const initialled = surnames.map((last, index) => {
+    if (!clash(surnames, index)) return last;
+    const words = nameWords(names[index]);
+    return words.length > 1 && !PARTNER_SEPARATOR.test(names[index])
       ? `${words[0][0]}. ${last}`
-      : name.trim();
-  };
-  const youInitialled = initialled(you, youSurname);
-  const oppInitialled = initialled(opp, oppSurname);
-  if (youInitialled.toLowerCase() !== oppInitialled.toLowerCase()) {
-    return [youInitialled, oppInitialled];
-  }
-  return [you.trim(), opp.trim()];
+      : names[index].trim();
+  });
+  return initialled.map((label, index) =>
+    clash(initialled, index) ? names[index].trim() : label,
+  );
 }
 
 /**

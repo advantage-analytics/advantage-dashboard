@@ -136,7 +136,6 @@ async function confirmOnConsole(options: {
       session: options.session ?? labelSessionFixture(),
       video: null,
       viewerKind: options.viewerKind,
-      initialLayoutMode: "overview",
       operations: {
         submitSession: answer,
         completeSession: answer,

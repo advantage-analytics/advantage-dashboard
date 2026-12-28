@@ -4,11 +4,14 @@ import { useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 
 import { watchableSegmentProps } from "@/components/dashboard/matches/match-detail/film-cut-context";
-import { ChartTooltip } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import {
+  ChartReadout,
+  readoutAlign,
+  watchFooter,
+} from "@/components/dashboard/matches/match-detail/chart-readout";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/legend-swatch";
 import { hatch } from "@/components/dashboard/matches/match-detail/chart-fills";
 import { EmptyMark } from "@/components/ui/empty-mark";
-import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useFingerTap, useTouchReadout } from "@/hooks/use-touch-readout";
 import type {
   OutcomeKey,
@@ -188,6 +191,8 @@ export interface PointEndingsBodyProps {
   errorSplitJudged: boolean;
   /** Opens a segment's points in Video; absent, nothing here takes a click. */
   watch?: SegmentWatch;
+  /** How many points that opens, for the readout's "Watch all N". */
+  watchCount?: (key: OutcomeKey, side: OutcomeSide) => number;
   /** The heading's id, for the section's `aria-labelledby`. */
   headingId?: string;
   /** The one sentence under the empty tracks. */
@@ -203,6 +208,7 @@ export function PointEndingsBody({
   oppName,
   errorSplitJudged,
   watch: onWatch,
+  watchCount,
   headingId = "point-endings-heading",
   emptySentence = REPORT_EMPTY_SENTENCE,
   emptyLegend = false,
@@ -360,6 +366,10 @@ export function PointEndingsBody({
                 const id = `${row.id}-${o.key}`;
                 const share =
                   row.total > 0 ? (row.own[o.key] / row.total) * 100 : 0;
+                const before = segments
+                  .slice(0, i)
+                  .reduce((sum, s) => sum + row.own[s.key], 0);
+                const middle = (before / row.total) * 100 + share / 2;
                 const isFirst = i === 0;
                 const isLast = i === segments.length - 1;
                 const label = `${o.label}. ${row.name} ${row.own[o.key]}, ${row.otherName} ${row.other[o.key]}.`;
@@ -412,9 +422,20 @@ export function PointEndingsBody({
                     <SegmentTooltip
                       open={hovered === id}
                       label={o.label}
-                      detail={`${row.name} ${row.own[o.key]} · ${row.otherName} ${row.other[o.key]}`}
-                      align={isFirst ? "start" : isLast ? "end" : "center"}
-                      watchable={Boolean(watch)}
+                      aside="of own outcomes"
+                      side={row.id}
+                      you={{
+                        name: youName,
+                        value: String(youTally[o.key]),
+                        detail: shareWords(youTally[o.key], youTotal),
+                      }}
+                      opp={{
+                        name: oppName,
+                        value: String(oppTally[o.key]),
+                        detail: shareWords(oppTally[o.key], oppTotal),
+                      }}
+                      align={readoutAlign(middle)}
+                      watchCount={watch && watchCount?.(o.key, row.id)}
                     />
                   </motion.div>
                 );
@@ -429,37 +450,55 @@ export function PointEndingsBody({
   );
 }
 
+/** "49%" — `part` as a share of `whole`; nothing to say of an empty whole. */
+export function shareWords(part: number, whole: number): string | undefined {
+  return whole > 0 ? `${Math.round((part / whole) * 100)}%` : undefined;
+}
+
+/** One side's half of a segment readout: its figure and, if any, its share. */
+export interface SegmentFigure {
+  name: string;
+  value: string;
+  detail?: string;
+}
+
+/**
+ * A bar segment's readout: the segment named once, then both players' figures
+ * for it, viewer first whichever bar is hovered, with the other bar's receding.
+ */
 export function SegmentTooltip({
   open,
   label,
-  detail,
+  aside,
+  side,
+  you,
+  opp,
   align,
-  watchable,
+  watchCount,
 }: {
   open: boolean;
   label: string;
-  detail: string;
+  /** What the shares are of: "of own outcomes". */
+  aside?: string;
+  /** Whose bar the segment is on. */
+  side: OutcomeSide;
+  you: SegmentFigure;
+  opp: SegmentFigure;
   align: "start" | "center" | "end";
-  /** The segment opens its points in the Video tab. */
-  watchable: boolean;
+  /** Points a click opens in the Video tab; absent, it opens nothing. */
+  watchCount?: number;
 }) {
-  const coarse = useCoarsePointer();
   return (
-    <ChartTooltip
+    <ChartReadout
       open={open}
       align={align}
-      offset={6}
-      className="gap-0.5 px-2.5 py-2"
-    >
-      <span className="text-[12px] font-medium text-white">{label}</span>
-      <span className="tabular text-[11px] text-[var(--on-dark)]">
-        {detail}
-      </span>
-      {watchable && (
-        <span className="text-[10px] text-[var(--on-dark)]">
-          {coarse ? "Tap again to watch in Video" : "Click to watch in Video"}
-        </span>
-      )}
-    </ChartTooltip>
+      title={label}
+      aside={aside}
+      rows={[
+        { side: "you", ...you, muted: side !== "you" },
+        { side: "opp", ...opp, muted: side !== "opp" },
+      ]}
+      footer={watchFooter(watchCount)}
+    />
   );
 }

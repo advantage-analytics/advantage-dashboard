@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CountPills } from "@/components/admin/admin-cells";
@@ -240,6 +244,18 @@ export function RequestsPageContent({
     [finishClose, pathname, router],
   );
 
+  const viewOptions = VIEW_OPTIONS.map((option) => ({
+    ...option,
+    // A view with nothing in it reads as its name alone (Requests2).
+    count: counts[option.value] || null,
+  }));
+  useRememberAdminTable(
+    "requests",
+    rows.length,
+    viewOptions,
+    view === "waiting",
+  );
+
   return (
     // The column eases to 40px on the right while the drawer is open; the
     // drawer itself goes in `rail`, outside the padding, on the screen edge.
@@ -273,15 +289,7 @@ export function RequestsPageContent({
         </p>
       </div>
 
-      <CountPills
-        options={VIEW_OPTIONS.map((option) => ({
-          ...option,
-          // A view with nothing in it reads as its name alone (Requests2).
-          count: counts[option.value] || null,
-        }))}
-        value={view}
-        onChange={pushView}
-      />
+      <CountPills options={viewOptions} value={view} onChange={pushView} />
 
       <RequestsTable
         rows={rows}
@@ -306,16 +314,22 @@ function ignore() {}
  * lede's second sentence carries a count, so the lede is a bar.
  */
 export function RequestsPageSkeleton() {
+  const { rows, pills } = useRecalledAdminTable("requests");
   return (
     <AdminPage className="gap-4">
       <div>
         <h1 className="text-display">Requests</h1>
-        <PendingBar className="mt-[13px] mb-[3px] h-3 w-96" />
+        <PendingBar className="mt-[12px] mb-[3px] h-3 w-96" />
       </div>
       <div inert>
-        <CountPills options={VIEW_OPTIONS} value="waiting" onChange={ignore} />
+        <CountPills
+          held
+          options={pills(VIEW_OPTIONS)}
+          value="waiting"
+          onChange={ignore}
+        />
       </div>
-      <RequestsTableSkeleton />
+      <RequestsTableSkeleton rows={rows} />
     </AdminPage>
   );
 }

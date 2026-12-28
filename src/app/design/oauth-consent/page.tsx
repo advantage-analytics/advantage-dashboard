@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { ConsentView } from "@/app/(auth)/oauth/consent/consent-view";
 
-export const metadata = { title: "Connect an app — design" };
+export const metadata = { title: "Connect an app" };
 
 /** The harness decides nothing: its buttons post here and nothing happens. */
 async function decideNothing(): Promise<void> {

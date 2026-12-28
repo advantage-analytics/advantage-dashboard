@@ -306,12 +306,27 @@ export async function loadScoutedSeason(
   sides: readonly ScoutedMatchSide[],
   caching: SeasonPointsCaching | null = null,
 ): Promise<PlayerSeason> {
+  return {
+    ...(await loadSidesSeason(supabase, sides, caching)),
+    opponentsCount: scoutedOpponentCount(sides),
+  };
+}
+
+/**
+ * The fold itself, over sides whose seat the caller already knows: everything
+ * but `opponentsCount`, which each caller counts its own way. The personal
+ * opponent profile (`personal-opponent-profile-server.ts`) uses it as is.
+ */
+export async function loadSidesSeason(
+  supabase: SupabaseClient,
+  sides: readonly PlayerMatchSide[],
+  caching: SeasonPointsCaching | null = null,
+): Promise<Omit<PlayerSeason, "opponentsCount">> {
   const perMatch = await readAnalyzedMatches(supabase, sides, null, caching);
   return {
     analyzed: perMatch.length,
     verified: perMatch.filter((m) => m.verified).length,
     matchesPlayed: sides.length,
-    opponentsCount: scoutedOpponentCount(sides),
     groups: foldSeasonRows(perMatch),
     tallies: foldSeasonTallies(perMatch),
     perMatch,
@@ -321,7 +336,7 @@ export async function loadScoutedSeason(
 /** The Visualizations tab's season over `sides`: the points, nothing folded. */
 export async function loadScoutedSeasonCourts(
   supabase: SupabaseClient,
-  sides: readonly ScoutedMatchSide[],
+  sides: readonly PlayerMatchSide[],
   caching: SeasonPointsCaching | null = null,
 ): Promise<PlayerSeasonCourts> {
   const perMatch = await readAnalyzedMatches(supabase, sides, null, caching);

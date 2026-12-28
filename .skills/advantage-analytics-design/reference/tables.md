@@ -106,12 +106,11 @@ master-detail split is retired; its detail is the peek drawer below.
    Edit player · Remove from roster). _Supersedes: "players on Roster open
    the peek drawer and carry no chevron — there is nothing to travel to",
    written before the player page existed._
-   **Team opponent rows open the opponent's profile** (2026-11-29), on the
+   **Opponent rows open the opponent's profile** (team 2026-11-29,
+   personal 2026-12-24), on the
    roster row's terms: the chevron, a plain-text name and date, form bars
-   still their own links. The profile is the roster profile's layout. A
-   personal opponent has no page and still peeks.
-   **Container rows** (events on Schedule, opponents on the personal
-   Opponents page) open the
+   still their own links. The profile is the roster profile's layout.
+   **Container rows** (events on Schedule) open the
    peek drawer (below) and carry **no chevron** — there is nothing to travel
    to; the wash persists on the selected row. A link inside a container row that
    travels to a record may carry the chevron in its own cell, faded in with the
@@ -138,7 +137,9 @@ master-detail split is retired; its detail is the peek drawer below.
    and no track is added. It needs no shared column to be found: it is the only
    blue in the row, and a lone blue mark is seen wherever it sits. It sits where
    the eye already is — people scan names — with room on every side, which is
-   what the gutter could not give it. (The activity tray's 6px dot is a
+   what the gutter could not give it. Opened is remembered on the account
+   (`match_report_views`), not in the browser, so a dot never comes back on
+   another device (2026-12-22). (The activity tray's 6px dot is a
    different mark on a different surface and is unchanged.)
    _Supersedes (2026-09-22): "a 5px `--blue` dot absolutely positioned in the
    row's own left padding (the `-mx-4 px-4` gutter, outside every grid cell),
@@ -199,10 +200,19 @@ master-detail split is retired; its detail is the peek drawer below.
    the gap it sits in. It keeps its words through the fold. Engaged trigger uses the nav-active
    grammar (surface-subtle wash + ink-900, no border/dot/count). Lifecycle
    pills stay independent of the panel — a filter cut is not a lifecycle
-   bucket. Pagination reads against the filtered set ("4 of 4 in this
-   filter") plus an escape link to the full library.
+   bucket. The count reads against the full list ("4 of 59").
+   _The one filter outside the panel (user, 2026-12-24):_ the team Opponents
+   page has a **program pill** after the view pills, past a 16px hairline
+   (`opponents/program-picker.tsx`). Same 26px pill, plus a chevron; once a
+   program is picked it takes the active look, a 16px crest and the name.
+   It opens a 304px `FloatMenu`: All programs, the places A–Z with 20px
+   crests, then Unattached / No team, each with the count it would leave.
+   One choice at a time, names on one line (cut names say themselves on
+   hover), a long list scrolls, **no search box**. It is drawn only when there
+   are two places or more, and the strip does not repeat it. Don't add another
+   one to a list without the user asking.
 7. **Status pills are a view switcher, not a filter.** A fixed 3–4 set (All ·
-   New · In progress · Estimates), 26px, hairline border, **no counts, no
+   New · Team · Scouting on Matches), 26px, hairline border, **no counts, no
    dots**; active = `--border-medium` + surface-subtle + ink-900. Counts live
    in the title slot's summary line ("6 players · 2 invites pending"), never
    on a pill. The chip ban covers chips that accumulate from user choices;
@@ -210,6 +220,12 @@ master-detail split is retired; its detail is the peek drawer below.
    **segmented set switcher**: 22px segments labeled by the set score itself,
    selected = surface-muted, unselected at 42% opacity; scope readout left,
    "Whole match" reset right, both only while filtered.
+   On Matches, **New is what was uploaded in the last 7 days, latest first**,
+   not what is unread (the row's blue dot says that, and the subline counts it
+   as "7 unread"). While upload order is on, the Date column is headed
+   Uploaded and says how long ago ("24m ago", "5h ago", "3d ago"). Team and Scouting are program
+   staff's; players and personal accounts have All · New · In progress
+   (2026-12-23).
 8. **Table page states.** Day zero on a **personal** list page is the same
    composition as personal Home's (Personal Home Recipes → Day zero): the
    offer, centred, over the page's own shape at 0.32 and `inert` — the
@@ -263,7 +279,7 @@ master-detail split is retired; its detail is the peek drawer below.
    resting one — the resting frame keeps showing its in-flight and estimate
    rows regardless of what's filtered. A draft row follows the same rule on
    Matches (2026-10-30): it stays under a search that its opponent, player or
-   event answers, and leaves under a facet or a New / In progress view, which it
+   event answers, and leaves under a facet or any view but All, which it
    cannot answer. The strip and the footer count matches and state the listed
    drafts beside the count ("3 of 18 · 1 draft"), so the figures add up to the
    rows on screen. A workspace with drafts and no matches draws this same list
@@ -287,6 +303,24 @@ master-detail split is retired; its detail is the peek drawer below.
    sanctioned combination. _(Erratum: an earlier v3 DataTable spec called for
    hairlines between every row — 8a's site-wide lock above supersedes that for
    every dense result list.)_
+   **Pages of ten** (Matches, 2026-12-23, design owner's pick; reverses the
+   one-scroll list of 2026-12-22). `ListPager`
+   (`shared/list-pager.tsx`): the range left in micro type ("1–10 of 59
+   matches"), numbered 28px pages right, the current one on
+   `--surface-subtle`. Ten rows so title, table and page numbers fit a laptop
+   window together: turning a page needs no scroll, which is what the older
+   "Older matches" links got wrong. Drafts count toward the ten; a short last
+   page holds its height so the numbers stay under the pointer; any change of
+   view, filter or sort starts at page 1; the page is in the URL (`?page=`).
+   One page draws the count alone. The column names still stay under the
+   dashboard header on a window too short for ten rows, with a hairline across
+   the card only while held; at rest that white band takes the card's top
+   radius, or it paints over the corners. A sticky header needs a card that is
+   not a scroll box, so the sideways scroll applies only below the table's
+   minimum width (`LIST_CARD_OVERFLOW`).
+   _Opponents (2026-12-23):_ the same pages of ten on both tables, without the
+   held column names. The team's "Scouted, not yet faced · N" label repeats on
+   every page that holds such a row, with the whole group's count.
 10. **A table-level action lives INSIDE a column, never beside the
     headings.** As a flex sibling in the header row it takes a column's worth
     of the row and pushes every heading off the cells beneath it — the
@@ -303,7 +337,7 @@ master-detail split is retired; its detail is the peek drawer below.
 
 ### Peek Drawer (v3)
 
-The container-row destination — one 340px shell for Schedule and the personal Opponents page. The team Opponents drawer was retired on 2026-11-29 (rule 3): its rows open the opponent's profile. The Matches and Roster drawers were retired on 2026-11-17 (rule 3): their rows open the report and the player page.
+The container-row destination — one 340px shell, today for Schedule. The Opponents drawers were retired (rule 3; team 2026-11-29, personal 2026-12-24): their rows open the opponent's profile. The Matches and Roster drawers were retired on 2026-11-17 (rule 3): their rows open the report and the player page.
 `--surface-card`, hairline left edge, `--shadow-dropdown`; slides in 200ms
 `--ease-primary` while the table reflows to the remaining width (the flexible
 name column absorbs the loss — nothing else moves). **Opens on click, never
@@ -348,11 +382,11 @@ selected, no chevrons, no gutter.
 - **Player body — retired 2026-11-17.** The Roster drawer is gone; a player
   row opens the player page, whose rail carries the same `PlayerIdentity`
   block. Its staff writes moved to the row's ⋯ (rule 3) and its Upload is the
-  rail's New match. The drawer's `MeasureSelector` and sparkline live on in
-  the personal Opponents drawer, where the rule it taught still holds: **with no
-  measured figure the selector and the chart are absent, not empty** — gate
-  on "is there a value", never on "has matches", because a control that
-  responds and does nothing is worse than an absent one.
+  rail's New match. The drawer's `MeasureSelector` and sparkline went with
+  the personal Opponents drawer (2026-12-24). The rule they taught still
+  holds: **with no measured figure the selector and the chart are absent, not
+  empty** — gate on "is there a value", never on "has matches", because a
+  control that responds and does nothing is worse than an absent one.
 - **Event body:** program mark + name + conference → glyph row (date · venue ·
   surface) → score row (28/300 tabular, winner ink-900, loser ink-500) + nine
   4×18px outcome ticks (singles · gap · doubles) → all nine lines at 36px as

@@ -186,6 +186,13 @@ n=$((n+1)); R=$(fixture "$n")
 ( cd "$R" && "$BIN" record --verdict ready --note x >/dev/null 2>&1 ); [ $? -ne 0 ]; ok $? "requires --reviewed"
 ( cd "$TMPROOT" && "$BIN" record --verdict ready --reviewed branch-range --note x >/dev/null 2>&1 ); [ $? -ne 0 ]; ok $? "refuses outside a git repo"
 
+echo "-- a stage blocked by setup --"
+n=$((n+1)); R=$(fixture "$n")
+( cd "$R" && "$BIN" record --verdict not-ready --reviewed branch-range --note "BLOCKED-ENV: EYES_ON_EMAIL unset" --skipped "ui-verifier: BLOCKED-ENV: EYES_ON_EMAIL unset" >/dev/null 2>&1 ); ok $? "records not-ready with a BLOCKED-ENV note"
+[ "$(jqf "$(receipts "$R")" '.receipts[0].note')" = "BLOCKED-ENV: EYES_ON_EMAIL unset" ]; ok $? "the note round-trips"
+( cd "$R" && "$BIN" record --verdict ready --reviewed branch-range --note "BLOCKED-ENV: x" >/dev/null 2>&1 ); [ $? -ne 0 ]; ok $? "refuses ready with a BLOCKED-ENV note"
+( cd "$R" && "$BIN" record --verdict not-ready --reviewed branch-range --note "eyes-on skipped" --skipped "ui-verifier: BLOCKED-ENV: x" >/dev/null 2>&1 ); [ $? -ne 0 ]; ok $? "refuses a blocked stage the note does not lead with"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]

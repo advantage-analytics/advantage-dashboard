@@ -19,7 +19,7 @@ export function OpponentsFilterStrip({
   description: string | null;
   /** Rows the chip and the filter leave. */
   shown: number;
-  /** Rows the chip alone holds — what "N of M" reads against. */
+  /** Rows the chip and the program hold — what "N of M" reads against. */
   inView: number;
   onClear: () => void;
 }) {

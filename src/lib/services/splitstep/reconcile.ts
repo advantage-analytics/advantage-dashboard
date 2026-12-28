@@ -444,10 +444,39 @@ interface PolledFailure {
 }
 
 /**
+ * Whether any job of `matchIds` is one `reconcileBeforePageRead` could act
+ * on: waiting on the vendor (what the poll and the queue refresh read), or
+ * completed with its results never delivered (what the results sweep reads).
+ * One small read, so a page can skip all three when the answer is no.
+ *
+ * Deliberately wider than those reads: it ignores their age and poll-gap
+ * limits, so it can say yes when they would find nothing, never the reverse.
+ * Keep its statuses in step with `POLLABLE_STATUSES` and the sweep's filter.
+ * Throws on a failed read; the caller treats that as yes.
+ */
+export async function matchJobsNeedReconcile(
+  /** Service-role client, as the reconciler's own reads use. */
+  supabase: SupabaseClient,
+  matchIds: string[],
+): Promise<boolean> {
+  if (matchIds.length === 0) return false;
+  const { data, error } = await supabase
+    .from("processing_jobs")
+    .select("id")
+    .in("match_id", matchIds)
+    .or(
+      `status.in.(${POLLABLE_STATUSES.join(",")}),and(status.eq.completed,results_object_key.is.null,derivation_version.is.null)`,
+    )
+    .limit(1);
+  if (error) throw new Error(error.message);
+  return (data ?? []).length > 0;
+}
+
+/**
  * The render-path entry point: reconcile, but never fatally.
  *
- * Owns the admin client and the try/catch so the two Server Component pages
- * that call this (matches list, match detail) share one copy of the
+ * Owns the admin client and the try/catch so its callers
+ * (`loadCurrentMatchAnalysis`, `reconcileWithinBudget`) share one copy of the
  * "log and carry on" policy instead of each maintaining its own. Server-only
  * by dependency — nothing under a client module graph may import this file.
  */
@@ -470,9 +499,9 @@ export async function reconcileBeforePageRead(
   // The results sweep runs AFTER the response, never in front of it: unlike
   // the poll above (one small GET per job), it downloads a results file and
   // derives a whole match, which is seconds of work no render should wait on.
-  // `after()` is allowed in Server Components, which both callers are (the
-  // matches list loader runs inside its page). The page this read renders will
-  // still say "Stats pending"; the next read shows the recovered match.
+  // `after()` is allowed in Server Components, which every caller runs inside.
+  // The page this read renders will still say "Stats pending"; the next read
+  // shows the recovered match.
   //
   // Both halves are guarded: `after()` itself throws outside a request scope
   // (a script calling this), and nothing inside the callback may reject.

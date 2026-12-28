@@ -162,6 +162,8 @@ export interface SeasonValue {
   display: string;
   /** `"21 in 5 matches"` for a count, `"40/70"` for a pooled rate. */
   detail?: string;
+  /** A rate measured in every match, over nothing (`H2HValue.none`). */
+  none?: true;
   /** How many analyzed matches had a figure for this side on this row. */
   matches: number;
 }
@@ -173,6 +175,8 @@ export interface SeasonRow {
   lowerIsBetter?: boolean;
   /** Why the row is a dash for the whole season (no ball flight data). */
   note?: string;
+  /** What the row counts ("break points"), for a dash with none to count. */
+  noun?: string;
   you: SeasonValue;
   opp: SeasonValue;
   leader: "you" | "opp" | null;
@@ -225,9 +229,17 @@ interface Pool {
   attempts: number;
   /** Matches that contributed. */
   n: number;
+  /** Rates: matches measured with nothing to count. */
+  none: number;
 }
 
-const emptyPool = (): Pool => ({ sum: 0, made: 0, attempts: 0, n: 0 });
+const emptyPool = (): Pool => ({
+  sum: 0,
+  made: 0,
+  attempts: 0,
+  n: 0,
+  none: 0,
+});
 
 const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
@@ -310,8 +322,16 @@ function finishCount(pool: Pool): SeasonValue {
   };
 }
 
-function finishRate(pool: Pool): SeasonValue {
-  if (pool.attempts === 0) return NO_VALUE;
+/**
+ * `matchCount` is every analyzed match: a season says a player had none of
+ * something only when each match measured it, never when one is unknown.
+ */
+function finishRate(pool: Pool, matchCount: number): SeasonValue {
+  if (pool.attempts === 0) {
+    return pool.none > 0 && pool.none === matchCount
+      ? { ...NO_VALUE, none: true }
+      : NO_VALUE;
+  }
   const value = (pool.made / pool.attempts) * 100;
   return {
     value,
@@ -336,13 +356,14 @@ export function foldSeasonRows(
     rows: group.configs.map((config, ri) => {
       const kind = seasonRowKind(config);
       const finish = kind === "rate" ? finishRate : finishCount;
-      const you = finish(pools[gi][ri].you);
-      const opp = finish(pools[gi][ri].opp);
+      const you = finish(pools[gi][ri].you, matches.length);
+      const opp = finish(pools[gi][ri].opp, matches.length);
       return {
         label: config.label,
         kind,
         lowerIsBetter: config.lowerIsBetter,
         note: config.note,
+        noun: config.noun,
         you,
         opp,
         leader: rowLeader(config, you.value, opp.value),
@@ -407,6 +428,8 @@ function foldSeasonPools(matches: readonly SeasonMatchStats[]): {
         const youIn = publishedFor(config, m.youStats);
         const oppIn = publishedFor(config, m.oppStats);
         if (seasonRowKind(config) === "rate") {
+          if (youIn && rows[ri].you.none) pool.you.none += 1;
+          if (oppIn && rows[ri].opp.none) pool.opp.none += 1;
           if (youIn) {
             addFraction(
               pool.you,

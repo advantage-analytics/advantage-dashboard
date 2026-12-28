@@ -2,7 +2,7 @@
 
 import { motion, useReducedMotion } from "framer-motion";
 
-import { ChartTooltip } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import { ChartReadout } from "@/components/dashboard/matches/match-detail/chart-readout";
 import {
   EASE,
   isDimmed,
@@ -227,10 +227,15 @@ export function SeasonDifferentialCard({
           >
             <SegmentTooltip
               open={hovered === id}
-              label={`${label} per match`}
-              detail={`${row.name} ${value.toFixed(1)} · ${row.otherName} ${otherValue.toFixed(1)}`}
+              label={label}
+              aside="per match"
+              side={row.id}
+              you={{ name, value: you[key].toFixed(1) }}
+              opp={{
+                name: SEASON_OPPONENTS_LABEL,
+                value: opp[key].toFixed(1),
+              }}
               align={left ? "end" : "start"}
-              watchable={false}
             />
           </motion.div>
         )}
@@ -283,24 +288,26 @@ export function SeasonDifferentialCard({
                 >
                   {signedPerMatch(diff)}
                 </button>
-                <ChartTooltip
+                <ChartReadout
                   open={figHovered}
                   align="end"
-                  offset={6}
-                  className="gap-0.5 px-2.5 py-2"
-                >
-                  <span className="text-[12px] font-medium text-white">
-                    Differential · {row.name}
-                  </span>
-                  <span className="tabular text-[11px] text-[var(--on-dark)]">
-                    {row.winners.toFixed(1)} winners − {row.errors.toFixed(1)}{" "}
-                    {errorNoun} = {signedPerMatch(diff)}
-                  </span>
-                  <span className="text-[10px] text-[var(--on-dark)]">
-                    Per match, over {analyzed}{" "}
-                    {analyzed === 1 ? "match" : "matches"}
-                  </span>
-                </ChartTooltip>
+                  title="Differential"
+                  aside={row.name}
+                  rows={[
+                    {
+                      name: "Winners",
+                      value: row.winners.toFixed(1),
+                      muted: true,
+                    },
+                    {
+                      name: errorLabel,
+                      value: signedPerMatch(-row.errors),
+                      muted: true,
+                    },
+                  ]}
+                  note={`Per match, over ${analyzed} ${analyzed === 1 ? "match" : "matches"}`}
+                  total={{ name: "Differential", value: signedPerMatch(diff) }}
+                />
               </span>
             </div>
 

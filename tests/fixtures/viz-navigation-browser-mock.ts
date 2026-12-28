@@ -29,3 +29,7 @@ export function useRouter() {
     },
   };
 }
+/** No route: a harness has no `[param]` in its address. */
+export function useParams() {
+  return {};
+}

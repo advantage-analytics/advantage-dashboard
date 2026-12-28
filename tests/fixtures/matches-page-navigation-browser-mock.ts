@@ -1,3 +1,5 @@
+import { useMemo, useSyncExternalStore } from "react";
+
 /**
  * `next/navigation` for the Matches-page harness.
  *
@@ -29,8 +31,16 @@ export function useRouter() {
   };
 }
 
+/** Follows an address changed from outside the page, announced by `popstate`. */
 export function useSearchParams(): URLSearchParams {
-  return new URLSearchParams(window.location.search);
+  const search = useSyncExternalStore(
+    (changed) => {
+      window.addEventListener("popstate", changed);
+      return () => window.removeEventListener("popstate", changed);
+    },
+    () => window.location.search,
+  );
+  return useMemo(() => new URLSearchParams(search), [search]);
 }
 
 export function usePathname(): string {

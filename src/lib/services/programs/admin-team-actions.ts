@@ -67,7 +67,7 @@ import type { EventsPolicy, UploadPolicy } from "@/lib/workspace/types";
 /** Everything under the admin console re-renders after any of these. */
 const ADMIN_PATH = "/admin";
 
-type AdminTeamOutcome = { ok: true } | { ok: false; error: string };
+export type AdminTeamOutcome = { ok: true } | { ok: false; error: string };
 
 type AdminTransferResult =
   { ok: true; warning?: string } | { ok: false; error: string };
@@ -710,79 +710,55 @@ function isCalendarDate(value: string): boolean {
 }
 
 /**
- * Move a program's pilot end date, as an admin.
+ * Save a team's pilot, as an admin: its hours a month, last day, free-until
+ * date and private note, in one transaction (`admin_save_school_pilot`).
+ * `start` puts the team on a pilot, which needs the hours spelled out;
+ * without it the team must have one already.
  *
- * `endsOn` is the LAST FREE DAY, inclusive — a bare calendar date with no zone,
- * because that is what the column is (T1: "same reasoning as `PILOT_ENDS_AT`").
- *
- * ── What this refuses before the RPC, and why here ──────────────────────────
- *
- * `admin_set_pilot_end` checks only that the date is not null; it will happily
- * store a date in the past, and `admin_end_pilot` is the deliberate way to make
- * a pilot over. So the two refusals are this action's:
- *
- *   * MALFORMED — anything that is not `YYYY-MM-DD` naming a real day. Left to
- *     the driver it is a `22008` with Postgres's own wording, and `''` would
- *     arrive as a null and read as "date is required".
- *   * PAST — a date strictly before today. Back-dating an end date is
- *     `adminEndPilot` spelled ambiguously: it would clear `pilot_ended_at` (the
- *     RPC always does) while leaving the pilot expired, so the row would say
- *     "ran out on its own" about a pilot an admin stopped by hand.
- *
- * TODAY IS NOT PAST. The date is the last *inclusive* free day, so today means
- * "free through the end of today" — a real choice, not an expiry.
- *
- * ── How "past" is computed ─────────────────────────────────────────────────
- *
- * By comparing the two `YYYY-MM-DD` strings, `endsOn < today`. Zero-padded ISO
- * dates sort lexicographically in calendar order, so no `Date` is parsed for
- * the comparison at all — which is the point: `new Date("2026-09-26") <
- * new Date()` parses the left side as midnight UTC and is therefore true for
- * every hour of today, rejecting the current day as past. Only `today` itself
- * comes from a clock, via `toISOString()`, which is already the zero-padded
- * ISO spelling.
- *
- * `today` is UTC, not the program's zone. `AdminTeamProgram.timeZone` exists,
- * but the action is handed only what its caller passes — reading the program row
- * to validate a bound is a round trip for a one-day edge — and a zone-free
- * column has no zone of its own to honour. The one consequence is that an admin
- * west of UTC late in their evening cannot pick their local "today"; they pick
- * the next day, which for an inclusive last-free-day is a day more of pilot,
- * never a day less.
+ * `endsOn` is the LAST FREE DAY, inclusive, a bare calendar date read in UTC.
+ * Only its shape is checked here: a malformed date would reach the driver as a
+ * `22008` in Postgres's own words. The database decides the rest, because
+ * whether a past day is allowed depends on the row it is saved over. Its
+ * refusals are written for a person.
  */
-export async function adminSetPilotEnd(input: {
+export async function adminSaveSchoolPilot(input: {
   programId: string;
+  /** Null means 75. */
+  pilotHours: number | null;
   /** `YYYY-MM-DD`, the last free day, inclusive. */
   endsOn: string;
+  /** `YYYY-MM-DD`: the last day the vendor covers the team. Admin only. */
+  freeUntil: string | null;
+  /** Admin only. */
+  note: string;
+  start: boolean;
 }): Promise<AdminTeamOutcome> {
   const admin = await requireAdmin();
   if (!admin) return { ok: false, error: NOT_AUTHORIZED };
 
-  const endsOn = input.endsOn?.trim() ?? "";
-  if (!isCalendarDate(endsOn)) {
-    return { ok: false, error: "Use a date like 2026-12-31." };
+  if (input.pilotHours !== null && !Number.isInteger(input.pilotHours)) {
+    return { ok: false, error: "Hours a month must be a whole number." };
+  }
+  if (
+    !isCalendarDate(input.endsOn) ||
+    (input.freeUntil !== null && !isCalendarDate(input.freeUntil))
+  ) {
+    return { ok: false, error: "Use a date like 2027-05-31." };
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  if (endsOn < today) {
-    return {
-      ok: false,
-      error: "That date has already passed — end the pilot instead.",
-    };
-  }
-
-  // SESSION client: the `pilot.end_changed` audit row's actor must be the admin.
+  // SESSION client: the audit rows' actor must be the admin.
   const supabase = await createClient();
-  const { error } = await supabase.rpc("admin_set_pilot_end", {
+  const { error } = await supabase.rpc("admin_save_school_pilot", {
     p_program_id: input.programId,
-    p_ends_on: endsOn,
+    p_monthly_hours: input.pilotHours,
+    p_ends_on: input.endsOn,
+    p_free_until: input.freeUntil,
+    p_note: input.note,
+    p_start: input.start,
   });
 
   if (error) {
-    return {
-      ok: false,
-      error: toMessage(error, "Couldn't change the pilot end date."),
-    };
+    return { ok: false, error: toMessage(error, "Couldn't save the pilot.") };
   }
 
   revalidatePath(ADMIN_PATH, "layout");
@@ -818,31 +794,24 @@ export async function adminEndPilot(
 }
 
 /**
- * Put a team on the pilot's program processing pool, or take it off —
- * `programs.pilot_eligible`, the admin-granted half of `quotaTierFor()` and,
- * from `PLANS_BEGIN`, half of `pilotIsRunning()`.
+ * Take a team off the pilot's program processing pool: clears
+ * `programs.pilot_eligible`, half of `pilotIsRunning()`. The dates stay as
+ * history. Putting a team on is `adminSaveSchoolPilot({ start: true })`, which
+ * asks for the hours and the last day; this action cannot, because the RPC
+ * would pick May 31 by itself.
  *
- * `admin_set_pilot_eligible` takes any kind of team, a college included
- * (`20261128070000_plans_2027_pilot_grant`: before 2027 a college already
- * draws the pool from `org_type`, from 2027 only a plan or a running pilot
- * gives it hours). It is a no-op when the flag already holds the value, and on
- * a grant also stamps the pilot record — approver = the caller when none is
- * recorded, end date = `PILOT_LATEST_END` (2027-05-31) when none is set, the
- * pilot was ended by hand, or the date has passed. Revoking leaves the dates
- * as history. One `pilot.eligibility_changed` audit row per effective
- * call, naming the admin: SESSION client, like every write in this module.
+ * One `pilot.eligibility_changed` audit row, naming the admin.
  */
-export async function adminSetPilotEligible(input: {
-  programId: string;
-  eligible: boolean;
-}): Promise<AdminTeamOutcome> {
+export async function adminRevokePilotPool(
+  programId: string,
+): Promise<AdminTeamOutcome> {
   const admin = await requireAdmin();
   if (!admin) return { ok: false, error: NOT_AUTHORIZED };
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("admin_set_pilot_eligible", {
-    p_program_id: input.programId,
-    p_eligible: input.eligible,
+    p_program_id: programId,
+    p_eligible: false,
   });
 
   if (error) {

@@ -12,7 +12,11 @@ import type {
   LabelPoint,
   LabelStartScore,
 } from "@/lib/services/labels/session";
-import { BlackTextAction, gameSlot } from "./label-black-parts";
+import {
+  BlackTextAction,
+  endsEarlyAnswer,
+  gameSlot,
+} from "./label-black-parts";
 import type { SideNames } from "./label-format";
 
 /**
@@ -23,7 +27,7 @@ import type { SideNames } from "./label-format";
  * `gameUnderflow` skip a locked game) and this one asks instead: an ending is
  * probably wrong. Design B, 2026-10-24.
  *
- * The same dashed amber slot as theirs (`gameSlot`), at the top of the game —
+ * The same yellow row as theirs (`gameSlot`), at the top of the game —
  * after its band, before its first row — with two answers: "Check N points"
  * steps through the points `lockedGameImbalance` doubts, one per click and
  * wrapping (`nextCheckPoint`), each through the console's flag jump; "Add
@@ -43,7 +47,7 @@ export interface LockedGameSlot {
  * Each locked game that does not add up, keyed by its first live row — the
  * row its band and this slot sit above. The session's last game is left
  * out while it is unfinished: the rail reads it as still being played
- * (`bandOutcomeShown`), as `gameUnderflow` does.
+ * (`bandOutcomeShown`), as `gameUnderflow` does, unless it is `owed`.
  */
 export function lockedSlotsAtPoints(
   points: readonly LabelPoint[],
@@ -51,6 +55,8 @@ export function lockedSlotsAtPoints(
   adScoring: boolean,
   /** Where the video starts in the match; null: at the beginning. */
   start: LabelStartScore | null = null,
+  /** `lastGameOwed`: the last game, when the entered score counts it as won. */
+  owed: string | null = null,
 ): ReadonlyMap<string, LockedGameSlot> {
   const at = new Map<string, LockedGameSlot>();
   const doubted = lockedGameImbalance(points, adScoring, start);
@@ -77,7 +83,13 @@ export function lockedSlotsAtPoints(
     // Only a locked game: its first live row holds the lock.
     if (head.gameStartLocked !== true) continue;
     if (band.outcome.kind === "decided" || band.winner === null) continue;
-    if (band === lastGame && band.outcome.kind === "unfinished") continue;
+    if (
+      band === lastGame &&
+      band.outcome.kind === "unfinished" &&
+      key !== owed
+    ) {
+      continue;
+    }
     at.set(head.id, {
       band,
       pointIds: byGame.get(key) ?? [],
@@ -133,7 +145,7 @@ export function lockedGameWords(
       : band.gameType === "tiebreak"
         ? "Tiebreak"
         : "Match tiebreak";
-  const title = `${name} doesn’t add up: an ending is probably wrong`;
+  const title = `${name} doesn’t add up`;
   // The last counted point's winner: the one the labeller's ending says won
   // the game. Not null — `lockedSlotsAtPoints` skips a game with no winner.
   const winner = band.winner ?? "p1";
@@ -171,6 +183,7 @@ export const BlackGameLocked = memo(function BlackGameLocked({
   names,
   onCheck,
   onAddPoint,
+  onVideoEndsEarly,
 }: {
   slot: LockedGameSlot;
   names: SideNames;
@@ -178,12 +191,15 @@ export const BlackGameLocked = memo(function BlackGameLocked({
   onCheck?: (gameKey: string, pointIds: readonly string[]) => void;
   /** Insert a point after the game's last row. */
   onAddPoint?: (afterPointId: string) => void;
+  /** The last game's other answer: the recording stops before its end. */
+  onVideoEndsEarly?: () => void;
 }) {
   const words = lockedGameWords(slot, names);
   const key = gameKey(slot.band);
   const check =
     onCheck && words.check ? (
       <BlackTextAction
+        answer
         ink="amber"
         data-game-imbalance-action="check"
         aria-label={`${words.check}: go to the next one`}
@@ -197,6 +213,7 @@ export const BlackGameLocked = memo(function BlackGameLocked({
     ) : null;
   const add = onAddPoint ? (
     <BlackTextAction
+      answer
       ink={check ? "quiet" : "amber"}
       data-game-imbalance-action="add"
       aria-label="Add point after the game’s last row"
@@ -209,10 +226,11 @@ export const BlackGameLocked = memo(function BlackGameLocked({
     </BlackTextAction>
   ) : null;
   const actions =
-    check || add ? (
+    check || add || onVideoEndsEarly ? (
       <span className="flex items-center gap-1">
         {check}
         {add}
+        {onVideoEndsEarly ? endsEarlyAnswer(onVideoEndsEarly, "quiet") : null}
       </span>
     ) : null;
   return gameSlot({

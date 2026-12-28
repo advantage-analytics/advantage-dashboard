@@ -194,7 +194,17 @@ export function pointDetail(
   /** Each seat's hand — the filter context's `hands`. */
   hands: { player1: Hand | null; player2: Hand | null },
 ): string {
-  const parts: string[] = [];
+  const parts = [decidingShot(point, hands), ...pointFlags(point)];
+  return parts.filter(Boolean).join(" · ") || "Rally";
+}
+
+/**
+ * The shot in {@link pointDetail}'s words, or null when nothing was read of it.
+ */
+export function decidingShot(
+  point: MatchPoint,
+  hands: { player1: Hand | null; player2: Hand | null },
+): string | null {
   const shots = point.shots ?? [];
 
   if (SERVE_RESULT_TYPES.has(point.resultType)) {
@@ -210,21 +220,17 @@ export function pointDetail(
       point.firstShotType,
       point.firstShotZone,
     ].filter(Boolean);
-    if (segments.length > 0) parts.push(segments.join(" "));
-  } else {
-    const last = shots[shots.length - 1];
-    const spin = last ? shotSpinLabel(last) : (point.lastShotSpin ?? null);
-    const direction = last
-      ? (shotDirection(last, last.isPlayer1 ? hands.player1 : hands.player2) ??
-        last.zone)
-      : point.lastShotZone;
-    const segments = [spin, direction].filter(Boolean);
-    if (segments.length > 0) parts.push(segments.join(" "));
+    return segments.join(" ") || null;
   }
 
-  parts.push(...pointFlags(point));
-
-  return parts.join(" · ") || "Rally";
+  const last = shots[shots.length - 1];
+  const spin = last ? shotSpinLabel(last) : (point.lastShotSpin ?? null);
+  const direction = last
+    ? (shotDirection(last, last.isPlayer1 ? hands.player1 : hands.player2) ??
+      last.zone)
+    : point.lastShotZone;
+  const segments = [spin, direction].filter(Boolean);
+  return segments.join(" ") || null;
 }
 
 /**

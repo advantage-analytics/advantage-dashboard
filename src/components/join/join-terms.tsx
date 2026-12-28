@@ -156,8 +156,8 @@ export function JoinTermsPanel({
   personalHours,
   college,
 }: {
-  programHours: number;
-  personalHours: number;
+  programHours: number | null;
+  personalHours: number | null;
   /** The program is a college one, whose roster other users can scout. */
   college: boolean;
 }) {
@@ -188,15 +188,23 @@ export function JoinTermsPanel({
  * to decide whether a submission is refused. A hand-typed 75 here would be a
  * promise this product could break by editing one unrelated constant, and the
  * person it broke it for would be the one who had been told the number at the
- * moment they agreed to join.
+ * moment they agreed to join. Null once plans begin, when no one figure is
+ * true of every team: the line then says only whose hours are used.
  */
 export function JoinQuotaNote({
   programHours,
   personalHours,
 }: {
-  programHours: number;
-  personalHours: number;
+  programHours: number | null;
+  personalHours: number | null;
 }) {
+  if (programHours === null || personalHours === null) {
+    return (
+      <span className="text-micro">
+        Team matches use the team&apos;s hours, never yours.
+      </span>
+    );
+  }
   return (
     <span className="text-micro">
       Team matches run on the program&apos;s{" "}
@@ -244,8 +252,8 @@ export function NotNowLink({ href }: { href: string }) {
  * after the line that ends the row.
  */
 export function JoinQuotaFooter(props: {
-  programHours: number;
-  personalHours: number;
+  programHours: number | null;
+  personalHours: number | null;
 }) {
   return (
     <span className="ml-auto">

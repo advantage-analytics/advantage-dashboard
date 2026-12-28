@@ -212,8 +212,9 @@ test.describe("SeasonPointEndingsCard", () => {
     );
     // One segment per non-zero bucket: four for Chen, three against.
     expect(count(html, "cursor-default")).toBe(7);
-    // The dark readout's cross-reference, as the report writes it.
-    expect(html).toContain(">Chen 2 · Opponents 1<");
+    // The dark readout, as the report writes it: both sides with their share.
+    expect(html).toContain(">of own outcomes<");
+    expect(html).toContain(">33%<");
     expect(html).toContain('aria-label="Winners. Chen 2, Opponents 1."');
     // The legend, Double faults included.
     for (const label of ["Winners", "Aces", "Service winners", "Double faults"])

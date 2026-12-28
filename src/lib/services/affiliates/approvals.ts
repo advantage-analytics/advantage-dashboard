@@ -2,7 +2,7 @@
  * The daily affiliate run (T7 of docs/plans/affiliate-program.md) — server
  * only, from `GET /api/cron/affiliate-approvals`.
  *
- *  1. A `pending` commission 60 days old or more is `approved` (`approved_at`
+ *  1. A `pending` commission 30 days old or more is `approved` (`approved_at`
  *     set): past the window a refund or dispute normally lands in. A `void`
  *     one is never touched, nor a younger one.
  *  2. A `pending_rate_change` whose `starts_at` has passed is copied onto the
@@ -18,7 +18,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { PAY_FIELDS } from "./pay-terms";
 import type { AffiliateRow, PendingRateChange } from "./types";
 
-export const APPROVAL_DAYS = 60;
+export const APPROVAL_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface ApprovalRun {

@@ -119,6 +119,9 @@ test.describe("vocabulary: the seed's mappings, inverted", () => {
       expect(labelSpin(spinTypeOf(spin))).toBe(spin);
     }
     expect(spinTypeOf("topspin")).toBe("Topspin");
+    // Whatever else a browser sends is not kept.
+    expect(spinTypeOf("x".repeat(1000) as never)).toBeNull();
+    expect(spinTypeOf({ length: 3 } as never)).toBeNull();
     expect(spinTypeOf(null)).toBeNull();
   });
 

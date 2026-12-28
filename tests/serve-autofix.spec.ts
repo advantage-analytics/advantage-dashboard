@@ -7,12 +7,17 @@ import type {
 } from "@/lib/services/labels/seed";
 import {
   PULLBACK_INSET_M,
+  pullBackPublishedServeLandings,
   pullBackSeedServeLandings,
   pulledBackServeLanding,
   servePlayedOn,
   type PullbackShot,
 } from "@/lib/services/labels/serve-autofix";
 import type { LabelStroke } from "@/lib/services/labels/session";
+import type {
+  DerivedPoint,
+  DerivedShot,
+} from "@/lib/services/splitstep/derivation";
 import { deriveShotResult } from "@/lib/services/labels/shot-derived";
 
 const NET_Y = 11.885;
@@ -215,5 +220,64 @@ test.describe("pullBackSeedServeLandings", () => {
     }));
     const ended = pullBackSeedServeLandings([seedPoint([serve, ...ghosts])])[0];
     expect(ended.shots[0].landing_y).toBe(NET_Y + 7.9);
+  });
+});
+
+test.describe("pullBackPublishedServeLandings", () => {
+  function derived(overrides: Partial<DerivedShot>): DerivedShot {
+    return {
+      shot_type: "Forehand",
+      result: "In",
+      contact_x: 1,
+      contact_y: -0.4,
+      landing_x: -2,
+      landing_y: NET_Y + 7,
+      zone: "Crosscourt",
+      ...overrides,
+    } as DerivedShot;
+  }
+  const point = (...shots: DerivedShot[]) => ({ shots }) as DerivedPoint;
+  const serveIn = (overrides: Partial<DerivedShot> = {}) =>
+    derived({ shot_type: "First Serve", zone: "Body", ...overrides });
+
+  test("moves an in serve into the box and leaves the rally as it was", () => {
+    const rally = derived({ landing_y: NET_Y + 13 });
+    const [after] = pullBackPublishedServeLandings([point(serveIn(), rally)]);
+    expect(after.shots[0].landing_y).toBeCloseTo(
+      NET_Y + 6.4 - PULLBACK_INSET_M,
+      3,
+    );
+    expect(after.shots[0].result).toBe("In");
+    expect(after.shots[1]).toBe(rally);
+  });
+
+  test("reads the zone again from where the ball now lands", () => {
+    // 2.75 m is Wide; back along its path it is under 2.74, Body.
+    const serve = serveIn({ landing_x: -2.75, zone: "Wide" });
+    const [after] = pullBackPublishedServeLandings([point(serve)]);
+    expect(Math.abs(after.shots[0].landing_x!)).toBeLessThan(2.74);
+    expect(after.shots[0].zone).toBe("Body");
+  });
+
+  test("a missed serve, one never called and a landing in the box stay", () => {
+    const shots = [
+      serveIn({ result: "Out" }),
+      serveIn({ result: "Net", shot_type: "Second Serve" }),
+      serveIn({ result: null }),
+      serveIn({ landing_y: NET_Y + 5 }),
+    ];
+    for (const shot of shots) {
+      const [after] = pullBackPublishedServeLandings([point(shot)]);
+      expect(after.shots[0]).toBe(shot);
+    }
+  });
+
+  test("a 1–2 m miss moves only when the rally went on", () => {
+    const far = serveIn({ landing_y: NET_Y + 7.9 });
+    const rally = [derived({}), derived({}), derived({})];
+    const [played] = pullBackPublishedServeLandings([point(far, ...rally)]);
+    expect(played.shots[0].landing_y).toBeLessThan(NET_Y + 6.4);
+    const [ended] = pullBackPublishedServeLandings([point(far, rally[0])]);
+    expect(ended.shots[0]).toBe(far);
   });
 });

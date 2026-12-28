@@ -104,6 +104,7 @@ function commonStubs(hasPlayableVideo: boolean): Record<string, unknown> {
           readOnly: false,
           hasPlayableVideo,
         },
+        state: { view: "statistics", checkLeft: null },
         actions: { watchCut: noop, watchPoint: noop },
       }),
     },

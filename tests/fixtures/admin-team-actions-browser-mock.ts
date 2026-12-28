@@ -58,9 +58,9 @@ export async function answer(): Promise<Outcome> {
   return { ok: true, id: "conference", profileId: "profile" };
 }
 
-export const adminSetPilotEnd = answer;
+export const adminSaveSchoolPilot = answer;
 export const adminEndPilot = answer;
-export const adminSetPilotEligible = answer;
+export const adminRevokePilotPool = answer;
 export const adminUpdateProgramDetails = answer;
 export const adminRemoveProgramCrest = answer;
 export const adminUploadProgramCrest = answer;
@@ -142,4 +142,52 @@ export async function claimLabelMatchAction(_jobId: string) {
   ).__claimRefusal;
   if (refusal) return refusal;
   return { sessionId: "33333333-3333-4333-8333-333333333333" };
+}
+
+// Both label boards, for `tests/label-match-dialog.spec.ts`. Every call is kept
+// in `window.__labelCalls`; `window.__labelRefusal[name]` makes one refuse.
+type LabelWindow = {
+  __labelCalls?: unknown[][];
+  __labelRefusal?: Record<string, string>;
+};
+const labelAction =
+  (name: string, result: object = {}) =>
+  async (...args: unknown[]) => {
+    const state = window as unknown as LabelWindow;
+    (state.__labelCalls ??= []).push([name, ...args]);
+    await answer();
+    const refusal = state.__labelRefusal?.[name];
+    return refusal ? { error: refusal } : { ok: true as const, ...result };
+  };
+export const checkLabelSessionAction = labelAction("check");
+export const uncheckLabelSessionAction = labelAction("uncheck");
+export const sendBackLabelSessionAction = labelAction("sendBack");
+export const removeFromLabelTodoAction = labelAction("remove");
+export const assignLabelSessionAction = labelAction("assign", {
+  assignedTo: null,
+});
+export const completeLabelSessionAction = labelAction("publish");
+export const submitLabelSessionAction = labelAction("submit");
+/** The boards' GET, not an action; the harness passes it as `operations.read`. */
+export const readLabelMatch = labelAction("read");
+export const saveLabelMatchFieldsAction = labelAction("saveMatch");
+export const saveLabelUploadEditsAction = labelAction("saveEdits");
+export const switchLabelSessionPlayersAction = labelAction("switch");
+export const updateLabelSessionFieldsAction = labelAction("saveFields");
+
+// Settings › Teams' Policies card, for `tests/team-policies-insights.spec.ts`.
+export const setPlayersCanShareVideo = answer;
+// Records each call in `window.__insightsCalls`; `window.__insightsRefusal`
+// makes it answer the way the action refuses.
+export async function setPlayersSeeInsights(programId: string, next: boolean) {
+  const state = window as unknown as {
+    __insightsCalls?: Array<[string, boolean]>;
+    __insightsRefusal?: string;
+  };
+  (state.__insightsCalls ??= []).push([programId, next]);
+  await answer();
+  if (state.__insightsRefusal) {
+    return { ok: false as const, error: state.__insightsRefusal };
+  }
+  return { ok: true as const };
 }

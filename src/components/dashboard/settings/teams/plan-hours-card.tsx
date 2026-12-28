@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Clock, TriangleAlert } from "lucide-react";
 import {
   SettingsCard,
   SettingsCardFootnote,
@@ -43,6 +43,7 @@ export function PlanHoursCard({
   roles,
   viewerId,
   canManage,
+  notice,
 }: {
   view: PlanHoursView;
   usage: ProgramUsage;
@@ -52,6 +53,8 @@ export function PlanHoursCard({
   viewerId: string;
   /** Owner, coach or staff: who can set the team's plan up. */
   canManage: boolean;
+  /** One line under the meter: 80% used, or none left. */
+  notice?: { tone: "low" | "spent"; text: string } | null;
 }) {
   const [open, setOpen] = useState(false);
   const [plansOpen, setPlansOpen] = useState(false);
@@ -122,6 +125,32 @@ export function PlanHoursCard({
         <span className="text-[12px] text-[var(--ink-600)]">{view.sub}</span>
       </div>
       <TwoBucketMeter balance={view.balance} />
+      {notice ? (
+        <p
+          role="status"
+          className={cn(
+            "flex items-center gap-2 text-[12px]",
+            notice.tone === "low"
+              ? "text-[var(--warning-text)]"
+              : "text-[var(--danger)]",
+          )}
+        >
+          {notice.tone === "low" ? (
+            <Clock
+              className="size-[13px] shrink-0"
+              strokeWidth={1.5}
+              aria-hidden
+            />
+          ) : (
+            <TriangleAlert
+              className="size-[13px] shrink-0"
+              strokeWidth={1.5}
+              aria-hidden
+            />
+          )}
+          {notice.text}
+        </p>
+      ) : null}
       <button
         type="button"
         aria-expanded={open}

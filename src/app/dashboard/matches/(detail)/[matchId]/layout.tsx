@@ -6,8 +6,17 @@ import { AnalysisStepsPending } from "@/components/dashboard/loading/analysis-st
 import { MatchReportSkeleton } from "@/components/dashboard/loading/match-report-skeleton";
 import { ClearRetryOnSuccess } from "@/components/dashboard/matches/clear-retry-on-success";
 import { MatchDataProvider } from "@/components/dashboard/matches/match-data-provider";
+import { PlaylistNotesProvider } from "@/components/dashboard/matches/playlist-notes-context";
+import { MatchNewsProvider } from "@/components/dashboard/matches/match-news-context";
+import { MatchPlaylistsProvider } from "@/components/dashboard/matches/match-playlists-context";
 import { getMatchDetailData } from "@/lib/data/match-detail-server";
+import { loadMatchNews, NO_NEWS } from "@/lib/data/match-news";
+import {
+  getMatchMainIdea,
+  getMatchPlaylists,
+} from "@/lib/data/match-playlists-server";
 import { getMatchPageHint } from "@/lib/data/match-page-hint-server";
+import { createClient } from "@/lib/supabase/server";
 
 interface MatchLayoutProps {
   children: React.ReactNode;
@@ -66,7 +75,7 @@ export default async function MatchLayout({
           hint.kind === "steps" ? (
             <AnalysisStepsPending />
           ) : (
-            <MatchReportSkeleton />
+            <MatchReportSkeleton hint={hint.report} />
           )
         }
       >
@@ -90,7 +99,18 @@ async function MatchData({
   matchId: string;
   children: React.ReactNode;
 }): Promise<React.JSX.Element> {
-  const data = await getMatchDetailData(matchId);
+  // Playlists ride beside the match rather than after it. Their loader answers
+  // `[]` on a failed read, and the catch covers a throw: a playlist problem
+  // must never take the report down. The main idea and the news (the blue
+  // dots) are the same.
+  const [data, playlists, mainIdea, news] = await Promise.all([
+    getMatchDetailData(matchId),
+    getMatchPlaylists(matchId).catch(() => []),
+    getMatchMainIdea(matchId).catch(() => undefined),
+    createClient()
+      .then((supabase) => loadMatchNews(supabase, { matchId }))
+      .catch(() => NO_NEWS),
+  ]);
 
   if (!data) {
     notFound();
@@ -123,8 +143,21 @@ async function MatchData({
       insights={insights}
       kpiHistory={kpiHistory}
     >
-      <ClearRetryOnSuccess matchId={matchId} />
-      {children}
+      <MatchPlaylistsProvider
+        // Keyed like the provider above: another match's playlists must not
+        // carry their optimistic state across.
+        key={match.id}
+        matchId={match.id}
+        playlists={playlists}
+        mainIdea={mainIdea}
+      >
+        <PlaylistNotesProvider matchId={match.id}>
+          <MatchNewsProvider news={news}>
+            <ClearRetryOnSuccess matchId={matchId} />
+            {children}
+          </MatchNewsProvider>
+        </PlaylistNotesProvider>
+      </MatchPlaylistsProvider>
     </MatchDataProvider>
   );
 }

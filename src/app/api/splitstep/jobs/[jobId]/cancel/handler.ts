@@ -65,6 +65,7 @@ export const VENDOR_UNAVAILABLE_MESSAGE =
 /** The columns of `processing_jobs` this decision reads. */
 export interface CancelJobRow {
   id: string;
+  match_id: string;
   created_by: string | null;
   status: string;
   external_job_id: string | null;
@@ -86,6 +87,13 @@ export interface CancelJobDeps {
   loadJob(
     jobId: string,
   ): Promise<{ job: CancelJobRow | null; error: string | null }>;
+  /**
+   * Can the caller read this match under their own session (row security)?
+   * Owning the job is not enough: a team can hold the match from its players
+   * after a player uploaded it, and a held match is not theirs to touch. A
+   * failed read is "no", so the route refuses rather than acts.
+   */
+  callerReadsMatch(matchId: string): Promise<boolean>;
   /** `DELETE {SPLITSTEP_API_URL}/{externalJobId}`, bounded by a timeout. */
   deleteAtVendor(externalJobId: string): Promise<VendorDeleteOutcome>;
   /**
@@ -199,6 +207,9 @@ export async function handleCancelJob(
     return errorResponse(transportError("internal_error", "job_lookup"));
   }
   if (!job || job.created_by !== userId) return notFound("job_not_visible");
+  if (!(await deps.callerReadsMatch(job.match_id))) {
+    return notFound("match_not_visible");
+  }
 
   if (!CANCELLABLE_STATUSES.has(job.status)) {
     return alreadyStarted(`status_${job.status}`);

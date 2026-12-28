@@ -3,10 +3,9 @@ import { getWorkspaceContext } from "@/lib/workspace/active-workspace-server";
 import { loginRedirectPath } from "@/lib/auth/request-path";
 
 /**
- * The Opponents entry is available in both workspaces. Authenticate here,
- * but let the index render its Coming Soon page for personal members too.
- * The index's finalised path and both opponent detail pages enforce their
- * own team-only guards before reading program data.
+ * The Opponents entry is available in both workspaces, and so is each
+ * opponent's profile. Authenticate here; the pages read the active program's
+ * opponents in a team workspace and the viewer's own in a personal one.
  *
  * The route sits outside `/dashboard/team` on purpose. Most of what it renders
  * is not this program's — the roster and lineup history come from the pooled

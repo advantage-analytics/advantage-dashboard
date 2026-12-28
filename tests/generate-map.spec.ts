@@ -4,9 +4,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 // The generator writes MAP.md in place. Both tests below run it, so they must
 // not run concurrently with each other — `writeFile` is not atomic, and
-// `fullyParallel: true` in playwright.config.ts would otherwise let a
-// read-then-write from one test tear a read in the other, right in the run
-// where the staleness signal matters most.
+// `--fully-parallel` would otherwise let a read-then-write from one test tear
+// a read in the other, right in the run where the staleness signal matters
+// most.
 test.describe.configure({ mode: "serial" });
 
 test("MAP.md route table is current", () => {

@@ -71,6 +71,19 @@ export function parsePointSet(
   return out.length === 0 ? null : out;
 }
 
+/**
+ * Whether a report link sends its reader to a point: one point's `?point=`, or
+ * a readable point set. The Video tab and its skeleton both ask.
+ */
+export function linkNamesPoint(
+  search: Pick<URLSearchParams, "get"> | null | undefined,
+): boolean {
+  return (
+    Boolean(search?.get("point")) ||
+    parsePointSet(search?.get(POINT_SET_PARAM) ?? null) !== null
+  );
+}
+
 /** The inverse of {@link parsePointSet}: normalised, comma-joined, `""` for none. */
 export function serializePointSet(numbers: readonly number[]): string {
   return normalise(numbers).join(",");
@@ -95,6 +108,23 @@ export function pointSetQuery(
   if (words) next.set(POINT_SET_LABEL_PARAM, words);
   else next.delete(POINT_SET_LABEL_PARAM);
   return next.toString();
+}
+
+/**
+ * An open playlist as the point set the Video tab narrows to: its point ids
+ * in a `Set`, built during render from ids already loaded with the match
+ * (`MatchPlaylist.pointIds`) — no fetch, no copied state. By id, not number:
+ * a playlist stores `points.id` and has no order of its own, so the list
+ * keeps the match's order by filtering the match's points through it.
+ *
+ * Unlike `?pn=`, an EMPTY playlist is still a set: it admits no point, and
+ * the list shows the playlist's own empty state rather than every point.
+ * Null — no playlist open — is no layer at all.
+ */
+export function playlistPointSet(
+  pointIds: readonly string[] | null | undefined,
+): ReadonlySet<string> | null {
+  return pointIds ? new Set(pointIds) : null;
 }
 
 /**

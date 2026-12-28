@@ -644,7 +644,8 @@ export async function readAskRefusal(response: Response): Promise<{
  */
 export type AskOutcome =
   | { status: "done"; conversationId: string }
-  | { status: "error" }
+  /** `code`: the stream's `error` event code; null when no event said why. */
+  | { status: "error"; code: string | null }
   | { status: "refused"; code: string | null; httpStatus: number }
   | { status: "interrupted" }
   | { status: "network_error" }
@@ -724,7 +725,9 @@ export async function streamAsk(
         if (event.type === "done") {
           return { status: "done", conversationId: event.conversationId };
         }
-        if (event.type === "error") return { status: "error" };
+        if (event.type === "error") {
+          return { status: "error", code: event.code };
+        }
       }
     }
   } catch {

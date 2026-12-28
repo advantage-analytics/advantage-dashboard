@@ -15,6 +15,7 @@ import {
   isMissedResult,
   isLetServe,
   isServeStroke,
+  knownSpin,
   type LabelEnding,
   type LabelPoint,
   type LabelShot,
@@ -71,7 +72,7 @@ export function spinLabel(
 ): string | null {
   return shotSpinLabel({
     shotType: stroke ? STROKE_LABEL[stroke] : null,
-    spinType: spin,
+    spinType: knownSpin({ stroke, spin }),
   });
 }
 
@@ -318,3 +319,7 @@ export function pointSummary(
     rally: played.length - Math.max(serve, 0),
   };
 }
+
+/** Cut at 14 letters: a point or game menu's row is one line, 236px wide. */
+export const shortName = (name: string) =>
+  name.length > 14 ? `${name.slice(0, 13)}…` : name;

@@ -17,10 +17,9 @@ import { normalizedPersonName } from "@/lib/data/person-name";
 import { playerFormBar, type FormBar } from "@/lib/data/form-bar";
 import { countsTowardRecord, isScoutingMatch } from "@/lib/matches/match-type";
 import { scoreSetsFrom, type ScoreLineSet } from "@/lib/ui/score-format";
-import { loadMatchAnalysis } from "@/lib/data/match-analysis-server";
+import { loadCurrentMatchAnalysis } from "@/lib/data/match-analysis-current-server";
 import { getMemberAvatarUrls } from "@/lib/data/member-avatars-server";
 import { isLiveUpdating, type AnalysisStatus } from "@/lib/data/match-analysis";
-import { reconcileBeforePageRead } from "@/lib/services/splitstep/reconcile";
 import {
   loadProgramJoinLink,
   type MemberRole,
@@ -715,8 +714,11 @@ export const getRosterData = cache(async function getRosterData(
     .filter((id): id is string => Boolean(id));
   // Same vendor catch-up the matches list runs, so a job the vendor has
   // started reads Analyzing here too rather than Queued. Never fatal.
-  await reconcileBeforePageRead(latestMatchIds, "roster");
-  const analysisByMatch = await loadMatchAnalysis(supabase, latestMatchIds);
+  const analysisByMatch = await loadCurrentMatchAnalysis(
+    supabase,
+    latestMatchIds,
+    "roster",
+  );
 
   const staffRoleByUser = staffRoles(rows);
 

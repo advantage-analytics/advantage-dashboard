@@ -1109,7 +1109,7 @@ test.describe("the per-item table", () => {
       card.items.map((r) => [r.id, r.tone, r.points, r.endingChanged]),
     ).toEqual([
       [4, "score", 2, 1],
-      [5, "score", 1, 1],
+      [5, "data", 1, 1],
     ]);
   });
 
@@ -1149,7 +1149,7 @@ test.describe("the per-item table", () => {
     expect(text).toContain("## Items, against what the labeller changed");
     expect(text).toContain("| Item | Tone | Points |");
     expect(text).toMatch(/\| 4\. .* \| amber \| 1 \| 0 \(0%\) \|/);
-    expect(text).toMatch(/\| 5\. .* \| amber \| 1 \|/);
+    expect(text).toMatch(/\| 5\. .* \| grey \| 1 \|/);
     expect(text.indexOf("## Items")).toBeGreaterThan(
       text.indexOf("## Marks, against"),
     );

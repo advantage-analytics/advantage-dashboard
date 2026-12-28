@@ -53,7 +53,10 @@ const PENDING = "src/components/dashboard/loading/player-profile-pending.tsx";
 const { PlayerProfilePending, ProfileStatisticsPanePending } = loader.load(
   PENDING,
 ) as {
-  PlayerProfilePending: React.ComponentType<{ view: View }>;
+  PlayerProfilePending: React.ComponentType<{
+    view: View;
+    rail?: "player" | "personal" | "team";
+  }>;
   ProfileStatisticsPanePending: React.ComponentType;
 };
 const { StatisticsPanePending, H2H_GROUP_SHAPE } = loader.load(
@@ -144,10 +147,42 @@ test("rail: avatar, name and facts are bars, and a bar stands where New match la
     expect(html).toContain(`<span>${row}</span>`);
   // New match: advButton md's 36px, in the rail footer.
   expect(html).toMatch(
-    /<div class="p-3"><span aria-hidden="true" class="block[^"]*h-9 /,
+    /<div class="p-3" data-rail-foot=""><span aria-hidden="true" class="block[^"]*h-9 /,
   );
   // No player name, count or pill is invented.
   expect(html).not.toMatch(/\d+ (matches|opponents|analyzed)/);
+});
+
+test("team rail: the crest square, Record and Roster, and three links", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(PlayerProfilePending, {
+      view: "statistics",
+      rail: "team",
+    }),
+  );
+  const found = statuses(html);
+  for (const region of [
+    "Loading team summary",
+    "Loading player links",
+    "Loading match count",
+    "Loading analyzed count",
+  ])
+    expect(found.filter((s) => s === region)).toHaveLength(1);
+  // A workspace's square, never a person's circle.
+  expect(html).toMatch(
+    /class="block[^"]*size-11 shrink-0 rounded-\[var\(--radius-element\)\]"/,
+  );
+  expect(html).not.toMatch(/size-11 shrink-0 rounded-full/);
+  for (const row of ["Record", "Roster"])
+    expect(html).toContain(`<span>${row}</span>`);
+  for (const row of ["Lineup", "Plays"])
+    expect(html).not.toContain(`<span>${row}</span>`);
+  const links = ["Matches", "Players", "Opponents"].map((label) =>
+    html.indexOf(`>${label}</span>`),
+  );
+  for (const i of links) expect(i).toBeGreaterThan(-1);
+  expect([...links].sort((a, b) => a - b)).toEqual(links);
+  expect(html).not.toMatch(/\d+ (matches|players|opponents|analyzed)/);
 });
 
 test("statistics pane: the insight card is INSIGHT_SURFACE with the engine credit and no toggle", () => {

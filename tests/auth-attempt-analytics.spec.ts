@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { loginFailureReason } from "../src/lib/auth/login-failure";
-import { validateEmail } from "../src/lib/auth/error-messages";
+import {
+  PASSWORD_REGEX,
+  passwordMissing,
+  validateEmail,
+} from "../src/lib/auth/error-messages";
 import {
   signUpFormRefusal,
   signUpServerReason,
@@ -302,6 +306,7 @@ const refusedSubmits: Array<{
   seed: Record<number, unknown>;
   field: string;
   reason: string;
+  password_missing?: string[];
 }> = [
   {
     name: "an empty address",
@@ -330,6 +335,7 @@ const refusedSubmits: Array<{
     seed: AGREED,
     field: "password",
     reason: "password_rule",
+    password_missing: ["length", "number", "special"],
   },
   {
     name: "passwords that differ",
@@ -353,7 +359,11 @@ for (const c of refusedSubmits) {
     expect(captures).toEqual([
       {
         event: "sign_up_refused",
-        properties: { field: c.field, reason: c.reason },
+        properties: {
+          field: c.field,
+          reason: c.reason,
+          ...(c.password_missing && { password_missing: c.password_missing }),
+        },
       },
     ]);
     expect(setCalls).toContainEqual(
@@ -361,6 +371,74 @@ for (const c of refusedSubmits) {
     );
   });
 }
+
+// The 2026-12-14 report: a visitor refused four times in 11 s for
+// `password_rule` with no way to tell which part they missed. Only
+// `!@#$%^&*` count as special, so `?`, `_` and `.` are refused too.
+const passwordParts: Array<{
+  name: string;
+  password: string;
+  missing: string[];
+}> = [
+  {
+    name: "a special character outside the set",
+    password: "Rally2026?",
+    missing: ["special"],
+  },
+  { name: "no number", password: "Rally-twenty!", missing: ["number"] },
+  { name: "too short", password: "Ra1!", missing: ["length"] },
+  {
+    name: "only letters",
+    password: "rallyrally",
+    missing: ["number", "special"],
+  },
+];
+
+for (const c of passwordParts) {
+  test(`a password_rule refusal for ${c.name} names the missed parts, never the password`, async () => {
+    const { captures } = await submitSignUp(
+      { ...TYPED, password: c.password, "confirm-password": c.password },
+      AGREED,
+    );
+    expect(captures).toEqual([
+      {
+        event: "sign_up_refused",
+        properties: {
+          field: "password",
+          reason: "password_rule",
+          password_missing: c.missing,
+        },
+      },
+    ]);
+    const sent = JSON.stringify(captures);
+    expect(sent).not.toContain(c.password);
+    expect(sent).not.toContain(String(c.password.length));
+  });
+}
+
+test("the password parts are the rule's parts: none missing exactly when it passes", () => {
+  // The rule itself is unchanged by deriving it from its parts.
+  expect(PASSWORD_REGEX.source).toBe("^(?=.*\\d)(?=.*[!@#$%^&*]).{8,}$");
+  const samples = [
+    "",
+    "short",
+    "Rally-2026!",
+    "Rally2026?",
+    "Rally_2026.",
+    "Rally-twenty!",
+    "Ra1!",
+    "12345678",
+    "!!!!!!!!",
+    "1!aaaaaa",
+    "1!aaaaa",
+    "Rally 2026 &",
+  ];
+  for (const value of samples) {
+    expect(passwordMissing(value).length === 0, value).toBe(
+      PASSWORD_REGEX.test(value),
+    );
+  }
+});
 
 test("a sign-up Supabase refuses is captured with a slug, never the address", async () => {
   const { captures, setCalls } = await submitSignUp(

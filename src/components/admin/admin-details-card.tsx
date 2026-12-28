@@ -1,5 +1,7 @@
 "use client";
 
+import { useParams } from "next/navigation";
+import { useRecalledBlockHeights } from "@/components/admin/admin-block-heights";
 import { useEffect, useRef, useState } from "react";
 
 import { AdminTeamDetailsDialog } from "@/components/admin/admin-team-details-dialog";
@@ -97,7 +99,7 @@ export function AdminDetailsCard({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div data-block="details" className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-[14px] font-medium text-[var(--ink-900)]">
           Details
@@ -255,8 +257,13 @@ function timeZoneLabel(timeZone: string): string {
  * not known yet.
  */
 export function AdminDetailsCardSkeleton() {
+  const { programId } = useParams<{ programId?: string }>();
+  const { details } = useRecalledBlockHeights(programId ?? "");
   return (
-    <div className="flex flex-col gap-3">
+    <div
+      style={details ? { minHeight: details } : undefined}
+      className="flex flex-col gap-3"
+    >
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-[14px] font-medium text-[var(--ink-900)]">
           Details

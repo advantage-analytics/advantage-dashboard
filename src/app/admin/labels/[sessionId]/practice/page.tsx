@@ -1,8 +1,9 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { AdminPage } from "@/components/admin/admin-page";
 import { CreatePracticeCopies } from "@/components/admin/labels-practice/create-practice-copies";
 import { PracticeGrades } from "@/components/admin/labels-practice/practice-grades";
+import { readLabelSessionNames } from "@/lib/data/labels-server";
 import { getPracticeOverview } from "@/lib/data/practice-server";
 import { listLabellers } from "@/lib/services/labels/assign-session";
 import {
@@ -22,7 +23,18 @@ export const dynamic = "force-dynamic";
 /** Making copies derives the job's results file once; give it room. */
 export const maxDuration = 120;
 
-export const metadata = { title: "Practice copies" };
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ sessionId: string }>;
+}) {
+  const { sessionId } = await params;
+  const names = await readLabelSessionNames(sessionId).catch(() => null);
+  // Only an analyst session is a key; any other has no page here.
+  if (names?.kind !== "analyst") return { title: "Practice copies" };
+  const { player1Name, player2Name } = names;
+  return { title: `${player1Name} vs ${player2Name} · Practice copies` };
+}
 
 export default async function PracticeCopiesPage({
   params,
@@ -51,12 +63,12 @@ export default async function PracticeCopiesPage({
         <h1 className="text-display">Practice copies</h1>
         <p className="text-body-sm mt-[9px]">
           {key.player1Name} v {key.player2Name}. This session is the answer key.{" "}
-          <Link
+          <IntentLink
             href={`/admin/labels/${key.id}`}
             className="font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
           >
             Open the key
-          </Link>
+          </IntentLink>
         </p>
       </div>
 

@@ -14,6 +14,7 @@
  * consumer; `ScoreOnlyFlow` hand-rolls the same shape and could adopt this.
  */
 
+import { useLayoutEffect, useRef } from "react";
 import type { PointerEvent, ReactNode, RefObject } from "react";
 import Link from "next/link";
 import { advButton } from "@/lib/ui/adv-button";
@@ -107,8 +108,24 @@ export function WizardShell({
       onContinueBlocked?.();
   }
 
+  // Each step opens at its top. The dashboard scrolls inside its own pane
+  // (`DashboardShell`), not the window, and that pane kept the previous
+  // step's offset — Continue from a scrolled-down step opened the next one
+  // mid-page. Instant, past the pane's `scroll-smooth`.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    let el = rootRef.current?.parentElement ?? null;
+    while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) {
+      el = el.parentElement;
+    }
+    (el ?? document.scrollingElement)?.scrollTo({
+      top: 0,
+      behavior: "instant",
+    });
+  }, [stepIndex]);
+
   return (
-    <div className="flex min-h-[calc(100dvh-44px)] flex-col">
+    <div ref={rootRef} className="flex min-h-[calc(100dvh-44px)] flex-col">
       {/* Full-bleed under the app header. Inside the content column it read as
           a rule belonging to the title; spanning the pane it reads as chrome
           measuring the whole flow. */}
@@ -127,7 +144,10 @@ export function WizardShell({
           </span>
           <h1
             {...replayUnmask()}
-            className="max-w-[560px] text-[30px] leading-[1.15] font-light tracking-[-0.3px] text-[var(--ink-900)]"
+            // Focused by `useAutoAdvance`, never by Tab.
+            tabIndex={-1}
+            data-wizard-title=""
+            className="max-w-[560px] text-[30px] leading-[1.15] font-light tracking-[-0.3px] text-[var(--ink-900)] outline-none"
             style={{ textWrap: "pretty" }}
           >
             {title}

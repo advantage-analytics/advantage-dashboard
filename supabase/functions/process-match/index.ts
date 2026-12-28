@@ -1209,7 +1209,8 @@ function serveZone(landingX: number | null): "T" | "Body" | "Wide" | null {
 /**
  * Direction of a non-serve from where ITS OWN hitter struck it to where it
  * landed: crosscourt when the ball crosses the centre line, down the line
- * when it stays on the hitter's side, Middle within 1.0 m of the line. The
+ * when it stays on the hitter's side, Middle within 1.0 m of the line. Struck
+ * from exactly on the line (x = 0) it has no side, and is crosscourt. The
  * export's x is one fixed court frame for both ends, so no flip is needed.
  *
  * This used to read the PREVIOUS shot's contact — the opponent's position,
@@ -1223,7 +1224,7 @@ function directionZone(
 ): "Crosscourt" | "Middle" | "Down the Line" | null {
   if (landingX === null) return null;
   if (Math.abs(landingX) <= 1.0) return "Middle";
-  if (contactX === null || contactX === 0) return null;
+  if (contactX === null) return null;
   return Math.sign(contactX) !== Math.sign(landingX)
     ? "Crosscourt"
     : "Down the Line";

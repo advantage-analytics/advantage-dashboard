@@ -17,6 +17,7 @@ import { resolveSplitstepVendorApiConfig } from "@/lib/services/splitstep/deploy
 import { siteUrl } from "@/lib/site-url";
 import { lazyAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { callerReadsMatch } from "@/lib/services/matches/caller-reads-match";
 
 import {
   handleCancelJob,
@@ -53,7 +54,7 @@ export async function POST(
     async loadJob(id) {
       const { data, error } = await admin
         .from("processing_jobs")
-        .select("id, created_by, status, external_job_id")
+        .select("id, match_id, created_by, status, external_job_id")
         .eq("id", id)
         .maybeSingle();
       return {
@@ -61,6 +62,8 @@ export async function POST(
         error: error?.message ?? null,
       };
     },
+
+    callerReadsMatch: (matchId) => callerReadsMatch(supabase, matchId),
 
     async deleteAtVendor(externalJobId) {
       const config = resolveSplitstepVendorApiConfig();

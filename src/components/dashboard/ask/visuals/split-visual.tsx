@@ -61,8 +61,9 @@ export function SplitVisual({ visual }: { visual: AskSplitVisual }) {
               className="size-2 shrink-0 rounded-[2px]"
               style={{ background: STEPS[index % STEPS.length] }}
             />
-            {part.label}
-            <span className="ml-auto pl-4 text-[13px] text-[var(--ink-900)] tabular-nums">
+            <span className="min-w-0 text-pretty">{part.label}</span>
+            {/* The figure never breaks; the label takes the wrap. */}
+            <span className="ml-auto shrink-0 pl-4 text-[13px] whitespace-nowrap text-[var(--ink-900)] tabular-nums">
               {part.count.text}
             </span>
           </li>

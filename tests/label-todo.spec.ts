@@ -16,6 +16,7 @@ import {
   TODO_NONE_ADDABLE,
   TODO_NOT_REMOVABLE,
   TODO_NOTHING_CHOSEN,
+  TODO_VERIFY_STAYS,
   addToLabelTodo,
   removeFromLabelTodo,
   type TodoDependencies,
@@ -233,6 +234,7 @@ test.describe("Add to To do", () => {
   });
 
   test("inserts only what is still on offer, as the admin", async () => {
+    const prepared: string[][] = [];
     const { db, calls } = fakeDb();
     const readSource = async () =>
       source({
@@ -241,9 +243,13 @@ test.describe("Add to To do", () => {
       });
     const result = await addToLabelTodo(
       [id(1), id(2), id(1)],
-      deps(ADMIN, db, { readSource }),
+      deps(ADMIN, db, {
+        readSource,
+        prepare: (_db, jobIds) => void prepared.push(jobIds),
+      }),
     );
     expect(result).toEqual({ ok: true, added: 1 });
+    expect(prepared).toEqual([[id(1)]]);
     expect(calls).toEqual([
       {
         op: "upsert",
@@ -295,8 +301,12 @@ test.describe("Remove from To do", () => {
   test("removes an added row nobody holds", async () => {
     const { db, calls } = fakeDb();
     const readQueue = async () => [entry({})];
+    const readVerify = async () => false;
     expect(
-      await removeFromLabelTodo(id(1), deps(ADMIN, db, { readQueue })),
+      await removeFromLabelTodo(
+        id(1),
+        deps(ADMIN, db, { readQueue, readVerify }),
+      ),
     ).toEqual({ ok: true });
     expect(calls).toEqual([
       { op: "delete", payload: { column: "job_id", value: id(1) } },
@@ -331,6 +341,20 @@ test.describe("Remove from To do", () => {
       expect(calls).toEqual([]);
     }
   });
+});
+
+test("a match sent to be verified stays in To do: Remove refuses it", async () => {
+  const { db, calls } = fakeDb();
+  expect(
+    await removeFromLabelTodo(
+      id(1),
+      deps(ADMIN, db, {
+        readQueue: async () => [entry({})],
+        readVerify: async () => true,
+      }),
+    ),
+  ).toEqual({ error: TODO_VERIFY_STAYS });
+  expect(calls).toEqual([]);
 });
 
 test.describe("the label_todo migration", () => {

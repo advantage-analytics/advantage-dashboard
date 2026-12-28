@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { PILOT_LATEST_END, PLANS_BEGIN } from "@/lib/billing/plans";
+import { PLANS_BEGIN } from "@/lib/billing/plans";
 import { DROPPED_CONNECTION } from "@/lib/ui/action-rejected";
 import {
   boundaryErrors,
@@ -43,7 +43,7 @@ async function endPilot(page: Page) {
 }
 
 for (const { trigger, confirm } of [
-  { trigger: "Grant team pool", confirm: "Grant pool" },
+  { trigger: "Revoke team pool", confirm: "Revoke pool" },
   { trigger: "End pilot", confirm: "End pilot" },
 ]) {
   test(`a dropped request on "${trigger}" stays in the dialog instead of the error screen`, async ({
@@ -67,44 +67,58 @@ for (const { trigger, confirm } of [
   });
 }
 
-test('a dropped request on "Change end date" stays in the popover', async ({
+test("a dropped request on Edit pilot stays in the dialog, and a saved one closes it", async ({
   page,
 }) => {
   const errors: string[] = [];
   await openHarness(page, harness.origin, errors);
   await failActionsWith(page, "dropped");
 
-  await page.getByRole("button", { name: "Change end date" }).click();
-  const popover = page.getByRole("dialog", {
-    name: "Change the pilot end date",
-  });
-  await popover.getByRole("spinbutton", { name: /year/i }).press("ArrowUp");
-  await popover.getByRole("button", { name: "Save date" }).click();
+  await page.getByRole("button", { name: "Edit pilot" }).click();
+  const dialog = dialogOf(page);
+  const hours = dialog.getByLabel("Hours a month");
+  await expect(hours).toHaveValue("30");
+  await hours.fill("20");
+  await dialog.getByRole("button", { name: "Save" }).click();
 
-  await expect(popover.getByText(DROPPED_CONNECTION)).toBeVisible();
-  await expect(
-    popover.getByRole("button", { name: "Save date" }),
-  ).toBeEnabled();
+  await expect(dialog.getByText(DROPPED_CONNECTION)).toBeVisible();
+  await expect(hours).toHaveValue("20");
   expect(await boundaryErrors(page)).toEqual([]);
+
+  await page.evaluate(() => {
+    window.__actionFailure = undefined;
+  });
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.routerRefreshes)).toBe(1);
   expect(errors).toEqual([]);
 });
 
-test('"Change end date" closes the popover and refreshes on success', async ({
+test("a team not on a pilot is only offered Start a pilot, which asks for hours and a last day", async ({
   page,
 }) => {
-  const errors: string[] = [];
-  await openHarness(page, harness.origin, errors);
+  await page.clock.setFixedTime(new Date("2026-12-23T12:00:00Z"));
+  await openHarness(page, harness.origin, [], "/?eligible=0&pilot=none");
+  for (const name of ["Edit pilot", "End pilot", "Revoke team pool"]) {
+    await expect(page.getByRole("button", { name })).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "Start a pilot" }).click();
+  const dialog = dialogOf(page);
+  await expect(dialog).toContainText("Harbor High School can upload");
+  const start = dialog.getByRole("button", { name: "Start pilot" });
+  await expect(start).toBeDisabled();
+  await dialog.getByLabel("Hours a month").fill("30");
+  await expect(start).toBeDisabled();
+  await dialog.getByRole("radio", { name: "May 31" }).click();
+  await expect(start).toBeEnabled();
+});
 
-  await page.getByRole("button", { name: "Change end date" }).click();
-  const popover = page.getByRole("dialog", {
-    name: "Change the pilot end date",
-  });
-  await popover.getByRole("spinbutton", { name: /year/i }).press("ArrowUp");
-  await popover.getByRole("button", { name: "Save date" }).click();
-
-  await expect(popover).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => window.routerRefreshes)).toBe(1);
-  expect(errors).toEqual([]);
+test("a pilot that is over can be edited but not ended again", async ({
+  page,
+}) => {
+  await openHarness(page, harness.origin, [], "/?pilot=ended");
+  await expect(page.getByRole("button", { name: "Edit pilot" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "End pilot" })).toHaveCount(0);
 });
 
 for (const failure of ["dropped", "closed", "closedInDev"] as const) {
@@ -188,13 +202,6 @@ for (const failure of ["redirect", "notFound"] as const) {
   });
 }
 
-// ── The Grant dialog's copy (20261128070000_plans_2027_pilot_grant) ─────────
-//
-// `admin_set_pilot_eligible` takes a college now, and a grant that stamps
-// dates stamps `PILOT_LATEST_END`. The dialog states that date, computed from
-// the constant, wherever the RPC will stamp it: no end date, a pilot ended by
-// hand, or one whose date has passed.
-
 const asDay = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", {
     month: "short",
@@ -202,61 +209,6 @@ const asDay = (iso: string) =>
     year: "numeric",
     timeZone: "UTC",
   });
-
-const STAMPED = `The pilot end date is set to ${asDay(PILOT_LATEST_END)}, the latest a pilot may run`;
-
-async function openGrant(page: Page, query: string) {
-  await openHarness(page, harness.origin, [], `/?${query}`);
-  await page.getByRole("button", { name: "Grant team pool" }).click();
-  return dialogOf(page);
-}
-
-for (const pilot of ["none", "ended", "lapsed"] as const) {
-  for (const begun of ["0", "1"] as const) {
-    test(`a grant on a pilot that is ${pilot} states the stamped ${PILOT_LATEST_END} (plans begun: ${begun})`, async ({
-      page,
-    }) => {
-      const dialog = await openGrant(page, `pilot=${pilot}&begun=${begun}`);
-      await expect(dialog.getByText(STAMPED)).toBeVisible();
-      await expect(dialog).not.toContainText("keeps its end date");
-      // The old workaround: set a date by hand after granting.
-      await expect(dialog).not.toContainText("afterwards:");
-      await expect(dialog).not.toContainText("Dec 31, 2026");
-    });
-  }
-}
-
-test("a grant on a pilot with a future end date says it keeps that date", async ({
-  page,
-}) => {
-  const dialog = await openGrant(page, "pilot=future");
-  await expect(dialog).toContainText(
-    `The pilot keeps its end date, ${asDay(`${new Date().getUTCFullYear() + 1}-12-31`)}.`,
-  );
-  await expect(dialog.getByText(STAMPED)).toHaveCount(0);
-});
-
-test("a college can be granted: before plans begin the dialog says nothing changes yet", async ({
-  page,
-}) => {
-  const dialog = await openGrant(page, "org=college&pilot=none");
-  await expect(dialog).toContainText(
-    `so nothing changes before ${asDay(PLANS_BEGIN)}`,
-  );
-  await expect(dialog).not.toContainText("instead of the individual");
-  await expect(dialog.getByText(STAMPED)).toBeVisible();
-});
-
-test("a college granted once plans have begun reads like any other team", async ({
-  page,
-}) => {
-  const dialog = await openGrant(page, "org=college&pilot=none&begun=1");
-  await expect(dialog).toContainText(
-    "the team has no video hours unless it is on a plan",
-  );
-  await expect(dialog).not.toContainText("nothing changes before");
-  await expect(dialog.getByText(STAMPED)).toBeVisible();
-});
 
 // ── What a team draws without the pool, either side of PLANS_BEGIN ─────────
 //
@@ -267,30 +219,10 @@ test("a college granted once plans have begun reads like any other team", async 
 const NO_HOURS = "no video hours";
 
 async function openRevoke(page: Page, query: string) {
-  await openHarness(page, harness.origin, [], `/?eligible=1&${query}`);
+  await openHarness(page, harness.origin, [], `/?${query}`);
   await page.getByRole("button", { name: "Revoke team pool" }).click();
   return dialogOf(page);
 }
-
-test("before plans begin, Grant names the individual figure it replaces", async ({
-  page,
-}) => {
-  const dialog = await openGrant(page, "pilot=none");
-  await expect(dialog).toContainText("instead of the individual");
-  await expect(dialog).toContainText("from now on");
-  await expect(dialog).not.toContainText(NO_HOURS);
-});
-
-test("once plans begin, Grant says the team has no video hours without the pilot", async ({
-  page,
-}) => {
-  const dialog = await openGrant(page, "pilot=none&begun=1");
-  await expect(dialog).toContainText("as a team while its pilot runs");
-  await expect(dialog).toContainText(
-    "the team has no video hours unless it is on a plan",
-  );
-  await expect(dialog).not.toContainText("individual");
-});
 
 test("before plans begin, Revoke says the team goes back to the individual figure", async ({
   page,
@@ -301,26 +233,7 @@ test("before plans begin, Revoke says the team goes back to the individual figur
   );
   await expect(dialog).toContainText("will draw the individual");
   await expect(dialog).not.toContainText(NO_HOURS);
-  // Revoking leaves the pilot as it is, and granting again restores the figure.
-  await expect(dialog).toContainText("not whether it is on the pilot");
-  await expect(dialog).toContainText(
-    "Granting the pool again restores the figure.",
-  );
-  await expect(dialog).not.toContainText("stops drawing hours");
-});
-
-test("once plans begin, Revoke says the pilot stops drawing hours and a grant restarts it", async ({
-  page,
-}) => {
-  const dialog = await openRevoke(page, "pilot=future&begun=1");
-  await expect(dialog).toContainText(
-    "approver and end date stay as they are, but the pilot stops drawing hours.",
-  );
-  await expect(dialog).toContainText(
-    `Granting the pool again restarts the pilot, ending ${asDay(PILOT_LATEST_END)} if its end date has passed.`,
-  );
-  await expect(dialog).not.toContainText("not whether it is on the pilot");
-  await expect(dialog).not.toContainText("restores the figure");
+  await expect(dialog).toContainText("Start a pilot puts the team back on");
 });
 
 test("once plans begin, Revoke says the team has no video hours unless it is on a plan", async ({
@@ -357,6 +270,4 @@ test("the card carries no literal pilot end date and no hand-set workaround", ()
   expect(source).not.toMatch(/May 31/);
   expect(source).not.toContain("formatPilotEnd");
   expect(source).not.toContain("end date from this card afterwards");
-  // The grant is no longer hidden from a college.
-  expect(source).not.toContain('orgType !== "college"');
 });

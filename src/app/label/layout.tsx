@@ -1,3 +1,5 @@
+import { ShapeSeedProvider } from "@/components/dashboard/loading/shape-memory";
+import { readShapeSeed } from "@/components/dashboard/loading/shape-seed-server";
 import { MobileGate } from "@/components/dashboard/mobile-gate";
 import { LabelHeader } from "@/components/label/label-header";
 import { requireLabelViewerOrNotFound } from "@/lib/services/programs/admin-guard";
@@ -23,14 +25,18 @@ export default async function LabelLayout({
 }) {
   await requireLabelViewerOrNotFound();
 
+  // Clip, not hidden: hidden makes this div the scroll container, and the header
+  // and the guide's contents list then scroll away instead of sticking.
   return (
-    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[var(--surface-card)]">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[var(--surface-card)]">
       {/* Phones get the dashboard's "bigger screen" gate, mounted only while
           shown: the label console's keys go quiet while any alertdialog is in
           the document. */}
       <MobileGate subject="the label console" mountOnlyWhenShown />
       <LabelHeader />
-      <div className="flex flex-1 shrink-0 items-stretch">{children}</div>
+      <ShapeSeedProvider value={await readShapeSeed()}>
+        <div className="flex flex-1 shrink-0 items-stretch">{children}</div>
+      </ShapeSeedProvider>
     </div>
   );
 }

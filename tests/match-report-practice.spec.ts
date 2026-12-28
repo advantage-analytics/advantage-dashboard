@@ -181,8 +181,10 @@ async function load(row: Row, myPlayerIds: string[] = []) {
 const REAL = new Set([
   "@/lib/utils",
   "@/lib/data/match-utils",
+  "@/lib/data/match-verification",
   "@/lib/ui/score-format",
   "@/components/ui/state-pill",
+  "@/components/ui/notice-slot",
   "@/components/dashboard/matches/new-match-wizard/styles",
   "@/components/dashboard/matches/match-detail/rail-scoreboard",
   "@/components/dashboard/matches/match-detail/format-clock",
@@ -243,6 +245,9 @@ function render(
           },
         ],
       }),
+    },
+    "@/components/dashboard/matches/match-detail/check-first-notice": {
+      useCheckFirstCount: () => null,
     },
     "@/components/dashboard/matches/match-detail/match-report-context": {
       useMatchReport: () => ({

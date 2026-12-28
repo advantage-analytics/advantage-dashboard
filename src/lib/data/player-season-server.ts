@@ -1,3 +1,4 @@
+import { sidesPlayersMaySee, viewerRoleIn } from "@/lib/data/players-see-sides";
 import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -102,9 +103,8 @@ import { lobShotKeys } from "@/components/dashboard/matches/match-detail/match-f
  * not folded here even when it still holds points from an earlier attempt; it
  * still counts in `matchesPlayed`. A stats row alone — a hand-entered result
  * — has nothing the point-level calculators can count, so a match also needs
- * points. `processing_jobs` is per-creator under RLS, exactly as on the
- * report: a viewer who did not submit a match's video sees no job for it, and
- * both surfaces read it from its source provider instead.
+ * points. The job state is the same for every reader of the match, whoever
+ * sent its video (`match_analysis_states()`), exactly as on the report.
  *
  * ── The one service-role read ───────────────────────────────────────────────
  * Everything runs as the viewer under RLS except the ball-paths file: the
@@ -449,9 +449,9 @@ export async function readAnalyzedMatches(
     // The report's own gate: in flight, failed, cancelled — not a finished
     // analysis to fold.
     if (matchPageKind(analysis) !== "report") return false;
-    // A video match is read whether or not this viewer can see its job:
-    // `processing_jobs` is per-creator under RLS, so a teammate's upload
-    // reads job-less here exactly as it does on the report, which draws it.
+    // A video match is read whether or not a job came back for it: one whose
+    // job is gone reads job-less here exactly as it does on the report, which
+    // draws it.
     if (jobs.has(match.id) || isDerived(match)) return true;
     return (
       statsByKey.has(statKey(match.id, true)) ||
@@ -725,6 +725,22 @@ export async function requestCaching(
 }
 
 /**
+ * `requestCaching` for the viewer's PERSONAL season
+ * (`personal-season-server.ts`): the same caches under a scope of its own
+ * kind, which carries no program id and which no program id can equal
+ * (`seasonPointsCacheKey`). Nobody signed in caches nothing.
+ */
+export async function requestPersonalCaching(): Promise<SeasonPointsCaching | null> {
+  const user = await getAuthUser();
+  if (!user) return null;
+  return {
+    cache: seasonPointsCache,
+    lobs: seasonLobsCache,
+    scope: { kind: "personal", viewerId: user.id },
+  };
+}
+
+/**
  * The profile's season, for the request. `null` for an id that names nobody
  * on this roster, as `getPlayerProfile` answers it.
  *
@@ -738,13 +754,23 @@ export const getPlayerSeason = cache(async function getPlayerSeason(
 ): Promise<PlayerSeason | null> {
   const sides = await getPlayerMatchSides(programId, playerId);
   if (!sides) return null;
-  const [supabase, caching] = await Promise.all([
+  const [supabase, caching, role] = await Promise.all([
     createClient(),
     requestCaching(programId),
+    viewerRoleIn(programId),
   ]);
+  // A player reads only what staff let players see on the match reports
+  // (`players-see-sides.ts`), on their own profile and a teammate's alike.
+  const own = await sidesPlayersMaySee(
+    supabase,
+    programId,
+    role,
+    "statistics",
+    sides.own,
+  );
   return loadPlayerSeason(
     supabase,
-    sides.own,
+    own,
     { loadBallPathsBody: supabaseBallPathsBody(lazyAdminClient()) },
     caching,
   );
@@ -763,9 +789,17 @@ export const getPlayerSeasonCourts = cache(async function getPlayerSeasonCourts(
 ): Promise<PlayerSeasonCourts | null> {
   const sides = await getPlayerMatchSides(programId, playerId);
   if (!sides) return null;
-  const [supabase, caching] = await Promise.all([
+  const [supabase, caching, role] = await Promise.all([
     createClient(),
     requestCaching(programId),
+    viewerRoleIn(programId),
   ]);
-  return loadPlayerSeasonCourts(supabase, sides.own, caching);
+  const own = await sidesPlayersMaySee(
+    supabase,
+    programId,
+    role,
+    "visualizations",
+    sides.own,
+  );
+  return loadPlayerSeasonCourts(supabase, own, caching);
 });

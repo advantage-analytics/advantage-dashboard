@@ -27,6 +27,8 @@ import { StatePill } from "@/components/ui/state-pill";
 import {
   afterUpgradeRefusal,
   buildCheckoutView,
+  chooseRow,
+  choosePeriod,
   initialSelection,
   needsUpgradePreview,
   upgradeRequestFor,
@@ -54,6 +56,7 @@ import {
   type CheckoutTotals,
   type PaidAction,
 } from "@/lib/billing/payment-summary";
+import { requestPlanChange } from "@/lib/billing/change-client";
 import { pollConfirm, type ConfirmOutcome } from "@/lib/billing/confirm-poll";
 import { personalPlan } from "@/lib/billing/plans";
 import { announceHoursBought } from "@/lib/billing/hours-signal";
@@ -151,6 +154,7 @@ export function PlanCheckoutDialog({
   mode,
   account,
   onDone,
+  onScheduled,
   onShortenTrim,
   sendsAfterPay = false,
   paymentPending = false,
@@ -164,6 +168,12 @@ export function PlanCheckoutDialog({
   mode: CheckoutMode;
   account: CheckoutAccount;
   onDone: (result: CheckoutResult) => void;
+  /**
+   * A change that waits for renewal was scheduled: nothing was charged, and
+   * the page that opened the dialog re-reads its plan. Without it the dialog
+   * only closes (the design page).
+   */
+  onScheduled?: () => void;
   /** Shown as "Shorten the trim instead" when the wizard has a trim to shorten. */
   onShortenTrim?: () => void;
   /** The primary says "and send": the wizard carries on once it is paid. */
@@ -186,7 +196,10 @@ export function PlanCheckoutDialog({
   /** A refusal already on screen (the design preview's fixtures). */
   refusal?: string;
 }) {
-  const needed = mode.kind === "paywall" ? mode.neededSeconds : "none";
+  const needed =
+    mode.kind === "paywall" || mode.kind === "verify-match"
+      ? mode.neededSeconds
+      : "none";
   const picked = mode.kind === "choose" ? `${mode.plan}:${mode.period}` : "";
   // Here, not in the body: the body is remounted when the payment becomes
   // pending or stops being so, and when the dialog is closed and reopened.
@@ -232,6 +245,7 @@ export function PlanCheckoutDialog({
             mode={mode}
             account={account}
             onDone={onDone}
+            onScheduled={onScheduled}
             onOpenChange={onOpenChange}
             onShortenTrim={onShortenTrim}
             sendsAfterPay={sendsAfterPay}
@@ -326,6 +340,7 @@ function PlanCheckoutContent({
   mode,
   account,
   onDone,
+  onScheduled,
   onOpenChange,
   onShortenTrim,
   sendsAfterPay,
@@ -340,6 +355,7 @@ function PlanCheckoutContent({
   mode: CheckoutMode;
   account: CheckoutAccount;
   onDone: (result: CheckoutResult) => void;
+  onScheduled?: () => void;
   onOpenChange: (open: boolean) => void;
   onShortenTrim?: () => void;
   sendsAfterPay: boolean;
@@ -515,7 +531,15 @@ function PlanCheckoutContent({
             period: action.period,
             ...(action.code ? { code: action.code } : {}),
           }
-        : { kind: "hours", hours: action.hours }),
+        : action.verifyMatchId !== undefined
+          ? { kind: "verify", matchId: action.verifyMatchId }
+          : action.matchSeconds !== undefined
+            ? {
+                kind: "match",
+                seconds: action.matchSeconds,
+                ...(action.matchOnPlanHours ? { onPlanHours: true } : {}),
+              }
+            : { kind: "hours", hours: action.hours }),
       ...(replaces ? { replaces } : {}),
     }).catch(() => null);
     const body = answer?.body as {
@@ -772,8 +796,20 @@ function PlanCheckoutContent({
       return;
     }
     if (action.kind === "schedule") {
-      // A mock: there is no endpoint that schedules a change. Close only.
-      onOpenChange(false);
+      // The design page passes no `onScheduled`: there it only closes.
+      if (!onScheduled) {
+        onOpenChange(false);
+        return;
+      }
+      setPhase({ kind: "working" });
+      void requestPlanChange(action.change.to).then((answer) => {
+        if (answer.ok) {
+          onScheduled();
+          return;
+        }
+        setProblem(answer.message);
+        setPhase({ kind: "choose" });
+      });
       return;
     }
     setDiscounted(null);
@@ -811,7 +847,7 @@ function PlanCheckoutContent({
         firstMonth: discounted ?? account.firstMonthEligible,
         totals,
         sendsAfterPay,
-        keepsVideo: mode.kind === "paywall",
+        keepsVideo: mode.kind === "paywall" || mode.kind === "verify-match",
       })
     : null;
 
@@ -909,11 +945,11 @@ function PlanCheckoutContent({
                   label="Billing"
                   value={selection.period}
                   onChange={(period) =>
-                    setSelection((current) => ({ ...current, period }))
+                    setSelection((current) => choosePeriod(current, period))
                   }
                   options={[
                     { value: "monthly", label: "Monthly" },
-                    { value: "yearly", label: "Yearly · 1 month free" },
+                    { value: "yearly", label: "Yearly · 2 months free" },
                   ]}
                 />
               )}
@@ -950,7 +986,7 @@ function PlanCheckoutContent({
                       if (row.id === "current") return;
                       const choice = row.id;
                       setProblem(null);
-                      setSelection((current) => ({ ...current, choice }));
+                      setSelection((current) => chooseRow(current, choice));
                     }}
                   />
                 ))}

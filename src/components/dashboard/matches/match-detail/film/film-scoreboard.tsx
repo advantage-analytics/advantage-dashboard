@@ -144,7 +144,6 @@ export function FilmScoreboard({
     rest,
     fallback: { left: insets.left, top: insets.top },
     announce,
-    insets,
   });
   // Never null: `defaultAnchor` is a corner, so the board always has one.
   const anchor = move.anchor ?? DEFAULT_BOARD_ANCHOR;

@@ -110,6 +110,13 @@ reads the two upload flows and fails on one.
   is uploading yet". Glyph: `Info` in `--ink-400`. One grey strip per place: a
   second fact about the same thing joins the row or line it qualifies (the
   60 fps nudge sits in the requirement row's detail), never a second strip.
+  A place with several possible notes lists them in one `NoticeSlot`
+  (`ui/notice-slot.tsx`), most important first, and it draws the first that
+  applies; two that belong together are one strip with two sentences.
+  Different sections of a form are different places. Held by
+  `tests/one-grey-bar.spec.ts`, the per-file count in
+  `scripts/check-design-drift.mjs`, and `stackedGreyBars` in the eyes-on
+  report.
 - **Yellow for what must be answered or must not be missed** — a Warning
   question, "keep this tab open", a video accepted with a caution (a
   variable frame rate). Never stack a yellow strip under a grey one that

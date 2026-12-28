@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 import {
   landedBoxSide,
   scoreServeSide,
+  scoreServeSideAt,
   serveContactSlips,
 } from "@/lib/services/labels/serve-contact-slip";
 import { buildAppliedRows } from "@/lib/services/labels/apply";
@@ -179,4 +180,40 @@ test("the console does not ask, and the publish keeps the landing", () => {
   const long = game({ ...SLIP, landingY: 19 });
   expect(asked(long)).toBe(true);
   expect(row(long)).toMatchObject({ landing_x: null, zone: null });
+});
+
+test("a point's side off the score: the points counted before it in its game", () => {
+  const row = (id: string, winner: "p1" | "p2" | null, gameNumber = 1) =>
+    ({
+      id,
+      pointIndex: 0,
+      setNumber: 1,
+      gameNumber,
+      gameType: "game",
+      status: "labelled",
+      server: "p1",
+      winner,
+      ending: winner ? "winner" : "let_replayed",
+    }) as unknown as Parameters<typeof scoreServeSideAt>[0][number];
+  const rows = [
+    row("a", "p1"),
+    row("let", null),
+    row("b", "p1"),
+    row("c", "p2"),
+    row("d", "p1", 2),
+  ];
+  const side = (id: string, start: unknown = null) =>
+    scoreServeSideAt(rows, id, true, start as never);
+  expect(["a", "let", "b", "c", "d"].map((id) => side(id))).toEqual([
+    "deuce",
+    "ad",
+    "ad",
+    "deuce",
+    "deuce",
+  ]);
+  // The video opens at 15–0: the first game's sides move, no other's.
+  const start = { games: [0, 0], points: [1, 0], server: "p1" };
+  expect(side("a", start)).toBe("ad");
+  expect(side("d", start)).toBe("deuce");
+  expect(side("gone")).toBeNull();
 });

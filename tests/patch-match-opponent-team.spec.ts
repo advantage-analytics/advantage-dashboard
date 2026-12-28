@@ -144,3 +144,45 @@ test.describe("normalizeMatchPatch — the opponent's team", () => {
     });
   });
 });
+
+test.describe("normalizeMatchPatch — player 1's school", () => {
+  const film: StoredMatchForPatch = {
+    ...teamMatch,
+    scouting: true,
+    player1ProgramId: null,
+    player1School: "Meridian State",
+  };
+
+  test("scouting film takes a program or a typed school, and lets go of the old player", () => {
+    expect(normalizeMatchPatch({ player1_program_id: PROGRAM }, film)).toEqual({
+      ok: true,
+      update: {
+        player1_program_id: PROGRAM,
+        player1_school: null,
+        scouted_player1_id: null,
+      },
+    });
+    const resent = normalizeMatchPatch(
+      { player1_school: " meridian  state " },
+      film,
+    );
+    expect(resent.ok && "scouted_player1_id" in resent.update).toBe(false);
+    expect(
+      normalizeMatchPatch(
+        { player1_program_id: PROGRAM, player1_school: "Fairfield" },
+        film,
+      ),
+    ).toMatchObject({ ok: false, code: "player1_team_exclusive" });
+  });
+
+  test("a played match refuses it: its player's school is the team's", () => {
+    for (const body of [
+      { player1_program_id: PROGRAM },
+      { player1_school: "Fairfield" },
+    ])
+      expect(normalizeMatchPatch(body, teamMatch)).toMatchObject({
+        ok: false,
+        code: "player1_school_scouting_only",
+      });
+  });
+});

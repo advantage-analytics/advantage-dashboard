@@ -28,6 +28,7 @@ import {
   SUBMITTED,
   editLabelPoint,
   editLabelShot,
+  editLabelShots,
   readSessionGate,
   writeLabelPointEdit,
   writeLabelShotEdit,
@@ -1895,5 +1896,67 @@ test.describe("the edit entry points' gate", () => {
     );
     expect(result).toEqual({ error: ACTOR_REQUIRED });
     expect(ACTOR_REQUIRED).not.toMatch(/admin/i);
+  });
+});
+
+test.describe("a click's linked writes (editLabelShots)", () => {
+  const turned = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      shotId: `aaaaaaaa-aaaa-4aaa-8aaa-${String(i).padStart(12, "0")}`,
+      patch: { contact_x: 1, contact_y: 23 } as Record<string, unknown>,
+    }));
+  const deps = (refuseFrom = Infinity) => {
+    const asked: string[] = [];
+    let running = 0;
+    const most = { atOnce: 0 };
+    return {
+      asked,
+      most,
+      deps: {
+        requireLabelActor: async (target: LabelActorTarget) => {
+          asked.push((target as { shotId: string }).shotId);
+          running += 1;
+          most.atOnce = Math.max(most.atOnce, running);
+          await new Promise((done) => setTimeout(done, 1));
+          running -= 1;
+          return asked.length > refuseFrom
+            ? null
+            : { id: "admin", kind: "admin" as const };
+        },
+        createAdminClient: () =>
+          fakeClient({ shot: shotRow(), shots: [] }).supabase,
+      },
+    };
+  };
+
+  test("write a whole game's turned shots, each checked, a few at a time", async () => {
+    const { asked, most, deps: d } = deps();
+    const answers = await editLabelShots(turned(30), d);
+    expect(answers).toHaveLength(30);
+    expect(answers.every((a) => "ok" in a)).toBe(true);
+    expect(asked).toHaveLength(30);
+    expect(most.atOnce).toBeLessThanOrEqual(8);
+  });
+
+  test("the first to fail stops what has not been sent", async () => {
+    const { asked, deps: d } = deps(2);
+    const answers = await editLabelShots(turned(30), d);
+    expect(answers).toHaveLength(30);
+    expect(asked.length).toBeLessThan(5);
+    expect(answers.at(-1)).toHaveProperty("error");
+  });
+
+  test("past the linked few, only places on shots of their own", async () => {
+    const calls = turned(6);
+    calls[5].patch = { result: "out" };
+    const { asked, deps: d } = deps();
+    expect(await editLabelShots(calls, d)).toEqual([
+      { error: "Could not save those shots." },
+    ]);
+    const twice = turned(6);
+    twice[5].shotId = twice[0].shotId;
+    expect(await editLabelShots(twice, d)).toHaveLength(1);
+    expect(await editLabelShots(turned(500), d)).toHaveLength(1);
+    expect(asked).toEqual([]);
   });
 });

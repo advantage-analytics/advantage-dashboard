@@ -1,9 +1,18 @@
 "use client";
 
-import { useCallback, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type CSSProperties,
+  type RefObject,
+} from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, RotateCw } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import {
@@ -11,11 +20,16 @@ import {
   whyThisQuestion,
 } from "@/components/dashboard/matches/match-detail/insight-text";
 import { useMatchAskHref } from "@/components/dashboard/matches/match-detail/use-match-ask-href";
-import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
+import {
+  FOOT_LINE,
+  InsightFoot,
+  InsightMark,
+} from "@/components/dashboard/matches/match-detail/insight-mark";
 import {
   TEXT_ACTION_BOXED_CLASS,
   TEXT_ACTION_CLASS,
 } from "@/lib/ui/text-action";
+import type { SummaryState } from "@/lib/data/summary-state";
 
 /**
  * The card's surface (border, radius, shadow). One string shared by the
@@ -63,11 +77,14 @@ const CLAIM_STYLE = { color: "var(--ink-900)", fontWeight: 500 } as const;
  * outgoing content fades in 120ms under the clip, the incoming one fades in
  * and settles 4px. The height comes from a `ResizeObserver` on the content.
  *
- * Only a fold tweens. Any other reflow (a window resize, the sidebar
+ * Otherwise only a fold tweens. Any other reflow (a window resize, the sidebar
  * collapsing, the pane crossing its 720px breakpoint) sets the new height on
  * the same frame, because a tween there would clip the summary's last line or
  * leave a blank band for the length of the fold. A fold is marked by the
  * toggle's click handler and cleared when its height animation completes.
+ *
+ * A new summary written while the card is open is the other change that
+ * tweens: it may set in more lines or fewer (`useArrival`).
  *
  * Reduced motion: no height tween and no travel. The swap is immediate and
  * only the crossfade remains, which still says the content changed.
@@ -79,6 +96,7 @@ const CLAIM_STYLE = { color: "var(--ink-900)", fontWeight: 500 } as const;
 export function MatchReportInsight() {
   const { state, meta } = useMatchReport();
   const reduceMotion = useReducedMotion();
+  const arrival = useArrival(meta.summary, meta.summaryState);
   const pendingFocusRef = useRef<"collapse" | "show" | null>(null);
   const [contentHeight, setContentHeight] = useState<number | null>(null);
   // The fold in flight, as the content height it started from. Raised by the
@@ -135,7 +153,8 @@ export function MatchReportInsight() {
         initial={false}
         animate={{ height: contentHeight ?? "auto" }}
         transition={{
-          duration: reduceMotion || !folding ? 0 : collapsed ? 0.24 : 0.32,
+          duration:
+            reduceMotion || !(folding || arrival) ? 0 : collapsed ? 0.24 : 0.32,
           ease: EASE_OUT_EXPO,
         }}
         onAnimationComplete={() => {
@@ -168,6 +187,7 @@ export function MatchReportInsight() {
                 />
               ) : (
                 <InsightExpanded
+                  arrival={arrival}
                   pendingFocusRef={pendingFocusRef}
                   onFold={startFold}
                 />
@@ -180,6 +200,51 @@ export function MatchReportInsight() {
   );
 }
 
+/** A new summary that has just come in, for as long as it is written out. */
+interface Arrival {
+  /** The one it replaced; null where the words came out the same. */
+  replaced: string | null;
+}
+
+/** One word after another, and the last one's fade (globals.css). */
+const WORD_MS = 32;
+const WORDS_IN_MS = 400;
+/** "Updated just now" stays at least this long. */
+const NOTE_MS = 2400;
+
+const wordsOf = (text: string) => text.split(" ");
+
+/**
+ * Whether the summary on the card has just been written: only one the reader
+ * saw being written, so opening the page, or a summary that changes for any
+ * other reason, moves nothing.
+ */
+function useArrival(
+  summary: string | null,
+  state: SummaryState,
+): Arrival | null {
+  const [seen, setSeen] = useState({ summary, state });
+  const [arrival, setArrival] = useState<Arrival | null>(null);
+  if (seen.summary !== summary || seen.state !== state) {
+    const changed = seen.summary !== summary;
+    setSeen({ summary, state });
+    if (state === "writing") setArrival(null);
+    else if (seen.state === "writing" && (state === "current" || changed)) {
+      setArrival({ replaced: changed ? seen.summary : null });
+    }
+  }
+  const words = summary ? wordsOf(summary).length : 0;
+  useEffect(() => {
+    if (!arrival) return;
+    const done = window.setTimeout(
+      () => setArrival(null),
+      Math.max(NOTE_MS, WORDS_IN_MS + words * WORD_MS),
+    );
+    return () => window.clearTimeout(done);
+  }, [arrival, words]);
+  return arrival;
+}
+
 /**
  * The card with no summary to show: the expanded variant's anatomy — the
  * claim slot, the evidence slot, the credit foot — with the two text slots
@@ -187,7 +252,7 @@ export function MatchReportInsight() {
  * (there is nothing to fold), no link, no figure, no invented sentence a
  * screen reader could read out as a finding. It is a status, and says so.
  */
-function InsightEmpty() {
+export function InsightEmpty() {
   return (
     <section
       aria-label="Advantage Intelligence summary"
@@ -207,10 +272,7 @@ function InsightEmpty() {
           One is written when a match is analysed from video or imported from
           SwingVision: the claim first, then the numbers behind it.
         </p>
-        <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
-          <InsightMark />
-          <span className="text-micro">Advantage Intelligence</span>
-        </div>
+        <InsightFoot />
       </div>
     </section>
   );
@@ -243,39 +305,42 @@ function useFocusWhenRequested(
  * The card's surface is `MatchReportInsight`'s; this is its content.
  */
 function InsightExpanded({
+  arrival,
   pendingFocusRef,
   onFold,
 }: {
+  arrival: Arrival | null;
   pendingFocusRef: PendingFocus;
   /** Marks the height change about to follow as a fold, so it tweens. */
   onFold: (focusNext: "collapse" | "show") => void;
 }) {
   const { actions, meta } = useMatchReport();
   const focusRef = useFocusWhenRequested(pendingFocusRef, "collapse");
+  const update = useSummaryUpdate();
   if (!meta.summary) return null;
-  const { claim, evidence } = splitInsight(meta.summary);
 
   return (
     <div className="flex flex-col gap-2 p-[16px_20px_12px]">
-      {/* The claim is a headline, so it balances; the evidence is prose and
-          stays `pretty`. */}
-      <p className="text-body [text-wrap:balance]" style={CLAIM_STYLE}>
-        {claim}
-        {!evidence && <WhyThisSuffix claim={claim} />}
-      </p>
+      <div className="relative">
+        {arrival?.replaced && (
+          <div
+            data-summary-old=""
+            aria-hidden="true"
+            inert
+            className="absolute inset-x-0 top-0"
+          >
+            <SummaryText summary={arrival.replaced} />
+          </div>
+        )}
+        <SummaryText
+          summary={meta.summary}
+          writingIn={Boolean(arrival?.replaced)}
+        />
+      </div>
 
-      {evidence && (
-        <p className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-700)]">
-          {evidence}
-          <WhyThisSuffix claim={claim} />
-        </p>
-      )}
-
-      <div className="mt-1 flex items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
-        <InsightMark />
-        {/* `.text-micro` already paints ink-500, which is the credit's colour. */}
-        <span className="text-micro">Advantage Intelligence</span>
+      <InsightFoot writing={update.writing}>
         <div className="flex-1" />
+        <SummaryBehind update={update} justWritten={arrival !== null} />
         <ChromeTooltip label="Collapse summary" side="top">
           <button
             ref={focusRef}
@@ -286,7 +351,7 @@ function InsightExpanded({
               onFold("show");
               actions.collapseInsight();
             }}
-            className="-my-1 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
+            className="-mr-[5px] inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] text-[var(--ink-400)] transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-700)]"
           >
             <ChevronUp
               className="size-3.5"
@@ -295,8 +360,176 @@ function InsightExpanded({
             />
           </button>
         </ChromeTooltip>
-      </div>
+      </InsightFoot>
     </div>
+  );
+}
+
+/**
+ * The claim over the evidence. `writingIn`: each word fades in after the one
+ * before it, with "Why this" last. The words are spans only for that long, and
+ * all of them are in the page from the start, so a screen reader and a line
+ * break see the sentence whole.
+ */
+function SummaryText({
+  summary,
+  writingIn = false,
+}: {
+  summary: string;
+  writingIn?: boolean;
+}) {
+  const { claim, evidence } = splitInsight(summary);
+  const claimWords = wordsOf(claim).length;
+  const text = (words: string, from: number) =>
+    writingIn
+      ? wordsOf(words).map((word, i) => (
+          <span key={i} data-summary-word="" style={wordAt(from + i)}>
+            {i > 0 && " "}
+            {word}
+          </span>
+        ))
+      : words;
+  // In its span either way: a link taken out and put back loses the focus.
+  const why = (
+    <span
+      data-summary-word={writingIn ? "" : undefined}
+      style={writingIn ? wordAt(wordsOf(summary).length) : undefined}
+    >
+      <WhyThisSuffix claim={claim} />
+    </span>
+  );
+  return (
+    <div className="flex flex-col gap-2">
+      {/* The claim is a headline, so it balances; the evidence is prose and
+          stays `pretty`. */}
+      <p className="text-body [text-wrap:balance]" style={CLAIM_STYLE}>
+        {text(claim, 0)}
+        {!evidence && why}
+      </p>
+
+      {evidence && (
+        <p className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-700)]">
+          {text(evidence, claimWords)}
+          {why}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** When a word starts, for `[data-summary-word]`'s delay. */
+const wordAt = (index: number) =>
+  ({ "--word-delay": `${index * WORD_MS}ms` }) as CSSProperties;
+
+/** How often a summary being written is asked after. */
+const WRITING_POLL_MS = 5000;
+/** A reader's wait: a whole page read each time, so slower and bounded. */
+const READER_POLL_MS = 20_000;
+const READER_READS = 9;
+
+type SummaryUpdate = ReturnType<typeof useSummaryUpdate>;
+
+/** Update summary, and the wait for one being written, here or by Finish. */
+function useSummaryUpdate() {
+  const { meta } = useMatchReport();
+  const { matchId, summaryState, updateSummary } = meta;
+  const router = useRouter();
+  const [asking, startAsking] = useTransition();
+  const [refused, setRefused] = useState(false);
+  const elsewhere = summaryState === "writing" && !asking;
+  useEffect(() => {
+    if (!elsewhere) return;
+    // A reader who may not check the match cannot ask whether it is still
+    // being written: the page is read again instead, a few times.
+    if (!updateSummary) {
+      let reads = 0;
+      const read = window.setInterval(() => {
+        reads += 1;
+        if (reads >= READER_READS) window.clearInterval(read);
+        router.refresh();
+      }, READER_POLL_MS);
+      return () => window.clearInterval(read);
+    }
+    const poll = window.setInterval(() => {
+      updateSummary.isWriting(matchId).then(
+        (writing) => {
+          if (!writing) router.refresh();
+        },
+        () => {},
+      );
+    }, WRITING_POLL_MS);
+    return () => window.clearInterval(poll);
+  }, [elsewhere, updateSummary, matchId, router]);
+  return {
+    writing: asking || summaryState === "writing",
+    failed: refused || summaryState === "failed",
+    current: summaryState === "current",
+    /** Null for whoever may not check the match. */
+    ask:
+      updateSummary &&
+      (() =>
+        startAsking(async () => {
+          const { ok } = await updateSummary
+            .write(matchId)
+            .catch(() => ({ ok: false }));
+          setRefused(!ok);
+          // Still asking until the page says it is being written.
+          if (ok) startAsking(() => router.refresh());
+        })),
+  };
+}
+
+/**
+ * The summary is older than the fixes: said at the right of the foot, with
+ * Update summary for whoever may check the match. Only after a check left
+ * part way, since finishing one writes it (`summary-state.ts`). While one is
+ * being written, here or by Finish, the line says that instead, with a light
+ * passing over it, and the card takes it when it is ready.
+ */
+function SummaryBehind({
+  update: { writing, failed, current, ask },
+  justWritten,
+}: {
+  update: SummaryUpdate;
+  justWritten: boolean;
+}) {
+  if (current && !writing && !justWritten) return null;
+  if (writing || current) {
+    return (
+      <span
+        // One element for both, so a screen reader hears it change.
+        role="status"
+        data-summary-status={writing ? "writing" : "written"}
+        className="text-micro min-w-0 truncate pr-1.5"
+        style={FOOT_LINE}
+      >
+        {writing ? "Writing a new summary…" : "Updated just now"}
+      </span>
+    );
+  }
+  return (
+    <>
+      <span
+        role={failed ? "alert" : undefined}
+        className="text-micro min-w-0 truncate"
+        style={FOOT_LINE}
+      >
+        {failed
+          ? "Couldn't write a new summary."
+          : "Doesn't include the latest fixes"}
+      </span>
+      {ask && (
+        <button
+          type="button"
+          data-update-summary=""
+          onClick={ask}
+          className={`${TEXT_ACTION_BOXED_CLASS} inline-flex h-6 shrink-0 items-center gap-1 rounded-[var(--radius-element)] px-1.5`}
+        >
+          <RotateCw className="size-3" strokeWidth={1.75} aria-hidden="true" />
+          {failed ? "Try again" : "Update summary"}
+        </button>
+      )}
+    </>
   );
 }
 

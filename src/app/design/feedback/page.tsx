@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { FeedbackPreview } from "./feedback-preview";
 
+export const metadata = { title: "First-match feedback" };
+
 /**
  * The first-match feedback prompt, for a decision on its shape: the DS dialog
  * (the shipped `FirstMatchFeedbackDialog`) against two sketches on the same

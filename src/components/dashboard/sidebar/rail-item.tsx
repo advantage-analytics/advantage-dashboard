@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { Kbd } from "@/components/ui/kbd";
 import { replayUnmask } from "@/lib/ui/replay-unmask";
 import { cn } from "@/lib/utils";
 import { RailTooltip } from "./rail-tooltip";
@@ -95,12 +96,20 @@ export function RailItem({
         <span
           aria-hidden="true"
           className={cn(
-            "mr-2.5 shrink-0 font-mono text-[10px] text-[var(--ink-600)] transition-opacity ease-[var(--ease-primary)]",
-            "group-hover/row:text-[var(--ink-600)]",
+            "mr-2 flex shrink-0 gap-1 transition-opacity ease-[var(--ease-primary)]",
             fade,
           )}
         >
-          {shortcut}
+          {[...shortcut].map((key) => (
+            <Kbd
+              key={key}
+              size="sm"
+              variant="flat"
+              className="transition-colors duration-[var(--duration-hover)] group-hover/row:bg-[var(--surface-card)]"
+            >
+              {key}
+            </Kbd>
+          ))}
         </span>
       )}
     </>

@@ -80,8 +80,8 @@ Full table in [`MAP.md`](MAP.md). Three things it does not tell you:
   behind them to revive — the loaders in `opponents-server.ts` are the exception
   and are live elsewhere.
 - `/dashboard/opponents` is built in both workspaces: personal lists the player's own
-  opponents (`personal-opponents-server.ts`) and opens a drawer, team the opponent
-  players the program has faced (`team-opponents-server.ts`) and opens their profile.
+  opponents (`personal-opponents-server.ts`), team the opponent players the program has
+  faced (`team-opponents-server.ts`). A row in either opens that opponent's profile.
 - `/dashboard/team/schedule` is the opposite case: it renders `ComingSoonPage`
   while `SCHEDULE_ENABLED` (`src/lib/schedule/availability.ts`) is off, but the
   whole schedule is built and kept behind it. Its sub-routes redirect to the stub
@@ -140,7 +140,9 @@ per-row function call made every matches read ~35× slower
 (`opponent-profile-server.ts`): the roster profile's layout over their meetings plus,
 for staff, film. Every figure there, the Record included, is the opponent's own from
 their seat, so it reads 2-3 where the Opponents table prints the team's 3-2.
-Scouting does not count toward
+A personal workspace has the same page over the viewer's own matches
+(`personal-opponent-profile-server.ts`): each side is the seat across from the one
+`viewerSide()` gives the viewer, so it can be seat one. Scouting does not count toward
 setup progress.
 
 Edge functions in `supabase/functions/`: `process-match` (parses uploaded .xlsx
@@ -257,7 +259,7 @@ and commits it. `/pr-check` is the branch gate; its Stage 3b opens every changed
 headless browser as the `EYES_ON_*` verifier account (`.env.example`) and has a fresh
 `ui-verifier` agent judge the screens — unset credentials make a UI branch `not-ready`. Its Stage 3c measures the
 changed pages against the base in production builds (`scripts/speed/`): a filter click that
-renders the page on the server again, or a rise in database requests, fails the gate. The staged ICM pipeline in `work/<slug>/` (`/feature-new`,
+renders the page on the server again, or a rise in database requests, fails the gate. `/pr-ready` wraps it: gate, fix what it flags, re-gate, push, open one PR (a draft when not ready). The staged ICM pipeline in `work/<slug>/` (`/feature-new`,
 `/feature-next`) sits in front of the same queue — rules in `.claude/pipeline/CONTEXT.md`,
 spec in `docs/superpowers/specs/2026-08-30-icm-feature-pipeline-design.md`. Everything
 else about them lives in each skill's own SKILL.md and in the queue file's header.
@@ -283,7 +285,7 @@ probably wanted `/feature-new`.
 
 Two rules you need _before_ invoking any of them:
 
-- **IMPORTANT: never present `/task-next`, `/task-add`, `/pr-check` or `/feature-next`
+- **IMPORTANT: never present `/task-next`, `/task-add`, `/pr-check`, `/pr-ready` or `/feature-next`
   inside a ```bash fence.** The app renders a fenced shell block as a Run button, and
   running one there fails with `command not found`.
 - **Never drive them with `/loop <command>`** — a scheduled fire cannot invoke a skill

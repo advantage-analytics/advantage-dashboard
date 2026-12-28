@@ -156,6 +156,32 @@ test("palette match row with no event leaves the event out", () => {
   expect(named).not.toContain("No event");
 });
 
+test("palette results: the nav's match icon, a person's circle, our event icon", () => {
+  const { ResultRow } = paletteLoader.load(
+    "src/components/dashboard/search/search-command-palette.tsx",
+  ) as { ResultRow: React.ComponentType<Record<string, unknown>> };
+  const row = (type: string, data: Record<string, unknown>) =>
+    render(React.createElement(ResultRow, { item: { type, data } }));
+
+  expect(
+    render(React.createElement(ResultRow, { item: paletteMatch(null) })),
+  ).toContain("GalleryHorizontalEnd");
+
+  const opponent = row("opponent", { name: "Sam Ortiz", matchCount: 1 });
+  expect(opponent).toContain(">SO<");
+  expect(opponent).not.toContain("<img");
+
+  const player = { playerId: "p1", name: "Dana Brooks", spot: null };
+  expect(row("roster", { ...player, photoUrl: null })).toContain(">DB<");
+  expect(
+    row("roster", { ...player, photoUrl: "https://x.test/d.jpg" }),
+  ).toContain('src="https://x.test/d.jpg"');
+
+  expect(
+    row("event", { name: "Spring Invitational", matchCount: 2 }),
+  ).toContain("tournament-icon.svg");
+});
+
 test("palette Events group holds only named events", () => {
   const { countEvents } = paletteLoader.load(
     "src/components/dashboard/search/event-counts.ts",

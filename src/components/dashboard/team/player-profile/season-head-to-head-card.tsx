@@ -14,7 +14,7 @@ import type { SeasonGroup } from "@/lib/data/player-season";
  * Video on every figure; a season figure is many matches, and there is no
  * one film to open, so no `interaction` is passed and the table draws plain
  * rows — the same padding, row height, leader emphasis and `--h2h-col` width
- * rule, with nothing to hover but the em dash's "No data".
+ * rule, with nothing to hover but an em dash, which says why it is one.
  *
  * Nothing here decides a side (guardrails §4): the fold tallied every match
  * with that match's own seat, and this card only names the two columns. With
@@ -48,6 +48,7 @@ export function SeasonHeadToHeadCard({
       groups={groups}
       youName={surname(playerName)}
       oppName={SEASON_OPPONENTS_LABEL}
+      oppSpokenName={SEASON_OPPONENTS_LABEL.toLowerCase()}
       caption={seasonCaption(analyzed)}
     />
   );

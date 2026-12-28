@@ -10,10 +10,10 @@ import {
   h2hGroups,
   sideCut,
   tallySide,
-  watchLine,
   withPointRows,
   type H2HRowConfig,
 } from "@/components/dashboard/matches/match-detail/head-to-head-card";
+import { watchLine } from "@/components/dashboard/matches/match-detail/chart-readout";
 import {
   outcomeCut,
   outcomesFor,

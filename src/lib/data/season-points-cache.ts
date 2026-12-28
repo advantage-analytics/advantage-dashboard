@@ -19,7 +19,8 @@ import type { MatchPoint } from "@/lib/data/match-points-server";
  * hard weight bound, and costs nothing when it misses.
  *
  * ── RLS ─────────────────────────────────────────────────────────────────────
- * An entry is keyed by the VIEWER (their auth user id), the program, the
+ * An entry is keyed by the VIEWER (their auth user id), the program (or, for
+ * the viewer's personal season, the word that says there is none), the
  * match and the match's points version — never shared between viewers, so a
  * hit can only ever hand a viewer points they themselves read through their
  * own client. Every request still runs, as that viewer, the reads that say
@@ -49,21 +50,47 @@ import type { MatchPoint } from "@/lib/data/match-points-server";
  * never trusted.
  */
 
+/**
+ * Who and where a season is read, for the cache key. Two kinds:
+ *
+ * - a PROGRAM's season (the team player and opponent profiles) — `kind` may
+ *   be left out, which is what every caller before the personal season wrote;
+ * - the viewer's PERSONAL season (`personal-season-server.ts`): their own
+ *   matches, in no program at all. It carries no program id, and its key
+ *   spells the kind out, so no program id — whatever string it is — can make
+ *   a program key equal a personal one (`seasonPointsCacheKey`).
+ */
+export type SeasonPointsScope =
+  | {
+      /** The signed-in viewer — entries are never shared between viewers. */
+      viewerId: string;
+      kind?: "program";
+      /** The program (workspace) the season is read in. */
+      programId: string;
+    }
+  | {
+      /** The signed-in viewer — entries are never shared between viewers. */
+      viewerId: string;
+      kind: "personal";
+    };
+
 /** What one cached match's points are keyed by. */
-export interface SeasonPointsCacheKey {
-  /** The signed-in viewer — entries are never shared between viewers. */
-  viewerId: string;
-  /** The program (workspace) the season is read in. */
-  programId: string;
+export type SeasonPointsCacheKey = SeasonPointsScope & {
   matchId: string;
   /** `match_points_versions.version` as the viewer read it this request. */
   version: string;
-}
+};
 
-/** The cache key, spelled out. Every part is an id or a counter, so `|`
- *  cannot appear inside one. */
+/**
+ * The cache key, spelled out. Every part is an id or a counter, so `|`
+ * cannot appear inside one. The scope part names its kind — `program:<id>`
+ * or the bare word `personal` — so the two can never be the same string: a
+ * program's part always starts `program:`, whatever the id.
+ */
 export function seasonPointsCacheKey(key: SeasonPointsCacheKey): string {
-  return `${key.viewerId}|${key.programId}|${key.matchId}|${key.version}`;
+  const scope =
+    key.kind === "personal" ? "personal" : `program:${key.programId}`;
+  return `${key.viewerId}|${scope}|${key.matchId}|${key.version}`;
 }
 
 interface Entry<V> {
@@ -274,15 +301,10 @@ export async function readPointsVersions(
   return versions;
 }
 
-/** Who and where a season is read, for the cache key. `null` caches nothing. */
-export interface SeasonPointsScope {
-  viewerId: string;
-  programId: string;
-}
-
 /**
  * Where a season's points may be cached across requests: the process's
- * cache and who is reading in which program. `null` reads every match
+ * cache and who is reading in which program (or their personal season —
+ * `SeasonPointsScope`). `null` reads every match
  * itself — what the specs pass, and what a request with no signed-in user
  * gets.
  */

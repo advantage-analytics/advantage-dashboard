@@ -44,7 +44,12 @@ const MARCH: AffiliateStatementInput = {
   paidSoFarCents: 1500,
   payoutsReady: true,
   payments: [
-    { name: "Leo T.", plan: "Player Pro", paidCents: 30000, earnedCents: 4500 },
+    {
+      name: "Leo T.",
+      plan: "Player Verified",
+      paidCents: 30000,
+      earnedCents: 4500,
+    },
     { name: "Maya K.", plan: "Player", paidCents: 15000, earnedCents: 2250 },
   ],
 };
@@ -73,9 +78,11 @@ test.describe("the email", () => {
     expect(page).toMatch(/Earned in March \$67\.50 · pays out in May/);
     expect(page).toMatch(/Paid to you so far \$15\.00/);
     expect(page).toContain("MARCH PAYMENTS");
-    expect(page).toMatch(/Leo T\. · Player Pro They paid \$300\.00 \$45\.00/);
+    expect(page).toMatch(
+      /Leo T\. · Player Verified They paid \$300\.00 \$45\.00/,
+    );
     expect(page).toContain(
-      "Each payment waits 60 days before it pays out, in case of a refund.",
+      "Each payment waits 30 days before it pays out, in case of a refund.",
     );
     expect(page).toContain("See your players");
     expect(m.html).toContain(`${SITE}/dashboard/settings/affiliate`);
@@ -109,7 +116,7 @@ test.describe("the email", () => {
       newSignups: [],
     });
     expect(text(m.html)).toContain(
-      "7 of your players are paying now. You earn $50 for each new Player and $100 for each Player Pro once they pay a second month.",
+      "7 of your players are paying now. You earn $50 for each new Player and $100 for each Player Verified once they pay a second month.",
     );
   });
 });
@@ -280,7 +287,9 @@ test.describe("the sweep", () => {
     );
     expect(page).toMatch(/Going to your bank April 1 \$30\.00/);
     expect(page).toMatch(/Earned in March \$45\.00/);
-    expect(page).toMatch(/Leo T\. · Player Pro They paid \$300\.00 \$45\.00/);
+    expect(page).toMatch(
+      /Leo T\. · Player Verified They paid \$300\.00 \$45\.00/,
+    );
     expect(page).not.toContain("Tanaka");
   });
 

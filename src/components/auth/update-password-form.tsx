@@ -94,7 +94,7 @@ export function UpdatePasswordForm() {
     >
       <FormHeader
         eyebrow="Account recovery"
-        title="Set New Password."
+        title="Set a new password."
         description="Choose one you haven't used on this account before."
       />
 

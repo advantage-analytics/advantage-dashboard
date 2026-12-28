@@ -6,7 +6,10 @@
  */
 
 import type { MatchAnalysis } from "@/lib/data/match-analysis";
-import type { MatchVerification } from "@/lib/data/match-verification";
+import type {
+  CleanedBy,
+  MatchVerification,
+} from "@/lib/data/match-verification";
 import type { JoinLinkMode } from "@/lib/services/programs/join-links";
 
 // ---------------------------------------------------------------------------
@@ -115,6 +118,8 @@ export interface AdminTeamLatestMatch {
   bucket: AdminTeamMatchBucket;
   /** Verified by Advantage, as Admin › Matches reads it; null when not. */
   verification: MatchVerification | null;
+  /** Checked by its own people, with nothing left. */
+  checkedBy: CleanedBy;
 }
 
 /** A match with everything `adminTeamLatestMatches` reads, before trimming. */
@@ -125,6 +130,8 @@ export interface AdminTeamMatchFacts extends UploadOrderKey {
   analysis: MatchAnalysis;
   bucket: AdminTeamMatchBucket;
   verification: MatchVerification | null;
+  /** Checked by its own people, with nothing left. */
+  checkedBy: CleanedBy;
 }
 
 /**
@@ -146,5 +153,6 @@ export function adminTeamLatestMatches(
     analysis: row.analysis,
     bucket: row.bucket,
     verification: row.verification,
+    checkedBy: row.checkedBy,
   }));
 }

@@ -597,10 +597,18 @@ test.describe("the visual block", () => {
       "All matches",
       "Difference",
     ]);
-    await expect(block.locator('tbody th[scope="row"]')).toHaveText([
+    // A measure with a short form prints it ("1st serve in", as the profile
+    // names it) and keeps its full name for a screen reader; one without
+    // prints as sent.
+    const rowHeads = block.locator('tbody th[scope="row"]');
+    await expect(rowHeads).toHaveCount(2);
+    await expect(rowHeads.nth(0).locator('[aria-hidden="true"]')).toHaveText(
+      "1st serve in",
+    );
+    await expect(rowHeads.nth(0).locator(".sr-only")).toHaveText(
       "First serves in",
-      "Double faults",
-    ]);
+    );
+    await expect(rowHeads.nth(1)).toHaveText("Double faults");
     // The difference column is a Delta: the arrow says which way the number
     // moved and the colour whether that is good for the measure, so double
     // faults rising is a red ↑. The sign moves into the arrow.

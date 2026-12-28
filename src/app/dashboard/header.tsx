@@ -2,9 +2,10 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useHeaderStatus } from "@/components/dashboard/header-status";
 import { useHeaderSlot } from "@/components/dashboard/header-slot";
+import { ProfileTrailPending } from "@/components/dashboard/loading/profile-trail-pending";
 import {
   ChevronRight,
   ChevronDown,
@@ -13,6 +14,7 @@ import {
   Timer,
   CircleHelp,
   LogOut,
+  Megaphone,
   MessageSquare,
 } from "lucide-react";
 import { SearchCommandPalette } from "@/components/dashboard/search/search-command-palette";
@@ -35,13 +37,16 @@ import {
   settingsSection,
 } from "@/lib/dashboard/nav";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
-import { workspaceTitle } from "@/lib/workspace/types";
+import { isProgramStaff, workspaceTitle } from "@/lib/workspace/types";
+import { whatsNewFor, whatsNewIsNew } from "@/lib/onboarding/whats-new";
+import { markTourDone } from "@/app/dashboard/onboarding-actions";
+import { WhatsNewPanel } from "@/components/dashboard/whats-new-panel";
 import { WorkspaceOptionList } from "@/components/dashboard/workspace-switcher";
 import { useRequestLogout } from "@/components/dashboard/logout-dialog";
 import { HeaderGreeting } from "@/components/dashboard/header-greeting";
 import { BetaHeaderMeter } from "@/components/dashboard/beta-header-meter";
 import { MENU_ROW_CLASS, MENU_RULE_CLASS } from "@/lib/ui/menu";
-import { messagesHref } from "@/components/dashboard/support/support-dialog-mount";
+import { showMessages } from "@/components/dashboard/support/support-dialog-mount";
 import { FloatMenuLabel } from "@/components/ui/float-menu";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 import { RolePill } from "@/components/ui/role-pill";
@@ -88,17 +93,21 @@ const SCHEDULE_CRUMB = {
 /**
  * `/dashboard/team/roster/<playerId>` — the player profile. The page publishes
  * its own leading slot (a name, or "Roster › name ⌄ n / N" with a switcher);
- * until that lands the slot stays empty rather than showing the "Roster"
- * crumb `navLabel` would prefix-match, which would flash and then be replaced
- * by a trail that starts with the same word.
+ * until that lands the slot holds the trail with its name as a bar
+ * (`ProfileTrailPending`), not the "Roster" crumb `navLabel` would
+ * prefix-match. A page with no player to name publishes an empty slot
+ * (`EmptyHeaderSlot`).
  */
 const ROSTER_PROFILE_PAGE = /^\/dashboard\/team\/roster\/[^/]+$/;
+
+/** An opponent's profile, the same page and the same slot, from Opponents. */
+const OPPONENT_PROFILE_PAGE = /^\/dashboard\/opponents\/[^/]+$/;
 
 /**
  * An event and its two flows: `/dashboard/team/schedule/<id>`, `/<id>/edit`,
  * `/<id>/score`. Those pages publish "Schedule › vs Stanford (› Edit)" through
  * `EventHeaderSlot`, because only the page's server read knows the event's
- * name; like the profile route, the slot stays empty until it lands. The
+ * name; the slot stays empty until it lands. The
  * create screens (`/new…`) and a single match (`/single/<id>`) are not events
  * and keep the static trail below.
  */
@@ -149,7 +158,6 @@ function getStaticBreadcrumbs(
 
 export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const headerStatus = useHeaderStatus();
   const headerSlot = useHeaderSlot();
   const { active, available, viewer } = useWorkspace();
@@ -167,6 +175,23 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
   const requestLogout = useRequestLogout();
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  // What's new takes the account menu's place in the same popover.
+  const [showsNews, setShowsNews] = useState(false);
+  const [newsOpened, setNewsOpened] = useState(false);
+  const [loadedAt] = useState(() => Date.now());
+  const newsIsNew =
+    !newsOpened &&
+    whatsNewIsNew({
+      seenAt: viewer.whatsNewSeenAt,
+      joinedAt: viewer.joinedAt,
+      now: loadedAt,
+    });
+  const openWhatsNew = () => {
+    setShowsNews(true);
+    setNewsOpened(true);
+    // Never throws by contract; a failed write only says New again.
+    if (newsIsNew) void markTourDone("whats-new").catch(() => undefined);
+  };
   // Breadcrumbs and the account menu ask first while an upload screen is busy.
   const guardLeave = useConfirmLeave();
   /** A menu link: when the guard takes the click, the menu gives way to it. */
@@ -251,12 +276,15 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
       : greetingTitle.name;
 
   // A page that publishes its own leading slot outranks every treatment below
-  // — see `header-slot.tsx`. The profile route is the one that does, and it
-  // also holds the slot empty while the page is still on its way.
+  // — see `header-slot.tsx`. The profile route is the one that does, and
+  // while its page is on its way the slot holds the trail's own skeleton.
+  const profileFrom = ROSTER_PROFILE_PAGE.test(pathname)
+    ? "roster"
+    : OPPONENT_PROFILE_PAGE.test(pathname)
+      ? "opponents"
+      : null;
   const pageOwnsSlot =
-    headerSlot !== null ||
-    ROSTER_PROFILE_PAGE.test(pathname) ||
-    EVENT_PAGE.test(pathname);
+    headerSlot !== null || profileFrom !== null || EVENT_PAGE.test(pathname);
 
   /**
    * The leading slot answers "where am I" once, never twice.
@@ -294,7 +322,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
    * title.
    *
    * ── The two per-path exceptions, and why there are two ──────────────────
-   * `showGreeting` above, and `ROSTER_PROFILE_PAGE` in `pageOwnsSlot`. The
+   * `showGreeting` above, and the two profile pages in `pageOwnsSlot`. The
    * second exists because a page that fills this slot itself
    * (`header-slot.tsx`) can only publish from an effect, so between the
    * route resolving and that effect there is a frame where the slot is empty
@@ -379,7 +407,8 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
             both. The collapse toggle moved into the sidebar's bottom group,
             where it never shifts relative to Settings and Help. */}
         <div className="flex min-w-0 flex-1 items-center">
-          {headerSlot}
+          {headerSlot ??
+            (profileFrom && <ProfileTrailPending from={profileFrom} />)}
 
           {showGreeting && <HeaderGreeting workspaceName={greetingWorkspace} />}
 
@@ -549,7 +578,14 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
                 all of it for free, plus portalling and focus return that the
                 hand-rolled version never had. Three adjacent menus, three
                 dismissal behaviours. */}
-            <Popover open={isProfileOpen} onOpenChange={setIsProfileOpen}>
+            <Popover
+              open={isProfileOpen}
+              onOpenChange={(open) => {
+                setIsProfileOpen(open);
+                // Always the menu first; the panel is one row into it.
+                if (open) setShowsNews(false);
+              }}
+            >
               <PopoverTrigger asChild>
                 <button
                   className={cn(
@@ -586,137 +622,159 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
               <PopoverContent
                 align="end"
                 sideOffset={6}
-                className="w-[288px] p-2"
+                className={showsNews ? "w-[360px] p-0" : "w-[288px] p-2"}
               >
-                {/* Identity. Role and plan ride the name's line rather than
+                {showsNews ? (
+                  <WhatsNewPanel
+                    entries={whatsNewFor(active)}
+                    staff={isProgramStaff(active)}
+                    onLeave={() => setIsProfileOpen(false)}
+                  />
+                ) : (
+                  <>
+                    {/* Identity. Role and plan ride the name's line rather than
                     claiming a padded band beneath it — the chips are facts about
                     the person, and a row of their own read as a third section. */}
-                <div className="flex items-center gap-3 px-3 py-2.5">
-                  <PersonAvatar
-                    initials={viewer.initials}
-                    photoUrl={viewer.avatarUrl}
-                    className="size-9 text-[11px]"
-                  />
-                  <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="min-w-0 truncate text-[13px] font-medium text-[var(--ink-900)]">
-                        {viewer.name}
-                      </span>
-                      {/* Role is a program standing — a personal workspace has
+                    <div className="flex items-center gap-3 px-3 py-2.5">
+                      <PersonAvatar
+                        initials={viewer.initials}
+                        photoUrl={viewer.avatarUrl}
+                        className="size-9 text-[11px]"
+                      />
+                      <div className="flex min-w-0 flex-1 flex-col gap-[3px]">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="min-w-0 truncate text-[13px] font-medium text-[var(--ink-900)]">
+                            {viewer.name}
+                          </span>
+                          {/* Role is a program standing — a personal workspace has
                           no one to have standing over, so it carries only the
                           plan. */}
-                      {active.kind === "team" && (
-                        <RolePill role={active.role} className="shrink-0" />
-                      )}
-                      <StatePill className="shrink-0">
-                        {capitalize(viewer.plan)}
-                      </StatePill>
+                          {active.kind === "team" && (
+                            <RolePill role={active.role} className="shrink-0" />
+                          )}
+                          <StatePill className="shrink-0">
+                            {capitalize(viewer.plan)}
+                          </StatePill>
+                        </div>
+                        <span className="truncate text-[11px] text-[var(--ink-600)]">
+                          {viewer.email}
+                        </span>
+                      </div>
                     </div>
-                    <span className="truncate text-[11px] text-[var(--ink-600)]">
-                      {viewer.email}
-                    </span>
-                  </div>
-                </div>
 
-                <div className={cn(MENU_RULE_CLASS, "mt-1")} />
+                    <div className={cn(MENU_RULE_CLASS, "mt-1")} />
 
-                {/* Absent, not a list of one. A viewer holding a single
+                    {/* Absent, not a list of one. A viewer holding a single
                     workspace has nothing to switch to, and a lone row with a
                     tick beside it is chrome that answers nothing. The block
                     appears the moment a second workspace does. */}
-                {available.length > 1 && (
-                  <>
-                    <FloatMenuLabel className="px-3 pt-3">
-                      Workspace
-                    </FloatMenuLabel>
-                    {/* Scrolls at four rows rather than growing the menu — a
+                    {available.length > 1 && (
+                      <>
+                        <FloatMenuLabel className="px-3 pt-3">
+                          Workspace
+                        </FloatMenuLabel>
+                        {/* Scrolls at four rows rather than growing the menu — a
                         coach on five programs still gets a menu that fits. */}
-                    <div className="max-h-[140px] overflow-y-auto">
-                      <WorkspaceOptionList
-                        onSwitched={() => setIsProfileOpen(false)}
-                      />
-                    </div>
-                    <div className={cn(MENU_RULE_CLASS, "my-2")} />
-                  </>
-                )}
+                        <div className="max-h-[140px] overflow-y-auto">
+                          <WorkspaceOptionList
+                            onSwitched={() => setIsProfileOpen(false)}
+                          />
+                        </div>
+                        <div className={cn(MENU_RULE_CLASS, "my-2")} />
+                      </>
+                    )}
 
-                <Link
-                  href="/dashboard/settings/preferences"
-                  onClick={guardMenuLink(
-                    "/dashboard/settings/preferences",
-                    "Preferences",
-                  )}
-                  className={MENU_ROW_CLASS}
-                >
-                  <SlidersHorizontal
-                    className="size-[14px] text-[var(--ink-600)]"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
-                  Preferences
-                </Link>
-                <Link
-                  href="/dashboard/settings/usage"
-                  onClick={guardMenuLink("/dashboard/settings/usage", "Usage")}
-                  className={MENU_ROW_CLASS}
-                >
-                  <Timer
-                    className="size-[14px] text-[var(--ink-600)]"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
-                  Usage &amp; quota
-                </Link>
-                <Link
-                  href="/dashboard/help"
-                  onClick={guardMenuLink("/dashboard/help", "Help")}
-                  className={MENU_ROW_CLASS}
-                >
-                  <CircleHelp
-                    className="size-[14px] text-[var(--ink-600)]"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
-                  Help
-                </Link>
-                {/* Opens the dialog the shell mounts, by setting the param
+                    <Link
+                      href="/dashboard/settings/preferences"
+                      onClick={guardMenuLink(
+                        "/dashboard/settings/preferences",
+                        "Preferences",
+                      )}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <SlidersHorizontal
+                        className="size-[14px] text-[var(--ink-600)]"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      Preferences
+                    </Link>
+                    <Link
+                      href="/dashboard/settings/usage"
+                      onClick={guardMenuLink(
+                        "/dashboard/settings/usage",
+                        "Usage",
+                      )}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <Timer
+                        className="size-[14px] text-[var(--ink-600)]"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      Usage &amp; quota
+                    </Link>
+                    <Link
+                      href="/dashboard/help"
+                      onClick={guardMenuLink("/dashboard/help", "Help")}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <CircleHelp
+                        className="size-[14px] text-[var(--ink-600)]"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      Help
+                    </Link>
+                    {/* Turns this popover into the panel rather than opening a
+                    second one over it. */}
+                    <button
+                      type="button"
+                      onClick={openWhatsNew}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <Megaphone
+                        className="size-[14px] text-[var(--ink-600)]"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      <span className="flex-1 text-left">What’s new</span>
+                      {newsIsNew && <StatePill>New</StatePill>}
+                    </button>
+                    {/* Opens the dialog the shell mounts, by setting the param
                     it reads — the same door a deep link and the activity
                     tray use. Not a navigation, so no leave guard. */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsProfileOpen(false);
-                    router.replace(
-                      // Read at click time rather than through
-                      // `useSearchParams()`, which would want this whole
-                      // header under a Suspense boundary.
-                      messagesHref(pathname, window.location.search, true),
-                      { scroll: false },
-                    );
-                  }}
-                  className={MENU_ROW_CLASS}
-                >
-                  <MessageSquare
-                    className="size-[14px] text-[var(--ink-600)]"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
-                  Message Advantage
-                </button>
-                <button
-                  onClick={() => {
-                    setIsProfileOpen(false);
-                    requestLogout();
-                  }}
-                  className={cn(MENU_ROW_CLASS, "text-[var(--ink-700)]")}
-                >
-                  <LogOut
-                    className="size-[14px] text-[var(--ink-600)]"
-                    strokeWidth={1.5}
-                    aria-hidden="true"
-                  />
-                  Sign out
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsProfileOpen(false);
+                        showMessages(true);
+                      }}
+                      className={MENU_ROW_CLASS}
+                    >
+                      <MessageSquare
+                        className="size-[14px] text-[var(--ink-600)]"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      Message Advantage
+                    </button>
+                    <button
+                      onClick={() => {
+                        setIsProfileOpen(false);
+                        requestLogout();
+                      }}
+                      className={cn(MENU_ROW_CLASS, "text-[var(--ink-700)]")}
+                    >
+                      <LogOut
+                        className="size-[14px] text-[var(--ink-600)]"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      Sign out
+                    </button>
+                  </>
+                )}
               </PopoverContent>
             </Popover>
           </div>

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AskPage } from "@/components/dashboard/ask/ask-page";
+import { RememberAskShape } from "@/components/dashboard/ask/ask-shape-memory";
 import { WidgetBoundary } from "@/components/dashboard/loading/widget-boundary";
 import {
   getAskConversation,
@@ -84,30 +85,36 @@ async function TeamAskContent({ searchParams }: TeamAskRouteProps) {
     ]);
 
   return (
-    <AskPage
-      // The program is in the key so a workspace switch that lands back on
-      // this URL starts a fresh thread rather than keep another team's.
-      key={`${programId}:${conversation?.id ?? "new"}`}
-      scope={scope}
-      // "Send match video" is offered only where sending would go through:
-      // `explainVideoRefusal()` is the rule the upload route itself asks —
-      // the role and policy half (`canUploadForProgram()`) AND a program that
-      // is approved to send video. The role half alone offered the button to
-      // a program still in review, which the next page then refused.
-      canUpload={explainVideoRefusal(active) === null}
-      timeZone={active.timeZone}
-      tagOptions={tagOptions}
-      starters={askStarters(starterOptions, scope)}
-      quota={quota}
-      conversations={conversations}
-      conversation={conversation}
-      // `?match=` / `?opponent=` / `?player=`: "Ask about …" from a match
-      // page, a profile or an opponent's drawer, checked against the menu's
-      // own options.
-      initialTags={askTagsFromQuery(params, tagOptions, scope)}
-      // `?q=`: a question to put in the composer ("Why this" on a report),
-      // never sent by arriving.
-      initialQuestion={askQuestionFromQuery(params)}
-    />
+    <>
+      <RememberAskShape
+        kind="team"
+        conversations={conversations}
+        quota={quota}
+      />
+      <AskPage
+        // The program is in the key so a workspace switch that lands back on
+        // this URL starts a fresh thread rather than keep another team's.
+        key={`${programId}:${conversation?.id ?? "new"}`}
+        scope={scope}
+        // "Send match video" is offered only where sending would go through:
+        // `explainVideoRefusal()` is the rule the upload route itself asks —
+        // the role and policy half (`canUploadForProgram()`) AND a program that
+        // is approved to send video. The role half alone offered the button to
+        // a program still in review, which the next page then refused.
+        canUpload={explainVideoRefusal(active) === null}
+        timeZone={active.timeZone}
+        tagOptions={tagOptions}
+        starters={askStarters(starterOptions, scope)}
+        quota={quota}
+        conversations={conversations}
+        conversation={conversation}
+        // `?match=` / `?opponent=` / `?player=`: "Ask about …" from a match
+        // page or a profile, checked against the menu's own options.
+        initialTags={askTagsFromQuery(params, tagOptions, scope)}
+        // `?q=`: a question to put in the composer ("Why this" on a report),
+        // never sent by arriving.
+        initialQuestion={askQuestionFromQuery(params)}
+      />
+    </>
   );
 }

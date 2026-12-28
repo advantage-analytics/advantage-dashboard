@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode } from "react";
+import { ReactNode, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -48,6 +48,17 @@ export function SettingsShell({
       )
     : undefined;
   const squad = program ? teamLabel(program.team) : null;
+
+  // Teams has pages beneath it; keying on the path lets the drill-down fade
+  // like every other section change does.
+  const fadeKey =
+    section.id === "teams" ? (pathname ?? section.id) : section.id;
+  // Only a change of section fades in. The page a visit lands on is drawn at
+  // once: a fade from nothing is in the server's HTML too, so the column (and
+  // its skeleton) would stay blank until the page had hydrated.
+  const [landedOn] = useState(fadeKey);
+  const [moved, setMoved] = useState(false);
+  if (!moved && fadeKey !== landedOn) setMoved(true);
 
   return (
     <div className="min-h-dvh w-full flex-1 bg-[var(--surface-card)]">
@@ -117,12 +128,8 @@ export function SettingsShell({
           <SettingsNavigation isAffiliate={isAffiliate} />
           <div className="min-w-0 flex-1">
             <motion.div
-              // Teams has pages beneath it; keying on the path lets the
-              // drill-down fade like every other section change does.
-              key={
-                section.id === "teams" ? (pathname ?? section.id) : section.id
-              }
-              initial={{ opacity: 0, y: 6 }}
+              key={fadeKey}
+              initial={moved ? { opacity: 0, y: 6 } : false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, ease: EASE_CURVE }}
             >

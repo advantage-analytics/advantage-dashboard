@@ -1,10 +1,10 @@
+import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
 
 /**
- * `/admin/labels/[sessionId]`: the admin's way to the match's report, and the
- * way back. Read off the page's source, since the page is an async Server
- * Component the offline harness does not render.
+ * `/admin/labels/[sessionId]`: the way to the match's report and the way back.
+ * Read off the page's source, since the page is an async Server Component the
+ * offline harness does not render.
  */
 
 const source = readFileSync(
@@ -12,18 +12,18 @@ const source = readFileSync(
   "utf8",
 );
 
-test("the header links the session's own match report", () => {
+test("the ⋯ links the session's own player report", () => {
   expect(source).toContain(
-    "href={`/admin/matches/${encodeURIComponent(session.matchId)}`}",
+    "href: `/admin/matches/${encodeURIComponent(session.matchId)}`",
   );
-  expect(source).toMatch(/>\s*Match report\s*</);
+  expect(source).toContain('label: "Player report"');
 });
 
-test("the way back is a top-left Labels link, not a header action", () => {
-  expect(source).not.toContain("Back to Labels");
-  const back = source.indexOf('href="/admin/labels"');
-  const consoleAt = source.indexOf("<LabelSessionConsole");
-  expect(back).toBeGreaterThan(-1);
-  // Drawn before the console, so it sits above the header.
-  expect(back).toBeLessThan(consoleAt);
+test("leaving the points goes to the Labels board; no page sits underneath", () => {
+  expect(source).toContain(
+    'exit={{ href: "/admin/labels", label: "Back to Labels" }}',
+  );
+  expect(existsSync("src/components/admin/labels/label-dashboard.tsx")).toBe(
+    false,
+  );
 });

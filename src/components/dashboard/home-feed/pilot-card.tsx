@@ -29,6 +29,86 @@ const endDay = new Intl.DateTimeFormat("en-US", {
   // "December 31" never breaks across two lines of the card.
   .replace(" ", " ");
 
+interface PilotCardProps {
+  /** "Centennial High School · Pilot" */
+  eyebrow: string;
+  usedSeconds: number;
+  capSeconds: number;
+  creditSeconds?: number;
+  /** Matches with a finished report. */
+  analyzed: number;
+  today?: string;
+}
+
+/** The card's words. `PilotPending` draws them unseen to be as tall as the card. */
+export function PilotCardWords({
+  eyebrow,
+  usedSeconds,
+  capSeconds,
+  creditSeconds = 0,
+  analyzed,
+  today,
+}: PilotCardProps) {
+  const daysLeft = pilotDaysLeft(today);
+  const unlimited = isUnlimitedCap(capSeconds);
+  const hoursLeft = Math.max(
+    0,
+    Math.floor((capSeconds - usedSeconds + creditSeconds) / 3600),
+  );
+  const ending = daysLeft <= ENDING_SOON_DAYS;
+  return (
+    <span className="relative flex w-full flex-col px-6 py-5">
+      <span className="text-[12px] leading-4 text-white/[0.88]">{eyebrow}</span>
+      {/* The figure and the facts sit together at the foot of the card,
+          so a taller card adds air above them, never between them. */}
+      <span className="mt-auto flex flex-col gap-3 pt-5">
+        {unlimited ? (
+          // No cap means no figure worth setting large: the offer itself is
+          // the headline, as a whole sentence, and the allowance follows.
+          <span className="flex flex-col gap-1.5">
+            <b className="text-[28px] leading-[1.1] font-light tracking-[-0.6px]">
+              Free while we build.
+            </b>
+            <span className="text-[13px] leading-[18px] text-white/[0.88]">
+              Unlimited match video analysis, every month.
+            </span>
+          </span>
+        ) : (
+          <span className="flex items-end gap-3">
+            <b className="tabular text-[56px] leading-[0.85] font-light tracking-[-2px]">
+              {hoursLeft}
+            </b>
+            <span className="pb-[3px] text-[13px] leading-[1.35] text-white/[0.88]">
+              {hoursLeft === 1 ? "hour" : "hours"} of match video
+              <br />
+              analysis left this month
+            </span>
+          </span>
+        )}
+        {ending ? (
+          <span className="text-[12px] leading-[1.5] text-white/90">
+            Paid plans start in {plansBeginMonth()}, and we’ll tell you before
+            anything changes.
+          </span>
+        ) : null}
+      </span>
+      <span className="mt-5 flex gap-5 border-t border-white/25 pt-3 text-[12px] leading-4 whitespace-nowrap text-white/90">
+        <span>Free until {endDay}</span>
+        {/* The date already says when: on the narrowed rail the count of
+            days gives way so nothing is clipped. */}
+        <span className="@max-[380px]:hidden">
+          {daysLeft === 0
+            ? "Ends today"
+            : `${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`}
+        </span>
+        <span>
+          {analyzed} {analyzed === 1 ? "match" : "matches"} analyzed
+        </span>
+      </span>
+    </span>
+  );
+}
+
 /**
  * The pilot card in the Home's rail, in the pilot dialog's own treatment: one
  * figure at display size — the hours of analysis left this month — and the
@@ -38,31 +118,8 @@ const endDay = new Intl.DateTimeFormat("en-US", {
  * Inside the last two weeks a sentence says what happens next. Once the pilot
  * is over it draws nothing.
  */
-export function PilotCard({
-  eyebrow,
-  usedSeconds,
-  capSeconds,
-  creditSeconds = 0,
-  analyzed,
-  today,
-}: {
-  /** "Centennial High School · Pilot" */
-  eyebrow: string;
-  usedSeconds: number;
-  capSeconds: number;
-  creditSeconds?: number;
-  /** Matches with a finished report. */
-  analyzed: number;
-  today?: string;
-}) {
-  const daysLeft = pilotDaysLeft(today);
-  if (daysLeft < 0) return null;
-  const unlimited = isUnlimitedCap(capSeconds);
-  const hoursLeft = Math.max(
-    0,
-    Math.floor((capSeconds - usedSeconds + creditSeconds) / 3600),
-  );
-  const ending = daysLeft <= ENDING_SOON_DAYS;
+export function PilotCard(props: PilotCardProps) {
+  if (pilotDaysLeft(props.today) < 0) return null;
   return (
     <Link
       href="/dashboard/settings/usage"
@@ -74,58 +131,59 @@ export function PilotCard({
         See usage
         <ChevronRight aria-hidden strokeWidth={1.5} className="size-3" />
       </span>
-      <span className="relative flex w-full flex-col px-6 py-5">
-        <span className="text-[12px] leading-4 text-white/[0.88]">
-          {eyebrow}
-        </span>
-        {/* The figure and the facts sit together at the foot of the card,
-            so a taller card adds air above them, never between them. */}
-        <span className="mt-auto flex flex-col gap-3 pt-5">
-          {unlimited ? (
-            // No cap means no figure worth setting large: the offer itself is
-            // the headline, as a whole sentence, and the allowance follows.
-            <span className="flex flex-col gap-1.5">
-              <b className="text-[28px] leading-[1.1] font-light tracking-[-0.6px]">
-                Free while we build.
-              </b>
-              <span className="text-[13px] leading-[18px] text-white/[0.88]">
-                Unlimited match video analysis, every month.
-              </span>
-            </span>
-          ) : (
-            <span className="flex items-end gap-3">
-              <b className="tabular text-[56px] leading-[0.85] font-light tracking-[-2px]">
-                {hoursLeft}
-              </b>
-              <span className="pb-[3px] text-[13px] leading-[1.35] text-white/[0.88]">
-                {hoursLeft === 1 ? "hour" : "hours"} of match video
-                <br />
-                analysis left this month
-              </span>
-            </span>
-          )}
-          {ending ? (
-            <span className="text-[12px] leading-[1.5] text-white/90">
-              Paid plans start in {plansBeginMonth()}, and we’ll tell you before
-              anything changes.
-            </span>
-          ) : null}
-        </span>
-        <span className="mt-5 flex gap-5 border-t border-white/25 pt-3 text-[12px] leading-4 whitespace-nowrap text-white/90">
-          <span>Free until {endDay}</span>
-          {/* The date already says when: on the narrowed rail the count of
-              days gives way so nothing is clipped. */}
-          <span className="@max-[380px]:hidden">
-            {daysLeft === 0
-              ? "Ends today"
-              : `${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`}
-          </span>
-          <span>
-            {analyzed} {analyzed === 1 ? "match" : "matches"} analyzed
-          </span>
-        </span>
-      </span>
+      <PilotCardWords {...props} />
     </Link>
+  );
+}
+
+/** The plan card's words, for the card and for `PilotPending`. */
+export function PlanCardWords({ view }: { view: HomeCardView }) {
+  return (
+    <span className="relative flex w-full flex-col px-6 py-5">
+      <span className="text-[12px] leading-4 text-white/[0.88]">
+        {view.eyebrow}
+      </span>
+      <span className="mt-auto flex flex-col gap-3 pt-5">
+        {view.figure === null ? (
+          // No cap means no figure worth setting large: the headline is a
+          // whole sentence, and its one line follows.
+          <span className="flex flex-col gap-1.5">
+            <b className="text-[28px] leading-[1.1] font-light tracking-[-0.6px]">
+              {view.line1}
+            </b>
+            <span className="text-[13px] leading-[18px] text-white/[0.88]">
+              {view.line2}
+            </span>
+          </span>
+        ) : (
+          <span className="flex items-end gap-3">
+            <b className="tabular text-[56px] leading-[0.85] font-light tracking-[-2px]">
+              {view.figure}
+            </b>
+            <span className="pb-[3px] text-[13px] leading-[1.35] text-white/[0.88]">
+              {view.line1}
+              <br />
+              {view.line2}
+            </span>
+          </span>
+        )}
+        {view.sentence ? (
+          <span className="text-[12px] leading-[1.5] text-white/90">
+            {view.sentence}
+          </span>
+        ) : null}
+      </span>
+      <span className="mt-5 flex gap-5 border-t border-white/25 pt-3 text-[12px] leading-4 whitespace-nowrap text-white/90">
+        {view.facts.map((fact) => (
+          <span
+            key={fact.text}
+            className={fact.optional ? "@max-[380px]:hidden" : undefined}
+          >
+            {fact.text}
+          </span>
+        ))}
+      </span>
+    </span>
   );
 }
 
@@ -148,51 +206,7 @@ export function PlanHomeCard({ view }: { view: HomeCardView }) {
         {view.cta}
         <ChevronRight aria-hidden strokeWidth={1.5} className="size-3" />
       </span>
-      <span className="relative flex w-full flex-col px-6 py-5">
-        <span className="text-[12px] leading-4 text-white/[0.88]">
-          {view.eyebrow}
-        </span>
-        <span className="mt-auto flex flex-col gap-3 pt-5">
-          {view.figure === null ? (
-            // No cap means no figure worth setting large: the headline is a
-            // whole sentence, and its one line follows.
-            <span className="flex flex-col gap-1.5">
-              <b className="text-[28px] leading-[1.1] font-light tracking-[-0.6px]">
-                {view.line1}
-              </b>
-              <span className="text-[13px] leading-[18px] text-white/[0.88]">
-                {view.line2}
-              </span>
-            </span>
-          ) : (
-            <span className="flex items-end gap-3">
-              <b className="tabular text-[56px] leading-[0.85] font-light tracking-[-2px]">
-                {view.figure}
-              </b>
-              <span className="pb-[3px] text-[13px] leading-[1.35] text-white/[0.88]">
-                {view.line1}
-                <br />
-                {view.line2}
-              </span>
-            </span>
-          )}
-          {view.sentence ? (
-            <span className="text-[12px] leading-[1.5] text-white/90">
-              {view.sentence}
-            </span>
-          ) : null}
-        </span>
-        <span className="mt-5 flex gap-5 border-t border-white/25 pt-3 text-[12px] leading-4 whitespace-nowrap text-white/90">
-          {view.facts.map((fact) => (
-            <span
-              key={fact.text}
-              className={fact.optional ? "@max-[380px]:hidden" : undefined}
-            >
-              {fact.text}
-            </span>
-          ))}
-        </span>
-      </span>
+      <PlanCardWords view={view} />
     </Link>
   );
 }

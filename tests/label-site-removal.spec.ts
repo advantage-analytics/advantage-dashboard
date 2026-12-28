@@ -433,7 +433,7 @@ const editContext = (overrides: Record<string, unknown> = {}) =>
 /**
  * The mark that describes the ghost (vendor stroke 402). It is `hidden`: the
  * console is never handed it, and a row handed it anyway draws no chip —
- * the ghost is the struck-through row, and that is all there is to draw.
+ * the ghost is the faint row, and that is all there is to draw.
  */
 function phantomMark(eventIds: number[] = [402]): LabelMark {
   const meta = LABEL_MARK_META.phantom_strokes_dropped;
@@ -523,7 +523,7 @@ test.describe("a ghost in the black well", () => {
     }
   });
 
-  test("shown: the struck-through row under the line, its reason and Restore", () => {
+  test("the line names the stroke, with Hide and Undo; shown, the faint row says why", () => {
     const point = point4();
     const html = renderWell(
       point,
@@ -531,66 +531,43 @@ test.describe("a ghost in the black well", () => {
       editContext({ openGhostIds: new Set([GHOST]) }),
     );
     const line = block(html, `data-shot-ghost="${GHOST}"`);
-    expect(text(line)).toBe("1 shot removed: Lee hit the fault back Hide");
+    expect(text(line)).toBe(
+      "1 shot removed: Lee forehand, after the fault Hide Undo",
+    );
     expect(tag(line, "data-ghost-toggle")).toContain('aria-expanded="true"');
 
     const row = block(html, `data-shot-ghost-row="${GHOST}"`);
     const open = tag(row, "data-shot-ghost-row");
     expect(open).toContain('data-row="ghost-shot-row"');
-    // The stroke row's own tracks (`SHOT_TRACKS`), the reason and Restore
-    // spanning the placement and result tracks (`col-[8/-1]`, the frame's
-    // `.fx-gt`): the columns line up with the stroke row's by construction,
-    // and at the rail's narrowest the span is the two floors and the gap
-    // between them — 76px, which holds Restore whole — so the reason's
-    // words are what give, and nothing passes the rail's edge.
-    const { SHOT_FLOORS_PX, GHOST_TAIL_MIN_PX } = createLoader().load(WELL) as {
-      SHOT_FLOORS_PX: readonly number[];
-      GHOST_TAIL_MIN_PX: number;
-    };
-    // Placement, kind and result, with their two gaps.
-    expect(GHOST_TAIL_MIN_PX).toBe(128);
-    expect(GHOST_TAIL_MIN_PX).toBe(
-      SHOT_FLOORS_PX[7] + 8 + SHOT_FLOORS_PX[8] + 8 + SHOT_FLOORS_PX[9],
-    );
-    // Wide tracks from 640px; under it placement and kind leave.
-    expect(SHOT_FLOORS_PX.reduce((sum, px) => sum + px, 0) + 9 * 8 + 28).toBe(
-      572,
-    );
-    // The reason's words give before Restore does.
+    // The reason spans the direction and result tracks of the stroke row's
+    // own columns, so the rest line up with it by construction.
     const reason = tag(row, "data-ghost-reason");
-    expect(reason).toContain("col-[8/-1]");
+    expect(reason).toContain("col-[6/-1]");
     expect(reason).toContain("min-w-0");
-    // On a narrow well there is no placement track (`SHOT_TRACKS_NARROW`):
-    // the struck landed-at cell leaves and the tail starts at its track, so
-    // it spans landed at + result — wider than its 76px floor here.
-    expect(reason).toContain("@max-[640px]/shots:col-[7/-1]");
-    expect(tag(row, 'data-xy="landed"')).toContain("@max-[640px]/shots:hidden");
-    expect(tag(row, 'data-xy="hit"')).not.toContain("/shots:hidden");
-    expect(SHOT_FLOORS_PX[6] + 8 + SHOT_FLOORS_PX[9]).toBeGreaterThan(
-      GHOST_TAIL_MIN_PX,
-    );
-    expect(tag(row, "data-restore-site-removal")).toContain("shrink-0");
-    // The number's dash, then the struck values.
+    // The number's dash, then the faint values.
     expect(text(row)).toMatch(/^– /);
     expect(text(row)).toContain("Lee Forehand Topspin");
-    expect(text(row)).toContain("1.92 24.60");
-    expect(text(row)).toContain("Hit after the fault Restore");
-    for (const value of ["Lee", "Forehand", "Topspin", "1.92", "24.60"]) {
+    expect(text(row)).not.toContain("24.60");
+    expect(text(row)).toContain("Hit after the fault");
+    for (const value of ["Lee", "Forehand", "Topspin"]) {
       const at = row.indexOf(`>${value}<`);
       expect(at, value).toBeGreaterThan(-1);
       const cell = row.slice(row.lastIndexOf("<", at), at + 1);
-      expect(cell, value).toContain("line-through");
+      expect(cell, value).toContain("32%");
+      expect(cell, value).not.toContain("line-through");
     }
 
-    const restore = tag(row, "data-restore-site-removal");
-    expect(restore).toContain('aria-label="Restore the shot"');
-    expect(row).toContain("lucide-undo-2");
+    // Undo is on the line, open or not: one click either way.
+    expect(tag(line, "data-undo-delete")).toContain(
+      'aria-label="Put back the removed shot"',
+    );
+    expect(row).not.toContain("<button");
     // Still no number and no stroke row of its own.
     expect(numberOf(html, "s-p4-serve")).toBe("2");
     expect(row).not.toContain('data-row="shot"');
   });
 
-  test("Show, Hide and Restore are the console's requests", () => {
+  test("Show, Hide and Undo are the console's requests", () => {
     const toggled: string[] = [];
     const restored: string[] = [];
     const { BlackGhostShot } = createLoader().load(WELL) as {
@@ -618,7 +595,7 @@ test.describe("a ghost in the black well", () => {
     };
     click("data-ghost-toggle");
     expect(toggled).toEqual([GHOST]);
-    click("data-restore-site-removal");
+    click("data-undo-delete");
     expect(restored).toEqual([GHOST]);
   });
 
@@ -688,7 +665,6 @@ test.describe("the console", () => {
     session: LabelSession;
     video: null;
     marks?: LabelMarks | null;
-    initialLayoutMode?: "black";
     initialExpandedPointId?: string | null;
     initialOpenGhostIds?: readonly string[];
     operations?: Record<string, unknown>;
@@ -715,7 +691,6 @@ test.describe("the console", () => {
       session,
       video: null,
       marks,
-      initialLayoutMode: "black",
       initialExpandedPointId: P4,
       initialOpenGhostIds: [GHOST],
       ...SAVES,
@@ -728,7 +703,6 @@ test.describe("the console", () => {
       session: { ...session, marksEnabled: false },
       video: null,
       marks: null,
-      initialLayoutMode: "black",
       initialExpandedPointId: P4,
       ...SAVES,
     });
@@ -739,7 +713,6 @@ test.describe("the console", () => {
       session,
       video: null,
       marks: null,
-      initialLayoutMode: "black",
       initialExpandedPointId: P4,
       ...SAVES,
     });

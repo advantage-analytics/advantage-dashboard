@@ -1,9 +1,9 @@
 "use client";
 
 import { Fragment, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatePill } from "@/components/ui/state-pill";
 import type { PracticeCopyRow } from "@/lib/data/practice-server";
@@ -229,12 +229,12 @@ export function PracticeGrades({
                         : "—"}
                     </span>
                     <span className="flex justify-end gap-4">
-                      <Link
+                      <IntentLink
                         href={`/admin/labels/${copy.id}`}
                         className="text-[13px] font-medium text-[var(--blue)] hover:text-[var(--blue-hover)]"
                       >
                         Open
-                      </Link>
+                      </IntentLink>
                       <button
                         type="button"
                         className="text-[13px] font-medium text-[var(--danger)] hover:opacity-80"
@@ -267,9 +267,13 @@ export function PracticeGrades({
           setError(null);
           startTransition(async () => {
             const result = await remove(target.id, sourceSessionId);
-            if ("error" in result) setError(result.error);
             setDeleting(null);
-            router.refresh();
+            if ("error" in result) {
+              setError(result.error);
+              // A deletion revalidates this page itself; a refusal may mean
+              // the copy is already gone, so only that asks again.
+              router.refresh();
+            }
           });
         }}
       />

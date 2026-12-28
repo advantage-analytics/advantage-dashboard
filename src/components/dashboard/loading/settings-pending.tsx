@@ -1,5 +1,6 @@
 "use client";
 
+import { MENU_MARK_CLASS } from "@/lib/ui/menu";
 import type { ReactNode } from "react";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { OutArrow } from "@/components/ui/out-arrow";
@@ -14,9 +15,21 @@ import {
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
+import {
+  useRecalledPlanShape,
+  useRecalledProgramUsageShape,
+} from "@/components/dashboard/settings/plan-shape-memory";
+import {
+  useRecalledConnectedApps,
+  useRecalledProfileGaps,
+} from "@/components/dashboard/settings/profile-shape-memory";
 import { useRecalledMembersShape } from "@/components/dashboard/settings/teams/members-shape-memory";
 import { SUPPORT_EMAIL } from "@/lib/constants";
-import { plansHaveBegun, plansOnSale } from "@/lib/billing/plans";
+import {
+  extraHourRate,
+  plansHaveBegun,
+  plansOnSale,
+} from "@/lib/billing/plans";
 import {
   planHoursView,
   planStandingFor,
@@ -25,7 +38,11 @@ import {
 import { isUnlimitedCap } from "@/lib/data/usage-format";
 import { isPaidPlan, planFacts, planFor } from "@/lib/user/plan";
 import { capitalize, cn } from "@/lib/utils";
-import { teamLabel, uploadPolicyLabel } from "@/lib/workspace/types";
+import {
+  teamLabel,
+  uploadPolicyLabel,
+  type Workspace,
+} from "@/lib/workspace/types";
 
 /**
  * Settings skeletons — one per page, each a tracing of the loaded layout.
@@ -213,17 +230,20 @@ function SettingsFieldPending({
 /** `SettingsCardRow`: label, optional description, a control on the right. */
 function CardRow({
   label,
+  lead = false,
   description,
   control,
 }: {
   label: string;
+  /** The plan's own row, whose name is a step larger. */
+  lead?: boolean;
   description?: string;
   control: ReactNode;
 }) {
   return (
     <div className="flex items-center gap-6 border-t border-[var(--border-hairline)] py-3">
       <div className="min-w-0 flex-1">
-        <Text className="text-[12px]">{label}</Text>
+        <Text className={lead ? "text-[13px]" : "text-[12px]"}>{label}</Text>
         {description && (
           <Text className="mt-0.5 text-[11px] leading-[1.5]">
             {description}
@@ -266,11 +286,81 @@ function GroupLabel({ children }: { children: ReactNode }) {
   );
 }
 
+/** `GiftTile` (`gift-tile.tsx`): the free match's, or the invite's. */
+function GiftTilePending({ kind }: { kind: "match" | "invite" }) {
+  const invite = kind === "invite";
+  return (
+    <div className="grid grid-cols-[104px_minmax(0,1fr)] items-start gap-6 rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] px-6 py-5 shadow-[var(--shadow-card)]">
+      <Box className="size-[104px] rounded-[var(--radius-card)]" />
+      <div className="flex min-w-0 flex-col gap-4 pt-1">
+        <div className="flex flex-col gap-1">
+          <Text className="text-title">
+            {invite
+              ? "Give 10% off, get a match on us"
+              : "Your next match is on us"}
+          </Text>
+          <Text className="max-w-[52ch] text-[13px] leading-[1.55]">
+            {invite
+              ? "Friends get 10% off their plan for a year. You get 2 verified hours for each one who subscribes."
+              : "Up to 3 hours of video, read point by point by Advantage Intelligence. Yours once, no card or plan."}
+          </Text>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button>
+            <span className="size-3.5" />
+            {invite ? "Copy your link" : "Upload a match"}
+          </Button>
+          <Text className="text-[12px]">
+            {invite ? "or code ABCD12" : "We email you when it's ready"}
+          </Text>
+          {invite && (
+            <Text className="ml-auto text-[12px]">
+              0 of 6 friends this year
+            </Text>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** `VideoHoursCard`: the plan's hours, then the other kind's one row. */
+function VideoHoursSplitPending() {
+  return (
+    <SettingsCard className="gap-4">
+      <SettingsCardTitle
+        trailing={
+          <Text className="text-[12px]">
+            See usage
+            <OutArrow />
+          </Text>
+        }
+      >
+        Video hours
+      </SettingsCardTitle>
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-baseline justify-between gap-4">
+          <Text className="text-title-lg">3h 12m AI hours left</Text>
+          <Text className="text-[12px]">Resets Feb 14</Text>
+        </div>
+        <Box className="h-1.5 w-full rounded-full" />
+        <Text className="text-[12px] leading-[1.5]">
+          3h 12m of 5h this month
+        </Text>
+      </div>
+      <Text className="border-t border-[var(--border-hairline)] pt-3.5 text-[12px]">
+        1h verified · Used when Verify is on
+      </Text>
+    </SettingsCard>
+  );
+}
+
 /* ---------------------------------------------------------------- pages */
 
 /** Profile: identity card, General information, Tennis profile. */
 export function SettingsProfilePending() {
   const { viewer } = useWorkspace();
+  const gaps = useRecalledProfileGaps(viewer.id);
 
   return (
     <Column label="profile" width={660}>
@@ -289,7 +379,7 @@ export function SettingsProfilePending() {
                 <>
                   <Text className="text-[12px] font-medium">Replace photo</Text>
                   <Text className="text-[12px] font-medium">Adjust</Text>
-                  <Text className="text-[12px] font-medium">Remove</Text>
+                  <Text className="text-[11px] font-medium">Remove</Text>
                 </>
               ) : (
                 <Text className="text-[12px] font-medium">Upload a photo</Text>
@@ -298,8 +388,23 @@ export function SettingsProfilePending() {
                 PNG, JPG or WebP · Cropped to a circle
               </Text>
             </div>
+            <div className="mt-2.5 flex items-center gap-2">
+              <Box className={MENU_MARK_CLASS} />
+              <Text className="text-[11px]">
+                Also your Personal workspace icon.
+              </Text>
+            </div>
           </div>
         </div>
+        {gaps.left > 0 && (
+          <div className="mt-1.5 flex shrink-0 items-center gap-2 text-[11px]">
+            <Box className="size-[13px] rounded-full" />
+            <Text>
+              {gaps.left} field{gaps.left === 1 ? "" : "s"} left
+            </Text>
+            <Text>· {gaps.next}</Text>
+          </div>
+        )}
       </SettingsCard>
 
       <SettingsCard className="gap-[18px]">
@@ -467,6 +572,8 @@ function SessionRow({
 
 /** Connections: the instructions card (static, so in ink), then the list. */
 export function SettingsConnectionsPending() {
+  const { viewer } = useWorkspace();
+  const apps = useRecalledConnectedApps(viewer.id);
   return (
     <Column label="connections" width={660}>
       <SettingsCard className="gap-3">
@@ -478,14 +585,15 @@ export function SettingsConnectionsPending() {
         <Text className="text-[12px] leading-[1.55]">
           Ask about your matches from Claude, ChatGPT, Cursor or any MCP app. It
           reads your statistics the way Ask does, and the questions it asks use
-          your Ask questions.
+          your Ask questions. It can also edit a match&apos;s details, never the
+          score, and start an upload draft you finish here.
         </Text>
         {/* The three connect steps: the title is static copy, the fields are
             the viewer's own address, so they trace as boxes. */}
         <div className="flex flex-col gap-4 pt-1 pl-[30px]">
           <div className="flex flex-col gap-2">
             <Text className="text-[12px]">Copy your address</Text>
-            <Box className="h-[38px] rounded-[var(--radius-element)]" />
+            <Box className="h-[46px] rounded-[var(--radius-element)]" />
           </div>
           <div className="flex flex-col gap-2">
             <Text className="text-[12px]">Add it to your app</Text>
@@ -493,7 +601,10 @@ export function SettingsConnectionsPending() {
               Steps for Claude · Claude Code · ChatGPT · Cursor · VS Code ·
               other apps
             </Text>
-            <Box className="mt-0.5 h-[56px] rounded-[var(--radius-element)]" />
+            <div className="flex flex-col gap-1.5">
+              <Text className="text-[11px]">Claude Code, in a terminal</Text>
+              <Box className="h-[46px] rounded-[var(--radius-element)]" />
+            </div>
           </div>
           <div className="flex flex-col gap-2">
             <Text className="text-[12px]">Sign in here and choose Allow</Text>
@@ -506,12 +617,29 @@ export function SettingsConnectionsPending() {
       </SettingsCard>
       <SettingsCard>
         <SettingsCardTitle className="pb-2">Connected apps</SettingsCardTitle>
-        {/* Most people have nothing connected: trace the empty line. */}
-        <div className="border-t border-[var(--border-hairline)] py-3">
-          <Text className="text-[12px]">
-            No apps connected yet. Apps you approve appear here.
-          </Text>
-        </div>
+        {apps === 0 && (
+          <div className="border-t border-[var(--border-hairline)] py-3">
+            <Text className="text-[12px]">
+              No apps connected yet. Apps you approve appear here.
+            </Text>
+          </div>
+        )}
+        {Array.from({ length: apps }, (_, i) => (
+          <div
+            key={i}
+            className="flex items-center gap-3.5 border-t border-[var(--border-hairline)] py-3"
+          >
+            <Box className="size-3.5 rounded-[3px]" />
+            <div className="min-w-0">
+              <Text className="text-[12px]">Claude</Text>
+              <Text className="mt-0.5 text-[11px]">
+                Approved Dec 1 · Reads your matches, asks questions, edits match
+                details and starts upload drafts
+              </Text>
+            </div>
+            <Button className="ml-auto">Disconnect</Button>
+          </div>
+        ))}
       </SettingsCard>
     </Column>
   );
@@ -522,7 +650,8 @@ export function SettingsConnectionsPending() {
  * history (`PersonalPlan`); in a team the facts strip and the program note.
  */
 export function SettingsPlanPending() {
-  const { active, viewer } = useWorkspace();
+  const { active, available, viewer } = useWorkspace();
+  const recalled = useRecalledPlanShape(active.id);
   const facts = planFacts(active, viewer);
 
   // Plans on sale, or an account already on one: the two cards of
@@ -530,29 +659,54 @@ export function SettingsPlanPending() {
   // so the Plan card draws the rows that plan gets before any request.
   if (plansOnSale() || isPaidPlan(viewer.plan)) {
     const paid = isPaidPlan(viewer.plan);
+    const plan = planFor(viewer.plan).id;
+    const personal =
+      available.find((workspace) => workspace.kind === "personal") ?? active;
+    const standing = planStandingFor(personal);
+    const unlimited = isUnlimitedCap(standing.capSeconds);
+    // Whether the free match is still unused is the page's own read, so it is
+    // remembered; a first visit is a new account's, with it open.
+    const unused =
+      !paid && !unlimited && plansHaveBegun() && active.kind === "personal";
+    const { gift, hours } = recalled ?? {
+      gift: unused,
+      hours: unused
+        ? "none"
+        : paid && standing.kind === "plan" && !unlimited
+          ? "split"
+          : "one",
+    };
+    // Extra hours are a subscriber's (`buildPlanPage`).
+    const rate = unlimited ? null : extraHourRate(plan);
     return (
       <Column label="plan">
-        <SettingsCard className="gap-2">
-          <SettingsCardTitle
-            trailing={
-              <Text className="text-[12px]">
-                See usage
-                <OutArrow />
-              </Text>
-            }
-          >
-            Video hours
-          </SettingsCardTitle>
-          <Text className="text-title-lg">4h 12m left this month</Text>
-          <Text className="text-[12px]">
-            {paid
-              ? "3h 12m of Player this month · Resets Feb 14"
-              : "No plan hours or extra hours yet"}
-          </Text>
-        </SettingsCard>
+        {gift && <GiftTilePending kind="match" />}
+        {hours === "split" ? (
+          <VideoHoursSplitPending />
+        ) : hours === "one" ? (
+          <SettingsCard className="gap-2">
+            <SettingsCardTitle
+              trailing={
+                <Text className="text-[12px]">
+                  See usage
+                  <OutArrow />
+                </Text>
+              }
+            >
+              Video hours
+            </SettingsCardTitle>
+            <Text className="text-title-lg">4h 12m left this month</Text>
+            <Text className="text-[12px]">
+              {paid
+                ? "3h 12m of Player this month · Resets Feb 14"
+                : "No plan hours or extra hours yet"}
+            </Text>
+          </SettingsCard>
+        ) : null}
         <SettingsCard>
           <SettingsCardTitle className="mb-3">Plan</SettingsCardTitle>
           <CardRow
+            lead
             label={planFor(viewer.plan).name}
             description={
               paid
@@ -562,16 +716,18 @@ export function SettingsPlanPending() {
             control={
               planFor(viewer.plan).id === "player-pro" ? null : (
                 <Button>
-                  {paid ? "Upgrade to Player Pro" : "Choose a plan"}
+                  {paid ? "Upgrade to Player Verified" : "Choose a plan"}
                 </Button>
               )
             }
           />
-          <CardRow
-            label="Extra hours"
-            description="$35 an hour (about $60 per extra match) · Last 12 months · No plan needed"
-            control={<Button>Buy hours</Button>}
-          />
+          {rate && (
+            <CardRow
+              label="Extra hours"
+              description={`${rate} · Last 12 months · Used after your plan's hours`}
+              control={<Button>Buy hours</Button>}
+            />
+          )}
           {paid && (
             <CardRow
               label="Billing"
@@ -592,6 +748,8 @@ export function SettingsPlanPending() {
             />
           )}
         </SettingsCard>
+        {/* The invite is the personal workspace's alone. */}
+        {active.kind === "personal" && <GiftTilePending kind="invite" />}
       </Column>
     );
   }
@@ -707,6 +865,16 @@ export function SettingsPreferencesPending() {
             />
           </>
         )}
+        {active.kind === "team" && active.role === "player" && (
+          <>
+            <GroupLabel>Your team</GroupLabel>
+            <CardRow
+              label="Email me when a coach shares a playlist"
+              description="One email per match, even if they share several at once."
+              control={<Toggle />}
+            />
+          </>
+        )}
         <Text className="mt-3.5 text-[11px] leading-[1.5]">
           Invitations, claim decisions, ownership changes and account security
           emails always send.
@@ -722,6 +890,11 @@ export function SettingsPreferencesPending() {
         <CardRow
           label="Match report opens at"
           control={<PillSelect>Statistics</PillSelect>}
+        />
+        <CardRow
+          label="Units"
+          description="Court distances and contact depth"
+          control={<PillSelect>Feet</PillSelect>}
         />
         <CardRow
           label="Stat definitions on hover"
@@ -809,72 +982,95 @@ export function SettingsUsagePending() {
           >
             Your analysis time
           </SettingsCardTitle>
-          <Box className="h-1.5 w-full rounded-[3px]" />
+          {!isUnlimitedCap(planStandingFor(personal).capSeconds) && (
+            <Box className="h-1.5 w-full rounded-[3px]" />
+          )}
           <Text className="text-[11px]">Credits: none · Manage on Plan</Text>
-          <Text className="mt-0.5 border-t border-[var(--border-hairline)] pt-3 text-[11px]">
+          <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
             Personal uploads only · Free hours reset Nov 1 · Free through Dec
             31, 2026
           </Text>
         </SettingsCard>
       )}
 
-      {teams.map((team) => {
-        const squad = teamLabel(team.team);
-        return (
-          <SettingsCard key={team.id} className="gap-3">
-            <SettingsCardTitle
-              trailing={
-                <div className="flex items-center gap-2.5">
-                  <Box className="size-5 rounded-[var(--radius-element)]" />
-                  <Text className="mono min-w-[64px] text-center text-[11px]">
-                    {SAMPLE.month}
-                  </Text>
-                  <Box className="size-5 rounded-[var(--radius-element)]" />
-                </div>
-              }
-            >
-              <span className="flex min-w-0 items-center gap-3">
-                <Box className="size-8 rounded-[var(--radius-element)]" />
-                <span className="flex min-w-0 flex-col">
-                  <Text className="truncate text-[13px] font-medium">
-                    {team.name}
-                  </Text>
-                  <Text className="truncate text-[11px] font-normal">
-                    {squad ? `${squad} · Shared hours` : "Shared hours"}
-                  </Text>
-                </span>
-              </span>
-            </SettingsCardTitle>
-
-            <div className="flex items-center gap-3">
-              <Box className="h-1.5 flex-1 rounded-[3px]" />
-              <Text className="mono text-[11px]">{SAMPLE.clock}</Text>
-            </div>
-
-            <div className="mt-0.5 flex flex-col">
-              {(team.role === "player"
-                ? [SAMPLE.personName]
-                : [SAMPLE.personName, SAMPLE.shortName, SAMPLE.personName]
-              ).map((name, i) => (
-                <div
-                  key={i}
-                  className="flex items-center border-b border-[var(--border-hairline)] py-2 last:border-b-0"
-                >
-                  <Text className="text-[12px]">{name}</Text>
-                  <Text className="ml-2 text-[11px]">2 matches</Text>
-                  <Text className="mono ml-auto text-[11px]">1:30</Text>
-                </div>
-              ))}
-            </div>
-
-            <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
-              Hours reserve at submit and reconcile on completion; failed jobs
-              give hours back. Players see their own line plus the team total.
-            </Text>
-          </SettingsCard>
-        );
-      })}
+      {teams.map((team) => (
+        <ProgramUsagePending key={team.id} team={team} />
+      ))}
     </Column>
+  );
+}
+
+/** `ProgramUsageCard`, with as many lines as it last drew. */
+function ProgramUsagePending({ team }: { team: Workspace }) {
+  const squad = teamLabel(team.team);
+  // A player reads their own line; anyone else, the program's.
+  const { lines, scouting } = useRecalledProgramUsageShape(team.id) ?? {
+    lines: team.role === "player" ? 1 : 3,
+    scouting: false,
+  };
+  return (
+    <SettingsCard className="gap-3">
+      <SettingsCardTitle
+        trailing={
+          <div className="flex items-center gap-2.5">
+            <Box className="size-5 rounded-[var(--radius-element)]" />
+            <Text className="mono min-w-[64px] text-center text-[11px]">
+              {SAMPLE.month}
+            </Text>
+            <Box className="size-5 rounded-[var(--radius-element)]" />
+          </div>
+        }
+      >
+        <span className="flex min-w-0 items-center gap-3">
+          <Box className="size-8 rounded-[var(--radius-element)]" />
+          <span className="flex min-w-0 flex-col">
+            <Text className="truncate text-[13px] font-medium">
+              {team.name}
+            </Text>
+            <Text className="truncate text-[11px] font-normal">
+              {squad ? `${squad} · Shared hours` : "Shared hours"}
+            </Text>
+          </span>
+        </span>
+      </SettingsCardTitle>
+
+      <div className="flex items-center gap-3">
+        <Box className="h-1.5 flex-1 rounded-[3px]" />
+        <Text className="mono text-[11px]">{SAMPLE.clock}</Text>
+      </div>
+
+      {scouting && (
+        <div className="-mt-1.5 flex justify-end">
+          <Text className="text-[11px]">Scouting film · 1:30 of 3:00</Text>
+        </div>
+      )}
+
+      <div className="mt-0.5 flex flex-col">
+        {lines === 0 ? (
+          <Text className="py-2 text-[12px]">
+            No analysis hours used this month.
+          </Text>
+        ) : (
+          Array.from({ length: lines }, (_, i) => (
+            <div
+              key={i}
+              className="flex items-center border-b border-[var(--border-hairline)] py-2 last:border-b-0"
+            >
+              <Text className="text-[12px]">
+                {i % 2 ? SAMPLE.shortName : SAMPLE.personName}
+              </Text>
+              <Text className="ml-2 text-[11px]">2 matches</Text>
+              <Text className="mono ml-auto text-[11px]">1:30</Text>
+            </div>
+          ))
+        )}
+      </div>
+
+      <Text className="mt-3.5 border-t border-[var(--border-hairline)] pt-3.5 text-[11px] leading-[1.5]">
+        Hours reserve at submit and reconcile on completion; failed jobs give
+        hours back. Players see their own line plus the team total.
+      </Text>
+    </SettingsCard>
   );
 }
 
@@ -1246,6 +1442,16 @@ export function SettingsTeamDetailPending() {
             }
           />
           <CardRow
+            label="Players see Statistics and Visualizations"
+            description="The default for every match. A coach can change one match from its rail."
+            control={<Toggle />}
+          />
+          <CardRow
+            label="Players can share match video publicly"
+            description="On a match's public link. Staff always can; turning this off takes down any video a player added."
+            control={<Toggle />}
+          />
+          <CardRow
             label="Personal uploads stay private"
             description="The team never sees a player's personal matches."
             control={<Text className="text-[11px]">fixed</Text>}
@@ -1322,7 +1528,7 @@ export function SettingsAffiliatePending() {
           <Button>Copy</Button>
         </div>
         <Text className="text-[11px] leading-[1.5]">
-          Players who sign up with it get 30% off their first month. Or give
+          Players who sign up with it get 10% off their plan for a year. Or give
           them your code at checkout: COACHRIVERA. Say you&apos;re paid when you
           share it.
         </Text>
@@ -1339,7 +1545,7 @@ export function SettingsAffiliatePending() {
           Earnings
         </SettingsCardTitle>
         {[
-          ["Pending", "Each payment waits 60 days in case of a refund"],
+          ["Pending", "Each payment waits 30 days in case of a refund"],
           ["Next payout", "Approved, sent to your bank around Apr 1"],
           ["Paid to date", "Last paid Mar 1"],
         ].map(([label, detail]) => (
@@ -1380,7 +1586,7 @@ export function SettingsAffiliatePending() {
             className="flex items-center gap-4 border-t border-[var(--border-hairline)] py-2.5"
           >
             <Text className="flex-1 text-[12px]">Maya K.</Text>
-            <Text className="flex-1 text-[12px]">Player Pro</Text>
+            <Text className="flex-1 text-[12px]">Player Verified</Text>
             <Text className="flex-1 text-[12px]">Jan 3</Text>
             <Text className="text-[12px]">$52.50</Text>
           </div>

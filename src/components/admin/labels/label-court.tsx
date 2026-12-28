@@ -3,14 +3,17 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import {
   MARK_FADE_TRANSITION,
   MARK_IN_ANIMATION,
+  OPP,
+  OUT,
+  YOU,
 } from "@/components/dashboard/matches/match-detail/film/film-court";
-import type { LabelShot } from "@/lib/services/labels/session";
+import { isMissedResult, type LabelShot } from "@/lib/services/labels/session";
 import { cn } from "@/lib/utils";
 import {
+  COURT_DRAWN_RATIO,
   COURT_HEIGHT,
   COURT_LENGTH,
   COURT_VIEW_BOX,
-  COURT_WIDTH,
   DOUBLES_HALF_WIDTH,
   FAR_SERVICE_Y,
   NEAR_SERVICE_Y,
@@ -56,7 +59,8 @@ import {
  * container. Marks are placed in percent and a click is read against the box's
  * own bounding rect, so neither notices the scale.
  *
- * The art zooms (a pinch or ⌃ scroll, or the + / − buttons, up to `MAX_ZOOM`)
+ * The art zooms (a pinch or ⌃ scroll, or a half's + / − buttons, up to
+ * `MAX_ZOOM`)
  * and pans: a two-finger scroll, or a drag with either button — a two-finger
  * press on a trackpad is a right click, whose menu the court keeps shut. Zoomed, a pan moves the art within
  * the box; unzoomed on a half, it moves the box itself up and down the court
@@ -90,11 +94,13 @@ import {
  * placed is never such a mark, so re-placing it next to where it was works.
  */
 
-/** One step up from the panel's ground, for the court's surface. */
-const SURFACE_FILL = "rgba(255,255,255,0.07)";
-const LINE_STRONG = "rgba(255,255,255,0.55)";
-const LINE_THIN = "rgba(255,255,255,0.32)";
-const NET_LINE = "rgba(255,255,255,0.85)";
+/** The court's inks are Check match's (`film-court-card.tsx`). */
+const SURFACE_FILL = "rgba(214,228,249,0.07)";
+const LINE_STRONG = "rgba(255,255,255,0.34)";
+const LINE_THIN = "rgba(255,255,255,0.24)";
+const NET_LINE = "rgba(255,255,255,0.6)";
+/** Metres the net reaches each side: just past the doubles lines. */
+const NET_HALF_WIDTH = DOUBLES_HALF_WIDTH + 0.5;
 /** How far down the box (in %) the zoom control reaches over the court. */
 const NET_LABEL_CLEAR_TOP = 12;
 const MARK = "rgba(255,255,255,1)";
@@ -151,8 +157,8 @@ export function windowRunoffs(top: number): WindowRunoff[] {
 
 /** The art's own height; both views are proportioned against it. */
 const BOX_HEIGHT = 222;
-/** The whole court at that height, in the art's 14.53 × 32.77 proportions. */
-const WHOLE_WIDTH = (BOX_HEIGHT * COURT_WIDTH) / COURT_HEIGHT;
+/** The whole court at that height. */
+const WHOLE_WIDTH = BOX_HEIGHT * COURT_DRAWN_RATIO;
 /** A half at that height. */
 const HALF_BOX_WIDTH = 276;
 
@@ -250,6 +256,13 @@ export function wheelZoomDelta(
 }
 
 /** The lowest and highest top a half's box can be moved to: the deepest run-off. */
+/** 2 m and 4 m behind each baseline: what the whole court's apron has room for. */
+const WHOLE_GUIDES = (["far", "near"] as const).flatMap((half) =>
+  runoffGuides(half, (COURT_HEIGHT - COURT_LENGTH) / 2).map((guide) => ({
+    ...guide,
+    half,
+  })),
+);
 const WINDOW_TOP_MIN = runoffWindowTop("near", MAX_RUNOFF);
 const WINDOW_TOP_MAX = runoffWindowTop("far", MAX_RUNOFF);
 
@@ -280,6 +293,8 @@ export interface CourtStroke {
   opacity?: MarkOpacity;
   /** Drawn to read by, never picked: a click on it places. */
   reference?: boolean;
+  /** The rail's number for it, drawn beside its landing on the whole court. */
+  number?: number;
 }
 
 /** A stroke on screen: whichever ends are drawn, in percent of the box. */
@@ -312,7 +327,8 @@ export const END_CURSOR: Record<PlacementTarget, string> = {
 
 /** A half's mark sizes, in screen pixels at any zoom (see `LabelCourt`). */
 const HALF_MARK = { hit: 4.5, hitStroke: 2, landed: 4, ring: 10 };
-const WHOLE_MARK = { hit: 3, hitStroke: 1.5, landed: 2.5, ring: 6.5 };
+/** Check match's selected marks, so picking a stroke changes no size. */
+const WHOLE_MARK = { hit: 5, hitStroke: 2, landed: 5, ring: 6.5 };
 
 /**
  * How far from its centre, in screen pixels, a half's drawn end takes a click:
@@ -387,6 +403,11 @@ export function markEndAt(
 
 interface Mark {
   id: string;
+  /** The hitter's colour, as Check match draws them; white on a half. */
+  colour: string;
+  /** Its landing's: red when it was called out or in the net. */
+  landedColour: string;
+  number: number | null;
   hit: MarkEnd | null;
   landed: MarkEnd | null;
 }
@@ -399,7 +420,7 @@ function marksFor(
   const project = (point: CourtPoint) =>
     view === "whole" ? fromCourt(point) : fromCourtInWindow(top, point);
   const marks: Mark[] = [];
-  for (const { shot, opacity = FULL_OPACITY } of strokes) {
+  for (const { shot, opacity = FULL_OPACITY, number } of strokes) {
     if (shot.status === "deleted") continue;
     const hit =
       opacity.hit > 0 && shot.contactX !== null && shot.contactY !== null
@@ -418,7 +439,16 @@ function marksFor(
           }
         : null;
     if (!hit && !landed) continue;
-    marks.push({ id: shot.id, hit, landed });
+    const colour = view !== "whole" ? MARK : shot.hitter === "p1" ? YOU : OPP;
+    const missed = view === "whole" && isMissedResult(shot.result);
+    marks.push({
+      id: shot.id,
+      colour,
+      landedColour: missed ? OUT : colour,
+      number: view === "whole" ? (number ?? null) : null,
+      hit,
+      landed,
+    });
   }
   return marks;
 }
@@ -732,7 +762,7 @@ export function LabelCourt({
               cy={pct(mark.hit.sy)}
               r={size.hit}
               fill="none"
-              stroke={MARK}
+              stroke={mark.colour}
               strokeWidth={size.hitStroke}
               style={markStyle(mark.hit.opacity)}
             />
@@ -759,7 +789,7 @@ export function LabelCourt({
               cx={pct(mark.landed.sx)}
               cy={pct(mark.landed.sy)}
               r={size.landed}
-              fill={MARK}
+              fill={mark.landedColour}
               style={markStyle(mark.landed.opacity)}
             />
           ) : null,
@@ -781,6 +811,23 @@ export function LabelCourt({
           ) : null;
         })}
       </svg>
+      {marks.map((mark) =>
+        mark.landed && mark.number !== null ? (
+          <span
+            key={`${mark.id}-number`}
+            aria-hidden="true"
+            className="pointer-events-none absolute leading-none text-white"
+            style={{
+              ...markStyle(mark.landed.opacity),
+              left: `calc(${pct(mark.landed.sx)} + ${7 * thin}px)`,
+              top: `calc(${pct(mark.landed.sy)} - ${13 * thin}px)`,
+              fontSize: 9 * thin,
+            }}
+          >
+            {mark.number}
+          </span>
+        ) : null,
+      )}
       {net ? (
         <span
           aria-hidden="true"
@@ -800,6 +847,28 @@ export function LabelCourt({
           Net
         </span>
       ) : null}
+      {/* The whole court's depths, as the film room's court draws them. */}
+      {zoomed
+        ? null
+        : WHOLE_GUIDES.map((guide) => (
+            <span
+              key={`${guide.half}-${guide.metres}`}
+              aria-hidden="true"
+              data-court-guide={guide.metres}
+              className="tabular pointer-events-none absolute inset-x-0 flex h-0 items-center whitespace-nowrap text-white/60"
+              style={{
+                top: pct(fromCourt({ x: 0, y: guide.y }).sy),
+                gap: 6 * thin,
+                fontSize: 10 * thin,
+              }}
+            >
+              {guide.metres} m
+              <span
+                className="h-0 flex-1 border-dashed border-white/20"
+                style={{ borderTopWidth: thin }}
+              />
+            </span>
+          ))}
       {runoffs.flatMap(({ half, runoff }) =>
         runoffGuides(half, runoff).map((guide) => {
           const at = fromCourtInWindow(top, { x: 0, y: guide.y });
@@ -932,45 +1001,48 @@ export function LabelCourt({
   return (
     <span className="relative block shrink-0" style={style}>
       {surface}
-      <span
-        role="group"
-        aria-label="Court zoom"
-        data-court-zoom=""
-        className="absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-[7px] bg-black/50 p-0.5"
-      >
-        <button
-          type="button"
-          aria-label="Zoom out"
-          className={control}
-          disabled={zoom.scale <= 1}
-          onClick={() => zoomBy(1 / ZOOM_STEP)}
+      {/* The whole court zooms by a pinch or ⌃ scroll alone. */}
+      {zoomed ? (
+        <span
+          role="group"
+          aria-label="Court zoom"
+          data-court-zoom=""
+          className="absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-[7px] bg-black/50 p-0.5"
         >
-          <Minus className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          aria-label="Zoom in"
-          className={control}
-          disabled={zoom.scale >= MAX_ZOOM}
-          onClick={() => zoomBy(ZOOM_STEP)}
-        >
-          <Plus className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-        </button>
-        {zoom.scale > 1 ? (
           <button
             type="button"
-            aria-label="Reset zoom"
+            aria-label="Zoom out"
             className={control}
-            onClick={() => setZoom(() => NO_ZOOM)}
+            disabled={zoom.scale <= 1}
+            onClick={() => zoomBy(1 / ZOOM_STEP)}
           >
-            <RotateCcw
-              className="size-3"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
+            <Minus className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
           </button>
-        ) : null}
-      </span>
+          <button
+            type="button"
+            aria-label="Zoom in"
+            className={control}
+            disabled={zoom.scale >= MAX_ZOOM}
+            onClick={() => zoomBy(ZOOM_STEP)}
+          >
+            <Plus className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+          </button>
+          {zoom.scale > 1 ? (
+            <button
+              type="button"
+              aria-label="Reset zoom"
+              className={control}
+              onClick={() => setZoom(() => NO_ZOOM)}
+            >
+              <RotateCcw
+                className="size-3"
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
+            </button>
+          ) : null}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -1066,14 +1138,6 @@ function CourtArt({
           y2={FAR_SERVICE_Y}
           style={lines}
         />
-        <line x1="0" y1="0" x2="0" y2="0.36" style={lines} />
-        <line
-          x1="0"
-          y1={COURT_LENGTH - 0.36}
-          x2="0"
-          y2={COURT_LENGTH}
-          style={lines}
-        />
       </g>
       <rect
         x={-DOUBLES_HALF_WIDTH}
@@ -1086,12 +1150,12 @@ function CourtArt({
         style={lines}
       />
       <line
-        x1="-6.36"
+        x1={-NET_HALF_WIDTH}
         y1={NET_Y}
-        x2="6.36"
+        x2={NET_HALF_WIDTH}
         y2={NET_Y}
         stroke={NET_LINE}
-        strokeWidth={2 * thin}
+        strokeWidth={thin}
         style={lines}
       />
       {runoffs.map(({ half, runoff }) => (

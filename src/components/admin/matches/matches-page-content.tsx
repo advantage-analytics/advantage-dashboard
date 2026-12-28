@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  EmptyRowsPending,
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { GalleryHorizontalEnd } from "lucide-react";
@@ -19,10 +24,12 @@ import {
 } from "@/components/admin/admin-cells";
 import {
   MatchPeekDrawer,
+  cancellableJobId,
   resubmittableJobId,
   videoHoursLabel,
   workspaceName,
 } from "@/components/admin/matches/match-peek-drawer";
+import { CancelAnalysisButton } from "@/components/admin/matches/cancel-analysis-button";
 import { ResubmitButton } from "@/components/admin/matches/resubmit-button";
 import { DRAWER_ATTR } from "@/components/dashboard/matches/match-drawer";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
@@ -46,6 +53,8 @@ import {
   matchListStatusLabel,
 } from "@/lib/data/match-analysis";
 import { VERIFIED_BY_ADVANTAGE } from "@/lib/data/match-verification";
+import { RowCheck, saysCheck } from "@/components/dashboard/matches/row-state";
+import { checkedOnly } from "@/lib/data/match-change";
 import type {
   AdminMatchBucket,
   AdminMatchRow,
@@ -205,6 +214,13 @@ export function MatchesPageContent({
     label,
     count: scoped.filter((row) => VIEW_MATCH[value](row.bucket)).length,
   }));
+
+  useRememberAdminTable(
+    "matches",
+    Math.min(visible.length, PAGE),
+    pillOptions,
+    view === "all" && program === "all" && !needle,
+  );
 
   const programOptions = useMemo(() => {
     const teams = new Map<string, { row: AdminMatchRow; count: number }>();
@@ -366,6 +382,9 @@ export function MatchesPageContent({
           )
         )
           return;
+        // A confirm opened from the rail ("Cancel this analysis?") is an
+        // alert dialog in a portal: its arrow keys are not the list's.
+        if (target.closest('[role="alertdialog"]')) return;
         if (target.closest("[data-radix-popper-content-wrapper]")) return;
       }
       if (event.key === "Escape") {
@@ -512,6 +531,7 @@ function ignore() {}
  * know yet — then the table's real column labels over rows of bars.
  */
 export function MatchesPageSkeleton() {
+  const { rows = 8, pills } = useRecalledAdminTable("matches");
   return (
     <AdminPage className="gap-0">
       <MatchesHeading />
@@ -524,7 +544,12 @@ export function MatchesPageSkeleton() {
           label="Search matches"
           className="w-[260px] max-w-full"
         />
-        <CountPills options={[...VIEW_PILLS]} value="all" onChange={ignore} />
+        <CountPills
+          held
+          options={pills(VIEW_PILLS)}
+          value="all"
+          onChange={ignore}
+        />
         <FilterDivider />
         <FilterMenuPill
           label="Program"
@@ -539,7 +564,8 @@ export function MatchesPageSkeleton() {
         <div className="min-w-[820px] px-6 pt-0.5 pb-1.5">
           <MatchesHeaderRow />
           <PendingRegion label="matches">
-            {Array.from({ length: 8 }, (_, i) => (
+            {rows === 0 && <EmptyRowsPending />}
+            {Array.from({ length: rows }, (_, i) => (
               <div key={i} className={cn(GRID, "min-h-[44px] py-1.5")}>
                 <span className="flex items-center gap-1.5">
                   <PendingBar className="h-3 w-28" />
@@ -574,6 +600,7 @@ function MatchRow({
 }) {
   const against = row.opponent.trim();
   const failedJobId = resubmittableJobId(row);
+  const cancelJobId = cancellableJobId(row);
   return (
     <div
       id={rowDomId(row.id)}
@@ -616,6 +643,13 @@ function MatchRow({
           <MatchStatus row={row} />
         </span>
         {failedJobId ? <ResubmitButton jobId={failedJobId} /> : null}
+        {cancelJobId ? (
+          <CancelAnalysisButton
+            jobId={cancelJobId}
+            reservedSeconds={row.analysis.reservedSeconds}
+            workspace={workspaceName(row)}
+          />
+        ) : null}
       </span>
       <VideoHours seconds={row.videoSeconds} />
       <UploadedAt at={row.uploadedAt} fresh={fresh} />
@@ -633,7 +667,7 @@ function MatchRow({
 export function MatchStatus({
   row,
 }: {
-  row: Pick<AdminMatchRow, "analysis" | "verification">;
+  row: Pick<AdminMatchRow, "analysis" | "verification" | "checkedBy">;
 }) {
   const { analysis, verification } = row;
   const { status } = analysis;
@@ -671,7 +705,7 @@ export function MatchStatus({
     return <AnalysisStatusLine mark="stopped">Cancelled</AnalysisStatusLine>;
   }
   if (status === "manual") {
-    return <AnalysisStatusLine mark="none">Not analyzed</AnalysisStatusLine>;
+    return <AnalysisStatusLine mark="none">Score only</AnalysisStatusLine>;
   }
   if (verification && analysis.recovery !== "stats_unavailable") {
     return (
@@ -681,6 +715,8 @@ export function MatchStatus({
       </span>
     );
   }
+  const check = checkedOnly(row.checkedBy);
+  if (saysCheck(analysis, check)) return <RowCheck check={check} />;
   return (
     <AnalysisStatusLine
       mark={analysis.recovery === "stats_unavailable" ? "none" : "done"}

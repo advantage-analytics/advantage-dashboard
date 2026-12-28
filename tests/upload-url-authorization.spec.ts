@@ -109,6 +109,8 @@ interface Harness {
   rosterReads: string[];
   /** Every `loadMatch` call — the first read the handler makes. */
   matchLoads: string[];
+  /** The verify answer each quota read was given. */
+  verifyAsked: unknown[];
 }
 
 function harness(input: {
@@ -124,14 +126,18 @@ function harness(input: {
   remainingSeconds?: number | "throws";
   /** A personal player's credits, on top of `remainingSeconds`. */
   creditSeconds?: number;
+  /** Whether RLS lets the caller read the match; defaults to true. */
+  readable?: boolean;
 }): Harness {
   const minted: string[] = [];
   const recorded: Array<{ matchId: string; blobName: string }> = [];
   const rosterReads: string[] = [];
   const matchLoads: string[] = [];
+  const verifyAsked: unknown[] = [];
   const deps: UploadUrlDeps = {
     currentUserId: async () =>
       input.userId === undefined ? VIEWER : input.userId,
+    callerReadsMatch: async () => input.readable ?? true,
     loadMatch: async (matchId) => {
       matchLoads.push(matchId);
       return {
@@ -150,7 +156,8 @@ function harness(input: {
     },
     loadBillableSeconds: async () =>
       input.billableSeconds === undefined ? 1800 : input.billableSeconds,
-    remainingQuotaSeconds: async () => {
+    remainingQuotaSeconds: async (_workspace, _userId, verify) => {
+      verifyAsked.push(verify);
       if (input.remainingSeconds === "throws") {
         throw new Error("Could not read processing usage: connection reset");
       }
@@ -174,7 +181,7 @@ function harness(input: {
       return { error: null };
     },
   };
-  return { deps, minted, recorded, rosterReads, matchLoads };
+  return { deps, minted, recorded, rosterReads, matchLoads, verifyAsked };
 }
 
 function post(body: unknown): Request {
@@ -247,6 +254,13 @@ test("a match that does not exist → 404", async () => {
 
 test("an existing match somebody else created → the same 404", async () => {
   const h = harness({ match: match({ created_by: OTHER_USER }) });
+  const r = await call(h);
+  expectDenied(h, 404, r);
+  expect(r.json.error).toBe("No such match");
+});
+
+test("a team match held from players → the same 404, nothing minted", async () => {
+  const h = harness({ readable: false });
   const r = await call(h);
   expectDenied(h, 404, r);
   expect(r.json.error).toBe("No such match");
@@ -595,6 +609,19 @@ test("an unsupported container → 400, nothing minted", async () => {
   );
 });
 
+test("the quota read is told the upload's verify answer, and null when it sent none", async () => {
+  const on = harness({});
+  await call(on, { ...VALID_BODY, verify: true });
+  expect(on.verifyAsked).toEqual([true]);
+  const off = harness({});
+  await call(off, { ...VALID_BODY, verify: false });
+  expect(off.verifyAsked).toEqual([false]);
+  const none = harness({});
+  await call(none, { ...VALID_BODY, verify: "yes" });
+  await call(none);
+  expect(none.verifyAsked).toEqual([null, null]);
+});
+
 test("a minter that throws (storage unconfigured) → 503", async () => {
   const h = harness({ mintThrows: true });
   const r = await call(h);
@@ -636,6 +663,9 @@ for (const member of [false, true]) {
     const h = harness({
       match: match({ created_by: OTHER_USER }),
       workspaces: member ? [team()] : [personal()],
+      // An admin is not a member, so RLS hides the match; the console path
+      // must not ask.
+      readable: false,
     });
     h.deps.authorizeAdminVideo = async () => ({
       jobId: "admin-job",

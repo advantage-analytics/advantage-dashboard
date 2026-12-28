@@ -7,6 +7,7 @@ import {
   SettingsCardFootnote,
   SettingsCardTitle,
 } from "@/components/dashboard/settings/settings-card";
+import { useRememberProgramUsageShape } from "@/components/dashboard/settings/plan-shape-memory";
 import { SettingsIconButton } from "@/components/dashboard/settings/settings-button";
 import { loadProgramUsage } from "@/components/dashboard/settings/usage-actions";
 import type { ProgramUsage } from "@/lib/data/usage-server";
@@ -45,6 +46,11 @@ export function ProgramUsageCard({
   /** The live month — the stepper will not walk past it. */
   currentMonth: string;
 }) {
+  // The month the page opens on, for the next visit's skeleton.
+  useRememberProgramUsageShape(program.id, {
+    lines: initial.lines.length,
+    scouting: Math.round(initial.scoutingSeconds ?? 0) >= 60,
+  });
   const [usage, setUsage] = useState(initial);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();

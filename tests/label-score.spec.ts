@@ -280,15 +280,16 @@ test.describe("games and sets", () => {
     ]);
   });
 
-  test("a game's winner is its last counted point's; an unsettled game wins nobody a game", () => {
+  test("a game's winner is its last counted point's, settled or not", () => {
     // Mislabelled: p1 has the points but the labeller's last call is p2. At
-    // 3–1 under ad scoring the game is not settled, so the next band's
-    // running count credits it to nobody.
+    // 3–1 under ad scoring the game is not settled; its last point still
+    // says who took it, so the next band counts it for p2.
     const odd = game({ gameNumber: 1 }, ["p1", "p1", "p1", "p2"]);
     const next = game({ gameNumber: 2 }, ["p1"]);
     const { games } = labelScores([...odd, ...next], true);
     expect(games[0].winner).toBe("p2");
-    expect(games[1].gamesBefore).toBe("0–0");
+    expect(games[1].gamesBefore).toBe("0–1");
+    expect(games[0].outcome.kind).toBe("unfinished");
     // A game with no counted point wins nobody a game.
     const empty = [pt(null, { gameNumber: 1 })];
     expect(labelScores([...empty, ...next], true).games[1].gamesBefore).toBe(

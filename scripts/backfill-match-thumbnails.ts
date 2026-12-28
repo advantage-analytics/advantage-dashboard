@@ -10,24 +10,32 @@
  *   npx tsx scripts/backfill-match-thumbnails.ts --apply --limit 25
  *   npx tsx scripts/backfill-match-thumbnails.ts --apply --match <match-id>
  *
+ *   npx tsx scripts/backfill-match-thumbnails.ts --black          # dry run: which STORED thumbnails are black
+ *   npx tsx scripts/backfill-match-thumbnails.ts --black --apply  # replace them
+ *
+ * `--black` is for images a browser stored before the capture refused blank
+ * frames (Safari can report a frame it never painted). It reads every stored
+ * thumbnail and touches only the black ones.
+ *
  * Small batches on purpose: `--limit` defaults to 10 and matches are done one
  * at a time. Run it again for the next batch.
  *
  * Safe to re-run:
- * - Only matches whose key is NULL are read, and the row is written with the
- *   same condition, so a thumbnail a browser stored meanwhile is never
+ * - The row is written only while it still holds the key this run read (NULL,
+ *   or the black image's), so a thumbnail a browser stored meanwhile is never
  *   replaced. The image this run uploaded is then deleted again.
+ * - A black frame is never stored, whichever mode read it.
  * - A match with no readable video is reported and skipped, every time.
- * - Nothing is ever deleted except this run's own unused image.
+ * - Nothing is ever deleted except this run's own unused image and, after its
+ *   replacement is recorded, a black one.
  *
  * How a frame is read: ffmpeg seeks inside the video over HTTP (a short-lived
  * read URL, never printed), so only a few megabytes are fetched however large
  * the file is. The playback copy is preferred (R2: no egress); then our copy
  * of the vendor's re-encode; then the original upload.
  *
- * The frame is ~90 s past the first point where the match has points, and
- * never past the midpoint — the same rule as the browser capture
- * (`thumbnailCaptureTime`).
+ * The frame is halfway between the first point (where the match has points)
+ * and the end — the same rule as the browser capture (`thumbnailCaptureTime`).
  *
  * Needs `ffmpeg` and `ffprobe` on PATH.
  *
@@ -47,6 +55,8 @@ import { promisify } from "node:util";
 import { createClient } from "@supabase/supabase-js";
 
 import {
+  isBlankFrame,
+  isThumbnailKeyFor,
   looksLikeJpeg,
   THUMBNAIL_HEIGHT_PX,
   THUMBNAIL_MAX_BYTES,
@@ -68,6 +78,7 @@ const run = promisify(execFile);
 
 const args = process.argv.slice(2);
 const APPLY = args.includes("--apply");
+const BLACK = args.includes("--black");
 const limitArg = args.indexOf("--limit");
 const LIMIT = limitArg >= 0 ? Number(args[limitArg + 1]) : 10;
 if (!(LIMIT > 0)) throw new Error("--limit needs a positive number");
@@ -101,6 +112,8 @@ interface Source {
   kind: "playback (R2)" | "playback" | "vendor copy" | "original";
   store: "r2" | "azure";
   key: string;
+  /** The black image to replace; null for a match with no thumbnail. */
+  oldKey: string | null;
 }
 
 interface JobRow {
@@ -113,7 +126,7 @@ interface JobRow {
   playback_store: string | null;
 }
 
-function sourceOfJob(job: JobRow): Omit<Source, "matchId"> | null {
+function sourceOfJob(job: JobRow): Omit<Source, "matchId" | "oldKey"> | null {
   if (job.playback_object_key && job.playback_status === "ready") {
     return job.playback_store === "r2"
       ? { kind: "playback (R2)", store: "r2", key: job.playback_object_key }
@@ -128,7 +141,10 @@ function sourceOfJob(job: JobRow): Omit<Source, "matchId"> | null {
   return null;
 }
 
-/** Matches with a video and no thumbnail, by id so every run sees one order. */
+/**
+ * Matches with a video and no thumbnail (or, with `--black`, a black one), by
+ * id so every run sees one order.
+ */
 async function pending(db: Db): Promise<Source[]> {
   const sources = new Map<string, Source>();
 
@@ -154,20 +170,26 @@ async function pending(db: Db): Promise<Source[]> {
       if (sources.has(job.match_id)) continue;
       const source = sourceOfJob(job);
       if (source) {
-        sources.set(job.match_id, { matchId: job.match_id, ...source });
+        sources.set(job.match_id, {
+          matchId: job.match_id,
+          oldKey: null,
+          ...source,
+        });
       }
     }
     if (rows.length < PAGE) break;
   }
 
   const ids = [...sources.keys()];
-  const missing = new Set<string>();
+  const wanted = new Map<string, string | null>();
   for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await db
+    const rows = db
       .from("matches")
-      .select("id")
-      .in("id", ids.slice(i, i + 200))
-      .is("video_thumbnail_key", null);
+      .select("id, video_thumbnail_key")
+      .in("id", ids.slice(i, i + 200));
+    const { data, error } = await (BLACK
+      ? rows.not("video_thumbnail_key", "is", null)
+      : rows.is("video_thumbnail_key", null));
     if (error?.code === "42703") {
       throw new Error(
         "matches.video_thumbnail_key does not exist yet: apply " +
@@ -175,16 +197,65 @@ async function pending(db: Db): Promise<Source[]> {
       );
     }
     if (error) throw new Error(`Could not read matches: ${error.message}`);
-    for (const row of data ?? []) missing.add(row.id as string);
+    for (const row of data ?? []) {
+      wanted.set(row.id as string, row.video_thumbnail_key as string | null);
+    }
   }
 
-  return [...sources.values()]
-    .filter((s) => missing.has(s.matchId))
+  const found = [...sources.values()]
+    .filter((s) => wanted.has(s.matchId))
     .filter((s) => !ONLY_MATCH || s.matchId === ONLY_MATCH)
+    .map((s) => ({ ...s, oldKey: wanted.get(s.matchId) ?? null }))
     .sort((a, b) => a.matchId.localeCompare(b.matchId));
+  return BLACK ? onlyBlack(found) : found;
 }
 
-function readUrl(source: Source): string {
+/** The sources whose stored thumbnail is black. */
+async function onlyBlack(found: Source[]): Promise<Source[]> {
+  // One download and one ffmpeg run per stored image, so say how far along
+  // it is.
+  console.log(`Checking ${found.length} stored thumbnail(s) for black…`);
+  const black: Source[] = [];
+  for (const [index, source] of found.entries()) {
+    if (index > 0 && index % 25 === 0) {
+      console.log(`  checked ${index} of ${found.length}`);
+    }
+    const { matchId, oldKey } = source;
+    // The column is user-writable: only this match's own image is ever read.
+    if (!oldKey || !isThumbnailKeyFor(matchId, oldKey)) continue;
+    try {
+      const url = readUrl({ store: "azure", key: oldKey });
+      if (await isBlackImage(url)) black.push(source);
+    } catch (error) {
+      console.log(`  -- ${matchId}  unreadable image: ${safeMessage(error)}`);
+    }
+  }
+  return black;
+}
+
+/** Whether a 320x180 thumbnail, by URL or path, is effectively all black. */
+async function isBlackImage(image: string): Promise<boolean> {
+  const { stdout } = await run(
+    "ffmpeg",
+    [
+      "-nostdin",
+      "-v",
+      "error",
+      "-i",
+      image,
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgba",
+      "-",
+    ],
+    { timeout: FFMPEG_TIMEOUT_MS, encoding: "buffer" },
+  );
+  if (stdout.length === 0) throw new Error("ffmpeg decoded no pixels");
+  return isBlankFrame(stdout);
+}
+
+function readUrl(source: Pick<Source, "store" | "key">): string {
   if (source.store === "r2") {
     if (!resolveR2Config("read").ok) {
       throw new Error("the copy is in R2 and R2's read pair is not set");
@@ -288,12 +359,13 @@ async function main() {
   const batch = all.slice(0, LIMIT);
   console.log(`Project: ${new URL(url).host}`);
   console.log(
-    `${all.length} match(es) have a video and no thumbnail; ` +
+    `${all.length} match(es) have a video and ` +
+      `${BLACK ? "a black" : "no"} thumbnail; ` +
       `${APPLY ? "doing" : "would do"} ${batch.length} this run.`,
   );
   if (!APPLY) {
     for (const s of batch) console.log(`  ${s.matchId}  from ${s.kind}`);
-    console.log("Dry run: nothing read or written. Pass --apply to run.");
+    console.log("Dry run: nothing written. Pass --apply to run.");
     return;
   }
 
@@ -319,21 +391,31 @@ async function main() {
           );
         }
 
+        if (await isBlackImage(out)) throw new Error("that frame is black too");
+
         const key = thumbnailObjectKey(source.matchId, randomUUID());
         await storage.put(key, bytes);
-        const { data, error } = await db
+        const write = db
           .from("matches")
           .update({ video_thumbnail_key: key })
-          .eq("id", source.matchId)
-          .is("video_thumbnail_key", null)
-          .select("id");
+          .eq("id", source.matchId);
+        const { data, error } = await (
+          source.oldKey
+            ? write.eq("video_thumbnail_key", source.oldKey)
+            : write.is("video_thumbnail_key", null)
+        ).select("id");
         if (error || (data ?? []).length !== 1) {
           // Somebody stored one meanwhile, or the match is gone. Either way
           // this image is nobody's.
           await storage.delete(key).catch(() => undefined);
           throw new Error(
-            error?.message ?? "the match already has a thumbnail",
+            error?.message ?? "the match's thumbnail changed meanwhile",
           );
+        }
+        if (source.oldKey) {
+          await storage.delete(source.oldKey).catch(() => {
+            console.log(`  -- ${source.matchId}  old black image left behind`);
+          });
         }
         stored += 1;
         console.log(

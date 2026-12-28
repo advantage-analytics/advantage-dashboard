@@ -1,5 +1,13 @@
+import { Flag, UserRoundCheck } from "lucide-react";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import { AnalysisProgressTrack } from "./analysis-progress-track";
+import { toCheckWords } from "@/components/dashboard/matches/match-detail/to-check-words";
+import { StepMark } from "@/components/dashboard/shared/vertical-steps";
+import {
+  sinceLabel,
+  type MatchChange,
+  type RowCheckFacts,
+} from "@/lib/data/match-change";
 import {
   AnalysisStatusLine,
   STATUS_LINE_INDENT,
@@ -16,10 +24,131 @@ import {
   type MatchAnalysis,
 } from "@/lib/data/match-analysis";
 import {
+  CLEANED,
+  cleanedLabel,
+  type CleanedBy,
   VERIFICATION_PENDING,
   VERIFIED_BY_ADVANTAGE,
   type MatchVerification,
 } from "@/lib/data/match-verification";
+
+const CHANGE_WORD: Record<Exclude<MatchChange["kind"], "job">, string> = {
+  report: "Report ready",
+  verified: "Verified",
+  checked: CLEANED,
+};
+
+/** A settled row's line: its mark, then the words. */
+function RowLine({
+  mark,
+  children,
+  after,
+}: {
+  mark: React.ReactNode;
+  children: React.ReactNode;
+  /** Follows the words and is never truncated. */
+  after?: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2 text-[11px] leading-none whitespace-nowrap text-[var(--ink-700)]">
+      {mark}
+      <span className="min-w-0 truncate">{children}</span>
+      {after}
+    </span>
+  );
+}
+
+/**
+ * The Analysis cell while the list is ordered by "Recently updated": what
+ * happened to the match and how long ago, so the order explains itself. A job
+ * under way or stopped keeps `RowLifecycle`'s own words.
+ */
+export function RowChange({
+  change,
+  verificationPending = false,
+  checkedBy,
+}: {
+  change: MatchChange & { kind: keyof typeof CHANGE_WORD };
+  /** Its numbers may still change: a finished report says that instead. */
+  verificationPending?: boolean;
+  checkedBy?: CleanedBy;
+}): React.JSX.Element {
+  const pending = change.kind === "report" && verificationPending;
+  return (
+    <RowLine
+      mark={
+        pending ? (
+          <VerifiedMark size={14} pending />
+        ) : change.kind === "report" ? (
+          <StepMark state="done" size="compact" />
+        ) : change.kind === "verified" ? (
+          <VerifiedMark size={14} />
+        ) : (
+          <UserRoundCheck
+            className="size-3.5 shrink-0"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        )
+      }
+      after={
+        // An hour can turn between the server's render and the browser's.
+        <span
+          className="tabular shrink-0 text-[var(--ink-600)]"
+          suppressHydrationWarning
+        >
+          {sinceLabel(change.at)}
+        </span>
+      }
+    >
+      {pending
+        ? VERIFICATION_PENDING
+        : change.kind === "checked"
+          ? cleanedLabel(checkedBy)
+          : CHANGE_WORD[change.kind]}
+    </RowLine>
+  );
+}
+
+/** Whether Check match has a word for this row, on a settled video match. */
+export function saysCheck(
+  analysis: MatchAnalysis,
+  check: RowCheckFacts | undefined,
+): check is RowCheckFacts {
+  return (
+    check !== undefined &&
+    analysis.status === "completed" &&
+    !analysis.recovery &&
+    (check.checked || (check.toCheck ?? 0) > 0)
+  );
+}
+
+/**
+ * What is left to check, or that it was all checked. Grey, like "Analyzed": on
+ * a list it informs; the report is where it asks.
+ */
+export function RowCheck({
+  check,
+}: {
+  check: RowCheckFacts;
+}): React.JSX.Element {
+  const Icon = check.checked ? UserRoundCheck : Flag;
+  return (
+    <RowLine
+      mark={
+        <Icon
+          className="size-3.5 shrink-0"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      }
+    >
+      {check.checked
+        ? cleanedLabel(check.by)
+        : toCheckWords(check.toCheck ?? 0)}
+    </RowLine>
+  );
+}
 
 /**
  * Analysis status in the Matches table. Settled rows name their outcome;
@@ -38,7 +167,14 @@ export function RowLifecycle({
   label,
   verification,
   verificationPending = false,
+  check,
 }: {
+  /**
+   * Check match's word for this row: that a check left nothing, or how much
+   * is left where its viewer is the one to check it (`rowCheck`). Left out
+   * where the list says neither.
+   */
+  check?: RowCheckFacts;
   analysis?: MatchAnalysis;
   label: string;
   /** Verified by Advantage: a settled row says so in place of its outcome. */
@@ -136,12 +272,12 @@ export function RowLifecycle({
   // Every settled row leads with a mark. Only a real analysis (or an import)
   // earns the check; a cancelled job reads as stopped, and a match with no
   // analysis behind it — hand-scored, or stats our derivation refused — gets
-  // the solid "nothing coming" ring.
+  // the same solid ring: nothing is coming.
   if (status === "cancelled") {
     return <AnalysisStatusLine mark="stopped">Cancelled</AnalysisStatusLine>;
   }
   if (status === "manual") {
-    return <AnalysisStatusLine mark="none">Not analyzed</AnalysisStatusLine>;
+    return <AnalysisStatusLine mark="none">Score only</AnalysisStatusLine>;
   }
   // Verified by Advantage outranks "Analyzed": a person checked every point.
   // The product's verified-check takes the mark's slot, at the mark's size.
@@ -153,14 +289,13 @@ export function RowLifecycle({
   ) {
     const pending = !verification;
     return (
-      <span className="inline-flex min-w-0 items-center gap-2 text-[11px] leading-none whitespace-nowrap text-[var(--ink-700)]">
-        <VerifiedMark size={14} pending={pending} />
-        <span className="min-w-0 truncate">
-          {pending ? VERIFICATION_PENDING : VERIFIED_BY_ADVANTAGE}
-        </span>
-      </span>
+      <RowLine mark={<VerifiedMark size={14} pending={pending} />}>
+        {pending ? VERIFICATION_PENDING : VERIFIED_BY_ADVANTAGE}
+      </RowLine>
     );
   }
+  // Check match, on a settled video match nobody has verified.
+  if (saysCheck(analysis, check)) return <RowCheck check={check} />;
   const word = matchListStatusLabel(analysis);
   return (
     <AnalysisStatusLine

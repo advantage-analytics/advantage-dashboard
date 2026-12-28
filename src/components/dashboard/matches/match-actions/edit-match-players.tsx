@@ -17,6 +17,7 @@ import {
   OpponentTeamField,
   type OpponentTeamChange,
 } from "@/components/dashboard/matches/opponent-team-field";
+import { SCOUTING_SEAT_FALLBACK } from "@/components/dashboard/matches/new-match-wizard/court-end-question";
 import type {
   OpponentTeamProgram,
   OpponentTeamSource,
@@ -27,7 +28,16 @@ import type { Backhand, Hand } from "@/lib/matches/patch-match";
 import type { EditRosterPlayer } from "@/lib/matches/edit-match-suggestions";
 
 /**
- * The opponent's team as the dialog holds it — a directory program or a
+ * What each side is called. Scouting film has no side of ours, so its two are
+ * the upload wizard's "Player 1" and "Player 2".
+ */
+export const SIDE_NAMES = {
+  played: ["Your player", "Opponent"],
+  scouting: SCOUTING_SEAT_FALLBACK,
+} as const;
+
+/**
+ * One player's team as the dialog holds it — a directory program or a
  * school as typed — and how a pick is handed back.
  */
 export interface OpponentTeamValue {
@@ -180,9 +190,10 @@ function RosterPicker({
  * Hands the dialog filled in from something already known carry a grey note
  * saying where from, until either select is changed.
  *
- * A team match in a team workspace also says which program the opponent plays
+ * A team match in a team workspace also says which program each player plays
  * for, as one line under their name (`OpponentTeamField`) — never a fourth
- * column. A personal match has no such line.
+ * column. Ours reads back in grey; the opponent's, and both on scouting film,
+ * can be changed. A personal match has no such lines.
  */
 export function EditMatchPlayers({
   player,
@@ -201,6 +212,9 @@ export function EditMatchPlayers({
   playerNote,
   opponentNote,
   opponentTeam,
+  playerTeam,
+  ownTeam,
+  scouting = false,
   rosterLabel,
   viewerId,
   myPlayerId,
@@ -233,12 +247,23 @@ export function EditMatchPlayers({
    * personal match, or any match outside a team workspace.
    */
   opponentTeam?: OpponentTeamValue | null;
+  /** The same for player 1, on scouting film alone. */
+  playerTeam?: OpponentTeamValue | null;
+  /**
+   * The workspace's own team, read back in grey under "Your player": the
+   * match is filed under it, so there is nothing to change.
+   */
+  ownTeam?: OpponentTeamProgram | null;
+  /** Film of two outside players: neither side is ours. */
+  scouting?: boolean;
   /** The roster menu's section label — "Roster · Cardinal · M". */
   rosterLabel: string;
   viewerId: string;
   /** The viewer's own player id in this match's program, when known. */
   myPlayerId: string | null;
 }) {
+  const [one, two] = SIDE_NAMES[scouting ? "scouting" : "played"];
+
   const selects = (
     label: string,
     value: PlayerFields,
@@ -289,6 +314,23 @@ export function EditMatchPlayers({
       </span>
     ) : null;
 
+  const teamLine = (
+    team: OpponentTeamValue | null | undefined,
+    side: string,
+  ) =>
+    team ? (
+      <div className="col-span-3 -mt-1.5 flex min-w-0" inert={disabled}>
+        <OpponentTeamField
+          program={team.program}
+          school={team.school}
+          source={team.source}
+          onChange={team.onChange}
+          // Two of these on film: a screen reader hears whose each is.
+          forName={scouting ? side : undefined}
+        />
+      </div>
+    ) : null;
+
   let playerField: React.ReactNode;
   if (playerLock) {
     playerField = (
@@ -319,7 +361,7 @@ export function EditMatchPlayers({
     playerField = (
       <SettingsUnderlineInput
         ref={playerRef}
-        aria-label="Your player"
+        aria-label={one}
         aria-required
         aria-invalid={errors.player ? true : undefined}
         value={player.name}
@@ -340,10 +382,10 @@ export function EditMatchPlayers({
       className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,1fr)] items-end gap-x-4 gap-y-3.5"
     >
       <div className="flex min-w-0 flex-col gap-2">
-        <Caption required>Your player</Caption>
+        <Caption required>{one}</Caption>
         {playerField}
       </div>
-      {selects("Your player", player, onPlayer, true)}
+      {selects(one, player, onPlayer, true)}
       {(errors.player || playerChanged || playerNote) && (
         <div className="col-span-3 -mt-1.5 grid grid-cols-subgrid">
           <span className="text-[11px] leading-[1.4] text-[var(--danger)]">
@@ -360,11 +402,21 @@ export function EditMatchPlayers({
         </div>
       )}
 
+      {teamLine(playerTeam, one)}
+      {ownTeam && (
+        <div
+          data-own-team=""
+          className="col-span-3 -mt-1.5 flex min-w-0 opacity-70"
+        >
+          <OpponentTeamField program={ownTeam} onChange={() => {}} readOnly />
+        </div>
+      )}
+
       <div className="flex min-w-0 flex-col gap-2">
-        <Caption required>Opponent</Caption>
+        <Caption required>{two}</Caption>
         <SettingsUnderlineInput
           ref={opponentRef}
-          aria-label="Opponent"
+          aria-label={two}
           aria-required
           aria-invalid={errors.opponent ? true : undefined}
           value={opponent.name}
@@ -377,7 +429,7 @@ export function EditMatchPlayers({
           )}
         />
       </div>
-      {selects("Opponent", opponent, onOpponent, false)}
+      {selects(two, opponent, onOpponent, false)}
       {(errors.opponent || opponentNote) && (
         <div className="col-span-3 -mt-1.5 grid grid-cols-subgrid">
           <span className="text-[11px] leading-[1.4] text-[var(--danger)]">
@@ -386,16 +438,7 @@ export function EditMatchPlayers({
           {note(opponentNote, "col-span-2 mt-0")}
         </div>
       )}
-      {opponentTeam && (
-        <div className="col-span-3 -mt-1.5 flex min-w-0" inert={disabled}>
-          <OpponentTeamField
-            program={opponentTeam.program}
-            school={opponentTeam.school}
-            source={opponentTeam.source}
-            onChange={opponentTeam.onChange}
-          />
-        </div>
-      )}
+      {teamLine(opponentTeam, two)}
     </section>
   );
 }

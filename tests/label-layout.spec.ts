@@ -2,20 +2,10 @@ import { expect, test } from "@playwright/test";
 
 import {
   clampRailWidth,
-  layoutAfterFullscreenRequest,
   parseRailWidth,
 } from "@/components/admin/labels/label-layout";
 
-/** The session's two views (overview, full screen) and the rail's width. */
-
-test("a request for the browser's full screen settles the layout", () => {
-  // It went along: black, in the browser's full screen.
-  expect(layoutAfterFullscreenRequest("entered")).toBe("black");
-  // Refused: never black under the browser's bars.
-  expect(layoutAfterFullscreenRequest("refused")).toBe("overview");
-  // No Fullscreen API at all: the black layer is the only full screen.
-  expect(layoutAfterFullscreenRequest("unsupported")).toBe("black");
-});
+/** The points rail's width. */
 
 test.describe("the rail's width", () => {
   test("holds between 520 and 880, 640 by default", () => {

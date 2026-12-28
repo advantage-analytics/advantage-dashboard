@@ -3,6 +3,7 @@
 import { useEffect, useTransition } from "react";
 import { useParams } from "next/navigation";
 import { AlertCircle } from "lucide-react";
+import { EmptyHeaderSlot } from "@/components/dashboard/header-slot";
 import { ErrorState } from "@/components/dashboard/matches/error-state";
 import { SUPPORT_EMAIL } from "@/lib/constants";
 import { useReportBoundaryError } from "@/lib/ui/report-boundary-error";
@@ -50,25 +51,28 @@ export default function Error({
     meta.push({ label: "Error", value: error.digest, copyable: true });
 
   return (
-    <ErrorState
-      icon={AlertCircle}
-      title="This profile couldn't load"
-      description="Something went wrong on our end. Try again — if it keeps happening, share the error ID below."
-      primaryAction={{
-        type: "button",
-        label: "Try again",
-        loading: isPending,
-        onClick: () => startTransition(() => retry()),
-      }}
-      secondaryAction={{
-        label: "Back to Opponents",
-        href: "/dashboard/opponents",
-      }}
-      meta={meta.length > 0 ? meta : undefined}
-      helpLink={{
-        label: "Email support",
-        href: buildSupportMailto(playerId, error.digest),
-      }}
-    />
+    <>
+      <EmptyHeaderSlot />
+      <ErrorState
+        icon={AlertCircle}
+        title="This profile couldn't load"
+        description="Something went wrong on our end. Try again — if it keeps happening, share the error ID below."
+        primaryAction={{
+          type: "button",
+          label: "Try again",
+          loading: isPending,
+          onClick: () => startTransition(() => retry()),
+        }}
+        secondaryAction={{
+          label: "Back to Opponents",
+          href: "/dashboard/opponents",
+        }}
+        meta={meta.length > 0 ? meta : undefined}
+        helpLink={{
+          label: "Email support",
+          href: buildSupportMailto(playerId, error.digest),
+        }}
+      />
+    </>
   );
 }

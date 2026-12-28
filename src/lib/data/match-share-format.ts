@@ -3,11 +3,71 @@ import {
   scoreWinner,
   type MatchScore,
 } from "@/lib/data/match-utils";
+import { PLAYLIST_PARAM } from "@/components/dashboard/matches/match-detail/report-view";
+import type { MatchPlaylist } from "@/lib/data/match-playlists-logic";
+import type { NoteAuthor, PointNote } from "@/lib/data/point-notes";
+import {
+  insightAccessForViewer,
+  type MatchPlayerOverrides,
+} from "@/lib/workspace/players-see-insights";
+import type { ProgramRole } from "@/lib/workspace/types";
 
 /**
  * Pure helpers for the public share page (`/m/[token]`). No server imports,
  * so the offline specs can load them directly.
  */
+
+/** What a share link may show of the report's two insight views. */
+export interface SharedInsightViews {
+  statistics: boolean;
+  visualizations: boolean;
+}
+
+/**
+ * What a live link shows, decided on every view rather than when the link was
+ * made, so a later hold, setting or roster change reaches links already sent.
+ * `null` for a match held from players: a held match has no link, whoever
+ * made it.
+ *
+ * On a team match the link's own choices stand only for a link made by the
+ * team's staff (owner, coach, staff) or an admin (`sharerKeepsLink`). Any
+ * other maker, a player or someone no longer on the team, gets no more than a
+ * player may open (`insightAccessForViewer`): a view the team or the match
+ * keeps from players is off on the link too, whatever the link row says. A
+ * link written straight into `match_share_links` meets the same rule, because
+ * it is applied here and not only in the Share popover. A personal match has
+ * no team to say otherwise.
+ */
+export function sharedInsightViews(facts: {
+  held: boolean;
+  matchProgramId: string | null | undefined;
+  sharerKeepsLink: boolean;
+  playersSeeInsights: boolean | null | undefined;
+  overrides?: Partial<MatchPlayerOverrides> | null;
+  /** The link row's own choices. */
+  link: SharedInsightViews;
+}): SharedInsightViews | null {
+  if (facts.held) return null;
+  if (!facts.matchProgramId || facts.sharerKeepsLink) return facts.link;
+  const access = insightAccessForViewer({
+    matchProgramId: facts.matchProgramId,
+    role: "player",
+    playersSeeInsights: facts.playersSeeInsights,
+    overrides: facts.overrides,
+  });
+  return {
+    statistics: facts.link.statistics && access.statistics === "open",
+    visualizations:
+      facts.link.visualizations && access.visualizations === "open",
+  };
+}
+
+/** The roles whose links keep their own choices on a team match. */
+export const LINK_KEEPING_ROLES: readonly ProgramRole[] = [
+  "owner",
+  "coach",
+  "staff",
+];
 
 /**
  * The token in a share URL, decoded — or "" when the percent-encoding is
@@ -189,4 +249,216 @@ export function withFilmSharePreset(
   if (preset.points) query.set("pn", preset.points);
   else query.delete("pn");
   return `${path}?${query.toString()}${hash ? `#${hash}` : ""}`;
+}
+
+/* ── The open playlist, on a link ────────────────────────────────────────── */
+
+/**
+ * The public URL opened on one playlist: `?tab=film` and `?pl=<id>`, the
+ * same parameter the report's own address bar carries (`PLAYLIST_PARAM`,
+ * `report-view.ts`). Added to the copied URL the way the film preset is,
+ * and stored nowhere: no column, row or action records it, so the link
+ * itself is unchanged and the choice lives only in the URL handed out.
+ * Whatever query the URL already carried (a film preset's `pn`) is kept.
+ */
+export function withPlaylistShare(url: string, playlistId: string): string {
+  const [base, hash = ""] = url.split("#", 2);
+  const [path, search = ""] = base.split("?", 2);
+  const query = new URLSearchParams(search);
+  query.set("tab", "film");
+  query.set(PLAYLIST_PARAM, playlistId);
+  return `${path}?${query.toString()}${hash ? `#${hash}` : ""}`;
+}
+
+/* ── Playlists and staff notes, on a link ────────────────────────────────── */
+
+/**
+ * The public page is read signed out, through the service role, so nothing
+ * in the database filters these rows for it: the functions below ARE the
+ * access rule for playlists and point notes on a link
+ * (`getSharedMatchData`). They return new objects holding only what the
+ * page draws: no user id of any kind leaves them.
+ */
+
+/** A playlist as a link reader gets it: its name, its note and its points. */
+export interface SharedPlaylist {
+  id: string;
+  name: string;
+  note: string | null;
+  /** No order of its own: the Video view lists them in match order. */
+  pointIds: string[];
+}
+
+/** Who wrote a staff note, as the public card prints them. */
+export interface SharedNoteAuthor {
+  /** Their display name; null when their profile has none (never an email). */
+  name: string | null;
+  initials: string;
+  avatarUrl: string | null;
+}
+
+/** One staff-written point note on a link. Carries no author id. */
+export interface SharedNote {
+  id: string;
+  pointId: string;
+  body: string;
+  createdAt: string;
+  author: SharedNoteAuthor;
+}
+
+/** The `program_members` roles that write as staff. */
+export const SHARED_NOTE_STAFF_ROLES = ["owner", "coach", "staff"] as const;
+
+/**
+ * The playlists a link shows: the ones whose eye is on
+ * (`visible_to_players`), and none at all on scouting film, which has no
+ * player audience (the same two conditions as the table's own read policy
+ * for a player). A point id that is not one of the match's points is
+ * dropped.
+ */
+export function sharedPlaylists(
+  rows: readonly {
+    id: string;
+    name: string;
+    note: string | null;
+    visible_to_players: boolean;
+    match_playlist_items?: readonly { point_id: string }[] | null;
+  }[],
+  match: { scouting: boolean; pointIds: ReadonlySet<string> },
+): SharedPlaylist[] {
+  if (match.scouting) return [];
+  return rows
+    .filter((row) => row.visible_to_players === true)
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      note: row.note,
+      pointIds: (row.match_playlist_items ?? [])
+        .map((item) => item.point_id)
+        .filter((pointId) => match.pointIds.has(pointId)),
+    }));
+}
+
+/**
+ * Whose notes a link may show. On a team match (`program_id` set): the
+ * members of THAT program whose role is owner, coach or staff. On a personal
+ * match: the user who created it. A player, a member of another program and
+ * anyone who has left the staff are not in the set, so their notes (a
+ * player's reply included) never reach a link.
+ */
+export function sharedNoteStaffIds(
+  match: { programId: string | null; createdBy: string | null },
+  members: readonly { user_id: string; role: string | null }[],
+): Set<string> {
+  if (!match.programId) {
+    return new Set(match.createdBy ? [match.createdBy] : []);
+  }
+  const staffRoles: readonly string[] = SHARED_NOTE_STAFF_ROLES;
+  return new Set(
+    members
+      .filter(
+        (member) => member.role !== null && staffRoles.includes(member.role),
+      )
+      .map((member) => member.user_id),
+  );
+}
+
+/**
+ * The notes a link shows: the ones written by someone in `staff` (a map from
+ * `sharedNoteStaffIds`' ids to how each is printed) on one of the match's
+ * points, in the order given. Everything else is dropped, and the author's
+ * id is used only to look them up.
+ */
+export function sharedStaffNotes(
+  rows: readonly {
+    id: string;
+    point_id: string;
+    author_id: string;
+    body: string;
+    created_at: string;
+  }[],
+  staff: ReadonlyMap<string, SharedNoteAuthor>,
+  pointIds: ReadonlySet<string>,
+): SharedNote[] {
+  const notes: SharedNote[] = [];
+  for (const row of rows) {
+    const author = staff.get(row.author_id);
+    if (!author || !pointIds.has(row.point_id)) continue;
+    notes.push({
+      id: row.id,
+      pointId: row.point_id,
+      body: row.body,
+      createdAt: row.created_at,
+      author: { ...author },
+    });
+  }
+  return notes;
+}
+
+/* ── …and on the page ────────────────────────────────────────────────────── */
+
+/**
+ * A link's playlists in the shape the report reads (`MatchPlaylist`), for
+ * the read-only playlists provider on `/m/[token]`. Every one is shown to
+ * players (the link carries no other kind), and none names its creator: the
+ * link carries no user id, so the playlist note's byline reads "Playlist
+ * note" alone.
+ */
+export function sharedPlaylistsForReport(
+  matchId: string,
+  playlists: readonly SharedPlaylist[],
+): MatchPlaylist[] {
+  return playlists.map((playlist) => ({
+    id: playlist.id,
+    matchId,
+    name: playlist.name,
+    note: playlist.note,
+    visibleToPlayers: true,
+    createdBy: null,
+    createdAt: "",
+    updatedAt: "",
+    pointIds: [...playlist.pointIds],
+  }));
+}
+
+/** A link's staff notes, grouped for the This point card. */
+export interface SharedNotesByPoint {
+  /** Each point's notes, oldest first (the order the link gave them). */
+  byPoint: Map<string, PointNote[]>;
+  /**
+   * How each note's writer is printed, keyed by the note's own id — the link
+   * carries no author id, so each note is its own author key and no two
+   * notes are ever tied to one person by an id.
+   */
+  authors: Map<string, NoteAuthor>;
+}
+
+/**
+ * Groups a link's staff notes by point, as `PointNote`s the card's thread
+ * draws. A writer whose profile has no name prints as "Staff" — every note on
+ * a link is a staff note — never as the dashboard's "Teammate".
+ */
+export function sharedNotesByPoint(
+  notes: readonly SharedNote[],
+): SharedNotesByPoint {
+  const byPoint = new Map<string, PointNote[]>();
+  const authors = new Map<string, NoteAuthor>();
+  for (const note of notes) {
+    const list = byPoint.get(note.pointId) ?? [];
+    list.push({
+      id: note.id,
+      pointId: note.pointId,
+      authorId: note.id,
+      body: note.body,
+      createdAt: note.createdAt,
+      editedAt: null,
+    });
+    byPoint.set(note.pointId, list);
+    authors.set(note.id, {
+      name: note.author.name ?? "Staff",
+      initials: note.author.initials,
+      avatarUrl: note.author.avatarUrl,
+    });
+  }
+  return { byPoint, authors };
 }

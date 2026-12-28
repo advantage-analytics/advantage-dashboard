@@ -472,7 +472,10 @@ test.describe("TableVisual", () => {
     expect(one).toMatch(
       /href="\/dashboard\/matches\/m%201\?tab=film&amp;f=[^"]*vt\.1/,
     );
-    expect(one).toContain("First serves in<span");
+    // The measure prints its short form; the full name stays for a reader.
+    expect(one).toContain(
+      '<span aria-hidden="true">1st serve in</span><span class="sr-only">First serves in</span>',
+    );
     // Over two sources only the match row links.
     const two = renderTable(TABLE, TWO_SOURCES);
     expect(two.match(/data-ask-table-watch=""/g)).toHaveLength(1);

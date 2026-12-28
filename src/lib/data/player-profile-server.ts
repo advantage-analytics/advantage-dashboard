@@ -121,6 +121,10 @@ export interface DbRosterFullRow {
   backhand?: string | null;
 }
 
+/** `DbPlayerMatchRow`'s columns — the one select every reader of that row makes. */
+export const PLAYER_MATCH_COLUMNS =
+  "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, scouting, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand";
+
 /**
  * A match row as this player's surfaces read it — the profile here and the
  * season fold in `player-season-server.ts`.
@@ -271,9 +275,7 @@ export async function readPlayerMatchSides(
 
   const { data: matchRows, error: matchesError } = await supabase
     .from("matches")
-    .select(
-      "id, player1_id, player2_id, player1_name, player2_name, score, date, tournament_name, event_entry_id, round, result, match_type, scouting, court_type, verified, verified_at, errors_judged_at, duration, source_provider, created_by, opponent_player_id, player_hand, opponent_hand",
-    )
+    .select(PLAYER_MATCH_COLUMNS)
     .eq("program_id", programId)
     .or(
       `player1_id.in.(${ownIds.join(",")}),player2_id.in.(${ownIds.join(",")})`,

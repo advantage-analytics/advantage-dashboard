@@ -12,6 +12,9 @@
  * one thread per player, so it only ever counts to one. A note already read
  * keeps its row but leaves this sentence, as it leaves the trigger's dot.
  *
+ * New playlists and notes on a match follow it: a person wrote or shared them
+ * for the reader, and like the note they stop counting once opened.
+ *
  * Invitations come next. They are the only other row in the tray that asks
  * the reader to decide something; in-flight work resolves on its own whether
  * or not anybody looks. A person who has both wants to read the one with a button first.
@@ -41,6 +44,8 @@ export function trayDetail(
   failedCount = 0,
   joinedCount = 0,
   unreadMessageCount = 0,
+  newPlaylistCount = 0,
+  newNoteCount = 0,
 ): string {
   const parts: string[] = [];
 
@@ -50,6 +55,18 @@ export function trayDetail(
         ? "1 new message"
         : `${unreadMessageCount} new messages`,
     );
+  }
+
+  if (newPlaylistCount > 0) {
+    parts.push(
+      newPlaylistCount === 1
+        ? "1 new playlist"
+        : `${newPlaylistCount} new playlists`,
+    );
+  }
+
+  if (newNoteCount > 0) {
+    parts.push(newNoteCount === 1 ? "1 new note" : `${newNoteCount} new notes`);
   }
 
   if (inviteCount > 0) {

@@ -159,3 +159,14 @@ test("the point's second line names the deciding shot's direction", () => {
   expect(pointDetail({ shots: [last] }, 0, RIGHT)).toContain("Inside Out");
   expect(pointDetail({ shots: [last] }, 0)).toContain("Crosscourt");
 });
+
+test("a ball struck from exactly the centre line reads Crosscourt, or Middle", () => {
+  const from = (landingX: number) =>
+    placementLabel(
+      stroke({ stroke: "forehand", contactX: 0, landingX, landingY: 20 }),
+      RIGHT,
+    );
+  expect(from(2.7)).toBe("Crosscourt");
+  expect(from(-2.7)).toBe("Crosscourt");
+  expect(from(0.6)).toBe("Middle");
+});

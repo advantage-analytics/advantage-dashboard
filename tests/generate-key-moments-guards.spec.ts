@@ -39,17 +39,24 @@ const SOURCE = ts.transpileModule(
 async function invoke({
   bearer,
   createdBy = OWNER,
+  hiddenFromCaller = false,
 }: {
   bearer?: string;
   createdBy?: string | null;
+  /** The matches read rule hides the match from the caller (a hold). */
+  hiddenFromCaller?: boolean;
 }) {
   let handler!: (request: Request) => Promise<Response>;
   const events: string[] = [];
 
-  const from = (table: string) => {
+  // `asCaller`: a client signed with the caller's own bearer, which row
+  // security applies to; any other client reads past it.
+  const from = (table: string, asCaller = false) => {
     const resolve = () =>
       table === "matches"
-        ? { data: { created_by: createdBy }, error: null }
+        ? asCaller && hiddenFromCaller
+          ? { data: null, error: { code: "PGRST116", message: "0 rows" } }
+          : { data: { created_by: createdBy }, error: null }
         : { data: [], error: null };
     const query: Record<string, unknown> = {};
     Object.assign(query, {
@@ -72,7 +79,11 @@ async function invoke({
     return query;
   };
 
-  const createClient = (_url: string, key: string) => ({
+  const createClient = (
+    _url: string,
+    key: string,
+    options?: { global?: { headers?: Record<string, string> } },
+  ) => ({
     auth: {
       getUser: async (token: string) => {
         events.push(`getUser:${key === ANON_KEY ? "anon" : "service"}`);
@@ -82,7 +93,14 @@ async function invoke({
           : { data: { user: null }, error: { message: "invalid JWT" } };
       },
     },
-    from,
+    from: (table: string) =>
+      from(
+        table,
+        key === ANON_KEY &&
+          Boolean(
+            options?.global?.headers?.Authorization?.startsWith("Bearer "),
+          ),
+      ),
     rpc: async (name: string, args: Record<string, unknown>) => {
       events.push(
         `rpc:${name}:${key === SERVICE_ROLE_KEY ? "service" : "anon"}:${Object.entries(
@@ -187,6 +205,21 @@ test("the service role reaches the key_moments RPC and writes the match", async 
   expect(events).toEqual([
     `rpc:key_moments:service:target_match_id=${MATCH}`,
     "update:matches:key_moments",
+    `eq:matches:id:${MATCH}`,
+  ]);
+});
+
+test("the uploader is refused a match the read rule hides from them (a hold)", async () => {
+  // The service role would see them as the uploader; the read as the caller
+  // does not see the match at all, so no RPC and no write.
+  const { status, events } = await invoke({
+    bearer: "owner-token",
+    hiddenFromCaller: true,
+  });
+  expect(status).toBe(403);
+  expect(events).toEqual([
+    "getUser:anon",
+    "read:matches:created_by",
     `eq:matches:id:${MATCH}`,
   ]);
 });

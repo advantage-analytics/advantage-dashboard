@@ -323,12 +323,27 @@ export async function findUploadLines(input: {
   };
 }
 
+/** One of our players' own matches against an opponent. */
+export interface OpponentPlayedBy {
+  playerId: string | null;
+  name: string;
+  matches: number;
+  lastDate: string;
+}
+
 export interface OpponentPlayed {
   name: string;
+  /**
+   * Set for a player the team has only film of (`scouted_players`): nobody
+   * has played them, so `matches` is 0 and `lastDate` is empty.
+   */
+  scouted?: true;
   /** Matches in this workspace against them. */
   matches: number;
   /** YYYY-MM-DD of the most recent. */
   lastDate: string;
+  /** Who on our side played them, one entry each. */
+  by: OpponentPlayedBy[];
   /** Hand and backhand as recorded on that most recent match. */
   hand: string | null;
   backhand: string | null;
@@ -355,10 +370,35 @@ interface OpponentProgramEmbed {
   team: string | null;
 }
 
+/** A to-one embed is an object; an untyped client may hand back an array. */
+function oneProgram(
+  embed: OpponentProgramEmbed | OpponentProgramEmbed[] | null | undefined,
+): OpponentProgramEmbed | null {
+  return (Array.isArray(embed) ? embed[0] : embed) ?? null;
+}
+
+/** The program as the form holds it; its crest is resolved afterwards. */
+function teamProgram(program: OpponentProgramEmbed): OpponentTeamProgram {
+  return {
+    id: program.id,
+    schoolName: program.school_name,
+    shortCode: program.school_abbrev,
+    crestUrl: null,
+    conference: program.conference,
+    division: program.division,
+    team: program.team,
+  };
+}
+
 /**
  * Everyone this workspace has played, most recent first (design 11a). A
  * personal workspace's opponents are private labels; a team's are the
  * program's own matches. Either way the same shape: name, volume, recency.
+ *
+ * After them, for a team's staff, everyone in its scouting film, from either
+ * seat, by name (`scouted`). Only staff may read those rows: the table's own
+ * policy says so, and a player's request does not ask. A scouted player's id
+ * is never `playerId`, which is a `program_players` id.
  */
 export async function opponentsPlayed(
   inputScope?: WizardLookupScope,
@@ -372,7 +412,7 @@ export async function opponentsPlayed(
     .select(
       // The embed names its FK: `matches` points at `programs` twice
       // (`program_id` too), and PostgREST refuses an ambiguous one.
-      "player2_name, date, opponent_hand, opponent_backhand, opponent_player_id, opponent_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)",
+      "player1_id, player1_name, player2_name, date, opponent_hand, opponent_backhand, opponent_player_id, opponent_school, opponent_program:programs!matches_opponent_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)",
     )
     // A scouting match's player two is somebody else's player, not anyone
     // this workspace has played (`isScoutingMatch`). `not is true` keeps a
@@ -380,16 +420,30 @@ export async function opponentsPlayed(
     .not("scouting", "is", true)
     .order("date", { ascending: false })
     .limit(400);
-  const { data } =
+  const [{ data }, film] = await Promise.all([
     scope.programId !== null
-      ? await query.eq("program_id", scope.programId)
-      : await query.eq("created_by", scope.actorId).is("program_id", null);
+      ? query.eq("program_id", scope.programId)
+      : query.eq("created_by", scope.actorId).is("program_id", null),
+    scope.programId !== null && scope.canReadSchedule
+      ? supabase
+          .from("scouted_players")
+          .select(
+            "first_name, last_name, hand, backhand, school, school_program:programs!scouted_players_school_program_id_fkey(id, school_name, school_abbrev, crest_path, conference, division, team)",
+          )
+          .eq("program_id", scope.programId)
+          // Whoever was filmed last is who comes next.
+          .order("created_at", { ascending: false })
+          .limit(400)
+      : null,
+  ]);
 
   const byName = new Map<string, OpponentPlayed>();
   // The crest key of each row's program, resolved to a URL after the fold so
   // only the rows that are kept cost a `crestUrl()` call.
   const crestPaths = new Map<OpponentPlayed, string>();
   for (const row of (data ?? []) as unknown as {
+    player1_id?: string | null;
+    player1_name?: string | null;
     player2_name: string | null;
     date: string;
     opponent_hand: string | null;
@@ -402,35 +456,32 @@ export async function opponentsPlayed(
     const key = normalizedPersonName(name);
     if (!key) continue;
     const existing = byName.get(key);
+    const ours: OpponentPlayedBy = {
+      playerId: row.player1_id ?? null,
+      name: (row.player1_name ?? "").trim(),
+      matches: 1,
+      lastDate: row.date.slice(0, 10),
+    };
     if (existing) {
       existing.matches += 1;
+      const same = existing.by.find(
+        (p) => p.playerId === ours.playerId && p.name === ours.name,
+      );
+      if (same) same.matches += 1;
+      else existing.by.push(ours);
       continue;
     }
     // Rows arrive newest first, so the first sighting is the latest match.
-    // A to-one embed is an object; tolerate the array an untyped client may
-    // hand back.
-    const program =
-      (Array.isArray(row.opponent_program)
-        ? row.opponent_program[0]
-        : row.opponent_program) ?? null;
+    const program = oneProgram(row.opponent_program);
     const played: OpponentPlayed = {
       name,
       matches: 1,
       lastDate: row.date.slice(0, 10),
+      by: [ours],
       hand: row.opponent_hand,
       backhand: row.opponent_backhand,
       playerId: row.opponent_player_id,
-      opponentProgram: program
-        ? {
-            id: program.id,
-            schoolName: program.school_name,
-            shortCode: program.school_abbrev,
-            crestUrl: null,
-            conference: program.conference,
-            division: program.division,
-            team: program.team,
-          }
-        : null,
+      opponentProgram: program ? teamProgram(program) : null,
       // Either/or on the row; a program outranks a school here too, so a
       // caller never has to break the tie.
       opponentSchool: program ? null : row.opponent_school?.trim() || null,
@@ -438,13 +489,41 @@ export async function opponentsPlayed(
     if (program?.crest_path) crestPaths.set(played, program.crest_path);
     byName.set(key, played);
   }
+
+  const scouted = (
+    (film?.data ?? []) as unknown as {
+      first_name: string | null;
+      last_name: string;
+      hand: string | null;
+      backhand: string | null;
+      school: string | null;
+      school_program?: OpponentProgramEmbed | OpponentProgramEmbed[] | null;
+    }[]
+  ).map((row): OpponentPlayed => {
+    const program = oneProgram(row.school_program);
+    const player: OpponentPlayed = {
+      name: [row.first_name, row.last_name].filter(Boolean).join(" "),
+      scouted: true,
+      matches: 0,
+      lastDate: "",
+      by: [],
+      hand: row.hand,
+      backhand: row.backhand,
+      playerId: null,
+      opponentProgram: program ? teamProgram(program) : null,
+      opponentSchool: program ? null : row.school?.trim() || null,
+    };
+    if (program?.crest_path) crestPaths.set(player, program.crest_path);
+    return player;
+  });
+
   await Promise.all(
     [...crestPaths].map(async ([played, path]) => {
       if (played.opponentProgram)
         played.opponentProgram.crestUrl = await crestUrl(path);
     }),
   );
-  return [...byName.values()];
+  return [...byName.values(), ...scouted];
 }
 
 export interface YourEvent {

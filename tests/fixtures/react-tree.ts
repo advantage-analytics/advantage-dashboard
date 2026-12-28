@@ -97,6 +97,14 @@ export type TrayButtonProbe = {
   click: (event: { stopPropagation: () => void }) => void;
 };
 
+/** A button's words, without the keycap it carries beside them. */
+function firstText(node: React.ReactNode): string {
+  const first = [node].flat()[0] as React.ReactNode;
+  return React.isValidElement<{ children?: React.ReactNode }>(first)
+    ? firstText(first.props.children)
+    : String(first);
+}
+
 /**
  * The buttons of a stroke row's tray (`ShotTray`), in order — none where the
  * row draws no tray. Read off the tree: each is the `BlackTextAction` element
@@ -111,7 +119,8 @@ export function trayButtons(tree: React.ReactNode): TrayButtonProbe[] {
     )
     .map((element) => ({
       key: element.props["data-shot-action"] as string,
-      label: element.props.children as string,
+      // The words, without the keycap a tray button carries beside them.
+      label: firstText(element.props.children as React.ReactNode),
       ariaLabel: element.props["aria-label"] as string,
       click: element.props.onClick as TrayButtonProbe["click"],
     }));

@@ -146,6 +146,11 @@ export interface VideoAnswers {
   adScoring?: boolean;
   /** Did the camera stay in one position for the whole recording? */
   fixedCamera?: boolean;
+  /**
+   * The last step's verify switch: true has a person check the match, false
+   * sends it with AI analysis. Absent leaves it to the plan.
+   */
+  verify?: boolean;
 }
 
 export interface CreateProcessingJobInput {
@@ -435,7 +440,15 @@ export async function uploadAndSubmitVideo({
     const res = await fetch("/api/splitstep/upload-url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ matchId, fileName: file.name }),
+      body: JSON.stringify({
+        matchId,
+        fileName: file.name,
+        // The same answer `/api/splitstep/jobs` gets, so the check made
+        // before the transfer counts the hours this upload will spend.
+        ...(typeof answers.verify === "boolean"
+          ? { verify: answers.verify }
+          : {}),
+      }),
     });
 
     const payload = await res.json().catch(() => null);
@@ -595,6 +608,9 @@ export async function uploadAndSubmitVideo({
           initialTopPlayerIsPlayer1: answers.initialTopPlayerIsPlayer1,
           adScoring: answers.adScoring,
           fixedCamera: answers.fixedCamera,
+          ...(typeof answers.verify === "boolean"
+            ? { verify: answers.verify }
+            : {}),
         }),
       });
       submitStatus = submitRes.status;

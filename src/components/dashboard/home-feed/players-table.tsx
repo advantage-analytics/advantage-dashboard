@@ -5,6 +5,7 @@ import { formatDelta, getInitials } from "@/lib/data/match-utils";
 import { recordLabel } from "@/lib/data/player-profile";
 import { EmptyMark } from "@/components/ui/empty-mark";
 import { PersonAvatar } from "@/components/ui/person-avatar";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { FormStrip } from "@/components/dashboard/shared/form-strip";
 import { cn } from "@/lib/utils";
 import {
@@ -87,8 +88,11 @@ export function PlayersTable({
                 )}
               >
                 {/* The row is the link; the form bars sit above it so each
-                    bar still opens its own match. */}
-                <Link
+                    bar still opens its own match. An `IntentLink`: five
+                    profiles prefetched on sight ran the dashboard layout
+                    five more times (40 database requests) each time Team
+                    Home appeared. */}
+                <IntentLink
                   href={`${ROSTER}/${member.playerId}`}
                   aria-label={`Open ${member.name}`}
                   className="absolute inset-0 rounded-[var(--radius-element)] focus-visible:outline-none"

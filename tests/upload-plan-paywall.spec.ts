@@ -74,6 +74,22 @@ test("extra hours that cover the video carry the trim step on", async () => {
   expect(h.current.quotaPlanId).toBe("free");
 });
 
+test("a verified match bought at the trim step carries on, kept apart from plan hours", async () => {
+  const h = await atPaywall({ onSale: true });
+  h.current.handlePurchase({
+    kind: "hours",
+    hours: 1200 / 3600,
+    seconds: 1200,
+    expiresAt: "2028-01-05T00:00:00.000Z",
+    verifiedMatch: true,
+  });
+  h.render();
+  expect(h.current.paywall).toBeNull();
+  expect(h.current.step).toBe("match");
+  // Verified hours never count as the plan's: the switch spends them.
+  expect(h.current.quotaCreditSeconds).toBe(0);
+});
+
 test("a new plan counts its full hours at once and carries on", async () => {
   const h = await atPaywall({ onSale: true });
   h.current.handlePurchase({ kind: "plan", plan: "player", period: "monthly" });
@@ -251,10 +267,18 @@ test.describe("a failed payment fixed in another tab", () => {
     expect(body).toContain('fetch("/api/splitstep/hours-left"');
     expect(body).not.toMatch(/router\.|location\.|reload/);
 
-    // The route says it, as a boolean, from the peek the uploads refuse on.
+    // The route says it, as a boolean, from the peek the uploads refuse on
+    // (`readHoursLeft()`, the read the dashboard layout shares).
     expect(
       readFileSync("src/app/api/splitstep/hours-left/route.ts", "utf8"),
+    ).toContain("await readHoursLeft(context.active)");
+    expect(
+      readFileSync("src/lib/services/splitstep/hours-left-server.ts", "utf8"),
     ).toContain("pastDue: peek.pastDue === true,");
+    // The header pill's "1 free match" rides on the same peek.
+    expect(
+      readFileSync("src/lib/services/splitstep/hours-left-server.ts", "utf8"),
+    ).toContain("freeMatchSeconds: peek.freeMatchSeconds");
   });
 });
 
@@ -275,7 +299,10 @@ test.describe("wiring", () => {
 
   test("the file step shows the hours note below the drop zone in place of the idle strip, and the old red notice only before the sale", () => {
     const steps = read("UploadWizardSteps.tsx");
-    expect(steps).toContain("enabled: plansActive && isProcessingProvider");
+    expect(steps).toContain("wizardHoursNote(wizard)");
+    expect(read("wizard-view.ts")).toContain(
+      "enabled: wizard.plansActive && wizard.isProcessingProvider",
+    );
     expect(steps).toContain("hoursNote={hoursNoteNode}");
     expect(steps).toMatch(
       /plansActive \|\|\s*!canBuyCredits \|\|\s*!isProcessingProvider/,
@@ -293,8 +320,9 @@ test.describe("wiring", () => {
     expect(steps).not.toContain('href="/dashboard/settings/plan"');
 
     const content = read("FileStepContent.tsx");
+    // `tests/one-grey-bar.spec.ts` renders the slot with every note on.
     expect(content).toMatch(
-      /\{hoursNote \?\?\s*\(isVideo && warnings\.length === 0 && notices\.length === 0 &&/,
+      /<NoticeSlot[\s\S]*?warnings\.length === 0 && hoursNote,\s*isVideo && warnings\.length === 0 &&/,
     );
     // Under the drop zone too, before a file is picked.
     expect(content.indexOf("{hoursNote}")).toBeGreaterThan(

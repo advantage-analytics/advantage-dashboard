@@ -77,7 +77,10 @@ test.describe("court conversion", () => {
     expect(directionZone(-3.0, -3.0)).toBe("Down the Line");
     expect(directionZone(null, -3.0)).toBeNull();
     expect(directionZone(3.0, null)).toBeNull();
-    expect(directionZone(3.0, 0)).toBeNull();
+    // From exactly on the line there is no side to stay on.
+    expect(directionZone(3.0, 0)).toBe("Crosscourt");
+    expect(directionZone(-3.0, 0)).toBe("Crosscourt");
+    expect(directionZone(0.5, 0)).toBe("Middle");
   });
 
   test("the zone boundaries fall where calculate_match_stats counts them", () => {

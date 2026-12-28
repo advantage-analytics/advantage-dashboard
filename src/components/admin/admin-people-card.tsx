@@ -1,7 +1,8 @@
 "use client";
 
+import { useParams } from "next/navigation";
+import { useRecalledBlockHeights } from "@/components/admin/admin-block-heights";
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { CircleCheck } from "lucide-react";
 import { SettingsUnderlineInput } from "@/components/dashboard/settings/settings-card";
 import { SettingsButton } from "@/components/dashboard/settings/settings-button";
@@ -248,7 +249,6 @@ export function AdminPeopleList({
   /** The program's latest claim, or null for one nobody has ever claimed. */
   claim: AdminTeamClaim | null;
 }) {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -320,7 +320,6 @@ export function AdminPeopleList({
         return;
       }
       setNote(result.warning ?? done);
-      router.refresh();
     });
   };
 
@@ -351,7 +350,6 @@ export function AdminPeopleList({
       setEmail("");
       setCompose(null);
       setNote(result.warning ?? `Invitation sent to ${address}.`);
-      router.refresh();
     });
   };
 
@@ -417,7 +415,10 @@ export function AdminPeopleList({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
+      <div
+        data-block="people"
+        className="overflow-x-auto rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]"
+      >
         <ul className="flex min-w-[560px] flex-col">
           {rows.map((row) => {
             switch (row.kind) {
@@ -740,6 +741,8 @@ export function AdminPeopleList({
  * and rows of bars on the list's own tracks.
  */
 export function AdminPeopleListSkeleton() {
+  const { programId } = useParams<{ programId?: string }>();
+  const { people } = useRecalledBlockHeights(programId ?? "");
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
@@ -752,19 +755,25 @@ export function AdminPeopleListSkeleton() {
         </div>
       </div>
       <PendingRegion label="people">
-        <div className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
+        <div
+          style={people ? { height: people } : undefined}
+          className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]"
+        >
           <ul className="flex flex-col">
-            {[0, 1, 2, 3, 4].map((row) => (
-              <li key={row} className={TEAM_LIST_ROW}>
-                <PendingBar className="size-[26px] rounded-full" />
-                <span className="flex min-w-0 flex-col gap-1.5">
-                  <PendingBar className="h-3 w-40" />
-                  <PendingBar className="h-2.5 w-52" />
-                </span>
-                <PendingBar className="h-3 w-16" />
-                <span />
-              </li>
-            ))}
+            {Array.from(
+              { length: people ? Math.floor(people / 44) : 5 },
+              (_, row) => (
+                <li key={row} className={TEAM_LIST_ROW}>
+                  <PendingBar className="size-[26px] rounded-full" />
+                  <span className="flex min-w-0 flex-col gap-1.5">
+                    <PendingBar className="h-3 w-40" />
+                    <PendingBar className="h-2.5 w-52" />
+                  </span>
+                  <PendingBar className="h-3 w-16" />
+                  <span />
+                </li>
+              ),
+            )}
           </ul>
         </div>
       </PendingRegion>

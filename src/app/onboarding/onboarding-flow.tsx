@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type PointerEvent,
+} from "react";
 import posthog from "posthog-js";
 import {
   ArrowLeft,
@@ -59,7 +65,15 @@ import {
   isAgeRefusal,
   todayUtc,
 } from "./age";
-import { previousStep, stepLabel, stepViewedProps, type Step } from "./steps";
+import {
+  previousStep,
+  stepLabel,
+  stepRefusalReason,
+  stepViewedProps,
+  type OnboardingRefusalReason,
+  type Step,
+} from "./steps";
+import { pressIsInside } from "@/components/dashboard/matches/new-match-wizard/wizard-view";
 
 /**
  * The first run — Onboarding & Team Setup screens 1.2 through 1.5 and 1.7,
@@ -297,6 +311,40 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
     }
   };
 
+  // A Continue that refused a press. The slug names the check, never the
+  // answer behind it; the age gate is not sent (see `failSubmit`).
+  const refuse = (reason: OnboardingRefusalReason) =>
+    track("onboarding_step_refused", { step, persona, reason });
+
+  // A sleeping Continue has no pointer events of its own (`advButton()`), so
+  // a press on it lands on the column behind it and is heard here — the same
+  // way as the upload wizard's `upload_continue_blocked`. Analytics only.
+  const hearRefusedPress = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const button = e.currentTarget.querySelector<HTMLButtonElement>(
+      "[data-onboarding-continue]",
+    );
+    if (
+      !button?.disabled ||
+      !pressIsInside(button.getBoundingClientRect(), e.clientX, e.clientY)
+    )
+      return;
+    const reason = stepRefusalReason(step, {
+      firstName: firstName.trim().length > 0,
+      lastName: lastName.trim().length > 0,
+      dob: dob !== "",
+      dobIncomplete,
+      persona: persona !== null,
+      college: college !== null,
+      recordingSource: recordingSource !== null,
+      acquisitionSource: acquisitionSource !== null,
+      playerName: playerName.trim().length > 0,
+      classYear: classYear !== "",
+      consent,
+    });
+    if (reason) refuse(reason);
+  };
+
   useEffect(() => {
     window.history.replaceState(
       { ...window.history.state, onbStep: 1, onbIdx: 0 },
@@ -356,6 +404,7 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
     const band = ageBand(dob, todayUtc());
     if (band === null) {
       setError(DOB_ERROR);
+      refuse("dob_invalid");
       return;
     }
     if (!ageAllows(band, join !== undefined)) {
@@ -518,6 +567,10 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
   const submitGuardian = () => {
     if (!guardianReady) return;
     setError(null);
+    // Before the action, as on the player's finish: success redirects on the
+    // server. The persona only — never the player's name, class year or the
+    // consent box.
+    track("onboarding_completed", { path: "guardian", persona: "junior" });
     startTransition(async () => {
       const result = await finishGuardianOnboarding({
         firstName,
@@ -545,6 +598,7 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
       ) : null}
       <div
         className="mx-auto w-full"
+        onPointerUp={hearRefusedPress}
         // The name step shares the persona step's 840 frame rather than the
         // design's 560: two fields side by side at 560 read as a sliver, and
         // one width across the first two screens keeps the eyebrow, title and
@@ -675,6 +729,7 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
                 <button
                   type="submit"
                   disabled={!stepOneReady || (join !== undefined && isPending)}
+                  data-onboarding-continue
                   className={CLAIM_BUTTON}
                 >
                   {join && isPending ? "Saving…" : "Continue"}
@@ -715,6 +770,7 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
                 <button
                   type="button"
                   disabled={!persona || isPending}
+                  data-onboarding-continue
                   onClick={continueFromPersona}
                   className={CLAIM_BUTTON}
                 >
@@ -775,6 +831,7 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
                 <button
                   type="button"
                   disabled={!college || isPending}
+                  data-onboarding-continue
                   onClick={() => advanceFromCollege(college)}
                   className={CLAIM_BUTTON}
                 >
@@ -827,6 +884,7 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
                 <button
                   type="button"
                   disabled={!recordingSource || isPending}
+                  data-onboarding-continue
                   onClick={() => continueFromRecording(recordingSource)}
                   className={CLAIM_BUTTON}
                 >
@@ -914,6 +972,7 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
                 <button
                   type="button"
                   disabled={!acquisitionSource || isPending}
+                  data-onboarding-continue
                   onClick={finishFromHeardAbout}
                   className={CLAIM_BUTTON}
                 >
@@ -1051,6 +1110,7 @@ export function OnboardingFlow({ join }: { join?: JoinNameStep }) {
                 <button
                   type="button"
                   disabled={!guardianReady || isPending}
+                  data-onboarding-continue
                   onClick={submitGuardian}
                   className={CLAIM_BUTTON}
                 >

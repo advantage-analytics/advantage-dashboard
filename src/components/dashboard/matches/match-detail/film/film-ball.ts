@@ -175,3 +175,38 @@ export function bounceTimesByShot(
   }
   return out;
 }
+
+/**
+ * Where each shot's ball was last tracked, by shot id (court-frame metres):
+ * the end of its path, which is where the next player met it. Matched to
+ * shots as {@link bounceTimesByShot} matches them, bounce or no bounce. A
+ * shot with no path, or one sample only, is absent.
+ */
+export function ballEndsByShot(
+  shots: readonly { id: string; start: number }[],
+  paths: readonly FilmBallPath[],
+): Map<string, { x: number; y: number }> {
+  const usable = paths.filter((p) => p.path.length > 1);
+  const out = new Map<string, { x: number; y: number }>();
+  if (usable.length === 0) return out;
+  // Paths in time order, so each shot looks only at its neighbours.
+  const byTime = [...usable].sort((a, b) => a.contactTime - b.contactTime);
+  const taken = new Set<number>();
+  for (const shot of [...shots].sort((a, b) => a.start - b.start)) {
+    if (!finite(shot.start)) continue;
+    let best = -1;
+    let bestDelta = BALL_MATCH_TOLERANCE_SECONDS + TOLERANCE_EPSILON;
+    for (let i = 0; i < byTime.length; i += 1) {
+      const delta = Math.abs(byTime[i].contactTime - shot.start);
+      if (delta <= bestDelta && !taken.has(i)) {
+        best = i;
+        bestDelta = delta;
+      }
+    }
+    if (best === -1) continue;
+    taken.add(best);
+    const [, x, y] = byTime[best].path[byTime[best].path.length - 1];
+    if (finite(x) && finite(y)) out.set(shot.id, { x, y });
+  }
+  return out;
+}

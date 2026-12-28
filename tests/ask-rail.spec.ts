@@ -205,9 +205,10 @@ test.describe("New question", () => {
     const keys = newQuestion(page).locator("[data-ask-keys]");
     await expect(keys).toHaveAttribute("aria-hidden", "true");
     await expect(keys.locator("kbd")).toHaveCount(3);
-    // ⇧ ⌘ O on a Mac, Ctrl ⇧ O elsewhere: whichever machine runs this.
+    // ⇧ ⌘ O on a Mac, Ctrl ⇧ O elsewhere: whichever machine runs this. A
+    // symbol is an icon, so its text is the key's name.
     expect((await keys.locator("kbd").allTextContents()).join(" ")).toMatch(
-      /^(⇧ ⌘ O|Ctrl ⇧ O)$/,
+      /^(shift command O|Ctrl shift O)$/,
     );
     // The name is the words alone.
     await expect(newQuestion(page)).toHaveAccessibleName("New question");

@@ -4,7 +4,7 @@
  * games pair per set) and `label_sessions.video_ends_early`, both from the
  * "Score doesn't add up" chip, and `label_sessions.start_score` (where the
  * video starts in the match, `LabelStartScore`) and `label_sessions.ad_scoring`
- * (ad or no-ad, from the overview, for a match uploaded with the wrong one).
+ * (ad or no-ad, from the match dialog, for a match uploaded with the wrong one).
  * `matches.score` is read, never written, by any labels code.
  *
  * Pure: the console runs `applyLabelSessionPatch` and
@@ -160,5 +160,33 @@ export function applyLabelSessionPatch(
     startScore:
       "start_score" in patch ? (patch.start_score ?? null) : fields.startScore,
     adScoring: patch.ad_scoring ?? fields.adScoring,
+  };
+}
+
+/**
+ * Changes kept in the browser, once a request answered for the oldest of them:
+ * the fields as saved, what is still kept, and what to show when one was
+ * refused (the saved fields with only the later changes on them).
+ */
+export function settleKeptFields(
+  saved: LabelSessionFields,
+  kept: readonly LabelSessionFieldsPatch[],
+  answers: readonly boolean[],
+): {
+  saved: LabelSessionFields;
+  kept: LabelSessionFieldsPatch[];
+  show: LabelSessionFields | null;
+} {
+  const now = kept
+    .slice(0, answers.length)
+    .filter((_, i) => answers[i])
+    .reduce(applyLabelSessionPatch, saved);
+  const left = kept.slice(answers.length);
+  return {
+    saved: now,
+    kept: left,
+    show: answers.every(Boolean)
+      ? null
+      : left.reduce(applyLabelSessionPatch, now),
   };
 }

@@ -19,8 +19,8 @@ import {
  * The legal-acceptance versions and the onboarding age gate, offline.
  *
  * The versions live in two places that must agree — `LEGAL_VERSIONS` and
- * `current_legal_version()` in SQL, whose insert policy refuses any other
- * version — so this reads the newest migration that defines the function and
+ * `current_legal_version()` in SQL (its insert policy also takes the version
+ * before) — so this reads the newest migration that defines the function and
  * holds the two in step. The age gate is the owner's rule from 2026-10-25:
  * under 13 never, 13–17 only through a team's link, everyone else an adult.
  */
@@ -41,6 +41,15 @@ test("LEGAL_VERSIONS matches current_legal_version() in SQL", () => {
   for (const [document, version] of Object.entries(LEGAL_VERSIONS)) {
     expect(sql).toContain(`when '${document}' then '${version}'`);
   }
+});
+
+test("the terms screen says who may look at a match, and what AI is sent", () => {
+  const text = legalUpdateCopy({ returning: true, guardian: false }).rows.join(
+    "\n",
+  );
+  // Privacy 1.6 and Guardian Terms 1.3 name contractors; so does the screen.
+  expect(text).toContain("contractors who work for us under confidentiality");
+  expect(text).toContain("We send it your name and the statistics it needs");
 });
 
 test("everyone agrees to terms and privacy; a guardian to the guardian terms too", () => {

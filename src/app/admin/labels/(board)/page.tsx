@@ -18,7 +18,7 @@ import { AutoTodoPanel } from "@/components/admin/labels/auto-todo-settings";
 import { listLabelJobs, type LabelJobRow } from "@/lib/data/labels-server";
 import { listLabellers } from "@/lib/services/labels/assign-session";
 import type { FlagCounts } from "@/lib/services/labels/job-groups";
-import { isOverdue } from "@/lib/services/labels/queue";
+import { adminLede } from "@/lib/services/labels/board-words";
 import { isFresh, lookAtSurface } from "@/lib/admin/seen-server";
 import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
 
@@ -38,36 +38,13 @@ import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
  */
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Labels" };
-
 /**
- * The lede, as the AdminAudit artboard writes it: what is waiting on the
- * admin first, then what is late, then what is back with its labeller.
+ * The board's actions run under this too: a card's dialog publishes a match
+ * (as the console's own page does) and reads one, marks and all.
  */
-function ledeText(toCheck: number, overdue: number, sentBack: number): string {
-  const parts = [
-    toCheck === 0
-      ? "No published matches to check."
-      : toCheck === 1
-        ? "1 published match to check."
-        : `${toCheck} published matches to check.`,
-  ];
-  if (overdue > 0) {
-    parts.push(
-      overdue === 1
-        ? "1 match is overdue for labelling."
-        : `${overdue} matches are overdue for labelling.`,
-    );
-  }
-  if (sentBack > 0) {
-    parts.push(
-      sentBack === 1
-        ? "1 is back with its labeller for fixes."
-        : `${sentBack} are back with their labellers for fixes.`,
-    );
-  }
-  return parts.join(" ");
-}
+export const maxDuration = 120;
+
+export const metadata = { title: "Labels" };
 
 /**
  * The reported matches' jobs, with what their rows show. Only read when a
@@ -84,9 +61,11 @@ async function readReviewJobs(
 }> {
   const none = { rows: [], owners: new Map(), flags: new Map() };
   if (reviews.size === 0) return none;
-  const result = await listLabelJobs().catch(() => null);
+  const result = await listLabelJobs(undefined, {
+    matchIds: [...reviews.keys()],
+  }).catch(() => null);
   if (!result?.ok) return none;
-  const rows = result.rows.filter((row) => reviews.has(row.matchId));
+  const { rows } = result;
   const matchIds = rows.map((row) => row.matchId);
   const [owners, flags] = await Promise.all([
     // Allowed to fail — the jobs still list, as personal matches under their
@@ -100,20 +79,19 @@ async function readReviewJobs(
 
 export default async function AdminLabelsPage() {
   const admin = await requireAdminOrNotFound();
-  const [{ board, candidates, autoTodo }, seen, reviews, labellers] =
+  const [{ board, candidates, autoTodo }, seen, review, labellers] =
     await Promise.all([
       // The board and Not in To do, from one read of the queue.
       loadAdminLabels(),
       // Records this look, which clears the nav's "Labels · N".
       lookAtSurface(admin.id, "labels"),
-      getLabelReviewRequests().catch(
-        () => new Map<string, LabelReviewRequest>(),
-      ),
+      getLabelReviewRequests()
+        .catch(() => new Map<string, LabelReviewRequest>())
+        .then(readReviewJobs),
       // Never throws; a failed read leaves the Assign menu with "Unassigned"
       // only, and each row still shows who it is assigned to.
       listLabellers(),
     ]);
-  const review = await readReviewJobs(reviews);
   const freshJobIds = review.rows
     .filter((row) => isFresh(seen, labelJobSeenKey(row.jobId), row.completedAt))
     .map((row) => row.jobId);
@@ -122,18 +100,12 @@ export default async function AdminLabelsPage() {
   // browser's first render is the same string.
   // eslint-disable-next-line react-hooks/purity -- a request-time clock, not a render-time one
   const now = Date.now();
-  const overdue = board.todo.filter((row) => isOverdue(row.dueAt, now)).length;
-  const sentBack = board.inProgress.filter((row) => row.sentBack).length;
   const assignable = "ok" in labellers ? labellers.labellers : [];
 
   return (
     <AdminPage className="gap-8">
       <LabelsHeading
-        lede={
-          <p className="text-body-sm mt-[9px]">
-            {ledeText(board.toCheck.length, overdue, sentBack)}
-          </p>
-        }
+        lede={<p className="text-body-sm mt-[9px]">{adminLede(board, now)}</p>}
       />
 
       <RequestedReviews

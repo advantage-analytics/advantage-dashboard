@@ -5,6 +5,7 @@ import { CornerUpLeft } from "lucide-react";
 import {
   gameUnderflow,
   planGamePullFrom,
+  shortGameTitle,
   type GameUnderflow,
   type PlannedGamePull,
 } from "@/lib/services/labels/game-shift";
@@ -16,20 +17,23 @@ import type {
 import {
   AcceptKeyChip,
   BlackTextAction,
+  endsEarlyAnswer,
   gameSlot,
   playersSwitchDetail,
 } from "./label-black-parts";
 
 /**
  * A game that ends short (`game-shift.ts` `gameUnderflow`): 30–40, and then
- * the next game's rows. The same dashed amber slot as the one a game that runs
+ * the next game's rows. The same yellow row as the one a game that runs
  * over gets (`BlackGameOverflow`, label-black-point-row.tsx), drawn AFTER the
  * short game's last row rather than before a leftover, with one answer:
  * "Move here" pulls the next game's leading points in (`onPull`), or, when
  * the rule says the game is more likely missing a point than holding the next
  * game's (`add_point`), "Add point" inserts one after the last row
- * (`onAddPoint`, the console's insert). No Dismiss: the band keeps reading
- * "Unfinished" until the rows change. Drawn with marks on or off.
+ * (`onAddPoint`, the console's insert). The session's last game also takes
+ * "Video ends early" (`onVideoEndsEarly`): its set adds up, so no other row
+ * offers it. No Dismiss: the band keeps reading "Unfinished" until the rows
+ * change. Drawn with marks on or off.
  */
 
 export interface UnderflowSlot {
@@ -48,6 +52,8 @@ export function underflowAfterPoints(
   matchTiebreakSet: number | null = null,
   /** Where the video starts in the match; null: at the beginning. */
   start: LabelStartScore | null = null,
+  /** `lastGameOwed`: the last game, when the entered score counts it as won. */
+  owed: string | null = null,
 ): ReadonlyMap<string, UnderflowSlot> {
   const after = new Map<string, UnderflowSlot>();
   for (const underflow of gameUnderflow(
@@ -55,6 +61,7 @@ export function underflowAfterPoints(
     adScoring,
     matchTiebreakSet,
     start,
+    owed,
   )) {
     after.set(underflow.lastPointId, {
       underflow,
@@ -72,7 +79,7 @@ function underflowWords(slot: UnderflowSlot): {
   action: string;
 } {
   const { underflow, plan } = slot;
-  const title = `Game ${underflow.gameInSet} isn’t finished at ${underflow.score}`;
+  const title = shortGameTitle(underflow);
   if ("ok" in plan) {
     // The rows this game takes, not the cascade's total: the labeller counts
     // what lands in the game the slot sits under.
@@ -96,6 +103,7 @@ export const BlackGameUnderflow = memo(function BlackGameUnderflow({
   slot,
   onPull,
   onAddPoint,
+  onVideoEndsEarly,
   acceptKey = false,
 }: {
   /** The row the accept key (Y) answers: its answer wears the key. */
@@ -105,6 +113,8 @@ export const BlackGameUnderflow = memo(function BlackGameUnderflow({
   onPull?: (gameKey: string) => void;
   /** Insert a point after the short game's last row. */
   onAddPoint?: (afterPointId: string) => void;
+  /** The last game's other answer: the recording stops before its end. */
+  onVideoEndsEarly?: () => void;
 }) {
   const { underflow, plan } = slot;
   const words = underflowWords(slot);
@@ -124,6 +134,7 @@ export const BlackGameUnderflow = memo(function BlackGameUnderflow({
   const handler = words.answer === "pull" ? onPull : onAddPoint;
   const button = handler ? (
     <BlackTextAction
+      answer
       ink="amber"
       data-game-underflow-action={words.answer}
       aria-label={`${words.action}: ${words.reason}`}
@@ -144,7 +155,14 @@ export const BlackGameUnderflow = memo(function BlackGameUnderflow({
     rootData: { "data-game-key": key },
     title: words.title,
     reason: words.reason,
-    action: button,
+    action: onVideoEndsEarly ? (
+      <span className="flex items-center gap-1">
+        {button}
+        {endsEarlyAnswer(onVideoEndsEarly, "quiet")}
+      </span>
+    ) : (
+      button
+    ),
     actionLabel: words.action,
     details,
   });

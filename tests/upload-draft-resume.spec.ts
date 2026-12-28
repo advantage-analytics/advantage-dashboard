@@ -85,6 +85,27 @@ test.describe("save draft failure", () => {
     expect(h.current.draftSaving).toBe(false);
   });
 
+  test("a dropped connection says to try again, not to reload", async () => {
+    const h = uploadWizardHarness({ draftSave: "dropped" });
+    await h.flush();
+    expect(await h.current.saveDraft()).toBe(false);
+    h.render();
+
+    // A reload would lose the picked file, so the sentence is the refusal's.
+    expect(h.current.draftSaveError).toContain("couldn't save your draft");
+    expect(h.current.draftSaving).toBe(false);
+  });
+
+  test("a retired action keeps the stale-page sentence", async () => {
+    const h = uploadWizardHarness({ draftSave: "stale" });
+    await h.flush();
+    expect(await h.current.saveDraft()).toBe(false);
+    h.render();
+
+    expect(h.current.draftSaveError).toBe("Stale page.");
+    expect(h.current.draftSaving).toBe(false);
+  });
+
   test("a successful write answers true and clears the failure", async () => {
     const h = uploadWizardHarness({ draftSave: "refused" });
     await h.flush();

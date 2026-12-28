@@ -22,6 +22,7 @@ import { programDisplayName } from "@/lib/data/programs-server";
 import type { ActionResult } from "@/components/dashboard/settings/actions";
 import { joinLinkUrl, type MemberRole } from "@/lib/data/team-settings-server";
 import type { JoinLinkMode } from "@/lib/services/programs/join-links";
+import { playersSeeInsightsRefusal } from "@/lib/workspace/players-see-insights";
 import type {
   EventsPolicy,
   UploadPolicy,
@@ -804,6 +805,45 @@ export async function setPlayersCanShareVideo(
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_program_players_can_share_video", {
+    p_program_id: programId,
+    p_enabled: next === true,
+  });
+  if (error) {
+    return {
+      ok: false,
+      error: toMessage(error, "Couldn't change that setting."),
+    };
+  }
+
+  revalidatePath(SETTINGS_PATH, "layout");
+  return { ok: true };
+}
+
+/**
+ * "Players see Statistics and Visualizations" — the team default
+ * (`programs.players_see_insights`) for what players are shown on the team's
+ * matches. Staff always see both.
+ *
+ * Saves on change, like the share-video switch above, through
+ * `set_program_players_see_insights`, which checks `is_program_staff` and
+ * writes the audit row. Unlike the rest of this file, the role is ALSO asked
+ * here, before the RPC: the switch decides what players see, so a player is
+ * turned away by this action itself and never reaches the write. The role is
+ * the caller's own `program_members` row, as `getWorkspaceContext()` resolved
+ * it for this request; the SQL check stays the one that actually stops it.
+ */
+export async function setPlayersSeeInsights(
+  programId: string,
+  next: boolean,
+): Promise<ActionResult> {
+  const member = await memberWorkspace(programId);
+  if (!member) return { ok: false, error: NOT_A_MEMBER };
+
+  const refusal = playersSeeInsightsRefusal(member.program.role);
+  if (refusal) return { ok: false, error: refusal };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_program_players_see_insights", {
     p_program_id: programId,
     p_enabled: next === true,
   });

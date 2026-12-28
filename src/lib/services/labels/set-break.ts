@@ -20,7 +20,8 @@
  * after the gap are moved to the next set.
  */
 
-import type { LabelPoint } from "./session";
+import { shownSetNumber } from "./score";
+import type { LabelPoint, LabelStartScore } from "./session";
 
 /** Seconds: under this, no gap is a set break, however quick the match. */
 export const SET_BREAK_MIN_GAP = 180;
@@ -104,6 +105,8 @@ function median(values: readonly number[]): number | null {
 /** Every gap that reads as a set break the rows do not have, in video order. */
 export function setBreakSuspects(
   points: readonly BreakPoint[],
+  /** Where the video starts in the match; null: at the beginning. */
+  start: LabelStartScore | null = null,
 ): SetBreakSuspect[] {
   const games = gameSpans(points);
   const gaps = games.slice(1).map((game, i) => game.start - games[i].end);
@@ -124,7 +127,7 @@ export function setBreakSuspects(
       suspects.push({
         pointId: game.firstPointId,
         pointNumber: game.firstPointNumber,
-        setNumber: game.setNumber,
+        setNumber: shownSetNumber(game.setNumber, games[0].setNumber, start),
         gamesBefore: gamesInSet,
         gap: Math.round(gap),
       });

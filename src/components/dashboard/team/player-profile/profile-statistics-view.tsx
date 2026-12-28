@@ -1,3 +1,5 @@
+import { RememberSeasonCards } from "@/components/dashboard/loading/season-cards-memory";
+import type { SeasonInsightSubject } from "@/lib/data/insight-voice";
 import type { SeasonEvidence } from "@/lib/data/player-insight";
 import {
   withoutSeasonShotKindRows,
@@ -6,6 +8,7 @@ import {
 } from "@/lib/data/player-season";
 import { ProfileInsightCard } from "@/components/dashboard/team/player-profile/profile-insight-card";
 import { ProfileInsightEmpty } from "@/components/dashboard/team/player-profile/profile-insight-empty";
+import { RememberSeasonShape } from "@/components/dashboard/loading/season-shape-memory";
 import { SeasonDifferentialCard } from "@/components/dashboard/team/player-profile/season-differential-card";
 import { SeasonGameProfileCard } from "@/components/dashboard/team/player-profile/season-game-profile-card";
 import { SeasonHeadToHeadCard } from "@/components/dashboard/team/player-profile/season-head-to-head-card";
@@ -34,7 +37,8 @@ import { SeasonRallyLengthCard } from "@/components/dashboard/team/player-profil
  * same fold (`buildSeasonEvidence`) as the fallback, so every figure on the
  * card is the server's. With none it is `ProfileInsightEmpty`, saying so —
  * the card is never asked for a player with nothing analyzed, because there
- * is nothing for a claim to be about.
+ * is nothing for a claim to be about. `insightSubject="self"` is the same
+ * slot on the reader's own page: both fills speak to them as "you".
  *
  * ── No analyzed matches ─────────────────────────────────────────────────────
  * Unlike the report, which withholds its row for a match with no points, this
@@ -91,13 +95,20 @@ export function ProfileStatisticsView({
    *  day-zero state, its sentence saying no match fits the scope. */
   scopeEmpty?: boolean;
   /**
-   * Who the insight card is asked about: a roster player by `playerId`, or
-   * the opponent a profile address names (`/api/player-insight`).
+   * Who the insight card is asked about: a roster player by `playerId`, the
+   * opponent a profile address names, or `"self"` — the reader's own season
+   * in their personal workspace, asked for with no id and answered to them
+   * as "you" (`/api/player-insight`).
    */
-  insightSubject?: "player" | "opponent";
+  insightSubject?: SeasonInsightSubject;
 }) {
   return (
     <>
+      <RememberSeasonCards />
+      <RememberSeasonShape
+        split={tallies.outcomes.errorSplitJudged}
+        net={[tallies.netGame.you.total > 0, tallies.netGame.opp.total > 0]}
+      />
       {scopeEmpty ? null : seasonAnalyzed > 0 && evidence ? (
         // Keyed on the signature: a season that changes under the card
         // remounts it, so its cache lookup and stream start over cleanly.
@@ -111,13 +122,16 @@ export function ProfileStatisticsView({
           scopeNote={insightScopeNote(seasonAnalyzed, analyzed)}
         />
       ) : (
-        <ProfileInsightEmpty firstName={firstName} />
+        <ProfileInsightEmpty firstName={firstName} subject={insightSubject} />
       )}
 
       {/* `statistics-view.tsx`'s row, class for class. The row stretches;
           `*:shrink-0` so a column only ever gains height from the row, never
           gives it up. */}
-      <div className="flex shrink-0 flex-col gap-4 @min-[720px]:flex-row">
+      <div
+        data-season-row=""
+        className="flex shrink-0 flex-col gap-4 @min-[720px]:flex-row"
+      >
         <div className="flex min-w-0 flex-1 flex-col gap-4 *:shrink-0">
           <SeasonHeadToHeadCard
             playerName={playerName}

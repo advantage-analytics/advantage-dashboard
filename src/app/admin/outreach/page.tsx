@@ -10,8 +10,10 @@ import {
   outreachEmailNoFrom,
   type OutreachProgram,
 } from "@/lib/services/outreach/types";
-import { requireAdminOrNotFound } from "@/lib/services/programs/admin-guard";
-import { createClient } from "@/lib/supabase/server";
+import {
+  readAdminSession,
+  requireAdminOrNotFound,
+} from "@/lib/services/programs/admin-guard";
 
 /**
  * Admin › Outreach — the beta launch emails, recipient by recipient.
@@ -43,10 +45,8 @@ export default async function AdminOutreachPage({
 
   const emailNo = outreachEmailNoFrom(one(params.email));
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // The gate's own read of the session, already made for this request.
+  const session = await readAdminSession();
 
   let setupError: string | null = null;
   let recipients: Awaited<ReturnType<typeof loadRecipients>> = [];
@@ -84,7 +84,7 @@ export default async function AdminOutreachPage({
       programs={programs}
       crests={crests}
       customizedEmails={customized}
-      adminEmail={user?.email ?? ""}
+      adminEmail={session?.email ?? ""}
       postalSet={Boolean(process.env.OUTREACH_POSTAL_ADDRESS?.trim())}
       resendSet={Boolean(process.env.RESEND_API_KEY?.trim())}
       setupError={setupError}

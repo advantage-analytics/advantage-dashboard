@@ -42,7 +42,7 @@ import { readOwnReferralGrants } from "@/lib/data/own-rows-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata = { title: "Usage" };
+export const metadata = { title: "Usage & quota" };
 
 /** "from inviting Maya K.", or null when no referral hour is left. */
 async function readReferralSource(userId: string): Promise<string | null> {

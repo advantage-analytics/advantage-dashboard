@@ -18,14 +18,36 @@ import {
 
 const SHARE = "var(--viz-you)";
 
-/** The label column at the root; each level down gives up its indent. */
-const LABEL_WIDTH = 156;
-/** One level's indent: the hairline's 6px margin plus its 12px padding. */
-const INDENT = 18;
-
-/** The figure columns: the count, the part when there is one, the share. */
-const columnsFor = (depth: number, hasPart: boolean) =>
-  `${Math.max(LABEL_WIDTH - depth * INDENT, 72)}px minmax(0,1fr) 44px${hasPart ? " 40px" : ""} 52px`;
+/**
+ * The tree is one grid: every row and every nested list is a subgrid of it,
+ * so the label column is as wide as the longest label plus its indent (the
+ * nested lists' hairline margin and padding count toward it) and the bar
+ * tracks and figure columns line up at every depth. Past `LABEL_CAP` a label
+ * wraps rather than squeezing the bars below 24px.
+ *
+ * Under 30rem of room (a phone) the bar has no width to spare beside the
+ * label, so each leaf turns into two lines: the label, with the bar under it
+ * across the label column, and the figures beside both. The labels keep the
+ * width the bar gave up instead of wrapping word by word.
+ */
+const LABEL_CAP = "260px";
+const figureColumns = (hasPart: boolean) =>
+  `auto${hasPart ? " auto" : ""} auto`;
+const wideColumns = (hasPart: boolean) =>
+  `fit-content(${LABEL_CAP}) minmax(24px,1fr) ${figureColumns(hasPart)}`;
+const narrowColumns = (hasPart: boolean) =>
+  `minmax(0,1fr) ${figureColumns(hasPart)}`;
+/** A row or list that takes its columns from the tree's grid. */
+const SUBGRID = "col-span-full grid grid-cols-subgrid";
+/** Each variant applies only when the tree is phone-narrow. */
+const NARROW = {
+  grid: "[grid-template-columns:var(--tree-wide)] @max-[30rem]/tree:gap-x-2.5 @max-[30rem]/tree:[grid-template-columns:var(--tree-narrow)]",
+  row: "@max-[30rem]/tree:gap-y-1 @max-[30rem]/tree:py-1",
+  label: "@max-[30rem]/tree:col-start-1 @max-[30rem]/tree:row-start-1",
+  bar: "@max-[30rem]/tree:col-start-1 @max-[30rem]/tree:row-start-2",
+  figure: "@max-[30rem]/tree:row-span-2 @max-[30rem]/tree:min-w-0",
+  barHead: "@max-[30rem]/tree:hidden",
+};
 
 /**
  * A play tree: the serve +1 breakdown's patterns, or the plays, as
@@ -37,9 +59,9 @@ const columnsFor = (depth: number, hasPart: boolean) =>
  *
  * The cells stand in right-aligned columns named once at the top (the
  * count, the part, the share), so every track ends at the same x and the
- * figures scan down a line; each level's label column gives up its indent
- * so the tracks start together too. The share is the column the bar draws,
- * so it reads in full ink.
+ * figures scan down a line; the label column is shared across levels, so
+ * the tracks start together too and no label wraps to fit a fixed width.
+ * The share is the column the bar draws, so it reads in full ink.
  *
  * Nothing here is a number of the component's own: the bar is geometry over
  * the share cell, the counts are printed as sent. Over one source match, a
@@ -68,29 +90,32 @@ export function TreeVisual({
         data-ask-row=""
         // The branches arrive in the order they were written — most played
         // first — whichever group each lands in.
-        style={
-          {
-            "--ask-row": node.branch,
-            gridTemplateColumns: columnsFor(depth, hasPart),
-          } as CSSProperties
-        }
-        className={cn("grid min-h-[30px] items-center gap-x-3", WATCH_ROW)}
+        style={{ "--ask-row": node.branch } as CSSProperties}
+        className={cn(
+          SUBGRID,
+          "min-h-[30px] items-center",
+          NARROW.row,
+          WATCH_ROW,
+        )}
       >
         {href ? (
           <Link
             href={href}
             data-ask-tree-watch=""
-            className={cn(WATCH_LINK, ROW_LABEL)}
+            className={cn(WATCH_LINK, ROW_LABEL, NARROW.label)}
           >
             {node.label}
             <WatchMark />
           </Link>
         ) : (
-          <span className={ROW_LABEL}>{node.label}</span>
+          <span className={cn(ROW_LABEL, NARROW.label)}>{node.label}</span>
         )}
         <span
           aria-hidden="true"
-          className="h-1.5 min-w-0 overflow-hidden rounded-[3px] bg-[var(--ink-100)]"
+          className={cn(
+            "h-1.5 min-w-0 overflow-hidden rounded-[3px] bg-[var(--ink-100)]",
+            NARROW.bar,
+          )}
         >
           <span
             data-ask-grow=""
@@ -109,12 +134,17 @@ export function TreeVisual({
     <li
       key={`${depth}-${node.label}`}
       data-ask-tree-group=""
-      className="flex flex-col gap-1"
+      className={cn(SUBGRID, "gap-y-1")}
     >
-      <span className="text-[12px] font-medium text-[var(--ink-900)]">
+      <span className="col-span-full text-[12px] font-medium text-[var(--ink-900)]">
         {node.label}
       </span>
-      <ul className="m-0 ml-1.5 flex list-none flex-col border-l border-[var(--border-hairline)] p-0 pl-3">
+      <ul
+        className={cn(
+          SUBGRID,
+          "m-0 ml-1.5 list-none border-l border-[var(--border-hairline)] p-0 pl-3",
+        )}
+      >
         {node.children.map((child) =>
           child.branch !== undefined
             ? leaf(child, depth + 1)
@@ -126,24 +156,36 @@ export function TreeVisual({
 
   return (
     <VisualFrame kind="tree" caption={visual.caption}>
-      <div className="flex max-w-[600px] flex-col gap-2">
-        {/* The figure columns' names, once, over the root's columns. */}
+      <div className="@container/tree max-w-[600px]">
         <div
-          aria-hidden="true"
-          className="grid items-end gap-x-3 text-right text-[11px] text-[var(--ink-600)]"
-          style={{ gridTemplateColumns: columnsFor(0, hasPart) }}
+          className={cn("grid gap-x-3 gap-y-2", NARROW.grid)}
+          style={
+            {
+              "--tree-wide": wideColumns(hasPart),
+              "--tree-narrow": narrowColumns(hasPart),
+            } as CSSProperties
+          }
         >
-          <span />
-          <span />
-          <span>{visual.countLabel}</span>
-          {hasPart && <span>{visual.partLabel}</span>}
-          <span>{visual.shareLabel}</span>
+          {/* The figure columns' names, once, over the figure columns. */}
+          <div
+            aria-hidden="true"
+            className={cn(
+              SUBGRID,
+              "items-end text-right text-[11px] whitespace-nowrap text-[var(--ink-600)]",
+            )}
+          >
+            <span />
+            <span className={NARROW.barHead} />
+            <span>{visual.countLabel}</span>
+            {hasPart && <span>{visual.partLabel}</span>}
+            <span>{visual.shareLabel}</span>
+          </div>
+          <ul className={cn(SUBGRID, "m-0 list-none gap-y-3 p-0")}>
+            {nodes.map((node) =>
+              node.branch !== undefined ? leaf(node, 0) : group(node, 0),
+            )}
+          </ul>
         </div>
-        <ul className="m-0 flex list-none flex-col gap-3 p-0">
-          {nodes.map((node) =>
-            node.branch !== undefined ? leaf(node, 0) : group(node, 0),
-          )}
-        </ul>
       </div>
       <p className="sr-only">
         {visual.levels.join(", then ")}: {visual.branches.length}{" "}
@@ -166,7 +208,10 @@ function BranchFigures({
   visual: AskTreeVisual;
   branch: AskTreeBranch;
 }) {
-  const cell = "text-right text-[12px] whitespace-nowrap tabular-nums";
+  const cell = cn(
+    "min-w-9 text-right text-[12px] whitespace-nowrap tabular-nums",
+    NARROW.figure,
+  );
   return (
     <>
       <span data-ask-after="" className={cn(cell, "text-[var(--ink-600)]")}>

@@ -5,7 +5,7 @@
  * team match's player is chosen from, and the hand and backhand already known
  * for either player.
  *
- * Every read runs as the signed-in user, scoped to a match they uploaded. The
+ * Every read runs as the signed-in user, scoped to a match they manage. The
  * "known" hands come from somewhere the viewer may read: their own `users` row,
  * or earlier matches in the same workspace. Another person's profile row is
  * RLS-private, so a teammate's style is read from their last match instead.
@@ -14,6 +14,7 @@
  */
 
 import { createClient } from "@/lib/supabase/server";
+import { loadManagedMatch } from "@/lib/matches/manage-match";
 import { normalizedPersonName } from "@/lib/data/person-name";
 import type { RosterFullRow } from "@/lib/data/roster-shared";
 import type { RosterMenuPlayer } from "@/components/dashboard/matches/new-match-wizard/RosterMenu";
@@ -51,14 +52,18 @@ function styleFrom(
   return h || b ? { hand: h, backhand: b, source } : null;
 }
 
-async function ownMatch(supabase: Supabase, matchId: string, userId: string) {
-  const { data } = await supabase
-    .from("matches")
-    .select("id, program_id, player1_id, player1_name, player2_name")
-    .eq("id", matchId)
-    .eq("created_by", userId)
-    .maybeSingle();
-  return data as {
+async function managedMatch(
+  supabase: Supabase,
+  matchId: string,
+  userId: string,
+) {
+  const { data } = await loadManagedMatch(
+    supabase,
+    matchId,
+    userId,
+    "id, program_id, scouting, player1_id, player1_name, player2_name",
+  );
+  return data as unknown as {
     id: string;
     program_id: string | null;
     player1_id: string | null;
@@ -161,7 +166,7 @@ export async function editMatchSuggestions(input: {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return empty;
-  const match = await ownMatch(supabase, input.matchId, user.id);
+  const match = await managedMatch(supabase, input.matchId, user.id);
   if (!match) return empty;
   const scope = {
     matchId: match.id,
@@ -266,7 +271,7 @@ export async function playerStyleFor(input: {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return null;
-  const match = await ownMatch(supabase, input.matchId, user.id);
+  const match = await managedMatch(supabase, input.matchId, user.id);
   if (!match) return null;
   return styleForPlayer(
     supabase,

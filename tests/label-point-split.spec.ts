@@ -839,7 +839,7 @@ test.describe("Split point here", () => {
     (tray!.props.onClick as (e: unknown) => void)(event);
     const split = trayButtons(tree).find((button) => button.key === "split");
     expect(split).toBeDefined();
-    expect(split!.label).toBe("Split point here");
+    expect(split!.label).toBe("Split here");
     expect(split!.ariaLabel).toBe("Split point at shot 2");
     split!.click(event);
     expect(asked).toEqual([[P1, "s-return"]]);
@@ -910,7 +910,6 @@ test("a render of the black console draws Split on the open point's later shots 
         session: labelSessionFixture(),
         video: null,
         marks: null,
-        initialLayoutMode: "black",
         initialExpandedPointId: P1,
         initialSelectedShotId,
         operations,

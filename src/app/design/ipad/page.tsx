@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { IpadPreview } from "./ipad-preview";
 
+export const metadata = { title: "iPad layout" };
+
 /**
  * The iPad touch adaptations, side by side with what an iPad gets today.
  *

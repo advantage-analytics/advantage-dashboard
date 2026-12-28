@@ -59,3 +59,14 @@ export function seasonPlayerChipLabels(
     opponent: "Opponents",
   };
 }
+
+/**
+ * The team Statistics page's two chips: the season is the program against
+ * everyone its players met, so the first chip is "Team" — never "You",
+ * which would claim the program's season for whoever is reading it — and
+ * the second is the profiles' plural "Opponents".
+ */
+export const TEAM_CHIP_LABELS: PlayerChipLabels = {
+  you: "Team",
+  opponent: "Opponents",
+};

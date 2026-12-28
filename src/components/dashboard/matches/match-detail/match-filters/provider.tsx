@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -283,6 +284,63 @@ export function useClearMatchFilters(): () => void {
     clearFilters?.();
     setFilmRemainder?.(null);
   }, [clearFilters, setFilmRemainder]);
+}
+
+/**
+ * A playlist starts clean (Cj, 2026-12-16): opening one from All points sets
+ * the applied filters and a landed cut's remainder aside, so the list shows
+ * every point the coach put in it; closing it puts them back. Filters picked
+ * inside a playlist belong to it: moving to another playlist clears them, and
+ * closing one with nothing set aside (it was opened from a link) leaves All
+ * points unfiltered.
+ *
+ * The set-aside copy lives in the caller (`MatchReportProvider`, above the
+ * view switch), so it survives a trip to Statistics and back. The returned
+ * functions are stable; they read the provider's latest value.
+ */
+export function usePlaylistFilterSwap(): {
+  setAside: () => void;
+  clearInPlaylist: () => void;
+  restore: () => void;
+} {
+  const provided = use(MatchFiltersContext);
+  const latest = useRef(provided);
+  useEffect(() => {
+    latest.current = provided;
+  });
+  const stash = useRef<{
+    filters: MatchFilters;
+    remainder: LandedFilmCut | null;
+  } | null>(null);
+  return useMemo(
+    () => ({
+      setAside() {
+        const now = latest.current;
+        if (!now) return;
+        stash.current ??= {
+          filters: now.filters,
+          remainder: now.filmRemainder,
+        };
+        now.clearFilters();
+        now.setFilmRemainder(null);
+      },
+      clearInPlaylist() {
+        const now = latest.current;
+        if (!now) return;
+        now.clearFilters();
+        now.setFilmRemainder(null);
+      },
+      restore() {
+        const now = latest.current;
+        const kept = stash.current;
+        stash.current = null;
+        if (!now) return;
+        now.setFilters(kept?.filters ?? EMPTY_MATCH_FILTERS);
+        now.setFilmRemainder(kept?.remainder ?? null);
+      },
+    }),
+    [],
+  );
 }
 
 export function useErrorSplitJudged(): boolean {

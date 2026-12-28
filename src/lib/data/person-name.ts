@@ -48,6 +48,18 @@ export function normalizedPersonName(
 }
 
 /**
+ * The junior whose matches a parent's personal account holds ("Everything in
+ * Advantage will be about this player", onboarding), or null when the matches
+ * are the account holder's own. A parent who named nobody reads as null.
+ */
+export function juniorNameOf(
+  profile: { role: string | null; junior_player_name: string | null } | null,
+): string | null {
+  if (profile?.role !== "parent") return null;
+  return profile.junior_player_name?.trim() || null;
+}
+
+/**
  * How a name is spelled on screen, for the surfaces that call this.
  *
  * `normalizedPersonName` above answers "are these the same person"; this

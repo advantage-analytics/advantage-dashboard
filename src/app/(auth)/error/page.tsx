@@ -43,7 +43,7 @@ function ErrorContent() {
       {/* Header */}
       <div className="flex flex-col gap-[8px]">
         <h2 className="text-[28px] leading-[1.1] font-light tracking-[-0.5px] text-[var(--ink-900)]">
-          Something Went Wrong.
+          Something went wrong.
         </h2>
         {error ? (
           <p className="text-[13px] leading-[1.6] text-[var(--ink-600)]">

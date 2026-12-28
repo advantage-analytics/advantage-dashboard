@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -25,6 +29,7 @@ import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { approveClaim } from "@/lib/services/programs/admin-actions";
 import { actionRejected } from "@/lib/ui/action-rejected";
 import { advButton } from "@/lib/ui/adv-button";
@@ -95,6 +100,8 @@ export function TodayPageContent({
       waiting.filter((i) => i.fresh && (opened.has(i.key) || moved.has(i.key)))
         .length,
   );
+
+  useRememberAdminTable("today", items.length);
 
   // A server refresh settles every optimistic move; the list is the truth.
   const [settledFrom, setSettledFrom] = useState(waiting);
@@ -352,13 +359,15 @@ function TodayRow({
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             {href ? (
-              <Link
+              // On intent: a match row's page is a full report to render, so
+              // the list does not load every one on sight.
+              <IntentLink
                 href={href}
                 onClick={onTouch}
                 className="min-w-0 truncate rounded-[var(--radius-element)]"
               >
                 {title}
-              </Link>
+              </IntentLink>
             ) : (
               title
             )}
@@ -391,14 +400,14 @@ function TodayRow({
                 switch (action.type) {
                   case "link":
                     return (
-                      <Link
+                      <IntentLink
                         key={key}
                         href={action.href}
                         onClick={onTouch}
                         className={advButton("outline", "sm")}
                       >
                         {action.label}
-                      </Link>
+                      </IntentLink>
                     );
                   case "approve":
                     return (
@@ -579,16 +588,19 @@ function PipelineLine({ pipeline }: { pipeline: TodayPipeline }) {
 
 /** The route's loading state: the page's own frame with the table pending. */
 export function TodayPageSkeleton() {
+  const { rows = 4 } = useRecalledAdminTable("today");
   return (
     <AdminPage>
       <div>
         <h1 className="text-display">Today</h1>
-        <PendingBar className="mt-[13px] h-3 w-72" />
+        <div className="mt-[9px] flex h-[18px] items-center">
+          <PendingBar className="h-3 w-72" />
+        </div>
         <div className={cn(CARD, "mt-6")}>
           <div className="min-w-[680px] px-6 pt-0.5 pb-1.5">
             <HeaderRow />
             <PendingRegion label="what is waiting on you">
-              {Array.from({ length: 4 }, (_, i) => (
+              {Array.from({ length: rows || 4 }, (_, i) => (
                 <div key={i} className={cn(GRID, "min-h-[60px] py-2")}>
                   <PendingBar className="h-3 w-20" />
                   <span className="flex flex-col gap-1.5">

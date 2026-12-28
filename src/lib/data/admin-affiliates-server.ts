@@ -186,6 +186,25 @@ export async function listAdminAffiliates(
   );
 }
 
+/**
+ * One affiliate's name, for a tab title: a link's prefetch on hover runs the
+ * page's metadata, so not `readAdminAffiliate` (referrals, commissions, Stripe).
+ */
+export async function readAdminAffiliateName(
+  id: string,
+  options: { admin?: SupabaseClient; guard?: () => Promise<unknown> } = {},
+): Promise<string | null> {
+  await (options.guard ?? requireAdminOrNotFound)();
+  const { data, error } = await (options.admin ?? createAdminClient())
+    .from("affiliates")
+    .select("name")
+    .eq("id", id)
+    .in("type", ["coach", "creator"])
+    .maybeSingle<{ name: string }>();
+  if (error) throw new Error(`affiliate name read: ${error.message}`);
+  return data?.name ?? null;
+}
+
 /** One coach or creator, for the detail page; null when there is none. */
 export async function readAdminAffiliate(
   id: string,

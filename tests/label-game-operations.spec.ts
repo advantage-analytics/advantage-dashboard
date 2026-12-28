@@ -15,6 +15,7 @@ import {
 } from "@/lib/services/labels/game-operations";
 import {
   setLabelGameServer,
+  setLabelGameServers,
   setLabelGameType,
   writeLabelGameServer,
   writeLabelGameType,
@@ -1060,6 +1061,30 @@ test.describe("the services", () => {
       shots: [],
     });
     expect(fake.calls.some((c) => c.table === "label_shots")).toBe(false);
+  });
+
+  test("the console's own fix switches strokes back in a game that already has the server", async () => {
+    const fake = fakeClient({
+      gamePoints: [gameRow(ROW_IDS[0], 1)],
+      shots: [
+        labelShotRow("s-1", ROW_IDS[0], {
+          hitter: "p2",
+          stroke: "first_serve",
+        }),
+      ],
+    });
+    const deps = { ...ADMIN, createAdminClient: () => fake.supabase };
+    const result = await setLabelGameServers(
+      SESSION_ID,
+      [{ game: GAME, server: "p1" }],
+      deps,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      stopped: null,
+      points: [{ id: ROW_IDS[0], server: "p1" }],
+      shots: [{ id: "s-1", hitter: "p1" }],
+    });
   });
 
   test("a row that changed under the plan before any landed makes the game re-read; a persistent race is refused", async () => {

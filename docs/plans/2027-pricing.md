@@ -39,7 +39,7 @@ Price · hours · about N verified matches.
 
 | id        | Name    | Spring (Jan–May)      | Full year             | Covers                                 | Ask, team pool a month |
 | --------- | ------- | --------------------- | --------------------- | -------------------------------------- | ---------------------- |
-| `starter` | Starter | $3,000 · 80 h · 45    | $4,800 · 130 h · 70   | Your top courts, every dual            | 500                    |
+| `starter` | Starter | $3,000 · 90 h · 50    | $4,800 · 145 h · 80   | Your top courts, every dual            | 500                    |
 | `program` | Program | $7,500 · 225 h · 125  | $10,500 · 325 h · 180 | Nearly every singles match, every dual | 1,000                  |
 | `elite`   | Elite   | $12,000 · 400 h · 220 | $16,500 · 550 h · 305 | Every match, plus fall and practice    | 2,000                  |
 
@@ -84,7 +84,8 @@ below wherever they disagree; the tables above already show them.
 | Program $7,500 · 200 h / $10,500 · 280 h                              | **$7,500 · 225 h · 125 / $10,500 · 325 h · 180**                                                           |
 | Elite $11,000 · 300 h / $15,000 · 400 h                               | **$12,000 · 400 h · 220 / $16,500 · 550 h · 305**                                                          |
 
-Starter is unchanged ($3,000 · 80 h · 45 / $4,800 · 130 h · 70), as are the
+Starter rose on 2026-12-14 (it was 80 h · 45 / 130 h · 70); its prices are
+unchanged, as are the
 personal prices and hours and the $35 extra hour.
 
 **How it is built**

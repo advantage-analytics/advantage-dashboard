@@ -15,6 +15,7 @@
 import type { LabelSuggestion } from "./marks";
 import type { Planned } from "./operations";
 import {
+  endsPointWhenMissed,
   isLetServe,
   isMissedResult,
   isServeStroke,
@@ -26,6 +27,7 @@ import {
 import {
   effectiveShotResult,
   inServeLandingMiss,
+  labellerCall,
   type ResultReadableShot,
 } from "./shot-derived";
 
@@ -63,6 +65,9 @@ export const SUGGESTION_KEY_RE =
 export function hintDismissKey(code: string): string {
   return `hint:${code}`;
 }
+
+/** A person said the game is right as it stands; kept on its first point. */
+export const GAME_RIGHT_KEY = hintDismissKey("game_right");
 
 /** "Point ended here" on the stroke `shotId`, as `dismissed` stores it. */
 export function pointEndedKey(shotId: string): string {
@@ -109,10 +114,12 @@ export type SuggestionPoint = Pick<LabelPoint, "dismissed"> & {
    * Read for a `missing_shot` alone: `afterEventId` for the added stroke,
    * and for the pair's first stroke ruled out or in the net at the point's
    * end, whether each stroke is live and where it sits in the rally
-   * (`liveShotsInOrder`) and its result columns (`effectiveShotResult`).
+   * (`liveShotsInOrder`), who hit it and its result columns
+   * (`effectiveShotResult`).
    */
   shots: readonly (LiveOrderableShot &
     Pick<LabelShot, "afterEventId"> &
+    Partial<Pick<LabelShot, "hitter">> &
     ResultReadableShot)[];
 };
 
@@ -155,6 +162,15 @@ export function addedPointBetween(
   return points.slice(a + 1, b).some((point) => point.status === "added");
 }
 
+/** Whether `next` is there and may be `shot`'s own player's again. */
+function stillTwoInARow(
+  shot: { hitter?: LabelShot["hitter"] },
+  next: { hitter?: LabelShot["hitter"] } | undefined,
+): boolean {
+  if (!next) return false;
+  return !shot.hitter || !next.hitter || shot.hitter === next.hitter;
+}
+
 /**
  * Where a suggestion stands on its point.
  *
@@ -179,6 +195,14 @@ export function addedPointBetween(
  * stroke is a serve and the next live stroke is one too, the slot is `done`.
  * Settled 2026-11-11: an overhead retyped as the second serve still asked
  * for a stroke between it and the first serve out.
+ *
+ * And the question is only ever about the rows as they stand: with the pair's
+ * first stroke gone, nothing live after it, or the next live stroke the other
+ * player's (deleted, retyped or added by any road), the two in a row it asked
+ * about are no longer there. A miss the labeller called themself at or before
+ * the pair ends the point, however many strokes follow: "Did the point end
+ * here?" asks about those (2026-12-24, from a point called out with the pair
+ * among the strokes that call had removed, still flagged).
  *
  * A `missing_point` is `done` once the flagged point's ending is
  * `let_replayed` — the second serve from that side was the same point played
@@ -211,6 +235,22 @@ export function suggestionState(
     if (after !== null) {
       const live = liveShotsInOrder(point, ghosts);
       const at = live.findIndex((shot) => shot.eventId === after);
+      if (at === -1 && point.shots.some((shot) => shot.eventId === after)) {
+        return "done";
+      }
+      if (at !== -1 && !stillTwoInARow(live[at], live[at + 1])) return "done";
+      if (
+        live
+          .slice(0, at + 1)
+          .some(
+            (shot) =>
+              endsPointWhenMissed(shot.stroke) &&
+              isMissedResult(shot.result ?? null) &&
+              labellerCall(shot),
+          )
+      ) {
+        return "done";
+      }
       const ended = doubleFaultAt(live, point.ending);
       if (at !== -1 && ended !== null && at >= ended) return "done";
       // A serve with a serve right after it: a fault and its second serve,

@@ -140,11 +140,14 @@ test("Rally placement selector projects Scatter and Heat consistently in preview
     }
     await page.getByRole("button", { name: "Scatter", exact: true }).click();
     await page.getByRole("menuitemradio", { name: /^Heat/ }).click();
-    // Two net shots stay counted, but cannot create an artificial density
-    // hotspot at the gutter; each court's shared heat layer excludes them.
-    for (const surface of [preview, focused, fullscreen])
-      await expect(surface.locator("g[filter] circle")).toHaveCount(4);
-    expect(await coordinates(preview)).toEqual(await coordinates(focused));
+    // Hexagons in place of the marks, on every court; the two net shots stay
+    // counted but make no hexagon at the net.
+    for (const surface of [preview, focused, fullscreen]) {
+      await expect(surface.locator("circle")).toHaveCount(0);
+      await expect(
+        surface.locator("[data-viz-hexagon]").first(),
+      ).toBeAttached();
+    }
     await expect(preview.getByRole("img")).toHaveAttribute(
       "aria-label",
       "Rally placement heat map, 6 shots",

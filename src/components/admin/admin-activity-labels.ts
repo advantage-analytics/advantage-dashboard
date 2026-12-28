@@ -26,7 +26,8 @@
  * `20261128070000_plans_2027_pilot_grant.sql`; `details.from/to` booleans,
  * `by_admin`, `stamped`, and `ends_on` when a grant stamped the end date) —
  * the admin granting or revoking a team's program pool, hence "Team pool
- * changed".
+ * changed". `pilot.hours_changed` comes from `admin_save_school_pilot`
+ * (`20261224044207_school_pilot_hours.sql`; `details.from/to` hours a month).
  *
  * `activityLabel()` never throws and never hides a row: an action this map
  * has not learned about yet falls back to printing the raw string, because an
@@ -66,6 +67,7 @@ export const ADMIN_ACTIVITY_LABELS: Record<string, string> = {
   "join_request.declined": "Join request declined",
   "pilot.end_changed": "Pilot end date changed",
   "pilot.ended": "Pilot ended",
+  "pilot.hours_changed": "Pilot hours changed",
   "pilot.eligibility_changed": "Team pool changed",
 };
 

@@ -56,6 +56,8 @@ function harness({
   outcome = { ok: true } as RederiveOutcome,
   newest = JOB as string | null,
   verified = false,
+  /** The caller's own read of the match (row security); false for a held one. */
+  readable = true,
 } = {}): Harness {
   const calls: string[] = [];
   const deriveDeadlines: number[] = [];
@@ -87,6 +89,10 @@ function harness({
       // Not pushed to `calls`: the sequences below predate the lock.
       async matchVerified() {
         return verified;
+      },
+      // Not pushed either, for the same reason.
+      async callerReadsMatch() {
+        return readable;
       },
       async derive(_jobId, deadline, from) {
         calls.push("derive");
@@ -122,6 +128,14 @@ test.describe("rederive handler", () => {
     expect(status).toBe(401);
     expect(body.error).toBe("Not signed in");
     expect(h.calls).toEqual(["currentUserId"]);
+  });
+
+  test("404 for a match the caller can no longer read (a hold): nothing is claimed or rebuilt", async () => {
+    const h = harness({ readable: false });
+    const { status, body } = await run(h);
+    expect(status).toBe(404);
+    expect(body.error).toBe("Job not found");
+    expect(h.calls).toEqual(["currentUserId", "loadJob"]);
   });
 
   test("404 for another user's job", async () => {

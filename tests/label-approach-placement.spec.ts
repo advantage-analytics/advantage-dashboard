@@ -188,12 +188,12 @@ test.describe("returnInLandingOut", () => {
     const mark = returnInLandingOut(point(played(ret({ x: 0, y: -2 }))), true);
     expect(mark).toEqual({
       code: "return_in_landing_out",
-      tier: "hidden",
+      tier: "hint",
       scope: "shot",
       params: { shotId: "r", landing: "out" },
     });
-    // Hidden since 2026-12-07: no flag carries it, so no check waits on it.
-    expect(mustBePlaced(mark!)).toBe(false);
+    // Publish draws it outside the court, so a check does not close it.
+    expect(mustBePlaced(mark!)).toBe(true);
     expect(hintLabel(mark!)).toBe("Return in, landing outside the court");
     expect(markHover(mark!, NAMES)).toContain("outside the court");
   });
@@ -292,10 +292,12 @@ test.describe("a check does not close them", () => {
         approachGap({ checkedAt: CHECKED_AT, dismissed: [placementKey("a")] }),
       ),
     ).toEqual([]);
-    // A return in play landing outside the court is no longer asked
-    // (2026-12-07): only Mark complete counts it.
-    expect(open(returnOut())).toEqual([]);
-    expect(open(returnOut({ checkedAt: CHECKED_AT }))).toEqual([]);
+    // Asked again since 2026-12-24: Publish lists it, so a flag does first.
+    expect(open(returnOut())).toEqual(["return_in_landing_out"]);
+    expect(open(returnOut({ checkedAt: CHECKED_AT }))).toEqual([
+      "return_in_landing_out",
+    ]);
+    expect(open(returnOut({ dismissed: [returnLandingKey("r")] }))).toEqual([]);
   });
 
   test("the review step offers Dismiss, never Looks right", () => {

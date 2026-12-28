@@ -12,7 +12,11 @@ import { TEXT_LINK_CLASS } from "@/lib/ui/text-action";
  * Grey, because it is a fact and nothing is wrong yet. One line, never
  * wrapped (`reference/primitives.md`, notice strips): `truncate` guards a
  * narrow viewport, the copy itself fits the column. The page shows it only
- * while `plansNoticeShowing()` holds. Copy approved by Cj, 2026-11-26.
+ * while `plansNoticeShowing()` holds. Copy approved by Cj, 2026-11-26; its
+ * second sentence names every way on a Free account has (2026-12-21): a
+ * plan, extra hours, or one verified match. It shows in every
+ * personal Home, paying and team members included, so it promises nothing
+ * only some of them get (a Free account's first match is Settings › Plan's).
  */
 export function PlansNoticeStrip() {
   return (
@@ -26,7 +30,10 @@ export function PlansNoticeStrip() {
         <b className="font-medium text-[var(--ink-900)]">
           Free beta hours end December 31.
         </b>{" "}
-        From January 1, analyzing a match needs a plan or extra hours.
+        {/* One string: `tests/video-hours-card.spec.ts` pins the sentence. */}
+        {
+          "From January 1, analyzing a match needs a plan, extra hours or a verified match."
+        }
       </span>
       <Link
         href="/dashboard/settings/plan"

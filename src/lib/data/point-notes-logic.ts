@@ -58,6 +58,26 @@ export function noteAge(createdAt: string, now: Date = new Date()): string {
   });
 }
 
+/** "Maya", "Maya and Dana", "Maya, Dana and Theo": first names in a sentence. */
+export function firstNames(people: readonly { name: string | null }[]): string {
+  const names = people.map((p) => p.name?.trim().split(/\s+/)[0] || "Teammate");
+  const last = names.pop() ?? "";
+  return names.length > 0 ? `${names.join(", ")} and ${last}` : last;
+}
+
+/** The same age beside a chat bubble's name: "now", "5m", "2h", "3d", then a date. */
+export function noteAgeShort(createdAt: string, now: Date = new Date()) {
+  const seconds = Math.max(
+    0,
+    (now.getTime() - new Date(createdAt).getTime()) / 1000,
+  );
+  if (seconds < 60) return "now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h`;
+  if (seconds < 7 * 86_400) return `${Math.floor(seconds / 86_400)}d`;
+  return noteAge(createdAt, now);
+}
+
 /**
  * Tags that match what the viewer typed in the picker, applied ones excluded,
  * and whether "Create '…'" should be offered (nothing matches exactly).

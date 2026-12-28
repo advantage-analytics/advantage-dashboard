@@ -100,7 +100,7 @@ export function MomentumVisual({ visual }: { visual: AskMomentumVisual }) {
                   key={index}
                   href={momentumMarkHref(matchId, point.mark)}
                   data-ask-momentum-mark={point.mark}
-                  className="absolute z-0 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-[var(--duration-hover)] outline-none hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)]"
+                  className="absolute z-0 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors duration-[var(--duration-hover)] outline-none hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] touch:hit-area"
                   style={{
                     left: percent(geometry.points[index].x, MOMENTUM_BOX.width),
                     top: percent(geometry.points[index].y, MOMENTUM_BOX.height),

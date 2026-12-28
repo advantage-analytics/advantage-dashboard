@@ -107,6 +107,21 @@ export const SERVE_SPINS = [
 ] as const satisfies readonly LabelSpin[];
 
 /**
+ * A stroke's spin, or null for one its stroke cannot have. The analysis calls
+ * about one serve in eleven backspin; labellers who looked made it flat, kick
+ * or slice with no clear winner, so it reads as not set, never as a guess
+ * (2026-12-26).
+ */
+export function knownSpin(
+  shot: Pick<LabelShot, "stroke" | "spin">,
+): LabelSpin | null {
+  return isServeStroke(shot.stroke) &&
+    !(SERVE_SPINS as readonly (LabelSpin | null)[]).includes(shot.spin)
+    ? null
+    : shot.spin;
+}
+
+/**
  * `label_shots.tags`, the CHECK vocabulary: what kind of shot a stroke was,
  * beyond its stroke and spin. A list (a lob can also pass the net player),
  * and not a value field: the vendor never reads one, so a tag never moves a
@@ -130,15 +145,6 @@ export function isLabelShotTag(value: unknown): value is LabelShotTag {
 /** The known tags in `list`, deduplicated, in {@link LABEL_SHOT_TAGS} order. */
 export function orderedShotTags(list: readonly unknown[]): LabelShotTag[] {
   return LABEL_SHOT_TAGS.filter((tag) => list.includes(tag));
-}
-
-/** `tags` with `tag` added, or taken away when it is there, in vocabulary order. */
-export function toggledShotTags(
-  tags: readonly LabelShotTag[],
-  tag: LabelShotTag,
-): LabelShotTag[] {
-  const on = tags.includes(tag);
-  return LABEL_SHOT_TAGS.filter((t) => (t === tag ? !on : tags.includes(t)));
 }
 
 export function isLabelSpin(value: unknown): value is LabelSpin {
@@ -327,6 +333,12 @@ export interface LabelShot {
    * stroke seeded before the column existed and not yet backfilled.
    */
   seed: LabelShotSeedValues | null;
+  /**
+   * `seed` is the vendor's own read: a label session's stored row (rows.ts).
+   * Absent on a Check match row, seeded from the saved report, so its landing
+   * is always read where it is stored (volley-link.ts).
+   */
+  vendorSeed?: true;
 }
 
 /**
@@ -474,8 +486,7 @@ export interface LabelSession {
   /**
    * Whether a let serve is played on in this match (`matches.format
    * .play_on_lets`): true only when the column holds a literal `true`, so a
-   * null or missing format reads as false — lets replayed, the default. Only
-   * when false does a serve's result menu offer `Let`.
+   * null or missing format reads as false — lets replayed, the default.
    */
   playOnLets: boolean;
   /**

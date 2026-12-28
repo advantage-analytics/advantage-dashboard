@@ -35,6 +35,7 @@ import { useSeekSettling } from "@/components/dashboard/matches/match-detail/fil
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { LabelPoint, LabelVideo } from "@/lib/services/labels/session";
 import { advButton } from "@/lib/ui/adv-button";
+import { controlName } from "@/lib/ui/control-name";
 import { cn } from "@/lib/utils";
 import {
   labelFilmStops,
@@ -42,6 +43,7 @@ import {
   type LabelFilmStop,
 } from "./label-film-stops";
 import { KEY_OWNER_SELECTOR } from "./label-layout";
+import { useLabelVideoProblemReport } from "./use-label-video-problem-report";
 
 /**
  * The console's video: the labelled job's own file, with the Video tab's
@@ -172,6 +174,10 @@ export const LabelVideoPlayer = forwardRef<
   const [skipDead, setSkipDead] = useState(false);
   const [failed, setFailed] = useState<PlaybackFailure | null>(initialFailure);
   const [ready, setReady] = useState(initialReady);
+  const reportVideoError = useLabelVideoProblemReport(
+    video?.url ?? null,
+    ready,
+  );
   // The paused frame, painted onto a canvas that stands in for the element:
   // Safari puts its Live Text button on a paused <video> with text in the
   // frame (signage, a scoreboard), over the court and the controls, and no
@@ -535,15 +541,16 @@ export const LabelVideoPlayer = forwardRef<
             paintStill();
             onPlayhead(e.currentTarget.currentTime);
           }}
-          onError={(e) =>
+          onError={(e) => {
+            reportVideoError(e.currentTarget.error?.code);
             setFailed(
               playbackFailure({
                 code: e.currentTarget.error?.code,
                 url: video.url,
                 now: Date.now(),
               }),
-            )
-          }
+            );
+          }}
         >
           Your browser cannot play this video.
         </video>
@@ -558,10 +565,13 @@ export const LabelVideoPlayer = forwardRef<
           )}
         />
 
-        {/* The element's click, on a layer over it: play or pause. */}
+        {/* The element's click, on a layer over it: play or pause. Named for
+            analytics, like the Play overlay below: autocapture masks text
+            and attributes, so a click here was an anonymous div. */}
         <div
           aria-hidden="true"
           data-label-video-hit=""
+          {...controlName("label_video_frame")}
           onClick={togglePlay}
           className="absolute inset-0"
         />
@@ -588,7 +598,7 @@ export const LabelVideoPlayer = forwardRef<
             data-label-video-pending=""
             className="pointer-events-none absolute inset-0"
           >
-            <FilmFramePending overlay />
+            <FilmFramePending overlay tone="dark" />
           </div>
         )}
 
@@ -597,6 +607,7 @@ export const LabelVideoPlayer = forwardRef<
             type="button"
             onClick={togglePlay}
             aria-label="Play"
+            {...controlName("label_video_play_overlay")}
             className="absolute inset-0 flex cursor-pointer items-center justify-center"
           >
             <span className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-pill)] bg-white/[0.14]">

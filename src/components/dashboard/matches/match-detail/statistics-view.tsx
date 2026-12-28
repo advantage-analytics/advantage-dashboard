@@ -22,12 +22,17 @@ import { useMatchData } from "@/components/dashboard/matches/match-data-provider
 import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-match-sides";
 import { surnameLabels } from "@/lib/data/match-utils";
 import {
+  ENTERED_SCORE_NOTE,
   showsUnverifiedStatsNote,
   UNVERIFIED_STATS_NOTE,
   VERIFIED_UPDATE_NOTE,
+  WRONG_GAME_NOTE,
 } from "@/lib/data/match-verification";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
+import { UnlessCheckFirst } from "@/components/dashboard/loading/check-first-pending";
+import { useCheckFirstCount } from "@/components/dashboard/matches/match-detail/check-first-notice";
 import { useJustVerified } from "@/components/dashboard/matches/match-detail/verification-watch";
+import { NoticeSlot } from "@/components/ui/notice-slot";
 import { cn } from "@/lib/utils";
 
 /**
@@ -86,15 +91,17 @@ import { cn } from "@/lib/utils";
  * A second, unrelated caveat (T18): `meta.foldUnreconciled` — the point
  * timeline derived, but didn't reproduce the score entered (T13's
  * `derivation_quality->fold`). Unlike `stats_unavailable` this does not stop
- * the rest of the view: a quiet `noteStripCls` strip (the wizard's own grey
- * note register) sits above everything else, and `UnpublishedStatsNotice`
- * drops its "checked against the final score" clause when both are true —
- * the two notices would otherwise say opposite things about the same points.
+ * the rest of the view: the grey bar says some points may sit in the wrong
+ * game, as a second sentence when the automatic-analysis note is up too, and
+ * `UnpublishedStatsNotice` drops its "checked against the final score" clause
+ * when both are true — the two notices would otherwise say opposite things
+ * about the same points.
  * Jobs derived before T13 carry no `fold` key and never set this.
  *
- * A practice session (`match.isPractice`, canvas board 5) gets one more grey
- * strip, directly above the insight card: it says the set counts toward
- * nobody's record (`PracticeNotice`).
+ * A practice session (`match.isPractice`, canvas board 5) says the set counts
+ * toward nobody's record (`PracticeNotice`), when no other note is up.
+ *
+ * All of these share one `NoticeSlot`: the view draws one grey bar at most.
  */
 export function StatisticsView() {
   const { meta } = useMatchReport();
@@ -104,6 +111,13 @@ export function StatisticsView() {
     match.id,
     match.verification?.verifiedAt ?? null,
   );
+  const checkFirst = useCheckFirstCount();
+  const unverified =
+    hasPoints &&
+    showsUnverifiedStatsNote({
+      verification: match.verification,
+      verificationPending: match.verificationPending,
+    });
 
   if (meta.statsUnavailable) {
     return (
@@ -113,62 +127,56 @@ export function StatisticsView() {
     );
   }
 
+  const notes = (
+    <NoticeSlot
+      notes={[
+        // Numbers that moved under a reader never move silently: the tab
+        // that watched the check land (`VerificationWatch`) says so.
+        hasPoints && match.verification && justVerified && (
+          <div
+            className={cn(noteStripCls, "shrink-0")}
+            data-testid="verified-update-note"
+            role="status"
+          >
+            <span className={cn(noteIconCls, "inline-flex")}>
+              <VerifiedMark />
+            </span>
+            <span>{VERIFIED_UPDATE_NOTE}</span>
+          </div>
+        ),
+        unverified && (
+          <GreyNote testId="unverified-stats-note">
+            {UNVERIFIED_STATS_NOTE}
+            {meta.foldUnreconciled && ` ${WRONG_GAME_NOTE}`}
+          </GreyNote>
+        ),
+        meta.foldUnreconciled && (
+          <GreyNote testId="wrong-game-note">
+            {`${WRONG_GAME_NOTE} ${ENTERED_SCORE_NOTE}`}
+          </GreyNote>
+        ),
+        // Last: the facts line under the title already reads "Practice".
+        match.isPractice && (
+          <PracticeNotice teammate={match.opponentIsTeammate === true} />
+        ),
+      ]}
+    />
+  );
+
   return (
     <>
-      {/* The one note above the numbers about who checked them: "may change"
-          while nobody has, "updated" in the tab that watched the check land
-          (`VerificationWatch`), so numbers that moved under a reader never
-          move silently. */}
-      {hasPoints && match.verification && justVerified ? (
-        <div
-          className={cn(noteStripCls, "shrink-0")}
-          data-testid="verified-update-note"
-          role="status"
-        >
-          <span className={cn(noteIconCls, "inline-flex")}>
-            <VerifiedMark />
-          </span>
-          <span>{VERIFIED_UPDATE_NOTE}</span>
-        </div>
-      ) : hasPoints &&
-        showsUnverifiedStatsNote({
-          verification: match.verification,
-          verificationPending: match.verificationPending,
-        }) ? (
-        <div
-          className={cn(noteStripCls, "shrink-0")}
-          data-testid="unverified-stats-note"
-        >
-          <Info
-            aria-hidden
-            className={`${noteIconCls} text-[var(--ink-400)]`}
-          />
-          <span>{UNVERIFIED_STATS_NOTE}</span>
-        </div>
-      ) : null}
-
-      {meta.foldUnreconciled && (
-        <div className={cn(noteStripCls, "shrink-0")}>
-          <Info
-            aria-hidden
-            className={`${noteIconCls} text-[var(--ink-400)]`}
-          />
-          <span>
-            Advantage Intelligence couldn&apos;t match every point to the final
-            score you entered, so some points may sit in the wrong game. The
-            score shown is the one you entered.
-          </span>
-        </div>
+      {/* One grey bar at most, the most important first. While "points to
+          check" is up above the title (`CheckFirstNotice`), none here. */}
+      {checkFirst === undefined ? (
+        <UnlessCheckFirst>{notes}</UnlessCheckFirst>
+      ) : (
+        checkFirst === null && notes
       )}
 
       {!meta.statsPublished && hasPoints && (
         <div className="shrink-0">
           <UnpublishedStatsNotice foldUnreconciled={meta.foldUnreconciled} />
         </div>
-      )}
-
-      {match.isPractice && (
-        <PracticeNotice teammate={match.opponentIsTeammate === true} />
       )}
 
       {hasPoints ? <MatchReport.Insight /> : <StatisticsEmpty />}
@@ -215,6 +223,22 @@ export function StatisticsView() {
   );
 }
 
+/** The wizard's grey note strip with its Info glyph. */
+function GreyNote({
+  testId,
+  children,
+}: {
+  testId: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={cn(noteStripCls, "shrink-0")} data-testid={testId}>
+      <Info aria-hidden className={`${noteIconCls} text-[var(--ink-400)]`} />
+      <span>{children}</span>
+    </div>
+  );
+}
+
 /**
  * The practice notice (canvas board 5): the wizard's grey note strip, an Info
  * glyph and a bold "Practice." lead. Names come from `useMatchSides()` — the
@@ -227,17 +251,12 @@ function PracticeNotice({ teammate }: { teammate: boolean }) {
   const sides = useMatchSides();
   const [you, opp] = surnameLabels(sides.you.name, sides.opp.name);
   return (
-    <div className={cn(noteStripCls, "shrink-0")} data-testid="practice-notice">
-      <Info aria-hidden className={`${noteIconCls} text-[var(--ink-400)]`} />
-      <span>
-        <strong className="font-semibold text-[var(--ink-900)]">
-          Practice.
-        </strong>{" "}
-        {teammate
-          ? `Not in ${you}'s or ${opp}'s record or season statistics. Both players see this report; their profiles list it under Practice.`
-          : `Not in ${you}'s record or season statistics.`}
-      </span>
-    </div>
+    <GreyNote testId="practice-notice">
+      <strong className="font-semibold text-[var(--ink-900)]">Practice.</strong>{" "}
+      {teammate
+        ? `Not in ${you}'s or ${opp}'s record or season statistics. Both players see this report; their profiles list it under Practice.`
+        : `Not in ${you}'s record or season statistics.`}
+    </GreyNote>
   );
 }
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  cardIsOpen,
   findTarget,
   watchDocument,
 } from "@/components/dashboard/onboarding/seen-this-session";
@@ -86,7 +87,7 @@ export function FilmSkipDeadHint({
     const ready = () => {
       if (!readSkipDead()) return null;
       const element = findTarget(SKIP_DEAD_HINT_ANCHOR);
-      if (!element || document.querySelector('[role="dialog"]')) return null;
+      if (!element || cardIsOpen()) return null;
       return element;
     };
     const stop = watchDocument(() => {

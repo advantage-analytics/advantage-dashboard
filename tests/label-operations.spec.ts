@@ -1,3 +1,4 @@
+import { pointEndedEarly } from "@/lib/services/labels/marks-state";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -391,12 +392,26 @@ test.describe("dead balls after a ball marked out", () => {
     expect(
       deadBallsAfterMiss(more(5), "s-return", back, called, true),
     ).toHaveLength(6);
-    // Still nothing after a first serve, or on a ball already a miss.
+    // Still nothing after a first serve.
     expect(
       deadBallsAfterMiss(more(5), "s-serve", { result: "in" }, called, true),
     ).toEqual([]);
     expect(
+      deadBallsAfterMiss(more(5), "s-serve", { result: "out" }, called, true),
+    ).toEqual([]);
+    // The analysis had it out and the labeller calls it: the same answer.
+    expect(
       deadBallsAfterMiss(more(5), "s-return", { result: "out" }, called, true),
+    ).toHaveLength(6);
+    // Their own call changed from out to net: what is still there they kept.
+    expect(
+      deadBallsAfterMiss(
+        more(5),
+        "s-return",
+        { result: "out", resultCalled: true },
+        called,
+        true,
+      ),
     ).toEqual([]);
   });
 
@@ -559,6 +574,22 @@ test.describe("dead balls after a ball marked out", () => {
     expect(
       deadBallsAfterMiss(tail(2), "df-2", was, { result: "out" }, true),
     ).toEqual([]);
+    // Nor when the labeller calls it (C, the Result menu): a rally that long
+    // is not a double fault, so the hint asks instead.
+    const called = { result: "out" as const, result_called: true };
+    expect(deadBallsAfterMiss(tail(1), "df-2", was, called, true)).toHaveLength(
+      2,
+    );
+    expect(deadBallsAfterMiss(tail(2), "df-2", was, called, true)).toEqual([]);
+    const played = {
+      shots: tail(2).map((s) =>
+        s.id === "df-2" ? { ...s, resultCalled: true } : s,
+      ),
+    };
+    expect(pointEndedEarly(played, true)?.params).toMatchObject({
+      shotId: "df-2",
+      after: ["df-3", "df-more-0", "df-more-1"],
+    });
 
     // With the return gone, the rows read a double fault and the receiver
     // wins: the patch the server's ending sync writes, so the score moves.

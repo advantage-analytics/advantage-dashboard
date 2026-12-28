@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { displayName } from "@/lib/services/programs/invite-acceptance";
 import {
   MATCH_ISSUE_MAX_LENGTH,
+  openIssueReports,
   reportPointLabel,
   reportPointOf,
 } from "@/lib/data/match-verification";
@@ -138,10 +139,7 @@ export async function reportMatchIssue(
   const { data: open, error: openError } = await admin
     .from("program_requests")
     .select("id")
-    .eq("kind", "match_issue")
-    .eq("match_id", match.id)
-    .eq("email", email)
-    .eq("status", "open")
+    .match(openIssueReports(match.id, email))
     .limit(1);
   if (openError) {
     console.error("[report-issue] could not read open reports", {

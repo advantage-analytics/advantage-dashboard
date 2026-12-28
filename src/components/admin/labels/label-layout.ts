@@ -1,46 +1,9 @@
 /**
- * The label session's two views. Pure: the console holds the mode; this file
- * is the vocabulary, the full screen's rule and the rail's arithmetic.
- *
- * - `overview` (`label-dashboard.tsx`): the page a session opens on. The
- *   match's data, read: what was entered at upload, the score, the open
- *   marks, the publish check, the statistics. Nothing is labelled here.
- * - `black` (`label-black-view.tsx`): the film, the court and the points rail
- *   on black, in the browser's own full screen (use-browser-fullscreen.ts).
- *   The one place a match is labelled.
- *
- * There was a third, the film and rail docked inside the admin page. Nobody
- * labelled from it once full screen existed, and it was removed 2026-10-13.
- *
- * In full screen the rail's width alone sizes the layout ({@link
- * clampRailWidth}, kept under {@link RAIL_WIDTH_STORAGE_KEY}): the film and the
- * court take what is left.
+ * The label console's measurements. Pure: the film, the court and the points
+ * rail on black (`label-black-view.tsx`), over the whole window. The rail's
+ * width alone sizes it ({@link clampRailWidth}, kept under
+ * {@link RAIL_WIDTH_STORAGE_KEY}): the film and the court take what is left.
  */
-
-export type LabelLayoutMode = "overview" | "black";
-
-/**
- * `AdminPage`'s classes on `/admin/labels/[sessionId]`, the page and its
- * skeleton both: bounded to the viewport under the admin header and clipped,
- * so the console's points rail is the one thing that scrolls.
- */
-export const LABEL_SESSION_PAGE =
-  "h-[calc(100dvh-var(--header-h))] gap-3.5 overflow-hidden pb-6";
-
-/** The page opens on the overview; a spec that reads the rail asks for black. */
-export const DEFAULT_LAYOUT_MODE: LabelLayoutMode = "black";
-
-/**
- * The layout once the browser has answered a request for its full screen: black
- * when it went along, and when the browser has no Fullscreen API at all. A
- * refused request is the overview: black is never shown under the browser's
- * bars.
- */
-export function layoutAfterFullscreenRequest(
-  outcome: "entered" | "refused" | "unsupported",
-): LabelLayoutMode {
-  return outcome === "refused" ? "overview" : "black";
-}
 
 // ── The film ────────────────────────────────────────────────────────────────
 

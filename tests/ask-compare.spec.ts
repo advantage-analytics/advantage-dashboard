@@ -677,10 +677,11 @@ test.describe("buildPlayersAnswer", () => {
     expect(result.headline).toBe(
       "Errors per match: Emon van Loben Sels had the most (49) and Rudy Quan the fewest (30.7).",
     );
-    // Three players fit as columns; the measures are the rows.
+    // Three players fit as columns, named by surname as the match report
+    // names them (the prose keeps the full names); the measures are the rows.
     expect(result.visual).toMatchObject({
       kind: "table",
-      columns: ["Emon van Loben Sels", "Andy Nguyen", "Rudy Quan"],
+      columns: ["van Loben Sels", "Nguyen", "Quan"],
       rows: [
         { label: "Errors per match", cells: ["49", "36", "30.7"] },
         { label: "Total points won", cells: ["47.5%", "54.1%", "52.4%"] },
@@ -729,7 +730,8 @@ test.describe("buildPlayersAnswer", () => {
     ]);
     expect(visual.rows).toHaveLength(8);
     expect(visual.rows[0]).toEqual({
-      label: "Player H",
+      // Each row is a player, by surname ("Player H" → "H").
+      label: "H",
       cells: ["57%", "1", "52%"],
     });
     expect(result.text).toContain(
@@ -752,7 +754,7 @@ test.describe("buildPlayersAnswer", () => {
       "Emon van Loben Sels was higher on first serves in (66.8% to 64.1%) and had more errors per match (49 to 30.7); Rudy Quan was higher on total points won (52.4% to 47.5%).",
     );
     expect(result.visual).toMatchObject({
-      columns: ["Rudy Quan", "Emon van Loben Sels"],
+      columns: ["Quan", "van Loben Sels"],
       rows: [
         { label: "First serves in", cells: ["64.1%", "66.8%"] },
         { label: "Errors per match", cells: ["30.7", "49"] },
@@ -865,7 +867,7 @@ test.describe("absentMatchupLead", () => {
       "The program's one match against Eli Stephenson: Sep 25, 2026: Emon van Loben Sels lost to Eli Stephenson, 3-6, 7-6, 4-6. Emon van Loben Sels had more winners (41 to 37). This is one match.",
     );
     expect(result.visual).toMatchObject({
-      columns: ["Emon van Loben Sels", "Eli Stephenson"],
+      columns: ["van Loben Sels", "Stephenson"],
     });
   });
 

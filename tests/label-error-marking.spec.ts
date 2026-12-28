@@ -70,84 +70,37 @@ test.describe("the walk", () => {
   });
 });
 
-test.describe("what it promises", () => {
-  const { errorsCheck } = createLoader().load(
-    "src/components/admin/labels/label-dashboard.tsx",
-  ) as {
-    errorsCheck: (
-      points: LabelPoint[],
-      ready: boolean,
-      onMarkErrors?: () => void,
-    ) => {
-      state: string;
-      detail: string;
-      link?: { label: string };
-      button?: { label: string };
-    };
-  };
-  const marked = (index: number, errorKind: "forced" | "unforced") =>
-    errorPoint(index, { errorKind });
-  const noShots = (index: number) => errorPoint(index, { shots: [] });
-  const noop = () => {};
-
-  test("every error marked: done, with the two counts", () => {
-    expect(
-      errorsCheck([marked(0, "forced"), marked(1, "unforced")], true),
-    ).toMatchObject({ state: "done", detail: "1 forced, 1 unforced." });
-  });
-
-  test("an error with no shots stays open and says the split is held back", () => {
-    expect(errorsCheck([marked(0, "forced"), noShots(1)], true)).toMatchObject({
-      state: "open",
-      detail:
-        "1 forced, 0 unforced. 1 error has no shots to mark, so this match shows Errors only.",
-    });
-    expect(errorsCheck([noShots(0), noShots(1)], true)).toMatchObject({
-      state: "open",
-      detail:
-        "2 errors have no shots to mark, so this match shows Errors only.",
-    });
-  });
-
-  test("no errors at all: done", () => {
-    expect(errorsCheck([], true)).toMatchObject({
-      state: "done",
-      detail: "No error to mark.",
-    });
-  });
-
-  test("it waits with a quiet way in, then asks; never blocking", () => {
-    const waiting = errorsCheck([errorPoint(0)], false, noop);
-    expect(waiting).toMatchObject({
-      state: "open",
-      detail: "1 to mark. It asks once the score is settled.",
-      link: { label: "Mark now" },
-    });
-    expect(waiting.button).toBeUndefined();
-    const asking = errorsCheck(
-      [errorPoint(0), marked(1, "forced")],
-      true,
-      noop,
-    );
-    expect(asking).toMatchObject({
-      state: "open",
-      button: { label: "Mark 1 error" },
-    });
-    expect(asking.detail).toContain("reports plain Errors");
-  });
-});
-
 test.describe("while it asks", () => {
   const consoleSource = readFileSync(
     "src/components/admin/labels/label-console.tsx",
     "utf8",
   );
 
-  test("the court only shows the stroke: a stray click places nothing", () => {
+  test("the court still places the missed stroke's hit and landing", () => {
     expect(consoleSource).toContain(
-      "const courtEditable = editable && askedErrorShotId === null;",
+      "const placing = isPlacing(expanded, panelPlacement, editable);",
     );
-    expect(consoleSource).toContain("editable={courtEditable}");
+    expect(consoleSource).toContain(
+      "const courtPlacement = placing ? panelPlacement : reach;",
+    );
+  });
+
+  test("landing on an error brings its question into view, not only its point", () => {
+    const goTo = consoleSource.slice(
+      consoleSource.indexOf("function goToError("),
+      consoleSource.indexOf("function walkOnFrom("),
+    );
+    expect(goTo.indexOf("jumpToPointId.current = null;")).toBeGreaterThan(
+      goTo.indexOf("findGap(pointId);"),
+    );
+    expect(goTo).toContain('jumpToRow.current = "[data-error-question]";');
+  });
+
+  test("the list dims while the errors are stepped through, and leaving ends it", () => {
+    expect(consoleSource).toContain("setErrorWalking(true);");
+    expect(consoleSource).toContain(
+      "if (errorWalking && askedErrorShotId === null) setErrorWalking(false);",
+    );
   });
 
   test("a refused save asks again only while the walk is on", () => {
@@ -164,11 +117,61 @@ test.describe("while it asks", () => {
       "if (confirm || document.querySelector(OPEN_LAYER_SELECTOR)) return;",
     );
   });
+});
 
-  test("an open that never jumped does not leave marking armed", () => {
-    expect(consoleSource).toMatch(
-      /window\.clearTimeout\(timer\);[\s\S]{0,120}openToMarkError\.current = false;/,
+test.describe("the header's blue flag", () => {
+  const load = () =>
+    createLoader().load(
+      "src/components/admin/labels/label-error-marking.tsx",
+    ) as {
+      ERRORS_WAIT_AMBER: string;
+      LabelErrorCount: React.FC<Record<string, unknown>>;
+    };
+  const draw = (waiting: string | null) => {
+    const { LabelErrorCount } = load();
+    const { TooltipProvider } = createLoader().load(
+      "src/components/ui/tooltip.tsx",
+    ) as { TooltipProvider: React.FC<React.PropsWithChildren> };
+    return renderToStaticMarkup(
+      React.createElement(
+        TooltipProvider,
+        null,
+        React.createElement(LabelErrorCount, {
+          count: 9,
+          nextPointNumber: 3,
+          onNext: () => {},
+          waiting,
+        }),
+      ),
     );
+  };
+
+  test("greyed out while amber flags are left, with the count and why", () => {
+    const html = draw(load().ERRORS_WAIT_AMBER);
+    expect(html).toContain("data-errors-waiting");
+    expect(html).toContain('aria-disabled="true"');
+    expect(html).toContain(
+      'aria-label="9 errors left to mark. Fix the amber flags first"',
+    );
+    expect(html).toContain("text-white/35");
+    expect(html).not.toContain("--rail-blue-wash");
+  });
+
+  test("blue, and a jump, once they are done", () => {
+    const html = draw(null);
+    expect(html).not.toContain("data-errors-waiting");
+    expect(html).not.toContain("aria-disabled");
+    expect(html).toContain("--rail-blue-wash");
+  });
+
+  test("it is drawn while it waits, and only publishing past amber opens it early", () => {
+    const source = readFileSync(
+      "src/components/admin/labels/label-console.tsx",
+      "utf8",
+    );
+    expect(source).toContain("operable && errorsToMark.length > 0 ? (");
+    expect(source).toContain("if (!errorsReady) setErrorsOpened(true);");
+    expect(source).toContain("  const askedErrorShotId =\n    errorsShown &&");
   });
 });
 
@@ -198,15 +201,17 @@ test.describe("the keys", () => {
     "utf8",
   );
 
-  test("] and [ walk the score first, then carry on into the errors", () => {
+  test("] and [ walk the flags first, then carry on into the errors", () => {
     const step = consoleSource.slice(
-      consoleSource.indexOf("stepToFlag.current = (direction, kind) => {"),
+      consoleSource.indexOf("stepToFlag.current = (direction) => {"),
       consoleSource.indexOf("stepShot.current = (direction) => {"),
     );
-    expect(step).toContain(
-      'if (kind === "score" && flagStops.score.length === 0) {',
-    );
+    expect(step).toContain("if (stops.length === 0) {");
     expect(step).toContain("if (error) goToError(error.pointId);");
+    // Blue is last: a grey flag still open holds the errors back too.
+    expect(consoleSource).toMatch(
+      /errorMarkingReady\(\s*flagStops\.score\.length \+ flagStops\.data\.length,/,
+    );
   });
 
   test("marking an error never holds the publish", () => {
@@ -220,5 +225,35 @@ test.describe("the keys", () => {
     expect(isUnforcedKey("u")).toBe(true);
     expect(isUnforcedKey("U")).toBe(true);
     expect(isUnforcedKey("e")).toBe(false);
+  });
+});
+
+test.describe("every flag resolved", () => {
+  const { LabelReadyToPublish } = createLoader().load(
+    "src/components/admin/labels/label-error-marking.tsx",
+  ) as typeof import("../src/components/admin/labels/label-error-marking");
+  const strip = (
+    over: Partial<React.ComponentProps<typeof LabelReadyToPublish>> = {},
+  ) =>
+    renderToStaticMarkup(
+      React.createElement(LabelReadyToPublish, {
+        unchecked: 0,
+        total: 12,
+        unmarked: 0,
+        onNextUnchecked: () => {},
+        onMarkErrors: () => {},
+        onDismiss: () => {},
+        ...over,
+      }),
+    );
+
+  test("goes to what is left, and never offers a second Publish", () => {
+    const both = strip({ unchecked: 5, unmarked: 1 });
+    expect(both).toContain("5 of 12 points not checked, 1 error left to mark.");
+    // The points first: each asks its own error as it is watched.
+    expect(both).toContain(">Next unchecked<");
+    expect(strip({ unmarked: 1 })).toContain(">Mark errors<");
+    expect(strip({ unchecked: 5 })).toContain(">Next unchecked<");
+    expect(both).not.toContain("Publish");
   });
 });

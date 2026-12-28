@@ -27,7 +27,8 @@ import {
 } from "@/lib/services/labels/practice-session";
 import type { LabelSeed } from "@/lib/services/labels/seed";
 import { writeLabelSessionComplete } from "@/lib/services/labels/session-status-session";
-import { jobVideoSeconds, parseDay } from "@/lib/data/practice-server";
+import { parseDay } from "@/lib/data/pay-range";
+import { jobVideoSeconds } from "@/lib/data/practice-server";
 import type { AdminClient } from "@/lib/supabase/admin";
 import { fakeLabelClient } from "./fixtures/label-session";
 
@@ -48,15 +49,12 @@ test.describe("a practice session never publishes", () => {
   test("its confirm says Submit, never Publish: it is graded", () => {
     const names = { p1: "Player 1", p2: "Player 2" };
     for (const unmarked of [0, 2]) {
-      const copy = labelConfirmCopy(
-        {
-          kind: "complete-session",
-          warnings: [],
-          unmarked,
-          audience: "practice",
-        },
-        names,
-      );
+      const copy = labelConfirmCopy({
+        kind: "complete-session",
+        warnings: [],
+        unmarked,
+        audience: "practice",
+      });
       expect(copy.title).toMatch(/^Submit/);
       expect(copy.confirmLabel).toMatch(/^Submit/);
       expect(`${copy.title} ${copy.description}`).not.toMatch(/publish/i);

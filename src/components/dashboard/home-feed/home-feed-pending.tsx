@@ -3,7 +3,10 @@ import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
+import { plansNoticeShowing } from "@/lib/services/plans-2027/notice-window";
 import { HomeListPending, TeamListsPending } from "./home-shape-memory";
+import { HomeStartCards, PilotPending } from "./pilot-pending";
+import { PlansNoticeStrip } from "./plans-notice-strip";
 
 /**
  * The page's two columns: the main column and a rail. The rail is 420px where
@@ -88,38 +91,6 @@ export function TitlePending({ action }: { action?: ReactNode }) {
   );
 }
 
-/** The pilot card's footprint, so nothing beside or below it moves. */
-export function PilotPending() {
-  return (
-    <PendingRegion label="pilot" className="h-full min-h-[214px]">
-      <PendingBar className="h-full min-h-[214px] w-full rounded-[var(--radius-card)]" />
-    </PendingRegion>
-  );
-}
-
-/** The three action cards' footprint beside the pilot card. */
-export function TopPending({ pilot }: { pilot: ReactNode }) {
-  return (
-    <TopRow
-      pilot={pilot}
-      lead={
-        <PendingRegion
-          label="quick actions"
-          className="h-full min-h-[214px]"
-          innerClassName="grid h-full grid-cols-3 gap-5"
-        >
-          {[0, 1, 2].map((i) => (
-            <PendingBar
-              key={i}
-              className="h-full min-h-[214px] w-full rounded-[var(--radius-card)]"
-            />
-          ))}
-        </PendingRegion>
-      }
-    />
-  );
-}
-
 /** A whole Home, loading — the route fallback for both workspaces. */
 export function HomeFeedSkeleton({
   scope,
@@ -131,7 +102,9 @@ export function HomeFeedSkeleton({
   return (
     <HomeFeedFrame>
       <TitlePending action={action} />
-      <TopPending pilot={<PilotPending />} />
+      {/* The page's own December note: fixed words, so drawn as itself. */}
+      {scope === "personal" && plansNoticeShowing() && <PlansNoticeStrip />}
+      <TopRow lead={<HomeStartCards />} pilot={<PilotPending />} />
       <BottomRow>
         {scope === "team" ? (
           <TeamListsPending />

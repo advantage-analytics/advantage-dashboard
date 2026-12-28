@@ -356,6 +356,8 @@ test.describe("the labeller's board", () => {
     expect(board.inProgress).toEqual([
       {
         sessionId: "s-c",
+        open: { amber: 3, grey: 0 },
+        given: false,
         mine: true,
         labellerFirstName: "Ines",
         labellerPhotoUrl: `https://cdn.test/${VIEWER}/face.png`,

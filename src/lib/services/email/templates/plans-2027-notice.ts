@@ -1,12 +1,10 @@
 import {
-  betaOfferLastDay,
-  EXTRA_HOUR_PRICE,
-  EXTRA_HOUR_VALIDITY_MONTHS,
-  FIRST_MONTH_DISCOUNT_PERCENT,
+  FREE_MATCH_HOURS,
+  VERIFIED_HOUR_PRICE,
   personalPlan,
   usd,
-  type PersonalPlanId,
 } from "@/lib/billing/plans";
+import { getMonthlyCapHours } from "@/lib/services/splitstep/config";
 import { emailOrigin } from "@/lib/site-url";
 import {
   renderEmail,
@@ -28,23 +26,17 @@ import type { EmailMessage } from "../send";
  *    column); `tests/plans-2027-notice-email.spec.ts` pins it word for word,
  *    so a change here is a change Cj has to approve first.
  *  - `plans2027PilotNoticeEmail` — owners and coaches of the pilot teams
- *    (UGA, UCLA, Babson, TCU), whose team keeps its hours until its pilot
- *    ends. DRAFTED in the same voice, NOT yet approved — the send script
- *    refuses to send it until `PILOT_NOTICE_APPROVED` is true.
+ *    (`PILOT_2027_PROGRAM_IDS`), whose team keeps its hours until its pilot
+ *    ends. Copy approved by Cj on 2026-12-23 and pinned by the same spec.
  *
- * Every plan name, price, hour count and the first-month discount come from
- * `src/lib/billing/plans.ts`; nothing here is typed. (Approved as "Coach /
- * Coach Pro, half off"; the plans were renamed Player / Player Pro and the
- * offer set to 30% before the send, which only swaps those words. On
- * 2026-12-02 Cj made the 30% a beta thank-you, open to accounts made before
- * January 1 until March 31, and the sentence says so. On 2026-12-04 he
- * approved the thank-you rewrite: three paragraphs, the discount framed as
- * thanks for the beta, and a preheader that leads with it. An account that
- * paid us before is still refused the discount at checkout.)
+ * Every plan name, price and hour count comes from `src/lib/billing/plans.ts`;
+ * nothing here is typed. On 2026-12-16 Cj approved this wording for the
+ * January 2027 lineup (Player, Player Verified, one verified match): the beta
+ * discount is gone, and the thank-you is every account's free first match.
  */
 
-/** Flip to true only once Cj has approved the pilot wording below. */
-export const PILOT_NOTICE_APPROVED = false;
+/** Cj approved the pilot wording below on 2026-12-23. False holds every pilot mail. */
+export const PILOT_NOTICE_APPROVED = true;
 
 const SUBJECT = "Free beta hours end December 31";
 const EYEBROW = "Plans from January 1";
@@ -57,14 +49,20 @@ export function plans2027NoticeEmail(
   input: Plans2027NoticeInput,
 ): EmailMessage {
   const content: EmailContent = {
-    preheader: `Everything you've uploaded stays, and your first month of a plan is ${FIRST_MONTH_DISCOUNT_PERCENT}% off as our thanks.`,
+    preheader:
+      "Everything you've uploaded stays, and your next match is on us.",
     eyebrow: EYEBROW,
     heading: SUBJECT,
     body: [
       [
         {
-          text: "From January 1, analyzing a new match needs a plan or extra hours.",
+          text: "From January 1, analyzing a new match needs a plan. Your next one is on us: ",
         },
+        {
+          text: `one match free, up to ${FREE_MATCH_HOURS} hours of video`,
+          strong: true,
+        },
+        { text: "." },
       ],
       [
         { text: "Everything you've already uploaded stays", strong: true },
@@ -74,10 +72,8 @@ export function plans2027NoticeEmail(
       ],
       [
         {
-          text: "Thank you for being part of the beta. You helped shape Advantage, so your first month of a monthly plan is ",
+          text: "Thank you for being part of the beta. Want a person to check every point? Player Verified checks every match, or you can have a single match verified without a plan.",
         },
-        { text: `${FIRST_MONTH_DISCOUNT_PERCENT}% off`, strong: true },
-        { text: ` when you choose one by ${betaOfferLastDay()}.` },
       ],
     ],
     facts: planFacts(),
@@ -101,53 +97,61 @@ export interface Plans2027PilotNoticeInput {
   programId: string;
   /** `YYYY-MM-DD` — `programs.pilot_ends_on`. Formatted in UTC. */
   pilotEndsOn: string;
+  /** The team's own hours a month from January 1, 2027; null means 75. */
+  pilotMonthlyHours: number | null;
 }
 
 /**
- * DRAFT — pilot teams' wording, pending Cj's approval. Same subject, eyebrow
- * and voice as the general notice; it leads with what does NOT change for the
- * team, then says the one thing that does (their own workspace), so a coach
- * doesn't read the general mail and think the pilot is over.
+ * Pilot teams' wording, approved by Cj on 2026-12-23; the hours lines name the
+ * team's own figure since school pilots got one each. It leads with what does
+ * NOT change for the team and that nothing is asked of the reader, then says
+ * the one thing that does change (their personal workspace), so a coach
+ * doesn't read about the new plans and think the pilot is over.
  */
 export function plans2027PilotNoticeEmail(
   input: Plans2027PilotNoticeInput,
 ): EmailMessage {
-  const ends = formatPilotEnd(input.pilotEndsOn);
   const content: EmailContent = {
-    preheader: `${input.programName}'s pilot carries on until ${ends}. Free beta hours end December 31 everywhere else.`,
+    preheader: `${input.programName} stays on its pilot, and there's nothing you need to do.`,
     eyebrow: EYEBROW,
-    heading: `${input.programName}'s pilot continues until ${ends}`,
+    heading: `Your team's pilot continues until ${pilotEnd(input.pilotEndsOn, { month: "long", year: "numeric" })}`,
     body: [
       [
-        { text: "Free beta hours end December 31, but " },
+        { text: "Free beta hours end December 31, but not for " },
         { text: input.programName, strong: true },
         {
-          text: ` stays on its pilot until ${ends}: the team keeps analyzing matches as it does today, and nothing is charged.`,
+          text: ". Your team can keep analyzing matches at no charge. There's nothing you need to do.",
         },
       ],
       [
         {
-          text: "Your own workspace is separate. From January 1, analyzing a match there needs a plan or extra hours. ",
+          text: `Your personal workspace is separate. From January 1, your first match there is free, up to ${FREE_MATCH_HOURS} hours of video. After that, analyzing a match needs a plan, extra hours or a verified match. `,
         },
-        { text: "Everything you've already uploaded stays", strong: true },
-        { text: "." },
+        { text: "Everything you've already uploaded stays.", strong: true },
       ],
     ],
     facts: [
       { label: "Team", value: input.programName },
-      { label: "Pilot ends", value: ends },
-      { label: "After the pilot", value: "A season plan, by the season" },
+      {
+        label: "Hours",
+        value: `${input.pilotMonthlyHours ?? getMonthlyCapHours("program")} a month from January 1, shared by the team`,
+      },
+      {
+        label: "Pilot ends",
+        value: pilotEnd(input.pilotEndsOn, { month: "long", year: "numeric" }),
+      },
+      { label: "After the pilot", value: "Choose a season plan" },
     ],
     cta: {
-      label: "Open the team's page",
+      label: "View your team",
       url: `${emailOrigin()}/dashboard/settings/teams/${input.programId}`,
     },
-    note: `You're getting this because you run ${input.programName} on Advantage. Nothing is charged until your program chooses a plan.`,
+    note: `You're getting this because you help run ${input.programName} on Advantage. Your program won't be charged unless it chooses a plan.`,
   };
 
   return {
     to: input.to,
-    subject: `${input.programName}'s pilot continues until ${ends}`,
+    subject: `Your team's pilot continues until ${pilotEnd(input.pilotEndsOn, { month: "long" })}`,
     html: renderEmail(content),
     text: renderText(content),
     tags: { type: "plans_2027_pilot_notice" },
@@ -155,19 +159,20 @@ export function plans2027PilotNoticeEmail(
 }
 
 function planFacts(): EmailFact[] {
-  const plan = (id: PersonalPlanId): EmailFact => {
-    const { name, monthly, hours } = personalPlan(id);
-    return {
-      label: name,
-      value: `${usd(monthly)} a month · ${hours}h of match video`,
-    };
-  };
+  const player = personalPlan("player");
+  const verified = personalPlan("player-pro");
   return [
-    plan("player"),
-    plan("player-pro"),
     {
-      label: "Extra hours",
-      value: `${usd(EXTRA_HOUR_PRICE)} each · last ${EXTRA_HOUR_VALIDITY_MONTHS} months`,
+      label: player.name,
+      value: `${usd(player.monthly)} a month · ${player.hours}h of match video`,
+    },
+    {
+      label: verified.name,
+      value: `${usd(verified.monthly)} a month · ${verified.hours} verified hours`,
+    },
+    {
+      label: "One verified match",
+      value: `${usd(VERIFIED_HOUR_PRICE)} an hour of video · no plan`,
     },
   ];
 }
@@ -176,12 +181,14 @@ function planUrl(): string {
   return `${emailOrigin()}/dashboard/settings/plan`;
 }
 
-/** "Mar 31, 2027" — UTC, so the date never slips a day west of Greenwich. */
-function formatPilotEnd(day: string): string {
+/** "May 31, 2027", or "May 31" — UTC, so the date never slips a day west of Greenwich. */
+function pilotEnd(
+  day: string,
+  format: { month: "long"; year?: "numeric" },
+): string {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
-    month: "short",
+    ...format,
     day: "numeric",
-    year: "numeric",
     timeZone: "UTC",
   });
 }

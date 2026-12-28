@@ -46,7 +46,13 @@ const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 const FIRST = "2027-02-01T12:00:00Z";
 const SECOND = "2027-03-01T12:00:00Z";
 
-function world(opts: { history?: string[]; inviter?: string | null } = {}) {
+function world(
+  opts: {
+    history?: string[];
+    inviter?: string | null;
+    credits?: Record<string, unknown>[];
+  } = {},
+) {
   const history = opts.history ?? [FIRST];
   const inviter = opts.inviter === undefined ? "jordan" : opts.inviter;
   const db = fakeAdmin({
@@ -59,6 +65,7 @@ function world(opts: { history?: string[]; inviter?: string | null } = {}) {
       fakeUser({ id: "jordan" }),
     ],
     affiliates: [{ ...JORDAN, user_id: inviter }],
+    ...(opts.credits ? { credits: opts.credits } : {}),
   });
   const api = fakeStripe({
     subscriptions: [fakeSubscription({})],
@@ -92,30 +99,22 @@ function world(opts: { history?: string[]; inviter?: string | null } = {}) {
   };
 }
 
-test("the first paid invoice grants one hour to each side, keyed by the friend", async () => {
+test("the first paid invoice gives the inviter 2 verified hours, keyed by the friend; the friend gets none", async () => {
   const w = world();
   const answer = await w.send(1);
   expect(answer).toEqual({
     status: 200,
-    body: { received: true, outcome: "synced", inviteHours: 2 },
+    body: { received: true, outcome: "synced", inviteHours: 1 },
   });
   const expires = extraHoursExpiry(new Date(FIRST)).toISOString();
   expect(w.credits()).toEqual([
     {
-      user_id: "u1",
-      seconds: 3600,
-      remaining_seconds: 3600,
-      expires_at: expires,
-      source: "grant",
-      pack: null,
-      referral_grant_key: "ref:u1:invitee",
-    },
-    {
       user_id: "jordan",
-      seconds: 3600,
-      remaining_seconds: 3600,
+      seconds: 7200,
+      remaining_seconds: 7200,
       expires_at: expires,
       source: "grant",
+      kind: "verified",
       pack: null,
       referral_grant_key: "ref:u1:inviter",
     },
@@ -132,7 +131,7 @@ test("a replay of the first invoice grants nothing more and still answers 200", 
     status: 200,
     body: { received: true, outcome: "synced", inviteHours: 0 },
   });
-  expect(w.credits()).toHaveLength(2);
+  expect(w.credits()).toHaveLength(1);
 });
 
 test("the second paid invoice grants nothing", async () => {
@@ -146,10 +145,37 @@ test("the second paid invoice grants nothing", async () => {
   expect(w.commissions()).toHaveLength(0);
 });
 
-test("an invite whose inviter has no account any more grants the friend's hour only", async () => {
+test("an invite whose inviter has no account any more grants nothing", async () => {
   const w = world({ inviter: null });
   await w.send(1);
-  expect(w.credits().map((row) => row.referral_grant_key)).toEqual([
-    "ref:u1:invitee",
-  ]);
+  expect(w.credits()).toEqual([]);
+});
+
+test("an inviter already rewarded for 10 friends in the last 12 months gets nothing more", async () => {
+  const earlier = (n: number) => ({
+    user_id: "jordan",
+    seconds: 7200,
+    remaining_seconds: 7200,
+    expires_at: "2028-01-01T00:00:00Z",
+    source: "grant",
+    kind: "verified",
+    pack: null,
+    referral_grant_key: `ref:friend-${n}:inviter`,
+    created_at: "2026-12-01T00:00:00Z",
+  });
+  const full = world({
+    credits: Array.from({ length: 10 }, (_, n) => earlier(n)),
+  });
+  await full.send(1);
+  expect(full.credits()).toHaveLength(10);
+
+  // A reward older than 12 months no longer counts toward the ten.
+  const old = world({
+    credits: Array.from({ length: 10 }, (_, n) => ({
+      ...earlier(n),
+      created_at: n === 0 ? "2025-12-01T00:00:00Z" : "2026-12-01T00:00:00Z",
+    })),
+  });
+  await old.send(1);
+  expect(old.credits()).toHaveLength(11);
 });

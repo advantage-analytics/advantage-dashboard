@@ -405,14 +405,18 @@ export function estimateEnd(
   return { shotId: placement.shotId, target: placement.target, placed: false };
 }
 
-/** The box's words: the end just placed is named, the armed one is not. */
+/**
+ * The box's words, in the court's own: "Landing is an estimate". `shotNumber`
+ * names the stroke an end just placed is on, once the court has moved on.
+ */
 export function estimateLabel(
   end: PlacedEnd & { placed: boolean },
   shotNumber: number | null,
 ): string {
+  const word = end.target === "contact" ? "hit" : "landing";
   return end.placed && shotNumber !== null
-    ? `Off screen, so shot ${shotNumber}’s ${end.target} is an estimate`
-    : "Off screen, so this is an estimate";
+    ? `Shot ${shotNumber}’s ${word} is an estimate`
+    : `${word === "hit" ? "Hit" : "Landing"} is an estimate`;
 }
 
 /** Whether `unclear` calls `target`'s position an estimate (either name). */

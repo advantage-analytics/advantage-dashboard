@@ -28,10 +28,10 @@ export function WorkspaceMark({
         src={workspace.iconUrl}
         alt=""
         aria-hidden="true"
-        className={cn(
-          "shrink-0 bg-[var(--surface-subtle)] object-cover",
-          className,
-        )}
+        // No fill behind it: Safari lets one show round the corners, a pale
+        // fringe on the dark film room. An upload is always solid already
+        // (`image-adjust.ts`).
+        className={cn("shrink-0 object-cover", className)}
       />
     );
   }

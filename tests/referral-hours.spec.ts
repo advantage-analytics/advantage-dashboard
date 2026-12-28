@@ -173,7 +173,7 @@ test.describe("the reads", () => {
 });
 
 test.describe("checkout success (the friend)", () => {
-  test("referred by a player's invite: the hour joins the line", () => {
+  test("referred by a player's invite: the line thanks the friend who invited", () => {
     expect(
       purchaseNote(
         { kind: "plan", plan: "player", period: "monthly" },
@@ -181,7 +181,7 @@ test.describe("checkout success (the friend)", () => {
       ),
     ).toEqual({
       lead: "You're on Player.",
-      rest: "6 hours this month, 1 of them from Jordan L.'s invite. A receipt is on its way to your email.",
+      rest: "Thanks for joining with Jordan L.'s invite. Your 10 hours are ready, and a receipt is on its way to your email.",
     });
   });
 
@@ -281,4 +281,19 @@ test("no toast for the grant", () => {
     { encoding: "utf8" },
   );
   expect(hits.trim()).toBe("");
+});
+
+test("a paid verified match is announced as the match, not as hours", () => {
+  expect(
+    purchaseNote({
+      kind: "hours",
+      hours: 2.5,
+      seconds: 9000,
+      expiresAt: "2027-12-17T00:00:00Z",
+      verifiedMatch: true,
+    }),
+  ).toEqual({
+    lead: "Verified match paid.",
+    rest: "A person checks every point once it's analyzed. A receipt is on its way to your email.",
+  });
 });

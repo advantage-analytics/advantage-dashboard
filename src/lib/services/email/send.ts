@@ -21,7 +21,17 @@ import {
  */
 
 export type EmailResult =
-  { ok: true; id: string | null } | { ok: false; error: string };
+  | { ok: true; id: string | null }
+  | {
+      ok: false;
+      error: string;
+      /**
+       * Resend refused it for arriving too fast, so it was not sent and a
+       * second later it can be. Not set for a spent daily or monthly quota,
+       * which is a 429 too but one a retry cannot fix.
+       */
+      rateLimited?: true;
+    };
 
 export interface EmailMessage {
   to: string;
@@ -137,7 +147,13 @@ export async function sendEmail(
         subject: message.subject,
         body: raw.slice(0, 500),
       });
-      return { ok: false, error: describeFailure(response.status, raw) };
+      return {
+        ok: false,
+        error: describeFailure(response.status, raw),
+        ...(response.status === 429 && raw.includes("rate_limit_exceeded")
+          ? { rateLimited: true as const }
+          : {}),
+      };
     }
 
     let id: string | null = null;

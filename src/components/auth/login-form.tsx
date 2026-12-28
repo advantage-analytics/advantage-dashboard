@@ -189,13 +189,13 @@ export function LoginForm({
       {joinProgram ? (
         <FormHeader
           eyebrow={`Joining ${joinProgram}`}
-          title="Welcome Back."
+          title="Welcome back."
           description="You'll see what your coaches can see before anything is shared, then decide whether to join."
         />
       ) : (
         <FormHeader
           eyebrow="Sign in"
-          title="Welcome Back."
+          title="Welcome back."
           description="Your matches, your numbers, and whatever your program has sent for you."
         />
       )}

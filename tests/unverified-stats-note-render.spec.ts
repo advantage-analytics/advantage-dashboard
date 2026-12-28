@@ -28,6 +28,7 @@ const REAL = new Set([
   "@/lib/data/match-utils",
   "@/lib/data/match-verification",
   "@/components/dashboard/matches/new-match-wizard/styles",
+  "@/components/ui/notice-slot",
 ]);
 
 function existsTsx(id: string) {
@@ -76,6 +77,9 @@ function render({
           readOnly: false,
         },
       }),
+    },
+    "@/components/dashboard/matches/match-detail/check-first-notice": {
+      useCheckFirstCount: () => null,
     },
     "@/components/dashboard/matches/match-detail/verification-watch": {
       useJustVerified: () => justVerified,

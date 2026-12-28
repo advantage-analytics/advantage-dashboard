@@ -62,7 +62,11 @@ export function FilmDarkMenu({
       // Restored: the dark tone adds `backdrop-blur-[10px]` (invisible under
       // a .97 surface) and swaps the film's flat `0 6px 20px rgba(0,0,0,.12)`
       // for `--shadow-dropdown`, which is NOT invisible. Both put back.
-      className="border-white/10 bg-[rgba(20,20,22,0.97)] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)] backdrop-blur-none"
+      //
+      // Motion: the popover's own fade and scale, but grown from the trigger
+      // rather than the menu's middle, on the room's curve, and gone sooner
+      // than it came.
+      className="origin-[var(--radix-popover-content-transform-origin)] border-white/10 bg-[rgba(20,20,22,0.97)] shadow-[0px_6px_20px_0px_rgba(0,0,0,0.12)] backdrop-blur-none ease-[var(--ease-out-expo)] animation-duration-200 data-[state=closed]:animation-duration-100"
     >
       {children}
     </FloatMenu>
@@ -84,10 +88,17 @@ export function FilmDarkMenuItem({
   description,
   chosen,
   trailing,
+  meta,
+  icon,
   onSelect,
 }: {
   label: string;
   description?: string;
+  /** A few words at the row's end, on the label's line (`FloatMenuItem`'s
+   * `meta`): takes the width it needs, where `trailing` is a 12px glyph slot. */
+  meta?: React.ReactNode;
+  /** A leading 12px glyph: what the row is. */
+  icon?: React.ReactNode;
   /** Omit for an action row (no check slot). */
   chosen?: boolean;
   /** A trailing glyph for an action row, e.g. a chevron — `FloatMenuItem`'s
@@ -117,6 +128,8 @@ export function FilmDarkMenuItem({
         label={label}
         description={description}
         trailing={trailing}
+        meta={meta}
+        icon={icon}
         onSelect={onSelect}
         className={rowClassName}
         descriptionClassName={descriptionClassName}
@@ -128,6 +141,8 @@ export function FilmDarkMenuItem({
       label={label}
       description={description}
       chosen={chosen}
+      meta={meta}
+      icon={icon}
       onSelect={onSelect}
       className={rowClassName}
       descriptionClassName={descriptionClassName}

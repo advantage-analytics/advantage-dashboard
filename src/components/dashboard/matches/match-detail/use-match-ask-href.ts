@@ -3,6 +3,15 @@
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
 import { askEntryHref } from "@/lib/services/ask/entry";
+import type { WorkspaceKind } from "@/lib/workspace/types";
+
+/** A match is asked about from its own kind of workspace only. */
+export function askableFrom(
+  programId: string | null | undefined,
+  workspaceKind: WorkspaceKind,
+): boolean {
+  return Boolean(programId) === (workspaceKind === "team");
+}
 
 /**
  * The way from this report into Ask with the match tagged
@@ -24,8 +33,7 @@ export function useMatchAskHref(question?: string): string | null {
   const { meta } = useMatchReport();
   const { match } = useMatchData();
   if (meta.readOnly) return null;
-  const matchIsTeam = Boolean(match.programId);
-  if (matchIsTeam !== (meta.workspaceKind === "team")) return null;
+  if (!askableFrom(match.programId, meta.workspaceKind)) return null;
   return askEntryHref(
     meta.workspaceKind === "team"
       ? { kind: "team", programId: "", programName: "" }

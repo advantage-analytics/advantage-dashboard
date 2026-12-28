@@ -6,7 +6,6 @@ import {
 } from "@/lib/data/usage-format";
 import { aboutMatchesPhrase, longDay, shortDay } from "@/lib/billing/plan-copy";
 import {
-  EXTRA_HOUR_PRICE,
   EXTRA_HOUR_VALIDITY_MONTHS,
   personalPlan,
   usd,
@@ -244,9 +243,9 @@ export function planUsageAlertEmail(input: PlanUsageAlertInput): EmailMessage {
   const extra = Math.max(0, input.extraSeconds ?? 0);
   const resets = shortDay(resetsAt);
   const resetsLong = longDay(resetsAt);
-  const price = usd(EXTRA_HOUR_PRICE);
-  // The step up, for a plan that has one: Player → Player Pro.
-  const next = planId === "player" ? personalPlan("player-pro") : null;
+  // Paid plans always sell extra hours, at their own rate.
+  const price = usd(plan.extraHour?.price ?? 0);
+  // No step up: both plans carry 10 hours, so more hours means extra hours.
   const about = aboutMatchesPhrase(left);
   const planUrl = `${emailOrigin()}/dashboard/settings/plan`;
 
@@ -264,11 +263,7 @@ export function planUsageAlertEmail(input: PlanUsageAlertInput): EmailMessage {
             } covers ${about}, and your hours reset on ${resetsLong}.`,
             extra > 0
               ? `You also have ${formatHoursLong(extra)} of extra hours, which are used after your plan's hours.`
-              : `Playing more before then? Extra hours are ${price} each and last ${EXTRA_HOUR_VALIDITY_MONTHS} months${
-                  next
-                    ? `, or ${next.name} gives you ${next.hours ?? 0}h a month`
-                    : ""
-                }.`,
+              : `Playing more before then? Extra hours are ${price} each and last ${EXTRA_HOUR_VALIDITY_MONTHS} months.`,
           ],
           facts: [
             { label: "Left", value: `${formatHoursLong(left)} · ${about}` },
@@ -288,11 +283,7 @@ export function planUsageAlertEmail(input: PlanUsageAlertInput): EmailMessage {
             extra > 0
               ? `Your ${plan.name} hours reset on ${resetsLong}. Until then, new matches use your ${formatHoursLong(extra)} of extra hours. Anything you've already sent keeps processing.`
               : `New matches wait until your hours reset on ${resetsLong}. Anything you've already sent keeps processing.`,
-            `To analyze ${extra > 0 ? "more" : "a match sooner"}, add extra hours at ${price} each${
-              next
-                ? `, or move up to ${next.name} for ${next.hours ?? 0}h a month`
-                : ""
-            }.`,
+            `To analyze ${extra > 0 ? "more" : "a match sooner"}, add extra hours at ${price} each.`,
           ],
           facts: [
             {

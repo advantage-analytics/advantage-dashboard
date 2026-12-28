@@ -1,13 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EvidencePart } from "@/lib/ui/insight-evidence";
+import type { SeasonInsightSubject } from "@/lib/data/insight-voice";
 import type { PlayerInsight } from "@/lib/data/player-insight";
 import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
-import { InsightMark } from "@/components/dashboard/matches/match-detail/insight-mark";
+import {
+  useRecalledInsightShape,
+  useRememberInsightShape,
+} from "@/components/dashboard/loading/insight-shape-memory";
+import { InsightFoot } from "@/components/dashboard/matches/match-detail/insight-mark";
 import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/report-insight-card";
 import { ProfileInsightEmpty } from "@/components/dashboard/team/player-profile/profile-insight-empty";
 
@@ -24,6 +29,16 @@ import { ProfileInsightEmpty } from "@/components/dashboard/team/player-profile/
  * (`buildSeasonEvidence`): it is there from first paint, and true whether or
  * not the model ever writes anything. No fold toggle: the
  * profile has no collapse state, and a toggle would promise one.
+ *
+ * ── Subjects ────────────────────────────────────────────────────────────────
+ * A roster player and an opponent are asked for by id. `"self"` is the
+ * reader's own season in their personal workspace: the card posts
+ * `{ self: true }` and no id (the route answers for the session), and the
+ * answer comes back spoken to them — "You…" — where the other two are
+ * written about a named player (`seasonInsightVoice`). `"team"` is the
+ * active program's season on the team Statistics page: the card posts
+ * `{ team: true }` and no id (the route answers for the active workspace),
+ * and the answer is written about the program by name.
  *
  * ── Cache ───────────────────────────────────────────────────────────────────
  * One answer per session per `playerId` + `signature`, in `sessionStorage`,
@@ -88,6 +103,24 @@ function Parts({ parts }: { parts: readonly EvidencePart[] }) {
   );
 }
 
+/**
+ * What the card posts to `/api/player-insight`: exactly one subject. The
+ * self subject carries no id — the route reads none, and refuses a body that
+ * names two.
+ */
+export function insightRequestBody(
+  subject: SeasonInsightSubject,
+  playerId: string,
+):
+  | { self: true }
+  | { team: true }
+  | { opponentId: string }
+  | { playerId: string } {
+  if (subject === "self") return { self: true };
+  if (subject === "team") return { team: true };
+  return subject === "opponent" ? { opponentId: playerId } : { playerId };
+}
+
 export function ProfileInsightCard({
   playerId,
   subject = "player",
@@ -96,11 +129,22 @@ export function ProfileInsightCard({
   signature,
   scopeNote = null,
 }: {
-  /** The roster's own id, or an opponent's profile id — what the route resolves. */
+  /**
+   * The roster's own id, or an opponent's profile id — what the route
+   * resolves. For `"self"` it is never sent: it only keys the session cache,
+   * so pass the viewer's own id. For `"team"` it is never sent either: pass
+   * the program's id, the stable key a team's answer is cached under.
+   */
   playerId: string;
-  /** Which of the two `playerId` is. */
-  subject?: "player" | "opponent";
-  /** For the empty state's sentence when no claim arrives. */
+  /**
+   * Which of the two `playerId` is, `"self"` for the reader's own season, or
+   * `"team"` for the active program's.
+   */
+  subject?: SeasonInsightSubject;
+  /**
+   * For the empty state's sentence when no claim arrives. Unread for `"self"`
+   * and `"team"`.
+   */
   firstName: string;
   /** `buildSeasonEvidence(season).parts` — shown when no description passed. */
   evidence: EvidencePart[];
@@ -115,9 +159,23 @@ export function ProfileInsightCard({
   scopeNote?: string | null;
 }) {
   const [state, setState] = useState<CardState>({ status: "loading" });
+  const card = useRef<HTMLElement>(null);
+  useRememberInsightShape(card, state.status === "done");
+  // The room the summary took last time, held until it is back.
+  const seen = useRecalledInsightShape();
+  const held = state.status === "loading" ? seen : undefined;
 
   useEffect(() => {
-    const cacheKey = `${CACHE_KEY}:${playerId}:${signature}`;
+    // A self answer says "you": never replayed onto a card about the same
+    // person by id, whose words are for everybody who opens that profile.
+    // A team answer is keyed apart too, on the program's id: the id spaces
+    // differ, and the key says so rather than rely on it.
+    const cacheKey =
+      subject === "self"
+        ? `${CACHE_KEY}:self:${playerId}:${signature}`
+        : subject === "team"
+          ? `${CACHE_KEY}:team:${playerId}:${signature}`
+          : `${CACHE_KEY}:${playerId}:${signature}`;
     let cached: PlayerInsight | null = null;
     try {
       const stored = sessionStorage.getItem(cacheKey);
@@ -142,9 +200,7 @@ export function ProfileInsightCard({
         const res = await fetch("/api/player-insight", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            subject === "opponent" ? { opponentId: playerId } : { playerId },
-          ),
+          body: JSON.stringify(insightRequestBody(subject, playerId)),
           signal: controller.signal,
         });
 
@@ -180,7 +236,13 @@ export function ProfileInsightCard({
   }, [playerId, subject, signature]);
 
   if (state.status === "unavailable") {
-    return <ProfileInsightEmpty firstName={firstName} reason="unavailable" />;
+    return (
+      <ProfileInsightEmpty
+        firstName={firstName}
+        reason="unavailable"
+        subject={subject}
+      />
+    );
   }
 
   const description =
@@ -188,6 +250,7 @@ export function ProfileInsightCard({
 
   return (
     <section
+      ref={card}
       aria-label="Advantage Intelligence summary"
       aria-busy={state.status === "loading"}
       data-testid="insight-card"
@@ -205,8 +268,12 @@ export function ProfileInsightCard({
             {state.insight.claim}
           </p>
         ) : (
-          <PendingRegion label="insight" innerClassName="flex h-5 items-center">
-            <PendingBar className="h-3.5 w-[72%]" />
+          <PendingRegion label="insight" innerClassName="flex flex-col">
+            {Array.from({ length: held?.claim ?? 1 }, (_, i) => (
+              <div key={i} className="flex h-[19.5px] items-center">
+                <PendingBar className="h-3.5 w-[72%]" />
+              </div>
+            ))}
           </PendingRegion>
         )}
 
@@ -215,6 +282,7 @@ export function ProfileInsightCard({
             from first paint and needs nothing the server did not know. */}
         <p
           className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-700)]"
+          style={held && { minHeight: `${held.description * 1.6}em` }}
           data-insight-part={description ? "description" : "evidence"}
         >
           <Parts parts={description ?? evidence} />
@@ -229,11 +297,7 @@ export function ProfileInsightCard({
           </p>
         )}
 
-        <div className="mt-1 flex h-6 items-center gap-[7px] border-t border-[var(--border-hairline)] pt-2.5">
-          <InsightMark />
-          {/* `.text-micro` already paints ink-500, which is the credit's colour. */}
-          <span className="text-micro">Advantage Intelligence</span>
-        </div>
+        <InsightFoot />
       </div>
     </section>
   );

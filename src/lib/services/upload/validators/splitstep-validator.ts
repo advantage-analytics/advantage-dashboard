@@ -65,6 +65,7 @@ import {
   probeVideo,
   snapToStandardFps,
   STANDARD_FPS,
+  VideoProbeTimeoutError,
   type VideoProbe,
 } from "@/lib/video/probe";
 import {
@@ -383,11 +384,13 @@ export function evaluateVideoProbe(probe: VideoProbe): ValidationResult {
       `Recorded at ${STEADY_LOW_VIDEO_FPS} fps. ${PROVIDER_DISPLAY_NAME} may still reject it after it uploads. If it does, your hours come back.`,
     );
   } else if (averageBelow(probe, RECOMMENDED_CONTAINER_AVERAGE_FPS)) {
-    // The band the refusal above lets through. Grey, not yellow: nothing is at
+    // The band the refusal above lets through. Not yellow: nothing is at
     // risk, and most phone footage lands here. It answers "why not 30?" and
-    // asks for nothing, since an export can't bring dropped frames back. One
-    // line, not two: the 60 fps nudge below is left out.
-    notices.push(
+    // asks for nothing, since an export can't bring dropped frames back. In
+    // `notes`, on the frame rate's own row, so it can't stack a second grey
+    // bar on "will be converted". One line, not two: the 60 fps nudge below is
+    // left out.
+    notes.push(
       `Averages ${formatAverage(probe.averageFps)}. Dropping a few frames is normal for phone recordings.`,
     );
   } else if (fps < RECOMMENDED_VIDEO_FPS) {
@@ -498,6 +501,17 @@ export const UNREADABLE_VIDEO_MESSAGE =
   "We couldn't open this video. It may be damaged or still downloading. Download it again and add the new copy.";
 
 /**
+ * The refusal for a file the browser did not finish opening in time.
+ *
+ * Not "damaged": the timeouts seen came from a browser busy with other
+ * uploads, and the same file opened on the next pick (replay 01a29ca2,
+ * 2026-12-22). Telling the person to download it again sends them after a
+ * fault the file does not have.
+ */
+export const SLOW_VIDEO_READ_MESSAGE =
+  "This video took too long to open, which usually means the browser is busy. Wait a moment and add it again.";
+
+/**
  * Validate a video file for analysis.
  *
  * Cheap checks (name, size) run first so an obviously wrong file is rejected
@@ -542,6 +556,14 @@ export async function validateSplitStepVideo(
         warnings: [
           undecodableContainerWarning(acceptedExtensionOf(file.name)!),
         ],
+      };
+    }
+    if (err instanceof VideoProbeTimeoutError) {
+      return {
+        success: false,
+        reason: "read_timeout",
+        error: SLOW_VIDEO_READ_MESSAGE,
+        cause: describeCause(err),
       };
     }
     // The probe's own messages ("may be corrupt or use a codec…") explain

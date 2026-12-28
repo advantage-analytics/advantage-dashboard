@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { AskLimitsPreview, isAskLimitState } from "./ask-limits-preview";
 
-export const metadata = { title: "Ask limits preview" };
+export const metadata = { title: "Ask limits" };
 
 /**
  * The Ask page at each plan's limit, on fixed props: Free's count, a paid

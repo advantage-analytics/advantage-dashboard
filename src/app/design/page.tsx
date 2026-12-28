@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { DesignPreview } from "./design-preview";
 
+export const metadata = { title: "Design preview" };
+
 /**
  * A preview surface for UI under review, reachable without signing in.
  *

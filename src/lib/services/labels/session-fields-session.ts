@@ -3,7 +3,7 @@
  * stores the labelled sets as `label_sessions.final_score`; "Video ends early"
  * stores `label_sessions.video_ends_early = true`. Admin-gated like
  * edit-session.ts, with the marks gate (`checkSessionOpen` with `blind`); the
- * patch is validated first (`parseLabelSessionPatch`). The overview's scoring
+ * patch is validated first (`parseLabelSessionPatch`). The match dialog's scoring
  * (`ad_scoring`) passes the same way, but a session labelled without marks
  * takes it too: it still counts its games by one scoring or the other.
  *

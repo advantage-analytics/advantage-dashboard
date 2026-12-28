@@ -69,11 +69,11 @@ const field = (page: Page) => page.getByLabel("Code", { exact: true });
 const cont = (page: Page) =>
   page.getByRole("button", { name: /Continue to pay/ });
 
-test("a coach's code takes 30% off and travels with checkout", async ({
+test("a coach's code takes 10% off for 12 months and travels with checkout", async ({
   page,
 }) => {
   const server = await open(page, RIVERA);
-  await expect(cont(page)).toHaveText(/Continue to pay \$150/);
+  await expect(cont(page)).toHaveText(/Continue to pay \$49/);
   await page.getByRole("button", { name: "Have a code?" }).click();
   await expect(field(page)).toBeFocused();
   await expect(page.getByRole("button", { name: "Apply" })).toBeDisabled();
@@ -82,8 +82,10 @@ test("a coach's code takes 30% off and travels with checkout", async ({
   await field(page).press("Enter");
 
   await expect(page.getByText("Coach Rivera's code")).toBeVisible();
-  await expect(page.getByText("· 30% off your first month")).toBeVisible();
-  await expect(cont(page)).toHaveText(/Continue to pay \$105/);
+  await expect(
+    page.getByText("· 10% off your plan for 12 months"),
+  ).toBeVisible();
+  await expect(cont(page)).toHaveText(/Continue to pay \$44.10/);
   // Sent as typed; matching ignores case.
   expect(server.codes).toEqual([{ code: "coachrivera" }]);
 
@@ -104,12 +106,12 @@ test("Remove goes back to the link and list price", async ({ page }) => {
   await page.getByRole("button", { name: "Have a code?" }).click();
   await field(page).fill("coachrivera");
   await page.getByRole("button", { name: "Apply" }).click();
-  await expect(cont(page)).toHaveText(/\$105/);
+  await expect(cont(page)).toHaveText(/\$44.10/);
   await page.getByRole("button", { name: "Remove" }).click();
   await expect(
     page.getByRole("button", { name: "Have a code?" }),
   ).toBeVisible();
-  await expect(cont(page)).toHaveText(/Continue to pay \$150/);
+  await expect(cont(page)).toHaveText(/Continue to pay \$49/);
 });
 
 test("a refused code shows its words, keeps the price, and editing clears it", async ({
@@ -125,7 +127,7 @@ test("a refused code shows its words, keeps the price, and editing clears it", a
   await field(page).fill("COACHRIVRA");
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByRole("alert")).toHaveText(words);
-  await expect(cont(page)).toHaveText(/Continue to pay \$150/);
+  await expect(cont(page)).toHaveText(/Continue to pay \$49/);
   await expect(cont(page)).toBeEnabled();
   await field(page).fill("COACHRIVER");
   await expect(page.getByRole("alert")).toHaveCount(0);

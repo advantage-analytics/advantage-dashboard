@@ -1,7 +1,11 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 
 import { AddTeamPopover } from "@/components/admin/add-team-popover";
 import {
@@ -38,6 +42,7 @@ export function ConferenceTeamsSection({
   teams: readonly AdminTeamRow[];
 }) {
   const router = useRouter();
+  useRememberAdminTable(`conference:${conference.id}`, teams.length);
 
   const chipRect = useRef<DOMRect | null>(null);
   const captureChip = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -96,6 +101,8 @@ export function ConferenceTeamsSection({
  * table's own skeleton.
  */
 export function ConferenceTeamsSectionSkeleton() {
+  const { conferenceId } = useParams<{ conferenceId?: string }>();
+  const { rows = 4 } = useRecalledAdminTable(`conference:${conferenceId}`);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
@@ -107,7 +114,7 @@ export function ConferenceTeamsSectionSkeleton() {
           Add a team
         </span>
       </div>
-      <TeamsTableSkeleton rows={4} />
+      <TeamsTableSkeleton rows={rows} />
     </div>
   );
 }

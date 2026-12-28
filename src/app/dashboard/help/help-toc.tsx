@@ -7,7 +7,7 @@ import { Kbd } from "@/components/ui/kbd";
 type TocItem = { id: string; label: string };
 
 /**
- * The eight topics, in reading order.
+ * The topics, in reading order.
  *
  * Getting started leads because the question it answers — "there are two ways
  * in, which one is mine?" — is the one a new account has before it has any
@@ -17,10 +17,14 @@ const ITEMS: TocItem[] = [
   { id: "getting-started", label: "Getting started — two sources" },
   { id: "advantage-intelligence", label: "Advantage Intelligence" },
   { id: "swingvision", label: "Importing from SwingVision" },
+  { id: "checking", label: "Checking a match" },
+  { id: "playlists", label: "Playlists" },
   { id: "teams", label: "Teams" },
   { id: "sharing", label: "Sharing a match" },
+  { id: "plans", label: "Plans and billing" },
   { id: "ask", label: "Ask" },
   { id: "claude", label: "Using Advantage in your AI app" },
+  { id: "deleting", label: "Deleting a match or account" },
   { id: "shortcuts", label: "Keyboard shortcuts" },
   { id: "glossary", label: "Glossary" },
   { id: "support", label: "Contact support" },

@@ -68,7 +68,9 @@ export const LIST_TONE = {
     countSlash: "rgba(255,255,255,0.25)",
     collapse:
       "mb-[7px] inline-flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-element)] transition-colors duration-[var(--duration-hover)] hover:bg-white/[0.08] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-    collapseIcon: "h-3.5 w-3.5 text-[var(--on-dark)]",
+    // Solid ink, faded as one picture: a see-through stroke doubles up where
+    // the glyph's lines cross, and reads as bright dots at the joins.
+    collapseIcon: "h-3.5 w-3.5 text-white opacity-70",
     gameHeader: "flex items-center px-[14px] pt-[13px] pb-[5px]",
     gameLabel:
       "mono text-[9px] tracking-[1.4px] text-[var(--on-dark-muted)] uppercase",
@@ -92,16 +94,20 @@ export const ROW_TONE = {
       "cursor-pointer hover:bg-[var(--surface-subtle)] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
     playing: "bg-[var(--surface-subtle)]",
     mark: "flex h-[30px] w-[30px] items-center justify-center rounded-[var(--radius-button)] bg-[var(--surface-subtle)] text-[11px] font-medium tracking-[0.3px] text-[var(--ink-700)]",
+    /** The new-note dot's ring: the ground it sits on, resting and washed. */
+    newsRing:
+      "ring-[var(--surface-card)] group-hover/row:ring-[var(--surface-subtle)]",
     title: "truncate text-[12px] font-medium text-[var(--ink-900)]",
     // `.text-micro` is unlayered and would win on colour, so the detail spells
     // its own 11px and takes the ink inline, as the dark branch does.
     detail: "truncate text-[11px]",
     detailStyle: { color: "var(--ink-600)" } as const,
-    score: `mono tabular inline-block min-w-[52px] text-right ${FILM_ROW_SLIDE_TRANSITION}`,
+    score: `mono tabular inline-block min-w-[52px] shrink-0 text-right whitespace-nowrap ${FILM_ROW_SLIDE_TRANSITION}`,
     scoreStyle: { fontSize: "11px", color: "var(--ink-700)" } as const,
-    save: `absolute right-[14px] inline-flex cursor-pointer items-center justify-center rounded-[var(--radius-cell)] p-0.5 ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,
+    // A row action: the point card's icon button at the row's size. Its
+    // hover box is a step darker than the row's own wash, which it sits on.
+    save: `absolute right-[12px] inline-flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-[var(--ink-600)] hover:bg-[var(--ink-200)] hover:text-[var(--ink-900)] ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,
     savedInk: "var(--blue)",
-    restingInk: "var(--ink-400)",
   },
   dark: {
     // Frame R3: full-bleed rows on the drawer's own 14px side padding, so the
@@ -112,6 +118,7 @@ export const ROW_TONE = {
       "cursor-pointer hover:bg-white/[0.06] focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
     playing: "bg-white/[0.08]",
     mark: "flex h-[30px] w-[30px] items-center justify-center rounded-[var(--radius-button)] bg-white/[0.14] text-[11px] font-medium tracking-[0.3px] text-[var(--on-dark-strong)]",
+    newsRing: "ring-[#0d0d0d]",
     title: "truncate text-[12px] font-medium text-white",
     // `.text-micro` would win on colour here (unlayered DS class), so the dark
     // detail spells its own 11px and takes the ink inline.
@@ -119,13 +126,12 @@ export const ROW_TONE = {
     detailStyle: { color: "var(--on-dark-muted)" } as const,
     // Same story for `.text-scoreboard-sm`: the room's score is mono, not the
     // scoreboard face, so the dark branch does not borrow the class at all.
-    score: `mono tabular inline-block min-w-[52px] text-right ${FILM_ROW_SLIDE_TRANSITION}`,
+    score: `mono tabular inline-block min-w-[52px] shrink-0 text-right whitespace-nowrap ${FILM_ROW_SLIDE_TRANSITION}`,
     scoreStyle: { fontSize: "11px", color: "var(--on-dark-strong)" } as const,
-    save: `absolute right-[14px] inline-flex cursor-pointer items-center justify-center rounded-[var(--radius-cell)] p-0.5 ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,
+    save: `absolute right-[12px] inline-flex size-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-button)] text-white/75 hover:bg-white/[0.14] hover:text-white ${FILM_ROW_ACTION_TRANSITION} focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none`,
     // Saving is the room's one filled glyph (R9) — white, not blue: blue on
     // the dark scope is reserved for the progress rule and the serve dot.
     savedInk: "rgba(255,255,255,1)",
-    restingInk: "var(--on-dark)",
   },
 } satisfies Record<FilmListTone, Record<string, unknown>>;
 
@@ -171,3 +177,15 @@ export const WELL_TONE = {
     strokeLit: "#FFFFFF",
   },
 } satisfies Record<FilmListTone, Record<string, unknown>>;
+
+/**
+ * The shot rows of a list that can be cleaned, the same for watching (320px)
+ * and cleaning (420px): # · player · stroke · spin · direction · call.
+ *
+ * Every track is read off the list's width (`SHOT_WELL_CONTAINER`), not off
+ * the mode: spin opens from nothing as the sheet widens. So wherever the sheet is, both wells put a word in the
+ * same place, and one replacing the other moves nothing.
+ */
+export const SHOT_WELL_CONTAINER = "[container-type:inline-size]";
+export const SHOT_TRACKS =
+  "grid-cols-[12px_57px_minmax(0,1fr)_clamp(0px,calc((100cqw_-_320px)*0.62),62px)_92px_22px]";

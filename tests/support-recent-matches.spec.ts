@@ -117,3 +117,34 @@ test("scouting film is labelled by both players, with no side of the viewer's", 
   expect(film.scoreText).toBe("6-4, 6-3");
   expect(own.label).toBe("vs. Opponent");
 });
+
+test("the match on screen leads the list, by the same rule, and only once", async () => {
+  const match = {
+    id: "old",
+    date: "2026-01-10T12:00:00+00:00",
+    player1_id: "p1",
+    player2_id: null,
+    player1_name: "Spencer Johnson",
+    player2_name: "Emon van Loben Sels",
+    created_by: VIEWER,
+    score: null,
+    scouting: true,
+  };
+  const { client, calls } = fakeClient([match]);
+  const rows = await getRecentMatchesForSupport(
+    client,
+    { id: PROGRAM, kind: "team" },
+    "old",
+  );
+  expect(named(calls, "eq")).toContainEqual(["id", "old"]);
+  // Both reads carry the viewer's rule and the workspace's.
+  expect(named(calls, "or")).toHaveLength(2);
+  expect(
+    named(calls, "eq").filter(([column]) => column === "program_id"),
+  ).toHaveLength(2);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    isCurrent: true,
+    shortLabel: "Johnson vs. van Loben Sels",
+  });
+});

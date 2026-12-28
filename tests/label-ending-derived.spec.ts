@@ -154,6 +154,16 @@ test.describe("deriveEnding", () => {
     ).toBe("service_winner");
   });
 
+  test("the server's own miss right after their serve is an error", () => {
+    // The return between is missing: nobody missed one.
+    expect(
+      deriveEnding(
+        point([serve(), serve({ stroke: "forehand", result: "out" })]),
+        GHOSTS,
+      ),
+    ).toEqual({ ending: "error", endedBy: "p1", winner: "p2" });
+  });
+
   test("a second serve out is a double fault", () => {
     expect(
       deriveEnding(

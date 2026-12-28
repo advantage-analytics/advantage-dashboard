@@ -8,7 +8,13 @@ import type {
   Workspace,
   WorkspaceContextValue,
 } from "@/lib/workspace/types";
-import { readPlanWindow, readProgramPlanRef } from "@/lib/billing/plan-fields";
+import {
+  pilotHoursOf,
+  readPlanWindow,
+  readProgramPlanRef,
+  withPilotHours,
+  type PilotHoursEmbed,
+} from "@/lib/billing/plan-fields";
 import { allowanceFor } from "@/lib/services/splitstep/allowance";
 import { peekQuota, scopeToAllowance } from "@/lib/services/splitstep/quota";
 import { getInitials } from "@/lib/data/match-utils";
@@ -274,13 +280,15 @@ export const getAdminUploadContext = cache(
           message: "Administrator access is required.",
         };
       const admin = deps.createAdminClient();
-      const program = await admin
-        .from("programs")
-        .select(
-          "id, school_name, team, status, players_can_upload, upload_policy, events_policy, org_type, pilot_eligible, pilot_ends_on, pilot_ended_at, time_zone",
-        )
-        .eq("id", programId)
-        .maybeSingle();
+      const program = await withPilotHours((embed) =>
+        admin
+          .from("programs")
+          .select(
+            `id, school_name, team, status, players_can_upload, upload_policy, events_policy, org_type, pilot_eligible, pilot_ends_on, pilot_ended_at, time_zone${embed}`,
+          )
+          .eq("id", programId)
+          .maybeSingle(),
+      );
       if (program.error) throw new Error("program read failed");
       if (!program.data)
         return {
@@ -288,7 +296,21 @@ export const getAdminUploadContext = cache(
           reason: "program-not-found",
           message: "That program no longer exists.",
         };
-      const p = program.data;
+      const p = program.data as unknown as {
+        id: string;
+        school_name: string;
+        team: Workspace["team"];
+        status: Workspace["programStatus"] & string;
+        players_can_upload: boolean;
+        upload_policy: Workspace["uploadPolicy"];
+        events_policy: Workspace["eventsPolicy"];
+        org_type: Workspace["orgType"];
+        pilot_eligible: boolean;
+        pilot_ends_on: string | null;
+        pilot_ended_at: string | null;
+        program_pilot_hours?: PilotHoursEmbed;
+        time_zone: string;
+      };
       // The team's season plan, which decides its hours from January 1, 2027.
       const programPlan = await readProgramPlanRef(admin, programId);
       const workspace: Workspace = {
@@ -300,6 +322,7 @@ export const getAdminUploadContext = cache(
         pilotEligible: p.pilot_eligible === true,
         pilotEndsOn: p.pilot_ends_on,
         pilotEndedAt: p.pilot_ended_at,
+        pilotMonthlyHours: pilotHoursOf(p.program_pilot_hours),
         programPlan,
         timeZone: p.time_zone,
         programStatus: p.status,
@@ -523,6 +546,9 @@ export const getAdminPersonalUploadContext = cache(
               email,
               name,
               firstName: row.first_name?.trim() || null,
+              // Not the administrator's, spread in above. The owner's own is not
+              // read here: an admin upload still names the account holder.
+              juniorName: null,
               initials,
               avatarUrl,
             },

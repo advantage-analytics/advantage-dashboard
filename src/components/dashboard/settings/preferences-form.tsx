@@ -68,6 +68,7 @@ export function PreferencesForm({
   initial,
   plan,
   showTeamNotifications,
+  showSharedPlaylists,
   showGettingStarted,
 }: {
   initial: Preferences;
@@ -79,6 +80,11 @@ export function PreferencesForm({
    * off nothing.
    */
   showTeamNotifications: boolean;
+  /**
+   * A player on the active team: the one role the "shared a playlist" email
+   * goes to.
+   */
+  showSharedPlaylists: boolean;
   /**
    * In no program. The getting-started emails skip anyone on a team, so a
    * member would be turning off mail that never comes.
@@ -164,6 +170,23 @@ export function PreferencesForm({
                   label="Analysis allowance alerts"
                   checked={preferences.notifyUsageAlerts}
                   onChange={(value) => update({ notifyUsageAlerts: value })}
+                />
+              }
+            />
+          </>
+        )}
+
+        {showSharedPlaylists && (
+          <>
+            <NotificationGroup label="Your team" />
+            <SettingsCardRow
+              label="Email me when a coach shares a playlist"
+              description="One email per match, even if they share several at once."
+              control={
+                <SettingsToggle
+                  label="Email me when a coach shares a playlist"
+                  checked={preferences.emailSharedPlaylists}
+                  onChange={(value) => update({ emailSharedPlaylists: value })}
                 />
               }
             />

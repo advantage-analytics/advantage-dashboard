@@ -19,7 +19,16 @@ import {
  *     players, and none of the dashboard's controls (no Share button). A
  *     phone gets the one-column phone report over it, a tablet does not.
  *  3. The token's Open Graph image answers `200 image/png`.
- *  4. Once the link row is deleted, the same URL is not-found again.
+ *  4. `?pl=` naming a playlist that is gone or hidden opens the normal link
+ *     view, drops the parameter, and offers no reply box anywhere.
+ *  5. A link that leaves the statistics out has no Statistics view; this
+ *     match (an import: no visualizations, no video) then has no view left
+ *     and lands on the unavailable pane, with no statistic printed.
+ *  6. Once the link row is deleted, the same URL is not-found again.
+ *
+ * Opening a VISIBLE playlist and the coach's notes in the This point card
+ * need a playable video, which this spec does not upload: those run offline
+ * against the same providers in `film-read-only-states.spec.ts`.
  *
  * One throwaway user (the match needs a `created_by`), one match, one link
  * row, all seeded through the service role and removed in `afterAll`.
@@ -53,6 +62,7 @@ test.describe("Public match report — browser, signed out (live)", () => {
   let admin: SupabaseClient;
   let userId: string;
   let matchId: string;
+  let hiddenPlaylistId: string;
   let page: Page;
   const token = `${MARK}-token`;
 
@@ -89,6 +99,20 @@ test.describe("Public match report — browser, signed out (live)", () => {
       .insert({ match_id: matchId, token, created_by: userId });
     if (link.error) throw new Error(`link: ${link.error.message}`);
 
+    // A playlist whose eye is off: a link never carries it.
+    const playlist = await admin
+      .from("match_playlists")
+      .insert({
+        match_id: matchId,
+        name: `${MARK}-hidden`,
+        visible_to_players: false,
+        created_by: userId,
+      })
+      .select("id")
+      .single();
+    if (playlist.error) throw new Error(`playlist: ${playlist.error.message}`);
+    hiddenPlaylistId = playlist.data.id as string;
+
     page = await browser.newPage();
   });
 
@@ -97,6 +121,7 @@ test.describe("Public match report — browser, signed out (live)", () => {
     await page?.close();
     if (!admin) return;
     if (matchId) {
+      await admin.from("match_playlists").delete().eq("match_id", matchId);
       await admin.from("match_share_links").delete().eq("match_id", matchId);
       await admin.from("matches").delete().eq("id", matchId);
     }
@@ -172,6 +197,65 @@ test.describe("Public match report — browser, signed out (live)", () => {
     );
     expect(response.status()).toBe(200);
     expect(response.headers()["content-type"]).toContain("image/png");
+  });
+
+  test("?pl= naming a gone or hidden playlist opens the normal link view", async () => {
+    const rail = page.locator('aside[aria-label="Match summary"]');
+    for (const id of [
+      hiddenPlaylistId,
+      "00000000-0000-4000-8000-00000000dead",
+    ]) {
+      await page.goto(`${baseURL}/m/${token}?tab=film&pl=${id}`, {
+        timeout: NAV_TIMEOUT,
+      });
+      await expect(rail).toBeVisible({ timeout: NAV_TIMEOUT });
+      // No video on this link, so its one view: Statistics, as without `pl`.
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Statistics" }),
+      ).toBeVisible();
+      await expect(rail).not.toContainText(`${MARK}-hidden`);
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("pl"))
+        .toBe(null);
+      // Nothing on a link writes: no reply box, no Add to playlist.
+      await expect(
+        page.getByRole("textbox", { name: "Add a note" }),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Add to playlist" }),
+      ).toHaveCount(0);
+    }
+  });
+
+  test("a link without the statistics has no Statistics view", async () => {
+    const off = await admin
+      .from("match_share_links")
+      .update({ include_statistics: false })
+      .eq("match_id", matchId);
+    if (off.error) throw new Error(`statistics off: ${off.error.message}`);
+    try {
+      for (const query of ["", "?tab=statistics"]) {
+        await page.goto(`${baseURL}/m/${token}${query}`, {
+          timeout: NAV_TIMEOUT,
+        });
+        // An import carries no visualizations and no video, so nothing is
+        // left: the page's unavailable pane, never an empty report.
+        await expect(
+          page.getByRole("heading", { name: "That link isn't valid" }),
+        ).toBeVisible({ timeout: NAV_TIMEOUT });
+        await expect(page.getByRole("tab", { name: "Statistics" })).toHaveCount(
+          0,
+        );
+        await expect(
+          page.getByRole("heading", { level: 1, name: "Statistics" }),
+        ).toHaveCount(0);
+      }
+    } finally {
+      await admin
+        .from("match_share_links")
+        .update({ include_statistics: true })
+        .eq("match_id", matchId);
+    }
   });
 
   test("turning the link off makes the same URL not-found", async () => {

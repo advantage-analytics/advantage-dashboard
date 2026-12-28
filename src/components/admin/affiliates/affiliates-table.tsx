@@ -1,6 +1,7 @@
-import Link from "next/link";
+import { EmptyRowsPending } from "@/components/admin/admin-table-shape";
 import { Handshake } from "lucide-react";
 
+import { IntentLink } from "@/components/dashboard/shared/intent-link";
 import { RowChevron } from "@/components/admin/admin-cells";
 import {
   PendingBar,
@@ -91,7 +92,7 @@ export function AffiliatesTable({
 
 function AffiliateRow({ row }: { row: AdminAffiliateRow }) {
   return (
-    <Link
+    <IntentLink
       href={`/admin/affiliates/${encodeURIComponent(row.id)}`}
       className={cn(
         ROW,
@@ -156,7 +157,7 @@ function AffiliateRow({ row }: { row: AdminAffiliateRow }) {
       <span className={cn(AFFILIATE_COL.chevron, "flex items-center")}>
         <RowChevron />
       </span>
-    </Link>
+    </IntentLink>
   );
 }
 
@@ -172,6 +173,7 @@ export function AffiliatesTableSkeleton({
       <div className={TABLE_INNER}>
         <HeaderRow earnedHeading={earnedHeading} />
         <PendingRegion label="affiliates">
+          {rows === 0 && <EmptyRowsPending />}
           {Array.from({ length: rows }, (_, i) => (
             <div key={i} className={cn(ROW, "h-[52px]")}>
               <span

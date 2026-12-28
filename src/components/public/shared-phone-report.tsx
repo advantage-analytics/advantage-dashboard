@@ -72,6 +72,8 @@ export interface SharedPhoneReportProps {
   statsPublished: boolean;
   bandSettings: BandSettings;
   sharedBy: SharedBy | null;
+  /** The link carries statistics; off, the summary card is left out too. */
+  includesStatistics: boolean;
   includesVisualizations: boolean;
   /** Who the score names the winner (`sharedMatchWinner`), for the headline. */
   winner: "player1" | "player2" | null;
@@ -83,20 +85,44 @@ export interface SharedPhoneReportProps {
  * Why the full report wants a bigger screen, naming only what this link
  * carries: "Every statistic, the court maps and all 167 points need a bigger
  * screen." The points are the list beside the film, not the film itself,
- * which plays on the phone.
+ * which plays on the phone. A link that leaves statistics out names none.
  */
 export function biggerScreenReason(parts: {
+  statistics?: boolean;
   visualizations: boolean;
   videoPoints: number | null;
 }): string {
-  const points =
-    parts.videoPoints !== null ? `all ${parts.videoPoints} points` : null;
-  if (parts.visualizations && points)
-    return `Every statistic, the court maps and ${points} need a bigger screen.`;
-  if (parts.visualizations)
-    return "Every statistic and the court maps need a bigger screen.";
-  if (points) return `Every statistic and ${points} need a bigger screen.`;
-  return "Every statistic needs a bigger screen.";
+  const items = [
+    parts.statistics === false ? null : "every statistic",
+    parts.visualizations ? "the court maps" : null,
+    parts.videoPoints !== null ? `all ${parts.videoPoints} points` : null,
+  ].filter((item): item is string => item !== null);
+  if (items.length === 0) return "This report needs a bigger screen.";
+  const list =
+    items.length === 1
+      ? items[0]
+      : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  const verb =
+    items.length === 1 && items[0] === "every statistic" ? "needs" : "need";
+  return `${list.charAt(0).toUpperCase()}${list.slice(1)} ${verb} a bigger screen.`;
+}
+
+/** Whether the phone page covers the report: a phone, or a narrow window. */
+export function usePhoneReportShown(): boolean {
+  const isPhone = usePhoneDevice();
+  const isNarrow = useNarrowViewport();
+  return isPhone || isNarrow;
+}
+
+/**
+ * The desktop report's own film, held back while the phone page covers it:
+ * the phone page mounts its own `FilmTab`, and a second one under the cover
+ * would load the same video again and take the window's keys (Space would
+ * open its room over the phone page). The desktop report opens on Video when
+ * the link leaves statistics out, so this is not only a tab nobody picks.
+ */
+export function NotOnPhonePage({ children }: { children: React.ReactNode }) {
+  return usePhoneReportShown() ? null : <>{children}</>;
 }
 
 export function SharedPhoneReport({
@@ -106,14 +132,14 @@ export function SharedPhoneReport({
   statsPublished,
   bandSettings,
   sharedBy,
+  includesStatistics,
   includesVisualizations,
   winner,
   video,
 }: SharedPhoneReportProps) {
   const isPhone = usePhoneDevice();
-  const isNarrow = useNarrowViewport();
+  const shown = usePhoneReportShown();
   const { points } = useMatchData();
-  const shown = isPhone || isNarrow;
   const [sheetOpen, setSheetOpen] = useState(false);
 
   // The page under this one scrolls on its own; while this covers it, it
@@ -195,7 +221,9 @@ export function SharedPhoneReport({
             <PhoneFacts />
           </div>
           {/* The summary, the report's own card, in the film's gutter. */}
-          {points.length > 0 && (
+          {/* A link that leaves statistics out carries no summary (it
+              quotes them): no card, rather than one saying there is none. */}
+          {includesStatistics && points.length > 0 && (
             <div className="px-3 pb-6">
               <MatchReportInsight />
             </div>
@@ -231,6 +259,7 @@ export function SharedPhoneReport({
         onOpenChange={setSheetOpen}
         matchId={matchId}
         reason={biggerScreenReason({
+          statistics: includesStatistics,
           visualizations: includesVisualizations,
           videoPoints: video && points.length > 0 ? points.length : null,
         })}

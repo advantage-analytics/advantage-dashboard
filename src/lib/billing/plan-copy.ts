@@ -21,6 +21,7 @@ import {
   daysUntil,
   formatHoursLong,
   formatHoursShort,
+  hoursSeverity,
   isUnlimitedCap,
   secondsLeft,
   usageFraction,
@@ -38,9 +39,8 @@ import type { Workspace } from "@/lib/workspace/types";
 import { PAST_DUE_SENTENCE, hoursLeftLabel } from "./checkout-view";
 import {
   ASK_QUESTIONS_PER_MONTH,
-  betaOfferLastDay,
   COLLEGE_PLANS,
-  FIRST_MONTH_DISCOUNT_PERCENT,
+  FREE_MATCH_HOURS,
   HOURS_PER_MATCH,
   PILOT_LATEST_END,
   PLAN_TERM_LABELS,
@@ -239,6 +239,11 @@ export interface PillHours {
   creditSeconds?: number;
   /** ISO instant the soonest extra hours expire. */
   nextCreditExpiresAt?: string | null;
+  /**
+   * How long a video a Free account's unused free match covers
+   * (`QuotaPeek.freeMatchSeconds`); 0 or absent once it is used.
+   */
+  freeMatchSeconds?: number;
 }
 
 export interface PlanPillView {
@@ -292,7 +297,7 @@ export function planPillView(
         figure: { strong: "0h", rest: "left" },
         label: "No plan",
         detail:
-          "Your team has no plan or video hours yet. Click for the team's page.",
+          "Your team needs a plan to analyze video. Click for the team's page.",
         share: 0,
       });
     }
@@ -351,6 +356,15 @@ export function planPillView(
         detail: `${formatHoursLong(extra)} of extra hours left${
           until ? `, until ${until}` : ""
         }. Click for Plan.`,
+        share: 1,
+      });
+    }
+    // The free match is still there: "0h" would say it must be paid for.
+    if ((hours.freeMatchSeconds ?? 0) > 0) {
+      return done({
+        figure: { strong: "1", rest: "free match" },
+        label: `${tag} plan`,
+        detail: `Your next match is free, up to ${FREE_MATCH_HOURS} hours of video.`,
         share: 1,
       });
     }
@@ -421,6 +435,9 @@ export function planPillHref(
 
 /* ---------- Home's usage card ---------- */
 
+/** Where the free match is spent: the upload wizard. */
+export const UPLOAD_HREF = "/dashboard/matches/new";
+
 export interface HomeCardFact {
   text: string;
   /** Gives way on the narrowed rail, where the date beside it says when. */
@@ -447,11 +464,6 @@ function analyzedFact(analyzed: number): HomeCardFact {
   };
 }
 
-/** "You joined during the beta, so your first month is 30% off through March 31." */
-function firstMonthSentence(): string {
-  return `You joined during the beta, so your first month is ${FIRST_MONTH_DISCOUNT_PERCENT}% off through ${betaOfferLastDay()}.`;
-}
-
 export function homeCardView(input: {
   standing: PlanStanding;
   /** The player's or the team's name — the eyebrow's lead. */
@@ -466,11 +478,10 @@ export function homeCardView(input: {
   analyzed: number;
   /** UTC `YYYY-MM-DD`. */
   today: string;
-  /**
-   * Whether the first-month discount is still this account's to take. Left
-   * out, the Free card does not promise it.
-   */
-  firstMonthEligible?: boolean;
+  /** A Free account's one free match is still unused. */
+  freeMatchOpen?: boolean;
+  /** Owner, coach or staff: who can set the team's plan up. */
+  canManage?: boolean;
 }): HomeCardView {
   const { standing, owner, analyzed, today } = input;
   const team = standing.scope === "team";
@@ -529,8 +540,9 @@ export function homeCardView(input: {
       figure: "0",
       line1: "hours of match video",
       line2: "for team uploads",
-      sentence:
-        "Your team has no plan yet. A plan is set up from your team's page.",
+      sentence: input.canManage
+        ? "Your matches and reports stay. Choose a plan to analyze more video."
+        : "Your matches and reports stay. Your coach sets up the team's plan.",
       facts: [matches],
       cta: "See team page",
       href,
@@ -571,6 +583,23 @@ export function homeCardView(input: {
   }
 
   if (input.capSeconds <= 0) {
+    const facts: HomeCardFact[] = [
+      { text: `${ASK_QUESTIONS_PER_MONTH.free} Ask questions a month` },
+      matches,
+    ];
+    if (input.freeMatchOpen && extra <= 0) {
+      return {
+        eyebrow,
+        figure: "1",
+        line1: "free match,",
+        line2: `up to ${FREE_MATCH_HOURS} hours of video`,
+        sentence: "No card or plan needed.",
+        facts,
+        cta: "Upload a match",
+        href: UPLOAD_HREF,
+        ariaLabel: `${standing.name} plan: upload your free match`,
+      };
+    }
     return {
       eyebrow,
       figure,
@@ -579,13 +608,8 @@ export function homeCardView(input: {
       sentence:
         extra > 0
           ? null
-          : `Choose a plan or buy extra hours to analyze your next match.${
-              input.firstMonthEligible ? ` ${firstMonthSentence()}` : ""
-            }`,
-      facts: [
-        { text: `${ASK_QUESTIONS_PER_MONTH.free} Ask questions a month` },
-        matches,
-      ],
+          : "For your next match, choose a plan or buy hours as you go.",
+      facts,
       cta: "See plans",
       href: PLAN_HREF,
       ariaLabel: `${standing.name} plan: see plans`,
@@ -757,6 +781,46 @@ export type PlanHoursView =
       footnoteLead: string;
     };
 
+/**
+ * The day a pilot's hours come back, or null in its last month, when the
+ * pilot is over before the next one starts.
+ */
+function pilotResetsOn(standing: PlanStanding): string | null {
+  return standing.pilotEndsOn !== null &&
+    standing.pilotEndsOn < standing.windowEnd.slice(0, 10)
+    ? null
+    : standing.resetsOn;
+}
+
+/**
+ * The line under a pilot's meter from 80% of the month, for the team's own
+ * page. Null below that, and for a team that is not on a running pilot.
+ */
+export function pilotHoursNotice(input: {
+  standing: PlanStanding;
+  usedSeconds: number;
+  capSeconds: number;
+}): { tone: "low" | "spent"; text: string } | null {
+  const { standing, usedSeconds, capSeconds } = input;
+  if (standing.kind !== "pilot") return null;
+  const fraction = usageFraction(usedSeconds, capSeconds);
+  const severity = hoursSeverity(fraction);
+  if (severity === "ok") return null;
+  if (severity === "low") {
+    return {
+      tone: "low",
+      text: `${Math.floor(fraction * 100)}% of this month's hours used.`,
+    };
+  }
+  const resets = pilotResetsOn(standing);
+  return {
+    tone: "spent",
+    text: resets
+      ? `No hours left. New uploads wait until ${resets}.`
+      : "No hours left, and the pilot ends this month.",
+  };
+}
+
 export function planHoursView(input: {
   standing: PlanStanding;
   usedSeconds: number;
@@ -785,12 +849,13 @@ export function planHoursView(input: {
     };
   }
   if (standing.kind === "pilot" && standing.pilotEndsOn) {
+    const resets = pilotResetsOn(standing);
     return {
       kind: "pilot",
       trailing: `Pilot · until ${shortDayYear(standing.pilotEndsOn)}`,
       figure: hoursLeftLabel(left),
       sub: `left of ${formatHoursLong(capSeconds)} this month${
-        standing.resetsOn ? ` · resets ${standing.resetsOn}` : ""
+        resets ? ` · resets ${resets}` : ""
       }`,
       balance,
       period: "this month",

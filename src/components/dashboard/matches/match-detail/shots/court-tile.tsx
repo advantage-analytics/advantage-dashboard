@@ -3,8 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import Link from "next/link";
-import { APRON_FILL, HEAT_APRON_FILL, CourtArt } from "./court-art";
-import { heatFloorTintRgba } from "./court-geometry";
+import { APRON_FILL, CourtArt } from "./court-art";
 import { fitPillCount, VIZ_PILL_RADIUS } from "./viz-labels";
 import type { Chart, Cut, VizDot, VizBandZones, VizResult } from "./viz-model";
 import type { VizState } from "./viz-url";
@@ -228,20 +227,6 @@ export function CourtTile({
     setState(navigateState);
   }
 
-  // Defect fix: mirrors `CourtArt`'s own `showHeat` test exactly, so the art
-  // box wrapper (the letterbox strips around the svg) desaturates in lockstep
-  // with the court it surrounds instead of staying the normal apron green.
-  const showHeat = chart === "heat";
-  // heat-blob follow-up (I3, "the tint is not consistent on the view"): the
-  // filter used to paint its own floor tint, covering only the svg's own
-  // content box — a CSS gradient here then tried to match it on any
-  // letterbox sliver the svg's `preserveAspectRatio` leaves inside ITSELF,
-  // but the two never quite lined up (visibly different greens). The floor
-  // now lives ONLY here — a single flat wash div covering the WHOLE art box,
-  // above the svg — so there is one tint, not two to keep consistent. No
-  // dots (or not heat mode) ⇒ no wash, plain `HEAT_APRON_FILL`/`APRON_FILL`.
-  const heatHasDots = showHeat && dots.length > 0;
-
   const body = (
     <>
       <div
@@ -249,7 +234,7 @@ export function CourtTile({
         className="relative overflow-hidden rounded-t-[var(--radius-card)]"
         style={{
           aspectRatio: "334 / 216",
-          backgroundColor: showHeat ? HEAT_APRON_FILL : APRON_FILL,
+          backgroundColor: APRON_FILL,
         }}
       >
         <CourtArt
@@ -261,13 +246,6 @@ export function CourtTile({
           fill
           className="block h-full w-full"
         />
-        {heatHasDots && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
-            style={{ backgroundColor: heatFloorTintRgba() }}
-          />
-        )}
         <span
           className="absolute top-[10px] left-[10px] inline-flex h-5 items-center rounded-full px-[7px] text-[10px] font-medium text-white"
           style={{ backgroundColor: "rgba(13,13,13,.72)" }}

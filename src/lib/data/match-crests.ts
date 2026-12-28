@@ -88,7 +88,8 @@ function formSeatSchool(
  * `seatCrestUrls` before the row exists: seat one is the recording program
  * (`teamProgram`, null in a personal workspace), except on a scouting match,
  * where it is seat one's own school (`playerTeam*`); seat two is always the
- * "their team" field (`opponentTeam*`). A typed school with no directory row
+ * "their team" field (`opponentTeam*`), or the recording program again when
+ * the opponent is a teammate from its roster. A typed school with no directory row
  * is a seat with a school and no image — `ProgramCrest` draws its letters.
  *
  * Purely a read: it never decides which row is which player, only what is
@@ -101,18 +102,21 @@ export function wizardSeatSchools(input: {
   playerTeamSchool?: string;
   opponentTeamProgram?: FormProgram | null;
   opponentTeamSchool?: string;
+  /** Seat two was picked from the recording program's own roster. */
+  opponentIsTeammate?: boolean;
 }): { player1: SeatSchool | null; player2: SeatSchool | null } {
   const team = input.teamProgram;
+  const recording: SeatSchool | null = team?.name.trim()
+    ? { name: team.name, crestUrl: team.crestUrl, shortCode: null }
+    : null;
   const player1 = input.scouting
     ? formSeatSchool(input.playerTeamProgram, input.playerTeamSchool)
-    : team && team.name.trim()
-      ? { name: team.name, crestUrl: team.crestUrl, shortCode: null }
-      : null;
+    : recording;
   return {
     player1,
-    player2: formSeatSchool(
-      input.opponentTeamProgram,
-      input.opponentTeamSchool,
-    ),
+    player2:
+      input.opponentIsTeammate && !input.scouting
+        ? recording
+        : formSeatSchool(input.opponentTeamProgram, input.opponentTeamSchool),
   };
 }

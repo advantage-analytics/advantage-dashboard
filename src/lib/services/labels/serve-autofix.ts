@@ -28,7 +28,9 @@ import {
   BASELINE_M,
   SERVICE_LINE_M,
   SINGLES_HALF_WIDTH_M,
+  serveZone,
 } from "../splitstep/derivation/court";
+import type { DerivedPoint, DerivedShot } from "../splitstep/derivation";
 import type { LabelPointSeed, LabelShotResult } from "./seed";
 import { deriveShotResult, type ShotGeometry } from "./shot-derived";
 import { isServeStroke, type LabelShot, type LabelStroke } from "./session";
@@ -186,6 +188,52 @@ export function pullBackSeedServeLandings(
       return { ...shot, ...values, seed: { ...shot.seed, ...values } };
     });
     return moved ? { ...point, shots } : point;
+  });
+}
+
+/** What the pull-back reads of a stroke as the match stores it. */
+function derivedPullbackShot(shot: DerivedShot): PullbackShot {
+  const { contact_x, contact_y, landing_x, landing_y } = shot;
+  return {
+    stroke: DERIVED_SERVE[shot.shot_type ?? ""] ?? null,
+    result: shot.result === "In" ? "in" : null,
+    contact_x,
+    contact_y,
+    landing_x,
+    landing_y,
+  };
+}
+
+const DERIVED_SERVE: Readonly<Record<string, LabelStroke>> = {
+  "First Serve": "first_serve",
+  "Second Serve": "second_serve",
+};
+
+/**
+ * The same repair on the points an analysis publishes, so a player's match
+ * opens with its in serves in the box (`persistTranscript`). The serve's zone
+ * is read again from where it now lands. A label session seeds from the
+ * transcript itself, never from these rows, so nothing is moved twice.
+ */
+export function pullBackPublishedServeLandings(
+  points: readonly DerivedPoint[],
+): DerivedPoint[] {
+  return points.map((point) => {
+    const live = point.shots.map(derivedPullbackShot);
+    const shots = point.shots.map((shot, index) => {
+      const landing = pulledBackServeLanding(live[index], {
+        playedOn: servePlayedOn(live, index),
+      });
+      return landing
+        ? {
+            ...shot,
+            landing_x: landing.x,
+            landing_y: landing.y,
+            zone: serveZone(landing.x),
+          }
+        : shot;
+    });
+    return { ...point, shots };
   });
 }
 

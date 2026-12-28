@@ -9,6 +9,10 @@
 
 import { useEffect, type RefObject } from "react";
 
+/** Radix's own mark that a dialog is open on top of the step. */
+export const OPEN_DIALOG =
+  '[role="alertdialog"][data-state="open"], [role="dialog"][data-state="open"]';
+
 /**
  * Does this element own its own Enter key?
  *
@@ -167,9 +171,7 @@ export function useWizardKeys({
       const active = document.activeElement as HTMLElement | null;
       if (
         active?.tagName === "SELECT" ||
-        document.querySelector(
-          '[aria-expanded="true"], [role="alertdialog"][data-state="open"], [role="dialog"][data-state="open"]',
-        )
+        document.querySelector(`[aria-expanded="true"], ${OPEN_DIALOG}`)
       ) {
         return;
       }

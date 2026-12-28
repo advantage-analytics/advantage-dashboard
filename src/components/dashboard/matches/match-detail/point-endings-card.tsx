@@ -18,6 +18,7 @@ import {
   outcomeTally,
   type OutcomeKey,
 } from "@/components/dashboard/matches/match-detail/point-endings-tally";
+import { useCutCounts } from "@/components/dashboard/matches/match-detail/use-cut-counts";
 import { surnameLabels } from "@/lib/data/match-utils";
 
 // The outcome keys and the one-pass tally live in `point-endings-tally.ts`, a
@@ -130,6 +131,22 @@ export function outcomeCut(
   );
 }
 
+const outcomeCuts = (errorSplitJudged: boolean) =>
+  Object.fromEntries(
+    (["you", "opp"] as const).flatMap((side) =>
+      (Object.keys(OUTCOME_BASE_CUT) as OutcomeKey[]).map((key) => [
+        `${side}-${key}`,
+        outcomeCut(key, side, errorSplitJudged),
+      ]),
+    ),
+  ) as Record<`${"you" | "opp"}-${OutcomeKey}`, FilmCut>;
+
+/** Every segment's cut, both sides, keyed `you-winners` (`useCutCounts`). */
+export const OUTCOME_CUTS = {
+  judged: outcomeCuts(true),
+  unjudged: outcomeCuts(false),
+};
+
 interface PointEndingsCardProps {
   /** Video-derived match — aces are its unreturned serves (`outcomeTally`). */
   isDerived: boolean;
@@ -142,6 +159,9 @@ export function PointEndingsCard({ isDerived }: PointEndingsCardProps) {
   // Whether the errors are split forced/unforced — the filter context's
   // reading, never re-derived here. Unjudged, the third segment is "Errors".
   const errorSplitJudged = useMatchFilters().context.errorSplitJudged === true;
+
+  const cuts = errorSplitJudged ? OUTCOME_CUTS.judged : OUTCOME_CUTS.unjudged;
+  const counts = useCutCounts(cuts);
 
   const youIsPlayer1 = sides.you.isPlayer1;
 
@@ -164,11 +184,7 @@ export function PointEndingsCard({ isDerived }: PointEndingsCardProps) {
   // body gets no `watch` and draws the read-only card.
   const watch: SegmentWatch | undefined = meta.hasPlayableVideo
     ? (key, side, title) =>
-        actions.watchCut(
-          outcomeCut(key, side, errorSplitJudged),
-          title,
-          "point_endings",
-        )
+        actions.watchCut(cuts[`${side}-${key}`], title, "point_endings")
     : undefined;
 
   return (
@@ -179,6 +195,7 @@ export function PointEndingsCard({ isDerived }: PointEndingsCardProps) {
       oppName={oppName}
       errorSplitJudged={errorSplitJudged}
       watch={watch}
+      watchCount={(key, side) => counts[`${side}-${key}`]}
     />
   );
 }

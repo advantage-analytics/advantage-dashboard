@@ -94,6 +94,11 @@ function Harness() {
           zoneStats={result.zoneStats}
           filters={state.filters}
           subjectName="Selected player"
+          unit={
+            new URLSearchParams(window.location.search).has("metres")
+              ? "m"
+              : "ft"
+          }
           bands={null}
           transform={{ px: 0, py: 0, z: 1 }}
           stage={{ w: 700, h: 700 }}

@@ -3,7 +3,7 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { UUID_RE } from "@/lib/admin/validation";
 import { findOpponent } from "@/lib/data/opponent-profile";
-import { opponentFirstName } from "@/components/dashboard/opponents/opponent-drawer-shared";
+import { opponentFirstName } from "@/lib/data/opponent-name";
 import type { PlayerIdentitySchool } from "@/components/dashboard/team/player-identity";
 import {
   profileResultsFrom,

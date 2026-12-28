@@ -1,5 +1,6 @@
 "use client";
 
+import { useRememberNetSides } from "@/components/dashboard/matches/match-detail/net-game-memory";
 import { useMemo } from "react";
 
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
@@ -16,9 +17,12 @@ import {
   type NetEntry,
 } from "@/components/dashboard/matches/match-detail/match-filters/net-game";
 import {
+  NET_ENTRIES,
   NetGameBody,
+  netEndingsFor,
   type NetSegmentWatch,
 } from "@/components/dashboard/matches/match-detail/net-game-body";
+import { useCutCounts } from "@/components/dashboard/matches/match-detail/use-cut-counts";
 import { surnameLabels } from "@/lib/data/match-utils";
 
 // The drawing — card, bars, legend, the dark segment readout — is
@@ -71,11 +75,28 @@ export function netGameCut(
   return sideCut(by, side, "net");
 }
 
+type NetCutKey = `${"you" | "opp"}-${NetEnding | NetEntry}`;
+
+/** Every segment's cut, both sides, keyed `you-winner` (`useCutCounts`). */
+const NET_GAME_CUTS = Object.fromEntries(
+  (["you", "opp"] as const).flatMap((side) => [
+    ...netEndingsFor(true).map((netEnding) => [
+      `${side}-${netEnding}`,
+      netGameCut(side, { netEnding }),
+    ]),
+    ...NET_ENTRIES.map((netEntry) => [
+      `${side}-${netEntry}`,
+      netGameCut(side, { netEntry }),
+    ]),
+  ]),
+) as Record<NetCutKey, FilmCut>;
+
 export function NetGameCard() {
   const { meta, actions } = useMatchReport();
   const sides = useMatchSides();
-  const { points } = useMatchData();
+  const { match, points } = useMatchData();
   const lobKeys = useStatisticsLobKeys();
+  const counts = useCutCounts(NET_GAME_CUTS);
 
   const youIsPlayer1 = sides.you.isPlayer1;
   const { youTally, oppTally } = useMemo(
@@ -86,6 +107,8 @@ export function NetGameCard() {
     [points, youIsPlayer1, lobKeys],
   );
   const [youName, oppName] = surnameLabels(sides.you.name, sides.opp.name);
+
+  useRememberNetSides(match.id, youTally.total > 0, oppTally.total > 0);
 
   if (points.length === 0) return null;
 
@@ -103,6 +126,9 @@ export function NetGameCard() {
       oppName={oppName}
       hasLobs={!!lobKeys}
       watch={watch}
+      watchCount={(side, by) =>
+        counts[`${side}-${"netEnding" in by ? by.netEnding : by.netEntry}`]
+      }
     />
   );
 }

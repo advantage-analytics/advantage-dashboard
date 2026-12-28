@@ -11,6 +11,8 @@ import {
   GHOST_OPACITY,
   GhostRule,
 } from "@/components/dashboard/home/day-zero-shape";
+import { useOptionalWorkspace } from "@/components/dashboard/workspace-provider";
+import { isProgramStaff } from "@/lib/workspace/types";
 import { LifecycleChips } from "./lifecycle-chips";
 import { LIST_GRID_COLS, LIST_ROW_FRAME } from "./match-list-layout";
 
@@ -112,6 +114,7 @@ export function MatchesDayZero(
     /** Whether this viewer may start the wizard the offer points at. */
     | { scope: "team"; canUpload: boolean },
 ) {
+  const workspace = useOptionalWorkspace();
   const isTeam = props.scope === "team";
   // A player who cannot upload is shown no pair. `null`, not an omitted prop:
   // the offer's default parameter fills in for `undefined` only.
@@ -142,7 +145,11 @@ export function MatchesDayZero(
             the three controls beside them are drawn, since a filter panel and
             a sort menu that cannot open have nothing to be. */}
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <LifecycleChips active="all" onSelect={() => {}} />
+          <LifecycleChips
+            active="all"
+            onSelect={() => {}}
+            showScouting={workspace ? isProgramStaff(workspace.active) : false}
+          />
           <div className="flex items-center gap-2 text-[12px] text-[var(--ink-600)]">
             <span className="flex h-7 items-center gap-1.5 px-2">
               Filters

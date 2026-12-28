@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { cn } from "@/lib/utils";
+import { PendingBar } from "@/components/dashboard/loading/pending";
 
 /**
  * The header's leading slot on both Homes: the workspace in the slot's
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
  * The date is the BROWSER's: the server runs in UTC, and its "today" is
  * tomorrow for an evening reader in the Americas. It is read through
  * `useSyncExternalStore` so the server and the first client render agree on
- * an empty string, and it fades in rather than popping.
+ * an empty string, and a bar holds its place until then.
  */
 const subscribe = () => () => {};
 const readBrowserDate = () =>
@@ -38,14 +38,11 @@ export function HeaderGreeting({ workspaceName }: { workspaceName: string }) {
       <span className="text-[12px] font-medium text-[var(--ink-900)]">
         {workspaceName}
       </span>
-      <span
-        className={cn(
-          "text-micro tabular transition-opacity duration-[var(--duration-enter)]",
-          dateText ? "opacity-100" : "opacity-0",
-        )}
-      >
-        {dateText}
-      </span>
+      {dateText ? (
+        <span className="text-micro tabular">{dateText}</span>
+      ) : (
+        <PendingBar className="h-2.5 w-[92px] self-center" />
+      )}
     </span>
   );
 }

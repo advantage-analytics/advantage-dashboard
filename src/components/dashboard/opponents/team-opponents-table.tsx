@@ -1,6 +1,5 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { EmptyMark } from "@/components/ui/empty-mark";
@@ -10,9 +9,10 @@ import { cn } from "@/lib/utils";
 import { FacedByStack } from "./faced-by-stack";
 import {
   OpponentLastPlayedCell,
+  OpponentNameCell,
   OpponentPlaysCell,
   OpponentRecordCell,
-  TeamOpponentNameCell,
+  OpponentRowChevron,
 } from "./opponent-cells";
 import { opponentFormBars } from "./opponent-form-links";
 import { opponentRowId } from "./opponents-table";
@@ -22,8 +22,8 @@ import {
   OPPONENTS_CARD_PADDING,
   OPPONENTS_ROW_BOX,
   OPPONENTS_ROW_FRAME,
+  OPPONENTS_ROW_WASH,
   opponentRowLink,
-  opponentRowWash,
   TEAM_OPPONENTS_GRID_COLS,
   TEAM_OPPONENTS_MIN_WIDTH,
 } from "./opponents-table-layout";
@@ -45,16 +45,19 @@ import {
  * last, under Roster's own divider — an `eyebrow-sm` label, 16px above and 8px
  * below, no rule — reading "Scouted, not yet faced · N" (design frame 2a‴).
  * The page already orders them last (`applyOpponentCut`); this only draws the
- * break. Their name carries the binoculars, and Faced by and Record are the
+ * break, on every page that holds one, with the whole group's count. Their name carries the binoculars, and Faced by and Record are the
  * dash: nobody on the roster has met them, so there is no face and no record.
  */
 export function TeamOpponentsTable({
   opponents,
+  scoutedCount,
   onOpen,
   empty,
 }: {
-  /** The rows to draw, already chipped, filtered and sorted by the page. */
+  /** One page of rows, already chipped, filtered and sorted. */
   opponents: readonly TeamOpponent[];
+  /** Scouting-only rows across every page; defaults to those in `opponents`. */
+  scoutedCount?: number;
   /** A row was pressed, with ⌘ or Ctrl asking for a new tab. */
   onOpen: (href: string, newTab: boolean) => void;
   /**
@@ -75,7 +78,11 @@ export function TeamOpponentsTable({
         {opponents.length === 0 ? (
           empty
         ) : (
-          <TeamOpponentRows opponents={opponents} onOpen={onOpen} />
+          <TeamOpponentRows
+            opponents={opponents}
+            scoutedCount={scoutedCount}
+            onOpen={onOpen}
+          />
         )}
       </div>
     </section>
@@ -90,9 +97,11 @@ export function TeamOpponentsTable({
  */
 function TeamOpponentRows({
   opponents,
+  scoutedCount,
   onOpen,
 }: {
   opponents: readonly TeamOpponent[];
+  scoutedCount?: number;
   onOpen: (href: string, newTab: boolean) => void;
 }) {
   const faced = opponents.filter((o) => !o.scoutingOnly);
@@ -105,7 +114,7 @@ function TeamOpponentRows({
       {faced.map(row)}
       {scouted.length > 0 && (
         <>
-          <ScoutedDivider count={scouted.length} />
+          <ScoutedDivider count={scoutedCount ?? scouted.length} />
           {scouted.map(row)}
         </>
       )}
@@ -142,18 +151,10 @@ function TeamOpponentRow({
     <div
       id={opponentRowId(opponent.key)}
       {...opponentRowLink(opponentProfileHref(opponent), onOpen)}
-      className={cn(
-        OPPONENTS_ROW_FRAME,
-        OPPONENTS_ROW_BOX,
-        "cursor-pointer",
-        opponentRowWash(false),
-      )}
+      className={cn(OPPONENTS_ROW_FRAME, OPPONENTS_ROW_BOX, OPPONENTS_ROW_WASH)}
       style={TEAM_OPPONENTS_GRID_COLS}
     >
-      <TeamOpponentNameCell
-        name={opponent.name}
-        scouted={opponent.scoutingOnly}
-      />
+      <OpponentNameCell name={opponent.name} scouted={opponent.scoutingOnly} />
 
       <ProgramCell
         program={opponent.program}
@@ -195,11 +196,7 @@ function TeamOpponentRow({
 
       <OpponentLastPlayedCell date={opponent.lastMatch.date} />
 
-      <ChevronRight
-        aria-hidden="true"
-        strokeWidth={1.5}
-        className="size-[13px] text-[var(--ink-300)] transition-colors duration-[var(--duration-hover)] group-hover/row:text-[var(--ink-900)] group-focus-visible/row:text-[var(--ink-900)]"
-      />
+      <OpponentRowChevron />
     </div>
   );
 }

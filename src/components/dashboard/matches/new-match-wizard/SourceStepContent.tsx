@@ -66,6 +66,7 @@ import { providers, type Provider } from "@/lib/providers";
 import { providerKindOrNull, type ProviderId } from "@/lib/services/upload";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { setActiveWorkspaceInPlace } from "@/lib/workspace/actions";
+import { actionRejected } from "@/lib/ui/action-rejected";
 import {
   canUploadForProgram,
   explainVideoRefusal,
@@ -95,6 +96,8 @@ export interface SourceStepContentProps {
     roster: RosterOption[] | null;
     loadFailed: boolean;
     uploaderName: string | null;
+    /** False on a parent's account, whose matches are a junior's. Absent reads as true. */
+    uploaderIsPlayer?: boolean;
     subject: MatchSubject | null;
     /**
      * The hook's `whoPlayed.scoutingOffered` — draws the For menu's
@@ -419,7 +422,14 @@ function SourceStepContentImpl({
       setSwitchingTo(workspace.id);
       startTransition(async () => {
         try {
-          const switched = await setActiveWorkspaceInPlace(workspace.id);
+          // A rejection inside a transition would swap the page for the error
+          // screen; a switch that could not happen stays where it was.
+          const switched = await setActiveWorkspaceInPlace(workspace.id).catch(
+            (error: unknown) => {
+              actionRejected(error);
+              return false;
+            },
+          );
           if (!switched) setOpenForOnTeam(false);
         } finally {
           setSwitchingTo(null);
@@ -472,8 +482,12 @@ function SourceStepContentImpl({
       : null;
   // For the personal workspace's own-match lead. In a team workspace the
   // lead is always a roster player's initials or the empty mark.
-  const uploaderInitials = viewer.initials;
   const uploaderName = whoPlayed.uploaderName ?? viewer.name;
+  // A parent's junior gets their own initials, never the parent's photo.
+  const uploaderIsPlayer = whoPlayed.uploaderIsPlayer !== false;
+  const uploaderInitials = uploaderIsPlayer
+    ? viewer.initials
+    : getInitials(uploaderName);
 
   const forLead = (
     <span
@@ -500,7 +514,7 @@ function SourceStepContentImpl({
       ) : (
         <PersonAvatar
           initials={uploaderInitials}
-          photoUrl={viewer.avatarUrl}
+          photoUrl={uploaderIsPlayer ? viewer.avatarUrl : null}
           className="size-full text-[13px]"
         />
       )}
@@ -516,7 +530,7 @@ function SourceStepContentImpl({
     <FieldText
       value={
         <>
-          {uploaderName} <YouPill />
+          {uploaderName} {uploaderIsPlayer && <YouPill />}
         </>
       }
       subline={`Personal workspace · ${viewer.email}`}

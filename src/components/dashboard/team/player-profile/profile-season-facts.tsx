@@ -1,3 +1,4 @@
+import { RememberMatchScope } from "@/components/dashboard/loading/profile-shape-memory";
 import { VerifiedMark } from "@/components/dashboard/matches/verified-mark";
 import {
   MatchScopeShowAll,
@@ -102,15 +103,20 @@ export function SeasonMatchScope({
   /** The page's match scope; undefined is the whole season. */
   matchScope: SeasonFilters | undefined;
 }) {
-  if (!season || season.perMatch.length === 0) return null;
+  if (!season) return null;
+  if (season.perMatch.length === 0) return <RememberMatchScope shown={false} />;
   return (
-    <ProfileMatchScope
-      matches={seasonMatchOptions(season.perMatch, () => 1)}
-      // The bodies' own count (`scopeSeasonMatches`), so "N of M" and the
-      // facts line's "Showing N of M" never disagree.
-      shown={
-        scopeSeasonMatches<SeasonScopeMatch>(season.perMatch, matchScope).length
-      }
-    />
+    <>
+      <RememberMatchScope shown />
+      <ProfileMatchScope
+        matches={seasonMatchOptions(season.perMatch, () => 1)}
+        // The bodies' own count (`scopeSeasonMatches`), so "N of M" and the
+        // facts line's "Showing N of M" never disagree.
+        shown={
+          scopeSeasonMatches<SeasonScopeMatch>(season.perMatch, matchScope)
+            .length
+        }
+      />
+    </>
   );
 }

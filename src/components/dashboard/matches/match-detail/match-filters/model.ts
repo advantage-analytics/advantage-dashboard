@@ -1,5 +1,9 @@
 import type { MatchPoint, MatchShot } from "@/lib/data/match-points-server";
 import {
+  isNotAPoint,
+  NOT_A_POINT,
+} from "@/components/dashboard/matches/match-detail/film/clean/not-a-point";
+import {
   countedShots,
   isFeedShotType,
   isServeShotType,
@@ -889,6 +893,8 @@ export function pointResultLabel(
   point: MatchPoint,
   ctx: Pick<MatchFilterContext, "isDerived" | "errorSplitJudged">,
 ): string {
+  // Called no point while checking: that outranks what its serve would be.
+  if (isNotAPoint(point)) return NOT_A_POINT;
   if (ctx.isDerived && isUnreturnedServe(point)) return "Ace";
   const stored = point.resultType || "Point";
   if (ctx.errorSplitJudged) return stored;

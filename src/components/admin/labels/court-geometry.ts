@@ -8,13 +8,13 @@
  *
  * Screen (percent): `{ sx, sy }` in percent, 0–100, of the art box, which is
  * what the overlay's SVG attributes take verbatim. The art box is {@link
- * COURT_VIEW_BOX}: the doubles court plus a 1.78 m apron at each side and 4.5 m
+ * COURT_VIEW_BOX}: the doubles court plus a 5.5 m apron at each side and
  * behind each baseline, since players routinely strike the ball 3–4 m behind
  * it. The near baseline is drawn at the bottom, so `y` grows up the screen
  * while `sy` grows down it:
  *
- *   sx = (x + 7.265) / 14.53 × 100
- *   sy = (28.27 − y) / 32.77 × 100
+ *   sx = (x + 10.985) / 21.97 × 100
+ *   sy = (29.27 − y) / 34.77 × 100
  *
  * {@link toCourt} and {@link fromCourt} are exact inverses of each other.
  *
@@ -33,7 +33,10 @@
  */
 
 import {
+  CLEAN_COURT,
+  CLEAN_RUNOFF_M,
   COURT_LENGTH_M,
+  DOUBLES_WIDTH_M,
   NET_Y_M,
 } from "@/components/dashboard/matches/match-detail/film/film-court";
 import {
@@ -43,9 +46,9 @@ import {
 } from "@/lib/services/splitstep/derivation/court";
 
 /** Metres of apron drawn beside each doubles sideline. */
-const SIDE_APRON = 1.78;
-/** Metres of apron drawn behind each baseline. */
-const BACK_APRON = 4.5;
+const SIDE_APRON = 5.5;
+/** Metres of apron drawn behind each baseline: as Check match's court. */
+const BACK_APRON = CLEAN_RUNOFF_M.back;
 
 export const COURT_LENGTH = COURT_LENGTH_M;
 export const DOUBLES_HALF_WIDTH = DOUBLES_HALF_WIDTH_M;
@@ -55,17 +58,26 @@ export const NET_Y = NET_Y_M;
 export const NEAR_SERVICE_Y = NET_Y - SERVICE_LINE_M;
 export const FAR_SERVICE_Y = NET_Y + SERVICE_LINE_M;
 
-export const COURT_LEFT = -(DOUBLES_HALF_WIDTH + SIDE_APRON); // -7.265
-export const COURT_WIDTH = 2 * (DOUBLES_HALF_WIDTH + SIDE_APRON); // 14.53
-export const COURT_TOP = -BACK_APRON; // -4.5
-export const COURT_HEIGHT = COURT_LENGTH + 2 * BACK_APRON; // 32.77
+export const COURT_LEFT = -(DOUBLES_HALF_WIDTH + SIDE_APRON); // -10.985
+export const COURT_WIDTH = 2 * (DOUBLES_HALF_WIDTH + SIDE_APRON); // 21.97
+export const COURT_TOP = -BACK_APRON; // -5.5
+export const COURT_HEIGHT = COURT_LENGTH + 2 * BACK_APRON; // 34.77
 /** Metres of `y` at the top edge of the art box (the far apron's edge). */
-const FAR_EDGE_Y = COURT_LENGTH + BACK_APRON; // 28.27
+const FAR_EDGE_Y = COURT_LENGTH + BACK_APRON; // 29.27
 
-/** The art's `viewBox`: `-7.265 -4.5 14.53 32.77`. */
+/** The art's `viewBox`: `-10.985 -5.5 21.97 34.77`. */
 export const COURT_VIEW_BOX = [COURT_LEFT, COURT_TOP, COURT_WIDTH, COURT_HEIGHT]
   .map((n) => Number(n.toFixed(3)))
   .join(" ");
+
+/**
+ * The whole court's width over its height on screen. Not the metres' own
+ * ratio: it is drawn in Check match's proportions, a little wider than true.
+ */
+export const COURT_DRAWN_RATIO =
+  ((COURT_WIDTH / (DOUBLES_WIDTH_M + 2 * CLEAN_RUNOFF_M.side)) *
+    CLEAN_COURT.width) /
+  CLEAN_COURT.height;
 
 /** A point on the court, in metres (the `label_shots` frame). */
 export interface CourtPoint {

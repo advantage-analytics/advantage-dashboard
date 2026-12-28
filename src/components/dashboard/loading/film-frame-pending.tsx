@@ -20,9 +20,12 @@ import { PendingBar, PendingRegion } from "./pending";
  */
 export function FilmFramePending({
   overlay = false,
+  tone,
   caption,
 }: {
   overlay?: boolean;
+  /** `dark` on a black screen, where the light bar would flash. */
+  tone?: "dark";
   caption?: string;
 }) {
   const corners = overlay ? "rounded-none" : "rounded-[var(--radius-card)]";
@@ -35,7 +38,10 @@ export function FilmFramePending({
         corners,
       )}
     >
-      <PendingBar className={cn("absolute inset-0 h-full w-full", corners)} />
+      <PendingBar
+        tone={tone}
+        className={cn("absolute inset-0 h-full w-full", corners)}
+      />
       {caption ? (
         <span
           className="text-micro relative px-4 pb-3"

@@ -13,6 +13,7 @@ import type {
   ProgramOrgType,
   UploadPolicy,
 } from "@/lib/workspace/types";
+import { teamShows } from "@/lib/workspace/players-see-insights";
 
 /**
  * What Settings › Team reads.
@@ -79,6 +80,12 @@ export interface TeamIdentity {
    * may; off by default. Saved on change, not through the settings draft.
    */
   playersCanShareVideo: boolean;
+  /**
+   * Team default: players see Statistics and Visualizations on the team's
+   * matches. Staff always do; on by default. Saved on change through
+   * `setPlayersSeeInsights`, not through the settings draft.
+   */
+  playersSeeInsights: boolean;
   /**
    * Object key in the `program-crests` bucket, or null for the initials mark.
    * A key, never a URL — see `crestUrl()` in `teams-server.ts`.
@@ -236,7 +243,7 @@ export async function getTeamSettings(
           // The roster count rides on the program read rather than costing a
           // request of its own. Hinted by key: `program_players` points at
           // `programs` twice.
-          "id, school_name, team, org_type, conference, division, home_venue, default_surface, players_can_upload, upload_policy, events_policy, players_can_share_video, time_zone, crest_path, unclaimed:program_players!program_players_program_id_fkey(count)",
+          "id, school_name, team, org_type, conference, division, home_venue, default_surface, players_can_upload, upload_policy, events_policy, players_can_share_video, players_see_insights, time_zone, crest_path, unclaimed:program_players!program_players_program_id_fkey(count)",
         )
         .eq("id", programId)
         .is("unclaimed.claimed_by_user_id", null)
@@ -335,6 +342,8 @@ export async function getTeamSettings(
       uploadPolicy: (row.upload_policy as UploadPolicy | null) ?? "everyone",
       eventsPolicy: (row.events_policy as EventsPolicy | null) ?? "staff",
       playersCanShareVideo: row.players_can_share_video === true,
+      // Not null in the column; anything else reads as the default, on.
+      playersSeeInsights: teamShows(row.players_see_insights),
       crestPath: row.crest_path ?? null,
       timeZone: row.time_zone,
     },

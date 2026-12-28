@@ -28,6 +28,8 @@ type Row = Record<string, unknown>;
 interface Scenario {
   match: { data: Row | null; error: { message: string } | null };
   available: { id: string; kind: "personal" | "team"; name: string }[];
+  /** The caller's own read of the match (row security); null for a held one. */
+  visible?: Row | null;
 }
 
 function loadRoute(scenario: Scenario) {
@@ -66,6 +68,21 @@ function loadRoute(scenario: Scenario) {
               data: { user: { id: USER } },
               error: null,
             }),
+          },
+          from(table: string) {
+            reads.push(`caller:${table}`);
+            const builder = {
+              select: () => builder,
+              eq: () => builder,
+              maybeSingle: async () => ({
+                data:
+                  scenario.visible === undefined
+                    ? { id: MATCH }
+                    : scenario.visible,
+                error: null,
+              }),
+            };
+            return builder;
           },
         }),
       },
@@ -132,6 +149,18 @@ test.describe("resubmit route billing", () => {
     expect(await res.json()).toEqual({ error: "Job not found" });
     expect(reads).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  test("a match the caller can no longer read (a hold) → 404, resubmitJob unreached", async () => {
+    const route = loadRoute({
+      match: { data: { program_id: PROGRAM, verified: false }, error: null },
+      available: [PERSONAL, TEAM],
+      visible: null,
+    });
+    const response = await route.post();
+    expect(response.status).toBe(404);
+    expect(route.calls).toEqual([]);
+    expect(route.reads).toContain("caller:matches");
   });
 
   test("a matches read error → 503, logged, resubmitJob unreached", async () => {

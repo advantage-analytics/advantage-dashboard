@@ -880,7 +880,7 @@ export const SHOT_KINDS_ADMIN_ONLY = "Shot kinds are set by an admin.";
  * (`tags`) are the report stats' answer key and an admin's alone: their
  * console never offers them, and this keeps a hand-made request to the
  * labeller's actions (`src/app/label/actions.ts`) from writing them anyway.
- * The admin's actions do not call it.
+ * `editLabelShot` asks it too, for a labeller on the admin's action.
  */
 export function labellerShotPatchError(patch: unknown): string | null {
   return patch !== null && typeof patch === "object" && "tags" in patch

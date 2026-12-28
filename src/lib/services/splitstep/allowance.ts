@@ -14,8 +14,9 @@
  *    months from the anchor, twelve times a year;
  *  - team: a season plan's hours over the season, one pool, counted from the
  *    later of the season's first day and the moment the plan was first saved
- *    (`program_plans.hours_from`); else a running pilot's 75 h a calendar
- *    month; else none. Being a college no longer grants hours.
+ *    (`program_plans.hours_from`); else a running pilot's own hours a
+ *    calendar month (`program_pilot_hours`, 75 when none are set); else
+ *    none. Being a college no longer grants hours.
  *
  * A paid personal plan whose renewal FAILED (`users.plan_status =
  * 'past_due'`) keeps its name and everything else while Stripe retries, but
@@ -99,6 +100,7 @@ export type AllowanceWorkspace = Pick<
   | "pilotEligible"
   | "pilotEndsOn"
   | "pilotEndedAt"
+  | "pilotMonthlyHours"
   | "programPlan"
   | "plan"
   | "planPeriod"
@@ -230,6 +232,18 @@ export function pilotIsRunning(
 }
 
 /**
+ * A running pilot's hours a month: the team's own, or the standard program
+ * figure when it has none. Never more than that figure, whatever is stored.
+ */
+function pilotCapSeconds(
+  workspace: Pick<Workspace, "pilotMonthlyHours">,
+): number {
+  const standard = getMonthlyCapSeconds("program");
+  const hours = workspace.pilotMonthlyHours;
+  return hours == null ? standard : Math.min(hours * 3600, standard);
+}
+
+/**
  * Where a season's pool starts counting: the later of its first day (00:00
  * UTC) and the moment the plan was first saved (`hoursFrom`). A team that
  * analysed video before an admin saved its plan does not find those hours
@@ -353,7 +367,7 @@ export function allowanceFor(
   if (pilotIsRunning(workspace, now)) {
     return {
       kind: "pilot",
-      capSeconds: getMonthlyCapSeconds("program"),
+      capSeconds: pilotCapSeconds(workspace),
       ...monthly,
       ...base,
     };

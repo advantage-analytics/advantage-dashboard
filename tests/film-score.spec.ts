@@ -6,6 +6,7 @@ import {
   footLine,
   initialSurname,
   pointWithWinner,
+  gamesYouFirst,
   readGameScore,
   readPointScore,
   setTrackTone,
@@ -205,4 +206,14 @@ test.describe("readGameScore / readPointScore", () => {
     expect(readPointScore({ pointScore: "15-30" })).toBe("15-30");
     expect(readGameScore({ gameScore: "2-1" })).toBe("2-1");
   });
+});
+
+test("the tracker's games read you-first, whoever serves", () => {
+  // Sample match, the break that puts you 3–1 up: the opponent serves at
+  // "1-2", server-first, which beside your name reads as you trailing.
+  const served = { gameScore: "1-2", serverIsPlayer1: false };
+  expect(gamesYouFirst(served, true)).toBe("2–1");
+  expect(gamesYouFirst(served, false)).toBe("1–2");
+  expect(gamesYouFirst({ ...served, serverIsPlayer1: true }, true)).toBe("1–2");
+  expect(gamesYouFirst({ ...served, gameScoreRaw: null }, true)).toBeNull();
 });

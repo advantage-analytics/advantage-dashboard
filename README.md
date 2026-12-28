@@ -53,7 +53,8 @@ Run automatically:
 - **pre-commit** — refuses staged secrets, formats staged files, regenerates
   `MAP.md` when routes change
 - **pre-push** — typecheck, format check, lint
-- **CI** (`.github/workflows/ci.yml`) — all four, on every PR. No secrets needed
+- **CI** (`.github/workflows/ci.yml`) — all four, on every PR into
+  `splitstep-integration` and every push to it. No secrets needed
 
 Both git hooks can be bypassed with `--no-verify`; CI cannot. `git commit`
 inside a Claude Code agent worktree does not run them either — the harness pins

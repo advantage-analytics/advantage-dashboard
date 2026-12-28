@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { EmailMessage } from "@/lib/services/email";
+import { notifyInternalEvent } from "@/lib/services/notifications/internal-activity-mail";
 import {
   sweepVendorDeletionRequests,
   vendorDeletionRecipients,
@@ -126,8 +127,6 @@ test("the unrecorded-deletion alert names the MatchID to forward by hand", async
 });
 
 test("an unrecorded-deletion alert for a match that still exists is refused", async () => {
-  const { notifyInternalEvent } =
-    await import("@/lib/services/notifications/internal-activity-mail");
   const id = "11111111-1111-4111-8111-111111111111";
   const q = {
     select: () => q,

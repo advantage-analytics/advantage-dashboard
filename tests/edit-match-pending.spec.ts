@@ -95,9 +95,11 @@ test("the row list is the form's own", () => {
 
   // Players: one required caption per row, then the two menus.
   const players = bySection("Players");
-  const required = [...playersSrc.matchAll(/<Caption required>(\w[^<]*)</g)];
-  expect(required.map(([, name]) => name)).toEqual(
-    players.map((row) => row.fields[0]),
+  expect(playersSrc.match(/<Caption required>\{(one|two)\}</g)).toHaveLength(
+    players.length,
+  );
+  expect(playersSrc).toContain(
+    `played: [${players.map((row) => `"${row.fields[0]}"`).join(", ")}]`,
   );
   expect(playersSrc.match(/\{selects\(/g)?.length).toBe(players.length);
   for (const row of players)

@@ -35,5 +35,14 @@ export default async function TeamSingleMatchPage({
   const match = await getTeamSingleMatch(active.id, matchId);
   if (!match) notFound();
 
-  return <SingleDetail match={match} canEdit={canManageTeamSchedule(active)} />;
+  return (
+    <SingleDetail
+      match={match}
+      // Both things this page adds, a score and a video, are refused to
+      // everyone but the person who filed the match.
+      canEdit={
+        canManageTeamSchedule(active) && match.createdBy === workspace.viewer.id
+      }
+    />
+  );
 }

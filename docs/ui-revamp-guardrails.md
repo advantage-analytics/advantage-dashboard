@@ -269,6 +269,75 @@ be. Doubles teams and existing users depend on it.
 > the RPCs and do not mention this follow-up write.
 > `src/lib/admin/uploads/opponent-team.ts`.
 
+> **A user-approved exception, added 2026-12-18: Clean match
+> (`saveCleanMatch` / `undoCleanMatch`, `clean-save-actions.ts`).** An admin
+> corrects an analysed match in the film room and each save writes the changed
+> columns of its `points` and `shots` (on a match an earlier check edited,
+> also the set and game scores and the set and match point marks of every
+> point, counted again from the rows), then rebuilds the statistics
+> (`recomputeStats`: `calculate_match_stats` and
+> `backfill_returns_in_and_net_points`) when a counted fact moved. The AI
+> summary, which rewrites `matches.insights`, follows as said below. It is a mutation of published match data, allowed
+> because only someone who may check the match can start it, on that one match
+> (since December 2026 its own player too, and each save goes by itself; see
+> below), and fenced:
+> a save refuses a verified match, one waiting on Advantage's review, an
+> imported match and one an analyst labelled (an undo refuses a verified
+> match, and any match whose points no longer carry a cleaning's flags); it
+> backs the match up first (`label-backups/{matchId}/none/…`, the key kept on
+> the job's `processing_jobs.label_backup_keys`, so a match with no job is
+> refused); it writes through `save_match_check` (20261223120000, replaced by
+> 20261226120000, which also answers the version it left), service
+> role only, which refuses a match that changed since the save read it, writes
+> `matches.format` when the scoring changed, or when Edit match states the
+> scoring of a match that stores none (2026-12-26), and calls `write_match_rows`
+> (20261218072419), which checks every row belongs to the match: all of it
+> lands or none; and "Undo last check" restores the backup, with the notes and
+> tags of a point the save had removed.
+> **Since December 2026 it saves by itself** (the owner's decision), for a
+> personal match's own player as well as an admin: a minute after the last
+> edit, every five minutes if they go on, and at once when they stop or look
+> away. The fences above hold for every save. A whole check shares one backup, so Undo
+> takes back everything since it was opened, or since anyone else last saved; a point that is not finished is
+> left as stored and the rest is saved; and a check that finds the match
+> changed by anyone else stops rather than write over it. The summary is not
+> asked for at each save: `matches.insights.outdated` marks it as behind
+> (`check-summary.ts`), and Finish, Update summary on the report, an undo
+> that needs it or a change of scoring in Edit match writes it, never from
+> statistics that could not be rebuilt.
+> It never writes `matches.score` and never marks a match verified. Besides that
+> mark and `insights.written_at`, the only `matches` columns it writes itself are `cleaned_by`, `cleaned_by_name` and
+> `cleaned_at` (20261218234747, client writes blocked by trigger) and, since
+> 2026-12-21, `to_check` (20261221160000, the same trigger pattern): how much
+> is left to check, recounted at each save and undo and by
+> `deriveAndPublish` after a publish (best effort, capped, never a refusal).
+> **A reviewed exception, approved by the owner on 2026-12-21: the `to_check`
+> backfill.** `scripts/backfill-to-check.ts` counts what is left to check on
+> video matches analysed before the column existed and stores it. One column,
+> written only where it is still null (`.is("to_check", null)`), by the same
+> count the save and the publish use (`countToCheck`); a dry run unless
+> `--apply` is passed; nothing runs on deploy. Running it is the owner's call.
+> Not a precedent for backfills.
+> `fillToCheck` stores the same count, also only while it is null, when
+> somebody who may check a match (`requireMatchChecker`) opens the report of
+> one nobody has counted.
+> **Widened on 2026-12-21, approved by the owner (Check, verify, flag
+> rules):** the feature is now "Check match", and it is an admin's on any
+> match OR the creator's on their own personal, non-scouting match
+> (`requireMatchChecker`, `src/lib/services/labels/clean-guard.ts`); never a
+> team match, where every match is verified by a person. The compare with
+> the analyst's labels stays admin-only. A save and an undo also refuse a
+> match whose completed job is marked `verify` (paid to be verified). The
+> same day, `api/splitstep/jobs/handler.ts` and `upload-url/route.ts` began
+> forcing `verify` on for a Player Verified account, whatever the body
+> says. Checked or
+> edited points carry `self_cleaned` / `self_edited`, which make
+> `persistTranscript` refuse to replace them unless `allowOverwriteLabels` is
+> passed (no caller does): the job completes and the new results are dropped,
+> as for a hand-labelled match. A label publish is not fenced: it replaces
+> the points and takes "Cleaned by…" off (`forgetCleaner`). The three migrations must be
+> live before the code deploys: the match detail loader selects `cleaned_at`.
+
 > **A reviewed exception, added 2026-11-10: the `shots.match_id` backfill.**
 > Approved by the owner on 2026-11-10 and applied live as
 > `supabase/migrations/20261110191701_shots_match_id_rls.sql`. It added a new
@@ -1017,6 +1086,21 @@ to put a testable seam.
 > `20260930083017_cancel_processing_job_queued_only.sql`, both applied live
 > 2026-09-30.
 
+> **Extended 2026-12-22: an admin may cancel somebody else's queued job, from
+> `claude/cancel-duplicate-jerry-shi-matches-4e9cd8`.** Admin › Matches offers
+> "Cancel" on a queued row. Two new files under `lib/services/splitstep/` and
+> no change to a frozen one: `admin-cancel.ts` is the athlete's ladder with
+> "owns the job" replaced by `users.is_admin` (checked per call, before any
+> read), and `vendor-delete.ts` is the same `DELETE`, read by the route's own
+> `readVendorDelete`. The order is unchanged — the vendor first, our row only
+> once the vendor no longer holds the job, never on a 409, a 5xx or no answer —
+> and `cancel_processing_job` runs for the job's creator, whose reservation it
+> is. It then calls `release_processing_quota()` as well, because the cancel
+> RPC marks the reservation released without returning BOUGHT hours
+> (`video_credit_spends`). The athlete's own cancel does not yet; fixing the
+> RPC is the open item. No migration. Unchanged: what is sent to the vendor,
+> what a started job bills, and what is computed.
+
 > **A reviewed exception, added 2026-10-02: pilot individuals at 10 hours, from
 > `claude/admin-pilot-individuals-auth-c53e82`.** Owner decision: new users
 > 2h a month, pilot individuals (`users.individual_pilot`, managed from
@@ -1109,6 +1193,23 @@ to put a testable seam.
 > Unchanged: what is sent to the vendor, the five vendor fields, the trim
 > invariants, and `reserveQuota()` as the only authority.
 
+> **A reviewed exception, added 2026-12-22: a verified upload on plan hours,
+> from `claude/launch-billing-gaps` (PR #1032).** Owner decision (Cj,
+> 2026-12-21, launch pricing): a Player with plan hours left pays only for the
+> person's check ($30 per video hour) and the analysis comes out of the plan.
+> One frozen file changed, with its two database functions
+> (`20261222090000_verify_check_credit.sql`):
+>
+> - `quota.ts` — `peekQuota()`'s verify path counts plan hours left plus a paid
+>   check (`readCheckSeconds`, `verifiedFitSeconds`); `readCreditBalance()`
+>   leaves kind `check` out, so a check never reads as analysis hours.
+>   `reserve_plan_personal_quota` spends the check and takes the analysis from
+>   plan hours when both cover the video; `reconcile_processing_quota` never
+>   refunds or sums a check as hours.
+>
+> Unchanged: what is sent to the vendor, team reservations, and
+> `reserveQuota()` as the only authority.
+
 > **A reviewed exception, added 2026-11-13: an admin's retry of a failed
 > analysis, from `claude/admin-labeler-redesign-c60016`.** Until now only the
 > uploader's own "Retry analysis" could resend a failed job; the athlete's
@@ -1185,6 +1286,57 @@ to put a testable seam.
 > invariants, the failed-state, duplicate, blob and metadata checks, and
 > `reserveQuota()` as the only authority. `tests/video-allowance.spec.ts` and
 > `tests/plan-fields.spec.ts` pin the windows and the reads.
+
+> **A reviewed exception, 2026-12-23: a school pilot's own hours.** Asked for
+> by the owner in session. From January 1, 2027 a running team pilot's monthly
+> cap is `program_pilot_hours` for that team (1 to 75; no row is 75), set in
+> Admin › Pilots (`20261224044207_school_pilot_hours.sql`). Frozen files:
+>
+> - `allowance.ts` — `allowanceFor()`'s pilot branch reads it, never above the
+>   standard figure, so the meter and the reservation agree.
+> - `resubmit-job.ts` — an automatic retry reads it with the pilot columns.
+> - `quota.ts`, `hours-left-server.ts` — the header's figure also says whether
+>   the free match is unused. Display only.
+>
+> Unchanged: what is sent to the vendor, how much is billed, the reservation
+> functions, plans, player pilots and every hour before January 1.
+> `tests/school-pilot-hours.spec.ts` pins it.
+
+> **A reviewed exception, 2026-12-26: a retry does not spend a check bought for
+> another match, with one gap below.** A paid-hours bug the owner asked to have
+> fixed in session.
+> Frozen files:
+>
+> - `resubmit-job.ts` — `retryVerify()` decides what a retry tells the
+>   reservation: a parent sent to be verified is retried verified, as before;
+>   any other parent on the Player plan is retried as AI (`false`, not null)
+>   unless a paid verified match is waiting. A failed read leaves it null.
+>   Null leaves the choice to `reserve_plan_personal_quota`, so a Player who
+>   also holds an unspent check can still have it spent. Closing that needs a
+>   migration.
+> - `quota.ts` — `hasPaidMatch()` can be asked for one kind of paid match.
+>
+> Unchanged: `reserveQuota()` as the only authority, every other plan and
+> every team, and what is sent to the vendor. `tests/retry-verify.spec.ts`
+> pins it.
+
+> **A reviewed exception, approved by the owner on 2026-12-25: a page skips
+> the vendor catch-up when no job is in flight.** One function added to a
+> frozen file, `matchJobsNeedReconcile()` in `reconcile.ts`: a single
+> service-role read that answers whether any job of the page's matches is
+> waiting on the vendor, or completed with its results never delivered.
+> `loadCurrentMatchAnalysis()` (`src/lib/data/match-analysis-current-server.ts`)
+> asks it beside the stored read, and runs `reconcileBeforePageRead` only on a
+> yes. A read that fails counts as yes.
+>
+> Unchanged: the poll, the queue refresh, the results sweep and everything they
+> write. On a yes a page does exactly what it did before.
+>
+> **Keep the check as wide as what it stands in for.** Its filter is a hand
+> copy of `POLLABLE_STATUSES` and of the results sweep's own filter. Widen
+> either and not the check, and a stuck match stays on "Stats pending" because
+> no page read starts the catch-up. `tests/match-analysis-current.spec.ts`
+> stubs the check, so no test catches that drift: change them together.
 
 **Never invent vendor behaviour.** If the API docs do not say it, ask. The
 payload carries a live credential to an athlete's video; a guess is not free.
@@ -1433,8 +1585,11 @@ upload. Every figure on an opponent's profile is the OPPONENT'S
 loader recorded (`TeamOpponent.scoutingSeats`; `scoutedSeat` where no list row
 exists), and a meeting always from seat two, because `groupTeamOpponents` lists
 a match only when the roster player is player one. A row that is neither throws
-rather than guess, and no seat is ever derived from a name. The Record there is
-theirs, 2–3 where the Opponents table prints the team's 3-2. The court-end question (#1 above)
+rather than guess, and no seat is ever derived from a name. In a personal workspace
+(`personal-opponent-profile-server.ts`) the opponent's seat is the one across from
+`viewerSide()`'s answer, seat one included, and a match with no seat for the viewer
+is left out. The Record there is
+theirs, 2–3 where the Opponents table prints the team's 3-2 or the viewer's. The court-end question (#1 above)
 therefore names seat one's typed name, never "you" or a roster player; its meaning
 is unchanged, so keep it camera-relative at the first frame. The trim step asks
 it (`court-end-question.ts`, `TrimStepContent.tsx`): "Jake at the

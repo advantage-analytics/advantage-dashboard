@@ -2417,7 +2417,7 @@ function serveStatsGroup(
  * always equals `computeViz(...).count`); they just aren't one of these
  * rows' denominator, and the subtitle's own count reflects that.
  */
-function isPlacementRow(d: VizDot): boolean {
+export function isPlacementRow(d: VizDot): boolean {
   if (d.outcome === "miss") return false;
   return (
     Math.abs(d.lateralM) <= SINGLES_HALF_M + IN_COURT_EPS &&

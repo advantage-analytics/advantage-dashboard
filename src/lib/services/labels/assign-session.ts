@@ -21,6 +21,7 @@
  * write is not reassigned behind the admin's back.
  */
 
+import { avatarUrlFor } from "@/lib/data/admin-pilots-server";
 import { requireAdmin } from "@/lib/services/programs/admin-guard";
 import { createAdminClient, type AdminClient } from "@/lib/supabase/admin";
 import { ADMIN_REQUIRED, racedMessage } from "./edit-session";
@@ -41,6 +42,8 @@ export interface Labeller {
   id: string;
   name: string;
   email: string;
+  /** Their profile picture's public URL; null or absent with none. */
+  photoUrl?: string | null;
 }
 
 export type LabelAssignResult = LabelOpResult<{
@@ -74,6 +77,7 @@ interface DbUser {
   email: string | null;
   first_name: string | null;
   last_name: string | null;
+  avatar_path?: string | null;
   is_labeller: boolean | null;
 }
 
@@ -159,10 +163,10 @@ export async function listLabellers(
   const admin = await deps.requireAdmin();
   if (!admin) return { error: ADMIN_REQUIRED };
   try {
-    const { data, error } = await deps
-      .createAdminClient()
+    const db = deps.createAdminClient();
+    const { data, error } = await db
       .from("users")
-      .select("id, email, first_name, last_name")
+      .select("id, email, first_name, last_name, avatar_path")
       .eq("is_labeller", true)
       .returns<Omit<DbUser, "is_labeller">[]>();
     if (error) return { error: `Could not list labellers: ${error.message}` };
@@ -171,6 +175,7 @@ export async function listLabellers(
         id: user.id,
         name: labellerName(user.first_name, user.last_name, user.email),
         email: user.email ?? "",
+        photoUrl: avatarUrlFor(db, user.avatar_path ?? null),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
     return { ok: true, labellers };

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Film } from "lucide-react";
 
@@ -49,33 +50,9 @@ export function FilmEmptyState({
   readOnly?: boolean;
 }) {
   const { match } = useMatchData();
-  const fromSwingVision = match.sourceProvider === "swing-vision";
-  const offered = !readOnly && !fromSwingVision;
-
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 py-16 pb-[72px] text-center">
-      <Film
-        className="h-7 w-7 text-[var(--ink-300)]"
-        strokeWidth={1.5}
-        aria-hidden="true"
-      />
-      <div className="h-px w-6 bg-[var(--border-medium)]" aria-hidden="true" />
-
-      <div className="flex max-w-[420px] flex-col items-center gap-2">
-        <h2 className="text-title" style={{ fontSize: "16px" }}>
-          No video for this match
-        </h2>
-        <p
-          className="text-body-sm [text-wrap:pretty]"
-          style={{ color: "var(--ink-600)" }}
-        >
-          {fromSwingVision
-            ? "The statistics came from a SwingVision export. There is no film for this match."
-            : "There is no film on file for this match. Add it and every point becomes a clip you can jump to."}
-        </p>
-      </div>
-
-      {offered && (
+    <NoFilm sourceProvider={match.sourceProvider}>
+      {!readOnly && offersVideo(match.sourceProvider) && (
         <>
           <div className="flex items-center gap-3.5 pt-1">
             <Link
@@ -101,6 +78,53 @@ export function FilmEmptyState({
           </span>
         </>
       )}
+    </NoFilm>
+  );
+}
+
+/** Whether a match with no film can be given one: never a SwingVision one. */
+export function offersVideo(sourceProvider: string | null | undefined) {
+  return sourceProvider !== "swing-vision";
+}
+
+/**
+ * The sentence, which only the match's source decides, so the page can say it
+ * while the rest is on its way (`NoFilmPending`).
+ */
+export function NoFilm({
+  sourceProvider,
+  children,
+}: {
+  sourceProvider: string | null | undefined;
+  /** The way to add one. */
+  children?: ReactNode;
+}) {
+  const fromSwingVision = sourceProvider === "swing-vision";
+
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 py-16 pb-[72px] text-center">
+      <Film
+        className="h-7 w-7 text-[var(--ink-300)]"
+        strokeWidth={1.5}
+        aria-hidden="true"
+      />
+      <div className="h-px w-6 bg-[var(--border-medium)]" aria-hidden="true" />
+
+      <div className="flex max-w-[420px] flex-col items-center gap-2">
+        <h2 className="text-title" style={{ fontSize: "16px" }}>
+          No video for this match
+        </h2>
+        <p
+          className="text-body-sm [text-wrap:pretty]"
+          style={{ color: "var(--ink-600)" }}
+        >
+          {fromSwingVision
+            ? "The statistics came from a SwingVision export. There is no film for this match."
+            : "There is no film on file for this match. Add it and every point becomes a clip you can jump to."}
+        </p>
+      </div>
+
+      {children}
     </div>
   );
 }

@@ -15,7 +15,7 @@ import {
   type ApplyContext,
   type LabelApplyBackup,
 } from "@/lib/services/labels/apply-session";
-import { buildAppliedRows, expectedStats } from "@/lib/services/labels/apply";
+import { expectedStats } from "@/lib/services/labels/apply";
 import { writeLabelSessionComplete } from "@/lib/services/labels/session-status-session";
 import type { AdminClient } from "@/lib/supabase/admin";
 import type { LabelPoint } from "@/lib/services/labels/session";
@@ -182,6 +182,36 @@ test("planApply: errorsJudged is T12's gate, and the error's result_type carries
   expect(unmarked.stats.p1.unforcedErrors).toBe(1);
 });
 
+test("planApply: a video that starts in set 2 publishes as set 2, when the score has set 1", () => {
+  const context = sessionContext("forced");
+  const start = {
+    sets: [1, 0] as [number, number],
+    games: [0, 0] as [number, number],
+    points: [0, 0] as [number, number],
+    server: "p1" as const,
+  };
+  const publish = (score: { player1: number[]; player2: number[] }) => {
+    const plan = planApply({
+      ...context,
+      session: { ...context.session, startScore: start, matchScore: score },
+    });
+    return {
+      sets: [...new Set(plan.built.points.map((p) => p.set_number))],
+      mismatch: plan.mismatch?.setNumber ?? null,
+    };
+  };
+  // Held to the record's second set, not its first.
+  expect(publish({ player1: [6, 6], player2: [4, 3] })).toEqual({
+    sets: [2],
+    mismatch: 2,
+  });
+  // The record holds the video's own set alone: the number stays.
+  expect(publish({ player1: [6], player2: [3] })).toEqual({
+    sets: [1],
+    mismatch: 1,
+  });
+});
+
 interface Recorded {
   table: string;
   op: string;
@@ -207,6 +237,12 @@ function fakeDatabase(
     verified?: boolean;
     /** The first insert of points fails (the write is rolled back). */
     failFirstInsert?: boolean;
+    /** The match's derived points and playlist items before the publish. */
+    published?: {
+      points: Record<string, unknown>[];
+      playlistItems: Record<string, unknown>[];
+      errorTags?: Record<string, unknown>[];
+    };
   } = {},
 ) {
   const calls: Recorded[] = [];
@@ -342,6 +378,17 @@ function fakeDatabase(
         if (call.op === "update") return { data: [{ id: "s" }], error: null };
         if (table === "match_stats") {
           return { data: state.stats ? [state.stats] : [], error: null };
+        }
+        if (call.op === "select" && options.published) {
+          if (table === "points") {
+            return { data: options.published.points, error: null, count: 0 };
+          }
+          if (table === "match_playlist_items") {
+            return { data: options.published.playlistItems, error: null };
+          }
+          if (table === "point_error_tags") {
+            return { data: options.published.errorTags ?? [], error: null };
+          }
         }
         return { data: [], error: null, count: 0 };
       };
@@ -578,7 +625,7 @@ function partlyMarkedContext(kind: LabelPoint["errorKind"]): ApplyContext {
 const at = (calls: Recorded[], table: string, op = "rpc") =>
   calls.findIndex((c) => c.table === table && c.op === op);
 
-test("planApply: a partly marked session plans only Unforced strings, and the overview keeps the labeller's forced count", () => {
+test("planApply: a partly marked session plans only Unforced strings, and the mark stays beside its row", () => {
   const context = partlyMarkedContext("forced");
   const plan = planApply(context);
   expect(plan.errorsJudged).toBe(false);
@@ -592,18 +639,8 @@ test("planApply: a partly marked session plans only Unforced strings, and the ov
   // What the publish will count, as the script's preview prints it.
   expect(plan.stats.p1.forcedErrors).toBe(0);
   expect(plan.stats.p1.unforcedErrors).toBe(2);
-  // The mark stays beside the row, and the overview's reading counts it.
+  // The labeller's mark is kept on the row.
   expect(errors.find((p) => p.pointIndex === 0)?.errorKind).toBe("forced");
-  const overview = expectedStats(
-    buildAppliedRows({
-      points: context.session.points,
-      adScoring: context.session.adScoring,
-      bestOf: 3,
-    }).points,
-    { labellerMarks: true },
-  );
-  expect(overview.p1.forcedErrors).toBe(1);
-  expect(overview.p1.unforcedErrors).toBe(1);
 });
 
 test("a partly marked publish writes only Unforced strings and clears a stale marker before the stats run", async () => {
@@ -616,8 +653,14 @@ test("a partly marked publish writes only Unforced strings and clears a stale ma
   expect(types.filter((t) => t.endsWith("Error"))).toHaveLength(2);
   expect(types.filter((t) => t.includes("Forced"))).toEqual([]);
   // Cleared, and the stat function saw it cleared on its one run.
-  const marker = calls.find((c) => c.table === "matches" && c.op === "update");
-  expect(marker?.values).toEqual({ errors_judged_at: null });
+  const updates = calls.filter(
+    (c) => c.table === "matches" && c.op === "update",
+  );
+  // A publish replaces the points, so a cleaning's "Cleaned by…" goes first.
+  expect(updates.map((c) => c.values)).toEqual([
+    { cleaned_by: null, cleaned_by_name: null, cleaned_at: null },
+    { errors_judged_at: null },
+  ]);
   expect(state.errorsJudgedAt).toBeNull();
   expect(state.statsRuns).toEqual([false]);
   expect(calls.find((c) => c.table === "verify_match")?.values).toMatchObject({
@@ -889,4 +932,133 @@ test("a publish's backup records the marker it is about to replace", async () =>
     },
   });
   expect(kept?.errorsJudgedAt).toBe(judgedAt);
+});
+
+test("a playlist item survives a publish: backed up, then re-linked to the nearest new point", async () => {
+  const PLAYLIST = "66666666-6666-4666-8666-666666666666";
+  const COACH = "77777777-7777-4777-8777-777777777777";
+  const item = {
+    playlist_id: PLAYLIST,
+    point_id: "old-pt-2",
+    added_by: COACH,
+    added_at: "2026-12-01T10:00:00+00:00",
+  };
+  const fake = fakeDatabase({
+    published: {
+      // Old point 2 sits 0.6 s from new point 2 (video_time 2490.2), far
+      // from new point 1 (2472).
+      points: [
+        { id: "old-pt-1", point_number: 1, video_time: 2471.5 },
+        { id: "old-pt-2", point_number: 2, video_time: 2489.6 },
+      ],
+      playlistItems: [item],
+    },
+  });
+  const context = sessionContext("forced");
+  let kept: LabelApplyBackup | undefined;
+  const result = await publishPlanned({
+    db: fake.db,
+    context,
+    plan: planApply(context),
+    acceptScore: true,
+    deferInsights: true,
+    onBackup: (backup) => {
+      kept = backup;
+    },
+  });
+  expect(result).toMatchObject({ ok: true, playlistItemsRelinked: 1 });
+  expect(kept?.playlistItems).toEqual([item]);
+  const relink = fake.calls.find(
+    (c) => c.table === "match_playlist_items" && c.op === "upsert",
+  );
+  // Who added it, and when, ride along; only the point changes.
+  expect(relink?.values).toEqual([{ ...item, point_id: "pt-2" }]);
+  // After the new points are in: the old ones (and their items) are gone first.
+  const firstDelete = fake.calls.findIndex((c) => c.op === "delete");
+  expect(fake.calls.indexOf(relink!)).toBeGreaterThan(firstDelete);
+});
+
+test("a forced/unforced tag survives a publish onto a point that is still an error", async () => {
+  const tag = {
+    point_id: "old-pt-2",
+    kind: "unforced",
+    tagged_by: "77777777-7777-4777-8777-777777777777",
+    tagged_at: "2026-12-22T10:00:00+00:00",
+  };
+  const run = async (
+    errorTags: Record<string, unknown>[],
+    morePoints: Record<string, unknown>[] = [],
+  ) => {
+    const fake = fakeDatabase({
+      published: {
+        points: [
+          { id: "old-pt-1", point_number: 1, video_time: 2471.5 },
+          { id: "old-pt-2", point_number: 2, video_time: 2489.6 },
+          ...morePoints,
+        ],
+        playlistItems: [],
+        errorTags,
+      },
+    });
+    const context = sessionContext("forced");
+    let kept: LabelApplyBackup | undefined;
+    const result = await publishPlanned({
+      db: fake.db,
+      context,
+      plan: planApply(context),
+      acceptScore: true,
+      deferInsights: true,
+      onBackup: (backup) => {
+        kept = backup;
+      },
+    });
+    const relink = fake.calls.find(
+      (c) => c.table === "point_error_tags" && c.op === "upsert",
+    );
+    return { result, kept, relink };
+  };
+  // The fixture's first point ends on an error, its second on a winner.
+  const onError = { ...tag, point_id: "old-pt-1" };
+  const both = await run([onError, tag]);
+  expect(both.kept?.errorTags).toEqual([onError, tag]);
+  expect(both.result).toMatchObject({ ok: true, errorTagsRelinked: 1 });
+  // Who set it, and when, ride along; the tag whose point is now a winner
+  // is dropped, since a tag on a winner says nothing.
+  expect(both.relink?.values).toEqual([{ ...onError, point_id: "pt-1" }]);
+  // Two old tags landing on one new point: it takes one.
+  const two = await run([onError, { ...onError, kind: "forced" }]);
+  expect(two.relink?.values).toEqual([{ ...onError, point_id: "pt-1" }]);
+  // A tag whose point is gone does not travel to an error far from it:
+  // old point 3 stood over a minute before the error the publish wrote,
+  // which is still the point nearest to it.
+  const far = await run(
+    [{ ...onError, point_id: "old-pt-3" }],
+    [{ id: "old-pt-3", point_number: 3, video_time: 2400 }],
+  );
+  expect(far.relink).toBeUndefined();
+  expect(far.result).toMatchObject({ ok: true, errorTagsRelinked: 0 });
+  // No tags: nothing is written.
+  const none = await run([]);
+  expect(none.relink).toBeUndefined();
+  expect(none.result).toMatchObject({ ok: true, errorTagsRelinked: 0 });
+});
+
+test("restoreRows puts a backup's playlist items back; an older backup without them still restores", async () => {
+  const item = { playlist_id: "pl-1", point_id: "old-pt-1" };
+  const withItems = fakeDatabase();
+  await restoreRows(
+    withItems.db,
+    backupOf([UNFORCED_POINT], { playlistItems: [item] }),
+  );
+  expect(
+    withItems.calls.find(
+      (c) => c.table === "match_playlist_items" && c.op === "upsert",
+    )?.values,
+  ).toEqual([item]);
+
+  const older = fakeDatabase();
+  await restoreRows(older.db, backupOf([UNFORCED_POINT]));
+  expect(older.calls.some((c) => c.table === "match_playlist_items")).toBe(
+    false,
+  );
 });

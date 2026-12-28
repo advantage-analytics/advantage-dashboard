@@ -85,6 +85,7 @@ function board(overrides: Partial<LabellerBoard> = {}): LabellerBoard {
         sessionId: MY_SESSION,
         labellerFirstName: "Sam",
         flags: { resolved: 31, total: 40 },
+        open: { amber: 3, grey: 6 },
         dueAt: iso(6),
       }),
     ],
@@ -109,11 +110,21 @@ function render(b: LabellerBoard, canClaim = true): string {
       "next/navigation": {
         useRouter: () => ({ push: () => {}, refresh: () => {} }),
       },
-      "lucide-react": { ChevronRight: marker("ChevronRight") },
+      "lucide-react": {
+        Check: marker("Check"),
+        ChevronRight: marker("ChevronRight"),
+      },
+      "@/components/label/match-dialog": { MatchDialog: marker("MatchDialog") },
+      "@/components/admin/admin-page": { AdminPage: marker("AdminPage") },
+      "@/lib/analytics": { track: () => {} },
       "@/app/label/actions": {
         claimLabelMatchAction: async () => {
           throw new Error("Claim must not be called while rendering");
         },
+        saveLabelUploadEditsAction: async () => ({ error: "x" }),
+        submitLabelSessionAction: async () => ({ error: "x" }),
+        switchLabelSessionPlayersAction: async () => ({ error: "x" }),
+        updateLabelSessionFieldsAction: async () => ({ error: "x" }),
       },
       "@/components/admin/admin-cells": {
         AdminAvatar: ({ name }: { name: string }) =>
@@ -150,7 +161,7 @@ test.describe("LabelBoard", () => {
     // Old hand-ins still sit in Submitted, so the fourth lane shows.
     expect(html).toContain(">Submitted</span>");
     expect(html).toContain(
-      "Publishing puts a match in front of the player straight away. It can still be sent back to you.",
+      "Publishing puts a match in front of the player straight away. An admin checks it afterwards and can send it back.",
     );
     // 1.10 + 1.20 + 1.30 + 1.40 + 1.50 h of video.
     expect(html).toContain("5 matches · 6.50 h");
@@ -168,7 +179,7 @@ test.describe("LabelBoard", () => {
   test("no Claim button while holding a match", () => {
     const html = render(board({ holding: true }));
     expect(claimButtons(html)).toBe(0);
-    expect(html).toContain("Publish yours to claim the next one.");
+    expect(html).toContain("You can claim again once yours is published.");
   });
 
   test("no Claim button for an admin who is not a labeller", () => {
@@ -180,7 +191,7 @@ test.describe("LabelBoard", () => {
     expect(html).toContain("Overdue by 1 h");
     expect(html).toMatch(/data-label-overdue="true"[^>]*>Overdue by 1 h</);
     expect(html.match(/data-label-overdue="true"/g)).toHaveLength(1);
-    expect(html).toContain("1 overdue.");
+    expect(html).toContain("1 is overdue. Claim one to start.");
     expect(html).toContain("Due in 8 h");
   });
 
@@ -193,12 +204,14 @@ test.describe("LabelBoard", () => {
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="31"');
     expect(html).toContain('aria-valuemax="40"');
-    expect(html).toContain("31 of 40</span> flags resolved");
+    // In words beside the bar: what is left, amber apart from grey.
+    expect(html).toContain(">3 to fix · 6 worth a look</span>");
+    expect(html).toContain('aria-label="Open your match"');
     expect(html).toContain(`href="/label/${MY_SESSION}"`);
     expect(html).toContain("Continue labelling");
   });
 
-  test("a card with no starting count reads 'N flags left' and no bar", () => {
+  test("a card with no starting count has no bar", () => {
     const html = render(
       board({
         inProgress: [
@@ -206,11 +219,13 @@ test.describe("LabelBoard", () => {
             mine: true,
             sessionId: MY_SESSION,
             flags: { left: 7 },
+            open: { amber: 0, grey: 7 },
           }),
         ],
       }),
     );
-    expect(html).toContain("7</span> flags left");
+    expect(html).toContain(">Ready to publish</span> · 7 worth a look");
+    expect(html).toContain("Open and publish");
     expect(html).not.toContain('role="progressbar"');
   });
 
@@ -301,7 +316,7 @@ test.describe("LabelBoard", () => {
     expect(html).not.toContain('data-label-lane="label-board-submitted"');
   });
 
-  test("published rows read '<first name or You> · <ago>' with the avatar", () => {
+  test("published rows read '<first name> · <ago>'; the viewer's own, that it waits", () => {
     const html = render(
       board({
         published: [
@@ -320,7 +335,7 @@ test.describe("LabelBoard", () => {
     );
     expect(html.match(/data-label-published-row=""/g)).toHaveLength(2);
     expect(html).toContain(">Maya · 2 h ago</span>");
-    expect(html).toContain(">You · 1 day ago</span>");
+    expect(html).toContain(">Waiting for a check</span>");
     expect(html).toContain('data-name="Maya"');
     expect(html).toContain('data-name="Sam"');
     // A published row is not a way into the session.
@@ -351,16 +366,12 @@ test.describe("LabelBoard", () => {
     expect(card).toBeLessThan(html.indexOf('data-name="Tobi"'));
     expect(html).toContain("Sent back 2 h ago");
     expect(html).toContain(NOTE);
-    expect(html).toContain(
-      "Your first version is still published. Publishing again replaces it.",
-    );
+    expect(html).toContain("Your first version stays live until then.");
     expect(html).toMatch(
       new RegExp(`href="/label/${MY_SESSION}"[^>]*>Fix and publish again`),
     );
     expect(html).not.toContain("Continue labelling");
-    expect(html).toContain(
-      "A match was sent back to you. Fix and publish it again to claim the next one.",
-    );
+    expect(html).toContain("You can claim again once yours is published.");
     expect(claimButtons(html)).toBe(0);
   });
 
@@ -448,6 +459,34 @@ test.describe("LabelBoard", () => {
     expect(html).not.toContain("88888888-");
     expect(html).toContain(`href="/label/${MY_SESSION}"`);
     expect(claimButtons(html)).toBe(0);
+  });
+
+  test("a match nobody has opened reads 'Not started', and who gave it", () => {
+    const html = render(
+      board({
+        inProgress: [
+          sessionRow({
+            mine: true,
+            sessionId: MY_SESSION,
+            open: null,
+            given: true,
+          }),
+        ],
+      }),
+    );
+    expect(html).toContain(
+      ">Not started</span> · an admin gave you this one</span>",
+    );
+    expect(html).toContain("Start labelling");
+  });
+
+  test("an empty queue says so once, with no lanes", () => {
+    const html = render(
+      board({ todo: [], inProgress: [], published: [], submitted: [] }),
+    );
+    expect(html).toContain("Nothing to label");
+    expect(html).toContain("You are all caught up");
+    expect(html).not.toContain("data-label-lane");
   });
 
   test("shows the first eight with 'Show N more'", () => {

@@ -8,7 +8,7 @@ import { useMatchSides } from "@/components/dashboard/matches/match-detail/use-m
 import { useMatchReport } from "@/components/dashboard/matches/match-detail/match-report-context";
 import { useMatchFilters } from "@/components/dashboard/matches/match-detail/match-filters/provider";
 import { watchableSegmentProps } from "@/components/dashboard/matches/match-detail/film-cut-context";
-import { outcomeCut } from "@/components/dashboard/matches/match-detail/point-endings-card";
+import { OUTCOME_CUTS } from "@/components/dashboard/matches/match-detail/point-endings-card";
 import { outcomeTally } from "@/components/dashboard/matches/match-detail/point-endings-tally";
 import {
   HOVER_DIMMED,
@@ -17,7 +17,8 @@ import {
 } from "@/components/dashboard/matches/match-detail/point-endings-body";
 import type { OutcomeSide } from "@/components/dashboard/matches/match-detail/point-endings-body";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/legend-swatch";
-import { ChartTooltip } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import { ChartReadout } from "@/components/dashboard/matches/match-detail/chart-readout";
+import { useCutCounts } from "@/components/dashboard/matches/match-detail/use-cut-counts";
 import {
   EASE,
   isDimmed,
@@ -95,6 +96,8 @@ export function DifferentialCard({ isDerived }: { isDerived: boolean }) {
   const sides = useMatchSides();
   const { points } = useMatchData();
   const errorSplitJudged = useMatchFilters().context.errorSplitJudged === true;
+  const cuts = errorSplitJudged ? OUTCOME_CUTS.judged : OUTCOME_CUTS.unjudged;
+  const counts = useCutCounts(cuts);
   const youIsPlayer1 = sides.you.isPlayer1;
   const shouldReduceMotion = useReducedMotion();
   const { hovered, cardRef, fingerTap, clear, hoverTarget } =
@@ -219,7 +222,7 @@ export function DifferentialCard({ isDerived }: { isDerived: boolean }) {
       meta.hasPlayableVideo && count > 0
         ? () =>
             actions.watchCut(
-              outcomeCut(key, row.id, errorSplitJudged),
+              cuts[`${row.id}-${key}`],
               `${label} · ${row.name}`,
               "differential",
             )
@@ -255,9 +258,11 @@ export function DifferentialCard({ isDerived }: { isDerived: boolean }) {
             <SegmentTooltip
               open={hovered === id}
               label={label}
-              detail={`${row.name} ${count} · ${row.otherName} ${otherCount}`}
+              side={row.id}
+              you={{ name: youName, value: String(you[key]) }}
+              opp={{ name: oppName, value: String(opp[key]) }}
               align={left ? "end" : "start"}
-              watchable={Boolean(watch)}
+              watchCount={watch && counts[`${row.id}-${key}`]}
             />
           </motion.div>
         )}
@@ -309,27 +314,25 @@ export function DifferentialCard({ isDerived }: { isDerived: boolean }) {
                 >
                   {signed(diff)}
                 </button>
-                <ChartTooltip
+                <ChartReadout
                   open={figHovered}
                   align="end"
-                  offset={6}
-                  className="gap-0.5 px-2.5 py-2"
-                >
-                  <span className="text-[12px] font-medium text-white">
-                    Differential · {row.name}
-                  </span>
-                  <span className="tabular text-[11px] text-[var(--on-dark)]">
-                    {counted(row.winners, "winner")} −{" "}
-                    {counted(row.errors, errorNoun)} = {signed(diff)}
-                  </span>
-                  <span className="text-[10px] text-[var(--on-dark)]">
-                    {diff > 0
-                      ? `More winners than ${errorNoun}s`
-                      : diff < 0
-                        ? `More ${errorNoun}s than winners`
-                        : `As many winners as ${errorNoun}s`}
-                  </span>
-                </ChartTooltip>
+                  title="Differential"
+                  aside={row.name}
+                  rows={[
+                    {
+                      name: "Winners",
+                      value: String(row.winners),
+                      muted: true,
+                    },
+                    {
+                      name: errorLabel,
+                      value: signed(-row.errors),
+                      muted: true,
+                    },
+                  ]}
+                  total={{ name: "Differential", value: signed(diff) }}
+                />
               </span>
             </NameRow>
 

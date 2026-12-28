@@ -9,10 +9,12 @@
  */
 import {
   emailProblem,
+  passwordMissing,
   validatePassword,
   type AuthError,
   type AuthErrorField,
   type EmailProblemReason,
+  type PasswordPart,
 } from "./error-messages";
 import { authErrorSlug } from "./login-failure";
 
@@ -34,6 +36,8 @@ export type SignUpRefusalReason =
 export interface SignUpRefusal {
   field: AuthErrorField;
   reason: SignUpRefusalReason;
+  /** For `password_rule` only: which parts of the rule the password missed. */
+  password_missing?: PasswordPart[];
 }
 
 /**
@@ -48,7 +52,12 @@ export function signUpFormRefusal(
   if (email) return { field: "email", ...email };
   const password = validatePassword(fields.password);
   if (password) {
-    return { field: "password", reason: "password_rule", message: password };
+    return {
+      field: "password",
+      reason: "password_rule",
+      password_missing: passwordMissing(fields.password),
+      message: password,
+    };
   }
   if (fields.password !== fields.confirm) {
     return {

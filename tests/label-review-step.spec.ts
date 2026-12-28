@@ -25,7 +25,6 @@ import {
   LANDING_EXPLANATION,
   REVIEW_STEP_QUESTION,
   endingWriteFor,
-  greyJumpFirstItem,
   nextReviewStop,
   openReviewItems,
   reviewStep,
@@ -149,7 +148,7 @@ test.describe("n of m and the order", () => {
     expect(s?.then).toBe("Then: add the second serve");
   });
 
-  test("the point-ended follow-up is asked after the ending, not before it", () => {
+  test("the extra shot is asked first, and the ending once it is answered", () => {
     // c reads out by its landing and d follows: "Did the point end here?"
     // (item 2) is open beside item 4.
     const p = rally({}, ["c", { landingY: 25 }]);
@@ -158,14 +157,13 @@ test.describe("n of m and the order", () => {
         mark("winner_disputed", { scoreWinner: "p2", lastStrokeWinner: "p1" }),
       ],
     });
-    expect(openReviewItems(p, marks, [p]).map((item) => item.id)).toEqual([
-      4, 2,
-    ]);
+    expect(openReviewItems(p, marks, [p]).map((item) => item.id)).toEqual([2]);
     const s = step(p, marks);
-    expect(s?.item.id).toBe(4);
-    expect(s?.total).toBe(2);
-    expect(s?.then).toBe("Then: split or remove the shots after");
-    // Without item 4, the follow-up stands where it is.
+    expect(s?.item.id).toBe(2);
+    expect(s?.total).toBe(1);
+    const kept = { ...p, dismissed: ["point_ended:c"] };
+    expect(openReviewItems(kept, marks, [kept]).map((i) => i.id)).toEqual([4]);
+    // Without item 4 it is the same question.
     const alone = rally({}, ["c", { landingY: 25 }]);
     expect(openReviewItems(alone, marksOf(), [alone]).map((i) => i.id)).toEqual(
       [2],
@@ -219,26 +217,24 @@ test.describe("a grey jump across two gaps", () => {
     // Gaps on strokes 1 and 3; the game and serve order question, amber, on stroke 1.
     const p = rally({}, ["a", unplaced], ["c", unplaced]);
     const sides = {
-      [POINT]: [mark("tiebreak_score_off_six_all", {})],
+      [POINT]: [
+        mark("score_side_mismatch", {
+          score: "0-15",
+          expected: "ad",
+          actual: "deuce",
+        }),
+      ],
     };
     const both = marksOf(sides, {
       a: [placement("a", "serve")],
       c: [placement("c", "shot")],
     });
     const order = (point: LabelPoint, marks: LabelMarks) =>
-      openReviewItems(point, marks, [point]).map((item) => [
-        item.id,
-        reviewStep(point, marks, [point], NAMES, true, undefined, item.id)
-          ?.target.shotId,
-      ]);
-    // Same stroke: id order, but the grey jump may ask its gap first.
-    expect(order(p, both)).toEqual([
-      [6, "a"],
-      [7, "a"],
-    ]);
-    expect(greyJumpFirstItem(p, both, [p])).toBe(7);
-    // Stroke 1 placed: "Shot placement" moves on to stroke 3. Kept first, it
-    // would go to stroke 3 and then back to stroke 1 for the amber question.
+      openReviewItems(point, marks, [point]).map((item) => item.id);
+    // Same stroke: id order.
+    expect(order(p, both)).toEqual([6, 7]);
+    // Stroke 1 placed: "Shot placement" moves on to stroke 3. The amber
+    // question on stroke 1 stays ahead of it.
     const placed: LabelPoint = {
       ...p,
       shots: p.shots.map((shot) =>
@@ -246,11 +242,10 @@ test.describe("a grey jump across two gaps", () => {
       ),
     };
     const next = marksOf(sides, { c: [placement("c", "shot")] });
-    expect(order(placed, next)).toEqual([
-      [6, "a"],
-      [7, "c"],
-    ]);
-    expect(greyJumpFirstItem(placed, next, [placed])).toBeUndefined();
+    expect(order(placed, next)).toEqual([6, 7]);
+    expect(reviewStep(placed, next, [placed], NAMES, true)?.target.shotId).toBe(
+      "a",
+    );
   });
 });
 
@@ -385,7 +380,7 @@ test.describe("question and explanation per kind", () => {
     const s = step(rally(), marksOf({ [POINT]: [mark("pick_winner", {})] }));
     expect(s?.question).toBe("Who won?");
     expect(s?.explanation).toBe(
-      "The score, the last shot and the next serve don’t agree on who won. Watch the clip and choose.",
+      "The score, the last shot and the next serve disagree. Watch the clip and choose.",
     );
   });
 });
@@ -401,7 +396,7 @@ test.describe("targets", () => {
       videoTime: null,
     };
     const s = step(
-      rally(),
+      rally({}, ["c", { hitter: "p2" }]),
       marksOf(
         { [POINT]: [mark("same_player_consecutive", { hitter: "p2" })] },
         {},
@@ -429,6 +424,7 @@ test.describe("targets", () => {
       { write: "dismiss", keys: ["missing_shot:102"] },
     ]);
     expect(answer(s!.answers, "looks-right").writes).toEqual([
+      { write: "dismiss", keys: ["missing_shot:102"] },
       { write: "check" },
     ]);
   });

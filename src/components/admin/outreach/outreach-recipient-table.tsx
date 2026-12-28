@@ -7,7 +7,8 @@ import {
   useIsClient,
 } from "@/components/admin/admin-cells";
 import { TableEmptyBody } from "@/components/dashboard/shared/table-empty-body";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox, CheckboxMark } from "@/components/ui/checkbox";
+import { PendingBar } from "@/components/dashboard/loading/pending";
 import type { OutreachRow } from "@/lib/services/outreach/types";
 import { cn } from "@/lib/utils";
 
@@ -226,5 +227,77 @@ export function OutreachRecipientTable({
         })}
       </tbody>
     </table>
+  );
+}
+
+/** The table while the page loads: its real header over rows of bars. */
+export function OutreachRecipientTableSkeleton({
+  rows,
+  programs,
+}: {
+  rows: number;
+  programs: boolean;
+}) {
+  return (
+    <table
+      role="status"
+      aria-label="Loading recipients"
+      className="w-full min-w-[640px] border-collapse"
+    >
+      <thead aria-hidden="true">
+        <tr>
+          <th className={cn(TH, "w-[30px]")}>
+            {/* `Checkbox`'s own inline box, which sets the header's height. */}
+            <span className="relative inline-flex shrink-0">
+              <CheckboxMark checked={false} />
+            </span>
+          </th>
+          <th className={TH}>Recipient</th>
+          {programs ? <th className={TH}>Program</th> : null}
+          <th className={cn(TH, "w-[180px]")}>Status</th>
+        </tr>
+      </thead>
+      <tbody aria-hidden="true">
+        {Array.from({ length: rows }, (_, i) => (
+          <tr key={i} className="h-16">
+            <td className="pr-3 pl-1">
+              <span className="relative inline-flex shrink-0">
+                <CheckboxMark checked={false} />
+              </span>
+            </td>
+            <td className="max-w-0 pr-4">
+              <span className="flex min-w-0 items-center gap-3">
+                <PendingBar className="size-8 shrink-0 rounded-full" />
+                <TwoLines name="w-32" sub="w-52" />
+              </span>
+            </td>
+            {programs ? (
+              <td className="max-w-0 pr-4">
+                <span className="flex min-w-0 items-center gap-2">
+                  <PendingBar className="size-4 shrink-0" />
+                  <TwoLines name="w-36" sub="w-28" />
+                </span>
+              </td>
+            ) : null}
+            <td className="max-w-0 pr-1">
+              <PendingBar className="h-2.5 w-16" />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Two 12px lines, 4px apart, as each cell's words are set. */
+function TwoLines({ name, sub }: { name: string; sub: string }) {
+  return (
+    <span className="flex min-w-0 flex-col gap-1 text-[12px]">
+      {[name, sub].map((width) => (
+        <span key={width} className="flex h-[1lh] items-center">
+          <PendingBar className={cn("h-2.5", width)} />
+        </span>
+      ))}
+    </span>
   );
 }

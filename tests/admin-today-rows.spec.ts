@@ -149,7 +149,7 @@ test.describe("todayActions", () => {
 
   test("a pilot gets Add hours on Pilots", () => {
     expect(todayActions({ kind: "pilot" })).toEqual([
-      { type: "link", label: "Add hours", href: "/admin/pilots" },
+      { type: "link", label: "Add hours", href: "/admin/pilots?view=players" },
     ]);
   });
 

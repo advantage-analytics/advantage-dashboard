@@ -1,0 +1,73 @@
+# Builds the playback worker's image (workers/playback) and publishes it to
+# GitHub's container registry, so nobody needs Docker on their own machine and
+# no paid registry has to hold it.
+#
+#   ghcr.io/advantage-analytics/playback-worker:<first 9 of the commit>
+#   ghcr.io/advantage-analytics/playback-worker:latest
+#
+# The package must be PUBLIC (its settings page on GitHub, once, after the
+# first run): the Azure Container Apps job pulls it with no credentials. That
+# is safe because the image holds only what this public repository already
+# shows: a base system, ffmpeg, the Azure CLI, rclone and run.sh. Every key
+# the worker uses is a Container Apps secret, never part of the image.
+#
+# Publishing does not deploy. The job keeps running the tag it was given until
+# someone points it at a new one:
+#
+#   az containerapp job update -g advantage-dashboard -n playback-worker \
+#     --image ghcr.io/advantage-analytics/playback-worker:<tag>
+name: Playback worker image
+
+on:
+  push:
+    branches: [splitstep-integration]
+    paths:
+      - workers/playback/Dockerfile
+      - workers/playback/run.sh
+      - .github/workflows/playback-worker-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: playback-worker-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        env:
+          IMAGE: ghcr.io/advantage-analytics/playback-worker
+        run: |
+          tag="${GITHUB_SHA::9}"
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -t "$IMAGE:$tag" -t "$IMAGE:latest" workers/playback
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
+      # The worker refuses to start without its environment, so this only
+      # proves the tools it calls are in the image.
+      - name: Check the tools are there
+        env:
+          IMAGE: ghcr.io/advantage-analytics/playback-worker
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE:$TAG" -c \
+            'ffmpeg -version | head -1 && ffprobe -version | head -1 && rclone version | head -1 && az version -o tsv | head -1 && jq --version && bash -n /usr/local/bin/run.sh'
+
+      - name: Publish
+        env:
+          IMAGE: ghcr.io/advantage-analytics/playback-worker
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:latest"
+          echo "Published \`$IMAGE:$TAG\`" >> "$GITHUB_STEP_SUMMARY"
