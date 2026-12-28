@@ -40,7 +40,12 @@ const ROWS = 30;
  * header on its hairline, a game band, the 52px point rows, then the 56px
  * footer (`label-black-rail.tsx`, `label-black-point-row.tsx`).
  */
-export function LabelPointsSkeleton() {
+export function LabelPointsSkeleton({
+  labeller = false,
+}: {
+  /** On `/label`, where the header names the key for the next point. */
+  labeller?: boolean;
+}) {
   return (
     <div
       data-label-session-loading=""
@@ -122,31 +127,37 @@ export function LabelPointsSkeleton() {
           className="flex h-[46px] shrink-0 items-center gap-[10px] pr-[10px] pl-[14px] shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--color-white)_8%,transparent)]"
         >
           <PendingBar tone="dark" className="h-3 w-14" />
-          {/* One flag count, then the shortcuts, the ⋯ and the points checked:
-              what a match being checked and a published one both show. The
-              second flag count, Undo and Redo arrive in space left empty for
-              them. */}
-          <span
-            data-flag-count-pending=""
-            className="flex w-[30px] shrink-0 justify-center"
-          >
-            <PendingBar tone="dark" className="h-2.5 w-[21px]" />
-          </span>
+          {/* A match being checked, which is what this opens on most: the flag
+              counts, then Undo, Redo, the shortcuts, the ⋯ and the points
+              checked. A labeller has the key for the next point where an admin
+              has the errors to mark. A published match drops Undo and Redo,
+              which moves nothing after them. */}
+          {Array.from({ length: labeller ? 2 : 3 }, (_, i) => (
+            <span
+              key={i}
+              data-flag-count-pending=""
+              className="flex w-[30px] shrink-0 justify-center"
+            >
+              <PendingBar tone="dark" className="h-2.5 w-[21px]" />
+            </span>
+          ))}
+          {labeller ? (
+            <PendingBar tone="dark" className="h-2.5 w-[84px] shrink-0" />
+          ) : null}
           <span className="flex-1" />
-          <span
-            data-header-button-pending=""
-            className="flex size-[26px] shrink-0 items-center justify-center"
-          >
-            <PendingBar tone="dark" className="size-3.5" />
+          {Array.from({ length: 4 }, (_, i) => (
+            <span
+              key={i}
+              data-header-button-pending=""
+              className="flex size-[26px] shrink-0 items-center justify-center"
+            >
+              <PendingBar tone="dark" className="size-3.5" />
+            </span>
+          ))}
+          {/* The width the count keeps (`label-black-rail.tsx`). */}
+          <span className="flex w-[54px] shrink-0 justify-end">
+            <PendingBar tone="dark" className="h-2.5 w-[42px]" />
           </span>
-          <span
-            data-header-button-pending=""
-            className="flex size-[26px] shrink-0 items-center justify-center"
-          >
-            <PendingBar tone="dark" className="size-3.5" />
-          </span>
-          {/* "38 / 138" and "138 / 138" both land within 4px of it. */}
-          <PendingBar tone="dark" className="h-2.5 w-[50px]" />
         </div>
         <div className="min-h-0 flex-1 overflow-hidden">
           {/* A published match's game starts with its name; one being checked

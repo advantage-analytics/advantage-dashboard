@@ -1360,7 +1360,9 @@ export function LabelBlackRail({
               data-label-rail-progress=""
               data-match-format={`${adScoring ? "Ad scoring" : "No-ad scoring"} · ${playOnLets ? "Lets: play on" : "Lets replayed"}`}
               aria-label={`${checked} of ${total} points checked. ${player1Name} vs ${player2Name}`}
-              className="mono tabular shrink-0 text-[10px] whitespace-nowrap text-white/70"
+              // Room for "999 / 999", so the buttons before it stay put as the
+              // count grows and as the match loads (`LabelPointsSkeleton`).
+              className="mono tabular min-w-[54px] shrink-0 text-right text-[10px] whitespace-nowrap text-white/70"
             >
               {checked}
               <span className="text-white/35"> / {total}</span>

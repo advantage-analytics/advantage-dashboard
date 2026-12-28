@@ -19,6 +19,11 @@ import {
 } from "@/components/admin/labels/urgency-mark";
 import { PendingBar } from "@/components/dashboard/loading/pending";
 import {
+  isCount,
+  useRecalledShape,
+  useRememberShape,
+} from "@/components/dashboard/loading/shape-memory";
+import {
   CARD_RAISE,
   DueText,
   FlagBar,
@@ -440,50 +445,221 @@ function PublishingNote() {
   );
 }
 
-/** The board while it loads: the lanes it will land on. */
+/** What the board drew last time on this device, for its loading screen. */
+interface BoardShape {
+  todo: number;
+  /** The viewer's own matches, each a card. */
+  mine: number;
+  others: number;
+  published: number;
+  /** Rows under "Practice sets"; none and the section is not drawn. */
+  practice: number;
+  /** A line under the heading. */
+  lede: boolean;
+}
+
+const BOARD_SHAPE = "label-board";
+/** `/label` has no workspace: one shape for the device. */
+const BOARD_SCOPE = "label";
+
+/** Before the board has been drawn here. Nearly every labeller has practice. */
+const DEFAULT_BOARD: BoardShape = {
+  todo: 4,
+  mine: 1,
+  others: 2,
+  published: 2,
+  practice: 2,
+  lede: false,
+};
+
+function isBoardShape(value: unknown): value is BoardShape {
+  const shape = value as BoardShape | null;
+  return (
+    !!shape &&
+    [
+      shape.todo,
+      shape.mine,
+      shape.others,
+      shape.published,
+      shape.practice,
+    ].every(isCount) &&
+    typeof shape.lede === "boolean"
+  );
+}
+
+/** Teaches the loading screen this board's rows. Renders nothing. */
+export function RememberLabelBoard({
+  board,
+  now,
+  canClaim,
+  practice,
+}: {
+  board: LabellerBoard;
+  now: number;
+  canClaim: boolean;
+  practice: number;
+}) {
+  const mine = board.inProgress.filter((row) => row.mine).length;
+  useRememberShape(BOARD_SHAPE, BOARD_SCOPE, {
+    todo: Math.min(board.todo.length, TODO_VISIBLE),
+    mine,
+    others: board.inProgress.length - mine,
+    published: board.published.length,
+    practice,
+    lede: labellerLede(board.todo, now, canClaim && !isHolding(board)) !== "",
+  } satisfies BoardShape);
+  return null;
+}
+
+function RowsPending({ rows }: { rows: number }) {
+  return Array.from({ length: rows }, (_, i) => (
+    <div
+      key={i}
+      className={cn(
+        ROW_GRID,
+        "h-[44px] rounded-[var(--radius-element)] bg-[var(--surface-card)] px-3",
+      )}
+    >
+      <PendingBar className="h-3.5 w-10" />
+      <PendingBar className="h-3 w-16" />
+      <span className="col-span-2 flex justify-end">
+        <PendingBar className="h-3 w-20" />
+      </span>
+    </div>
+  ));
+}
+
+/** `MineCard`'s place: its row, the flag bar, what is left, the way in. */
+function MineCardPending() {
+  return (
+    <div
+      data-label-mine-pending=""
+      className="flex flex-col gap-3 rounded-[var(--radius-element)] border border-[var(--border-field)] bg-[var(--surface-card)] px-3 pb-3"
+    >
+      <div className={cn(ROW_GRID, "h-[44px]")}>
+        <PendingBar className="h-3.5 w-10" />
+        <PendingBar className="h-3 w-16" />
+        <span className="col-span-2 flex justify-end">
+          <PendingBar className="h-3 w-28" />
+        </span>
+      </div>
+      <div className="flex flex-col gap-2 text-[12px]">
+        <PendingBar className="h-1.5 rounded-full" />
+        <LinePending className="w-36" />
+      </div>
+      <PendingBar className="h-9 rounded-[var(--radius-button)]" />
+    </div>
+  );
+}
+
+/** A bar in the line box of the text it stands for. */
+function LinePending({ className }: { className: string }) {
+  return (
+    <span className="flex h-[1lh] items-center">
+      <PendingBar className={cn("h-2.5", className)} />
+    </span>
+  );
+}
+
+/** The board while it loads: the lanes it will land on, at their last size. */
 export function LabelBoardSkeleton() {
+  const shape =
+    useRecalledShape(BOARD_SHAPE, BOARD_SCOPE, isBoardShape) ?? DEFAULT_BOARD;
+  const lanes = [
+    { title: "To do", mine: 0, rows: shape.todo },
+    { title: "In progress", mine: shape.mine, rows: shape.others },
+    { title: "Published", mine: 0, rows: shape.published },
+  ];
   return (
     <AdminPage className="gap-10">
       <div role="status" aria-label="Loading the board">
-        <div className="flex flex-col gap-8" aria-hidden="true">
-          {/* The heading's 36px line, so the lanes don't move as it lands. */}
-          <PendingBar className="my-1 h-7 w-56" />
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-start gap-4">
-              {["To do", "In progress", "Published"].map((title, lane) => (
-                <Lane
-                  key={title}
-                  id={`label-loading-${lane}`}
-                  title={title}
-                  count={<PendingBar className="h-3 w-24" />}
-                >
-                  <div className="flex flex-col gap-1">
-                    {Array.from({ length: 4 - lane }, (_, i) => (
-                      <div
-                        key={i}
-                        className={cn(
-                          ROW_GRID,
-                          "h-[44px] rounded-[var(--radius-element)] bg-[var(--surface-card)] px-3",
-                        )}
-                      >
-                        <PendingBar className="h-3.5 w-10" />
-                        <PendingBar className="h-3 w-16" />
-                        <span className="col-span-2 flex justify-end">
-                          <PendingBar className="h-3 w-20" />
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </Lane>
-              ))}
+        <div className="flex flex-col gap-10" aria-hidden="true">
+          <div className="flex flex-col gap-8">
+            <div>
+              {/* The heading's 36px line, so the lanes don't move as it lands. */}
+              <PendingBar className="my-1 h-7 w-56" />
+              {shape.lede ? (
+                <div className="text-body-sm mt-[9px]">
+                  <LinePending className="w-40" />
+                </div>
+              ) : null}
             </div>
-            <PublishingNote />
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-start gap-4">
+                {lanes.map((lane) => (
+                  <Lane
+                    key={lane.title}
+                    id={`label-loading-${lane.title.toLowerCase().replace(" ", "-")}`}
+                    title={lane.title}
+                    count={<PendingBar className="h-3 w-24" />}
+                  >
+                    {lane.mine + lane.rows === 0 ? (
+                      <LaneEmpty>
+                        <LinePending className="w-40" />
+                      </LaneEmpty>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        {Array.from({ length: lane.mine }, (_, i) => (
+                          <MineCardPending key={i} />
+                        ))}
+                        <RowsPending rows={lane.rows} />
+                      </div>
+                    )}
+                  </Lane>
+                ))}
+              </div>
+              <PublishingNote />
+            </div>
           </div>
+          {shape.practice > 0 ? (
+            <PracticePending rows={shape.practice} />
+          ) : null}
         </div>
       </div>
     </AdminPage>
   );
 }
+
+/** "Practice sets" under the board (`AssignedSessionsList`'s 56px rows). */
+function PracticePending({ rows }: { rows: number }) {
+  return (
+    <div data-label-practice-pending="" className="flex flex-col gap-3">
+      <PracticeHeading />
+      <div className="rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] px-6 shadow-[var(--shadow-card)]">
+        {Array.from({ length: rows }, (_, i) => (
+          <div
+            key={i}
+            className="flex h-[56px] items-center gap-4 border-b border-[var(--border-hairline)] last:border-b-0"
+          >
+            <span className="w-[180px] shrink-0">
+              <PendingBar className="h-3 w-16" />
+            </span>
+            <PendingBar className="h-3 w-36" />
+            <PendingBar className="ml-auto h-8 w-[70px] rounded-[var(--radius-button)]" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The section's heading, on the page and while it loads. */
+export function PracticeHeading({ id }: { id?: string }) {
+  return (
+    <div className="flex items-baseline gap-2.5">
+      <h2 id={id} className="text-[13px] font-semibold text-[var(--ink-900)]">
+        Practice sets
+      </h2>
+      <span className="text-[12px] text-[var(--ink-600)]">
+        Graded, never published.
+      </span>
+    </div>
+  );
+}
+
+/** A sent-back match is held like any other: no claim until it is published. */
+const isHolding = (board: LabellerBoard) =>
+  board.holding || board.inProgress.some((row) => row.mine && row.sentBack);
 
 export function LabelBoard({
   board,
@@ -507,8 +683,7 @@ export function LabelBoard({
     .sort((a, b) => Number(Boolean(b.sentBack)) - Number(Boolean(a.sentBack)));
   const reads = useMatchReads(operations.read, mine.map(matchKey));
   const others = board.inProgress.filter((row) => !row.mine);
-  // A sent-back match is held like any other: no claim until it is published.
-  const holding = board.holding || mine.some((row) => row.sentBack);
+  const holding = isHolding(board);
   const [openId, setOpenId] = useState<string | null>(null);
   const openRow = mine.find((row) => row.sessionId && row.sessionId === openId);
   const empty =

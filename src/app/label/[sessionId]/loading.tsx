@@ -8,5 +8,5 @@ import { LabelPointsSkeleton } from "@/components/admin/labels/label-points-skel
  * went back to the board thinking it had failed.
  */
 export default function LabelSessionLoading() {
-  return <LabelPointsSkeleton />;
+  return <LabelPointsSkeleton labeller />;
 }
