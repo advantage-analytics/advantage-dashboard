@@ -10,6 +10,9 @@ export const TEAM_PREFIX = "team:";
  */
 export const LABELLER_PREFIX = "labeller:";
 
+/** The prefix that opens a path signed out: "guest:/login". */
+export const GUEST_PREFIX = "guest:";
+
 /** The dynamic segment `fillSessionId` replaces in a labeller path. */
 export const SESSION_ID_SEGMENT = "[sessionId]";
 
@@ -19,31 +22,37 @@ function isLabellerArea(path) {
 }
 
 /**
- * Parse one path argument: `[team:|labeller:]<path>[::<click>…]`.
+ * Parse one path argument: `[team:|labeller:|guest:]<path>[::<click>…]`.
  *
- * Returns `{ team, labeller, path, clicks }`:
+ * Returns `{ team, labeller, guest, path, clicks }`:
  *   - `team` is true for a `team:` prefix or a path under `/dashboard/team`;
  *   - `labeller` is true for a `labeller:` prefix or a path under `/label`,
  *     and a labeller path is never a team one (the labeller account has no
  *     workspace to select);
+ *   - `guest` is true for a `guest:` prefix, and such a path is neither;
  *   - `path` has the prefix stripped;
  *   - `clicks` are the `::` segments after the path, untouched.
  * Returns null when the argument is not a path spec (it must start with `/`
- * once one prefix is removed — the two prefixes do not combine).
+ * once one prefix is removed — prefixes do not combine).
  */
 export function parsePathSpec(arg) {
   let prefix = "";
   if (arg.startsWith(TEAM_PREFIX)) prefix = TEAM_PREFIX;
   else if (arg.startsWith(LABELLER_PREFIX)) prefix = LABELLER_PREFIX;
+  else if (arg.startsWith(GUEST_PREFIX)) prefix = GUEST_PREFIX;
   const rest = arg.slice(prefix.length);
   if (!rest.startsWith("/")) return null;
   const [path, ...clicks] = rest.split("::");
-  const labeller = prefix === LABELLER_PREFIX || isLabellerArea(path);
+  const guest = prefix === GUEST_PREFIX;
+  const labeller =
+    !guest && (prefix === LABELLER_PREFIX || isLabellerArea(path));
   return {
     team:
       !labeller &&
+      !guest &&
       (prefix === TEAM_PREFIX || path.startsWith("/dashboard/team")),
     labeller,
+    guest,
     path,
     clicks,
   };
@@ -59,6 +68,12 @@ export function parsePathSpec(arg) {
 export function fillSessionId(path, sessionId) {
   if (!sessionId || !path.includes(SESSION_ID_SEGMENT)) return path;
   return path.split(SESSION_ID_SEGMENT).join(sessionId);
+}
+
+/** Replace the `[token]` in `/m/[token]` with a share link the verifier's
+ * match has (`EYES_ON_SHARE_TOKEN`), as `fillSessionId` does for a session. */
+export function fillShareToken(path, token) {
+  return token ? path.replace(/^\/m\/\[token\]/, `/m/${token}`) : path;
 }
 
 /**

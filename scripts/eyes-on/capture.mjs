@@ -8,6 +8,19 @@
 //
 //   node scripts/eyes-on/capture.mjs --out <dir> /dashboard /dashboard/matches …
 //
+// Screen sizes. A dashboard page is opened at 1440, 1024 and 768 wide. A page a
+// phone user can read (Ask, sign-in, a share link: anything the "Built for the
+// bigger screen" gate does not cover) is opened at 390 too. The gate itself is
+// checked at 390 once per area the run touches. "--unchanged <path>" opens a
+// page at 1440 only: use it for one the branch did not change, such as an index
+// page needed for its links. "--viewports 768,1440" replaces the sizes. Each size
+// is its own load, its own report entry (`width`) and, below 1440, its own file
+// ("<page>@768.png"). viewports.mjs holds the rules.
+//
+// A page that scrolls sideways at any size fails the run (exit 4), as does a
+// phone that gets past the gate. Both are listed under `failures` in the
+// report, and every file is still written.
+//
 // A path may carry clicks: "/dashboard/team/roster::Invite::Join link" loads
 // the page, then presses the button or tab named "Invite", then "Join link"
 // (exact accessible names, in order), and screenshots what is on screen after
@@ -16,7 +29,7 @@
 // sends, saves, deletes or confirms; the account is real and so is its data.
 //
 // Every address is also opened once more to screenshot it WHILE it loads
-// ("<page>.loading.png", `loadingScreenshot` in the report): the skeleton, to
+// at the widest size ("<page>.loading.png", `loadingScreenshot` in the report): the skeleton, to
 // hold against the settled page. Null means none was on screen long enough.
 //
 // A path under /dashboard/team runs in the team workspace automatically; prefix
@@ -29,6 +42,9 @@
 // EYES_ON_LABELLER_SESSION_ID, so "labeller:/label/[sessionId]" opens the
 // session scripts/eyes-on/seed-labeller-session.ts seeded. Paths without the
 // prefix outside /label are untouched by any of this.
+//
+// "guest:/login" opens a path signed out, in a context with no session. Use it
+// for the sign-in, sign-up and claim pages, which look different signed in.
 //
 // Environment (from the shell, as in a cloud session, or the checkout's
 // .env.local via scripts/lib/env.ts — never pass the values on a command
@@ -45,13 +61,15 @@
 //                                      path is asked for; unset then → exit 2.
 //   EYES_ON_LABELLER_SESSION_ID        optional. Fills "[sessionId]" in
 //                                      labeller paths.
+//   EYES_ON_SHARE_TOKEN                optional. Fills "[token]" in /m/[token].
 //
 // Dev server: without EYES_ON_BASE_URL the script starts `next dev` on a free
 // port and stops it on exit. Next 16 allows one dev server per checkout; if it
 // reports an existing one, that server's URL is used instead. `.next/dev` is
 // left alone either way — it may belong to the user's own server.
 //
-// Exit codes: 0 captured (findings live in report.json, not the exit code),
+// Exit codes: 0 captured (other findings live in report.json, not the exit
+// code), 4 captured but a page scrolls sideways or the phone gate failed,
 // 2 setup missing (stderr has one "BLOCKED-ENV:" line naming it: a variable, the
 // Supabase host, a browser), 3 sign-in failed, 1 anything else.
 
@@ -71,15 +89,29 @@ import {
   serverEnv,
   supabaseProblem,
 } from "./environment.mjs";
-import { ACTS_ON_DATA, fillSessionId, parsePathSpec } from "./path-spec.mjs";
+import {
+  ACTS_ON_DATA,
+  fillSessionId,
+  fillShareToken,
+  parsePathSpec,
+} from "./path-spec.mjs";
 import { stackedGreyBars } from "./grey-bars.mjs";
 import { loadingFrame } from "./loading-frame.mjs";
+import { sizeProblems } from "./size-checks.mjs";
+import {
+  gateArea,
+  openOnPhones,
+  parseWidths,
+  PHONE_WIDTH,
+  REFERENCE_WIDTH,
+  viewportOf,
+  widthsFor,
+} from "./viewports.mjs";
 
 /** The checkout this script lives in — .env.local and `next dev` both
  * belong to it, whatever directory the caller happened to be in. */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-const VIEWPORT = { width: 1440, height: 900 };
 /** A cold `next dev` compiles each route on first hit. */
 const NAV_TIMEOUT = 90_000;
 const SETTLE_TIMEOUT = 20_000;
@@ -90,7 +122,7 @@ const DEV_SERVER_GRACE_MS = 3_000;
 function usage(msg) {
   if (msg) console.error(`capture: ${msg}`);
   console.error(
-    "usage: node scripts/eyes-on/capture.mjs --out <dir> <path> [<path> …]\n  <path> = [team:|labeller:]/route[::<click>…]  (team: runs it in the team workspace;\n           labeller: — implied under /label — signs in as the labeller account)",
+    "usage: node scripts/eyes-on/capture.mjs --out <dir> [--viewports <w,w>] <path> [--unchanged <path>] …\n  <path> = [team:|labeller:|guest:]/route[::<click>…]  (team: runs it in the team workspace;\n           labeller: — implied under /label — signs in as the labeller account;\n           guest: opens it signed out)",
   );
   process.exit(1);
 }
@@ -99,18 +131,31 @@ function usage(msg) {
 const argv = process.argv.slice(2);
 let out = "";
 const paths = [];
+/** Paths the branch did not change: one size is enough. */
+const unchanged = new Set();
+/** Sizes named on the command line, for every path. */
+let namedWidths = null;
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--out") {
     out = argv[++i] ?? "";
   } else if (a.startsWith("--out=")) {
     out = a.slice("--out=".length);
+  } else if (a === "--viewports" || a.startsWith("--viewports=")) {
+    const value = a === "--viewports" ? (argv[++i] ?? "") : a.split("=")[1];
+    namedWidths = parseWidths(value);
+    if (!namedWidths) usage(`--viewports takes widths, not "${value}"`);
+  } else if (a === "--unchanged") {
+    const path = argv[++i] ?? "";
+    if (!parsePathSpec(path)) usage("--unchanged takes a path");
+    paths.push(path);
+    unchanged.add(path);
   } else if (parsePathSpec(a)) {
-    // "[team:|labeller:]<path>::<click>::<click>" — see the header.
+    // "[team:|labeller:|guest:]<path>::<click>::<click>" — see the header.
     paths.push(a);
   } else {
     usage(
-      `unknown argument: ${a} (paths start with "/", "team:/" or "labeller:/")`,
+      `unknown argument: ${a} (paths start with "/", "team:/", "labeller:/" or "guest:/")`,
     );
   }
 }
@@ -144,6 +189,7 @@ function loadEnv() {
     labellerEmail: get("EYES_ON_LABELLER_EMAIL"),
     labellerPassword: get("EYES_ON_LABELLER_PASSWORD"),
     labellerSessionId: get("EYES_ON_LABELLER_SESSION_ID"),
+    shareToken: get("EYES_ON_SHARE_TOKEN"),
   };
 }
 
@@ -151,7 +197,7 @@ const env = loadEnv();
 // Each account is required only for the paths that use it. A run with no
 // labeller path checks the verifier exactly as it always has.
 const pathSpecs = paths.map((spec) => parsePathSpec(spec));
-const wantsVerifier = pathSpecs.some((p) => !p.labeller);
+const wantsVerifier = pathSpecs.some((p) => !p.labeller && !p.guest);
 const wantsLabeller = pathSpecs.some((p) => p.labeller);
 /** Setup is missing, not the page: name it and stop. */
 function blocked(what) {
@@ -409,8 +455,9 @@ async function main() {
   const report = {
     baseUrl,
     capturedAt: new Date().toISOString(),
-    viewport: VIEWPORT,
-    signIn: wantsVerifier ? "fresh" : "not needed (labeller paths only)",
+    signIn: wantsVerifier ? "fresh" : "not needed (no verifier paths)",
+    // What fails the run: see the exit codes above.
+    failures: [],
     // Unset on purpose in a cloud session; see environment.mjs.
     notConfigured: notConfigured(process.env),
     pages: [],
@@ -445,6 +492,38 @@ async function main() {
     writeFileSync(reportPath, JSON.stringify(report, null, 2));
 
   /**
+   * A browser context at one size. The phone one is a touch device, because
+   * the gate and the shared report ask about the device as well as the width.
+   * `statePath` is null for a signed-out visitor.
+   */
+  async function openContext(statePath, width) {
+    const context = await browser.newContext({
+      viewport: viewportOf(width),
+      ...(width === PHONE_WIDTH
+        ? { screen: viewportOf(width), isMobile: true, hasTouch: true }
+        : {}),
+      ...(statePath && existsSync(statePath)
+        ? { storageState: statePath }
+        : {}),
+    });
+    // Without the pin the sidebar rail starts collapsed and every frame reads
+    // narrower than the design. The beta welcome dialog covers every page until
+    // dismissed; its legacy "seen" key is honoured and migrated per user
+    // (src/components/dashboard/beta-welcome-dialog.tsx), so setting it here
+    // is the same as the account having closed it once.
+    await context.addInitScript(() => {
+      try {
+        localStorage.setItem("sidebar:pinned", "1");
+        localStorage.setItem("adv:beta-welcome-seen", "1");
+        localStorage.setItem("adv:free-match-welcome-seen", "1");
+      } catch {
+        /* private mode */
+      }
+    });
+    return context;
+  }
+
+  /**
    * One browser context per account, each with its own storage-state file,
    * signed in once. The verifier lands on /dashboard as it always has; the
    * labeller is sent to /label, whose gate bounces to `/login?next=/label`,
@@ -463,25 +542,7 @@ async function main() {
     who,
   }) {
     const statePath = join(out, stateFile);
-    const context = await browser.newContext({
-      viewport: VIEWPORT,
-      ...(existsSync(statePath) ? { storageState: statePath } : {}),
-    });
-    // Without the pin the sidebar rail starts collapsed and every frame reads
-    // narrower than the design. The beta welcome dialog covers every page until
-    // dismissed; its legacy "seen" key is honoured and migrated per user
-    // (src/components/dashboard/beta-welcome-dialog.tsx), so setting it here
-    // is the same as the account having closed it once.
-    await context.addInitScript(() => {
-      try {
-        localStorage.setItem("sidebar:pinned", "1");
-        localStorage.setItem("adv:beta-welcome-seen", "1");
-        localStorage.setItem("adv:free-match-welcome-seen", "1");
-      } catch {
-        /* private mode */
-      }
-    });
-
+    const context = await openContext(statePath, REFERENCE_WIDTH);
     const hadStoredState = existsSync(statePath);
     report[reportKey] = hadStoredState ? "reused storage state" : "fresh";
 
@@ -510,17 +571,18 @@ async function main() {
         await browser.close();
         process.exit(3);
       }
-      await context.storageState({ path: statePath });
       report[reportKey] = hadStoredState
         ? "reused state expired; signed in again"
         : "signed in";
     } else if (!hadStoredState) {
       report[reportKey] = "already signed in (no login page shown)";
     }
-    return context;
+    // The phone context starts from this session, so it never signs in again.
+    await context.storageState({ path: statePath });
+    return { context, statePath };
   }
 
-  const verifierContext = wantsVerifier
+  const verifier = wantsVerifier
     ? await openAccount({
         reportKey: "signIn",
         creds: { email: env.email, password: env.password },
@@ -531,7 +593,7 @@ async function main() {
         who: "sign-in",
       })
     : null;
-  const labellerContext = wantsLabeller
+  const labellerAccount = wantsLabeller
     ? await openAccount({
         reportKey: "labellerSignIn",
         creds: { email: env.labellerEmail, password: env.labellerPassword },
@@ -546,28 +608,110 @@ async function main() {
     : null;
 
   // ── pages ──
+  const guest = { context: null, statePath: null };
+  /** The context a path runs in at one size, opened the first time it is asked for. */
+  async function contextFor({ labeller, guest: signedOut }, width) {
+    const account = signedOut ? guest : labeller ? labellerAccount : verifier;
+    const key = width === PHONE_WIDTH ? "phone" : "context";
+    account[key] ??= await openContext(account.statePath, width);
+    return account[key];
+  }
+
+  /** Is the "Built for the bigger screen" gate covering the screen? */
+  const gateShown = (page) =>
+    page
+      .getByRole("alertdialog", { name: "Built for the bigger screen" })
+      .isVisible();
+
+  // Every size of a path, one after another, then the gate once per area: it
+  // is the layout's, so one page under it answers for them all.
+  const jobs = paths.map((spec) => {
+    const parsed = parsePathSpec(spec);
+    return {
+      spec,
+      parsed,
+      widths:
+        namedWidths ??
+        widthsFor(parsed.path, { unchanged: unchanged.has(spec) }),
+    };
+  });
+  const gateAreas = new Set();
+  if (!namedWidths)
+    for (const { spec, parsed } of [...jobs]) {
+      const area = gateArea(parsed.path);
+      if (!area || parsed.guest || gateAreas.has(area)) continue;
+      if (unchanged.has(spec)) continue;
+      gateAreas.add(area);
+      jobs.push({
+        spec,
+        parsed: { ...parsed, clicks: [] },
+        widths: [PHONE_WIDTH],
+        gateOnly: true,
+      });
+    }
+
   /** Addresses whose loading frame is taken: clicks do not change it. */
   const loadingShots = new Map();
-  for (const spec of paths) {
-    const parsed = parsePathSpec(spec);
+  for (const { spec, parsed, widths, gateOnly } of jobs) {
+    for (const width of widths) {
+      const entry = await capturePage(spec, parsed, width, {
+        gateOnly,
+        withLoading: !gateOnly && width === widths[0],
+      });
+      report.pages.push(entry);
+      const where = `${spec} at ${width}`;
+      for (const { scroller, by, widest } of entry.sidewaysScroll)
+        report.failures.push(
+          `${where} scrolls sideways by ${by}px (${scroller}; sticks out: ${widest || "unknown"})`,
+        );
+      if (entry.gate === "missing")
+        report.failures.push(`${where} is not covered by the phone gate`);
+      if (entry.gate === "unexpected")
+        report.failures.push(
+          `${where} is covered by the phone gate, but phones may open it`,
+        );
+      // A page that never opened at the widest size will not at the others.
+      if (width === widths[0] && /^(bounced|error)/.test(entry.note)) {
+        entry.skippedWidths = widths.slice(1);
+        break;
+      }
+    }
+  }
+
+  async function capturePage(spec, parsed, width, { gateOnly, withLoading }) {
     const { team: wantTeam, labeller, clicks } = parsed;
-    const path = labeller
-      ? fillSessionId(parsed.path, env.labellerSessionId)
-      : parsed.path;
-    const context = labeller ? labellerContext : verifierContext;
+    const path = fillShareToken(
+      labeller
+        ? fillSessionId(parsed.path, env.labellerSessionId)
+        : parsed.path,
+      env.shareToken,
+    );
+    const context = await contextFor(parsed, width);
+    const suffix = `${gateOnly ? ".gate" : ""}${width === REFERENCE_WIDTH ? "" : `@${width}`}`;
     const entry = {
       path,
-      workspace: labeller ? "labeller" : wantTeam ? "team" : "personal",
+      width,
+      workspace: parsed.guest
+        ? "guest"
+        : labeller
+          ? "labeller"
+          : wantTeam
+            ? "team"
+            : "personal",
       clicks,
       finalUrl: "",
       status: null,
-      screenshot: `${slugOf(spec)}.png`,
-      loadingScreenshot: null,
+      screenshot: `${slugOf(spec)}${suffix}.png`,
+      // Only the widest size has one; elsewhere the field is left out.
+      ...(withLoading ? { loadingScreenshot: null } : {}),
       title: "",
       consoleErrors: [],
       failedRequests: [],
       links: [],
       stackedGreyBars: [],
+      sidewaysScroll: [],
+      unreachableControls: [],
+      clippedText: [],
       note: "",
     };
     const shotPath = join(out, entry.screenshot);
@@ -585,7 +729,11 @@ async function main() {
     if (labeller && path.includes("[sessionId]")) {
       entry.note = `${BLOCKED} EYES_ON_LABELLER_SESSION_ID unset; [sessionId] left as-is (run scripts/eyes-on/seed-labeller-session.ts)`;
     }
+    if (path.startsWith("/m/[token]")) {
+      entry.note = `${BLOCKED} EYES_ON_SHARE_TOKEN unset; [token] left as-is`;
+    }
     const p = await context.newPage();
+    await p.setViewportSize(viewportOf(width));
     attachCollectors(p, entry);
     const inFlight = trackRequests(p);
     neededByServer.clear();
@@ -598,7 +746,8 @@ async function main() {
       await settle(p);
       entry.finalUrl = p.url().replace(baseUrl, "");
       entry.title = await p.title();
-      if (/^\/login/.test(entry.finalUrl)) entry.note = "bounced to /login";
+      if (/^\/login/.test(entry.finalUrl) && !/^\/login/.test(path))
+        entry.note = "bounced to /login";
       else if (labeller && entry.status === 404 && !entry.note)
         entry.note =
           "404 as the labeller (account not is_labeller, or the session is not assigned to it?)";
@@ -621,6 +770,15 @@ async function main() {
           ),
         )
         .catch(() => []);
+      const opened = !/^bounced/.test(entry.note);
+      // A "not found" page is outside the area's layout, so it has no gate.
+      if (width === PHONE_WIDTH && opened && (entry.status ?? 0) < 400) {
+        // `openOnPhones` is false for our own tools too, which have no gate.
+        const covered = await gateShown(p);
+        if (gateArea(path)) entry.gate = covered ? "shown" : "missing";
+        else if (openOnPhones(path))
+          entry.gate = covered ? "unexpected" : "none";
+      }
       for (const label of clicks) {
         const control = p
           .getByRole("button", { name: label, exact: true })
@@ -631,6 +789,9 @@ async function main() {
       }
       entry.stackedGreyBars = await p.evaluate(stackedGreyBars);
       await p.screenshot({ path: shotPath, fullPage: true });
+      // Last: it scrolls the page. A page that was not the one asked for has
+      // nothing to say about it.
+      if (opened) Object.assign(entry, await p.evaluate(sizeProblems));
     } catch (e) {
       entry.note = `error: ${String(e).slice(0, 300)}`;
       await p.screenshot({ path: shotPath, fullPage: true }).catch(() => {});
@@ -640,8 +801,13 @@ async function main() {
     // Second, so the route is compiled and the skeleton stays up for the data
     // alone. Its own page: errors here would be the first visit's again.
     const address = `${entry.workspace} ${path}`;
-    if (!loadingShots.has(address) && !/^(bounced|error)/.test(entry.note)) {
+    if (
+      withLoading &&
+      !loadingShots.has(address) &&
+      !/^(bounced|error)/.test(entry.note)
+    ) {
       const waiting = await context.newPage();
+      await waiting.setViewportSize(viewportOf(width));
       const frame = await loadingFrame(waiting, `${baseUrl}${path}`).catch(
         () => null,
       );
@@ -650,7 +816,8 @@ async function main() {
       if (frame) writeFileSync(join(out, name), frame.png);
       loadingShots.set(address, frame ? name : null);
     }
-    entry.loadingScreenshot = loadingShots.get(address) ?? null;
+    if (withLoading)
+      entry.loadingScreenshot = loadingShots.get(address) ?? null;
     if (neededByServer.notChecked.size > 0)
       entry.notChecked = [...neededByServer.notChecked];
     if (neededByServer.page.size > 0) {
@@ -659,7 +826,7 @@ async function main() {
         .filter(Boolean)
         .join("; ");
     }
-    report.pages.push(entry);
+    return entry;
   }
 
   await browser.close();
@@ -670,14 +837,18 @@ async function main() {
       ? "!!"
       : e.consoleErrors.length ||
           e.failedRequests.length ||
-          e.stackedGreyBars.length
+          e.stackedGreyBars.length ||
+          e.unreachableControls.length ||
+          e.clippedText.length
         ? "?"
         : "ok";
     console.log(
-      `${flag.padEnd(2)} ${e.path} → ${e.finalUrl || "-"} (${e.status ?? "-"}) errors=${e.consoleErrors.length} failed=${e.failedRequests.length}${e.stackedGreyBars.length ? ` stackedGreyBars=${e.stackedGreyBars.length}` : ""}${e.note ? ` ${e.note}` : ""}`,
+      `${flag.padEnd(2)} ${e.path} @${e.width} → ${e.finalUrl || "-"} (${e.status ?? "-"}) errors=${e.consoleErrors.length} failed=${e.failedRequests.length}${e.stackedGreyBars.length ? ` stackedGreyBars=${e.stackedGreyBars.length}` : ""}${e.unreachableControls.length ? ` unreachable=${e.unreachableControls.length}` : ""}${e.clippedText.length ? ` clipped=${e.clippedText.length}` : ""}${e.gate ? ` gate=${e.gate}` : ""}${e.note ? ` ${e.note}` : ""}`,
     );
   }
+  for (const failure of report.failures) console.error(`FAIL ${failure}`);
   console.log(reportPath);
+  if (report.failures.length > 0) process.exitCode = 4;
 }
 
 main().catch((e) => {
