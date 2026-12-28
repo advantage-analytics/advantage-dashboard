@@ -19,6 +19,9 @@
  *    template. Until then, and for any pilot team with no `pilot_ends_on`,
  *    that team's owners and coaches are HELD: they get the general notice
  *    instead, so nobody goes unnotified, and the pilot mail later on top.
+ *  - `--hold <program id>[,<program id>…]` puts pilot teams ON HOLD for this
+ *    run: their owners and coaches get neither wording. Pass the same ids on
+ *    the dry run and on the send. An id that is not a pilot team is refused.
  *  - Every mail claims `notification_sends` first (`plans_2027_notice:<user>`,
  *    `plans_2027_pilot_notice:<program>:<user>`), so a re-run after a crash or
  *    a partial send mails only those who didn't get it. A failed send releases
@@ -66,7 +69,15 @@ function parseArgs(argv: string[]) {
   if (!["general", "pilot", "all"].includes(group))
     fail(`--group must be general, pilot or all (got "${group}").`);
   const confirm = value("--confirm");
+  const hold = (value("--hold") ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  for (const id of hold)
+    if (!PILOT_2027_PROGRAM_IDS.includes(id))
+      fail(`--hold ${id} is not a pilot team (PILOT_2027_PROGRAM_IDS).`);
   return {
+    hold,
     send: argv.includes("--send"),
     group,
     confirm: confirm === undefined ? undefined : Number(confirm),
@@ -179,6 +190,7 @@ async function main() {
       pilotMonthlyHours: pilotHoursOf(p.program_pilot_hours),
     })),
     pilotNoticeReady: PILOT_NOTICE_APPROVED,
+    holdProgramIds: args.hold,
     excludeEmails: [
       process.env.EYES_ON_EMAIL,
       process.env.EYES_ON_LABELLER_EMAIL,
@@ -202,6 +214,11 @@ async function main() {
     console.log(
       `    ${p.programName} · ${redact(p.email)} · ${PILOT_NOTICE_APPROVED ? "no pilot_ends_on" : "wording not approved"}`,
     );
+  console.log(
+    `  on hold            ${r.onHold.length} (mailed nothing: --hold)`,
+  );
+  for (const p of r.onHold)
+    console.log(`    ${p.programName} · ${redact(p.email)}`);
   if (r.missingPilotPrograms.length)
     console.log(
       `  pilot ids with no program: ${r.missingPilotPrograms.join(", ")}`,
@@ -253,7 +270,7 @@ async function main() {
       `\nDry run (--group ${args.group}): ${queue.length} would be mailed. Nothing was sent.`,
     );
     console.log(
-      `To send: --group ${args.group} --send --confirm ${queue.length}`,
+      `To send: --group ${args.group}${args.hold.length ? ` --hold ${args.hold.join(",")}` : ""} --send --confirm ${queue.length}`,
     );
     return;
   }

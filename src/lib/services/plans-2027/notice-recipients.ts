@@ -15,6 +15,12 @@
  *  - **General**: every other account with a confirmed address — players,
  *    staff, owners of non-pilot teams, and the players on pilot teams (their
  *    own workspace is the one losing its hours).
+ *  - **On hold**: owners and coaches of a pilot team the caller names in
+ *    `holdProgramIds` (the send script's `--hold`) get NOTHING for that team
+ *    yet, neither wording (`onHold` names them). Taking the team off the pilot list would
+ *    not do that: its coach would get the general notice, which says a plan
+ *    is needed. Someone who also runs a pilot team that is not on hold still
+ *    gets that team's pilot mail.
  *  - **Skipped**: unconfirmed or banned accounts, and test addresses.
  *
  * `teamOwners` is reported separately because the plan asks for the count; it
@@ -77,6 +83,8 @@ export interface NoticeRecipients {
   pilot: PilotRecipient[];
   /** Pilot coaches whose pilot mail can't go yet — already inside `general`. */
   pilotHeld: PilotRecipient[];
+  /** Pilot teams on hold: mailed nothing, and in neither list above. */
+  onHold: PilotRecipient[];
   /** Owners of non-pilot teams — already inside `general`. */
   teamOwners: GeneralRecipient[];
   /** Pilot ids with no program row (TCU until it joins). */
@@ -101,12 +109,15 @@ export function selectNoticeRecipients(input: {
   memberships: NoticeMembership[];
   programs: NoticeProgram[];
   pilotProgramIds?: readonly string[];
+  /** Pilot teams whose notice waits (`--hold`). None by default. */
+  holdProgramIds?: readonly string[];
   /** `PILOT_NOTICE_APPROVED`. False holds every pilot mail. */
   pilotNoticeReady: boolean;
   /** Extra addresses to leave out (the verifier accounts), lower-cased. */
   excludeEmails?: readonly string[];
 }): NoticeRecipients {
   const pilotIds = new Set(input.pilotProgramIds ?? PILOT_2027_PROGRAM_IDS);
+  const holdIds = new Set(input.holdProgramIds ?? []);
   const exclude = new Set(
     (input.excludeEmails ?? []).map((e) => e.toLowerCase()),
   );
@@ -150,12 +161,17 @@ export function selectNoticeRecipients(input: {
     }
   }
 
+  const onHold = pilot.filter((p) => holdIds.has(p.programId));
+  const active = pilot.filter((p) => !holdIds.has(p.programId));
   const ready = (p: PilotRecipient) =>
     input.pilotNoticeReady && p.pilotEndsOn !== null;
-  const pilotReady = pilot.filter(ready);
-  const pilotUsers = new Set(pilotReady.map((p) => p.userId));
+  const pilotReady = active.filter(ready);
+  // Out of the general notice: whoever gets a pilot mail, and whoever runs a
+  // team on hold. The general wording says a plan is needed, which is the one
+  // thing a held team's coach must not be told.
+  const noGeneral = new Set([...pilotReady, ...onHold].map((p) => p.userId));
   const general = [...sendable.values()].filter(
-    (r) => !pilotUsers.has(r.userId),
+    (r) => !noGeneral.has(r.userId),
   );
 
   const ownerIds = new Set(
@@ -168,7 +184,8 @@ export function selectNoticeRecipients(input: {
   return {
     general,
     pilot: pilotReady,
-    pilotHeld: pilot.filter((p) => !ready(p)),
+    pilotHeld: active.filter((p) => !ready(p)),
+    onHold,
     teamOwners,
     missingPilotPrograms: [...pilotIds].filter((id) => !programs.has(id)),
     skipped,
