@@ -25,20 +25,18 @@ import {
 import { readFreeMatchOpen } from "@/lib/data/free-match-server";
 import { utcToday } from "@/lib/data/match-day";
 import type { Workspace } from "@/lib/workspace/types";
-import {
-  StartCards,
-  type StartCard,
-} from "@/components/dashboard/home-feed/start-cards";
+import { StartCards } from "@/components/dashboard/home-feed/start-cards";
+import { startCardsFor } from "@/components/dashboard/home-feed/start-cards-for";
 import { LatestMatches } from "@/components/dashboard/home-feed/latest-matches";
 import { YourNumbers } from "@/components/dashboard/home-feed/your-numbers";
 import {
   BottomRow,
   HomeFeedFrame,
-  PilotPending,
   TitlePending,
   TopRow,
 } from "@/components/dashboard/home-feed/home-feed-pending";
 import { HomeListPending } from "@/components/dashboard/home-feed/home-shape-memory";
+import { PilotPending } from "@/components/dashboard/home-feed/pilot-pending";
 import { PlansNoticeStrip } from "@/components/dashboard/home-feed/plans-notice-strip";
 import { plansNoticeShowing } from "@/lib/services/plans-2027/notice-window";
 import { loginRedirectPath } from "@/lib/auth/request-path";
@@ -106,7 +104,10 @@ export default async function Home() {
       )}
       {/* December 2026 only: the beta hours end on the 31st. */}
       {plansNoticeShowing() && <PlansNoticeStrip />}
-      <TopRow pilot={pilot} lead={<StartCards cards={CARDS} />} />
+      <TopRow
+        pilot={pilot}
+        lead={<StartCards cards={startCardsFor(active)} />}
+      />
       <BottomRow>
         {region(
           "Latest matches",
@@ -203,28 +204,6 @@ async function PlanBanner({
     />
   );
 }
-
-const CARDS: StartCard[] = [
-  {
-    href: "/dashboard/matches/new",
-    title: "New match",
-    body: "Advantage Intelligence charts every point",
-    art: "court",
-  },
-  {
-    // The sidebar's own "Create team workspace" destination.
-    href: "/claim/team",
-    title: "Join your team",
-    body: "Find your program and ask to join",
-    art: "roster",
-  },
-  {
-    href: "/dashboard/ask",
-    title: "Ask about your game",
-    body: "Your serve, your returns, an opponent",
-    art: "ask",
-  },
-];
 
 async function Latest({ feed }: { feed: Feed }) {
   return (

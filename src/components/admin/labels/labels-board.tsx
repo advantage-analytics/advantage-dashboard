@@ -447,6 +447,12 @@ export function LabelsPageSkeleton() {
                       <span className="flex h-[18px] items-center">
                         <PendingBar className="h-3 w-48" />
                       </span>
+                      {/* `FlagBar`, on every match being labelled. */}
+                      {lane === "inProgress" ? (
+                        <span className="pt-2.5">
+                          <PendingBar className="h-1.5 rounded-full" />
+                        </span>
+                      ) : null}
                       <span className="flex h-[36px] items-center justify-between pt-2">
                         <PendingBar className="h-3 w-24" />
                         <PendingBar className="h-7 w-24 rounded-full" />

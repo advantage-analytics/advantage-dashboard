@@ -6,6 +6,8 @@ import * as React from "react";
 import * as jsx from "react/jsx-runtime";
 import ts from "typescript";
 
+import { createLoader } from "./fixtures/vm-modules";
+
 const SOURCE = readFileSync(
   resolve("src/app/dashboard/(home)/page.tsx"),
   "utf8",
@@ -61,6 +63,10 @@ function route(feed?: unknown) {
           return { getAskPins: read("pins", Promise.resolve([])) };
         if (id.includes("splitstep/config"))
           return { currentBillingMonth: () => "2026-09" };
+        if (id.endsWith("/start-cards-for"))
+          return createLoader({ stubs: {} }).load(
+            "src/components/dashboard/home-feed/start-cards-for.ts",
+          );
         return new Proxy({}, { get: (_, name) => placeholder(String(name)) });
       },
     },

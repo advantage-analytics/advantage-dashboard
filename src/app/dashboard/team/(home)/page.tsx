@@ -27,19 +27,17 @@ import {
   plansApplyTo,
 } from "@/lib/billing/plan-copy";
 import { utcToday } from "@/lib/data/match-day";
-import {
-  StartCards,
-  type StartCard,
-} from "@/components/dashboard/home-feed/start-cards";
+import { StartCards } from "@/components/dashboard/home-feed/start-cards";
+import { startCardsFor } from "@/components/dashboard/home-feed/start-cards-for";
 import { LatestMatches } from "@/components/dashboard/home-feed/latest-matches";
 import { PlayersTable } from "@/components/dashboard/home-feed/players-table";
 import {
   BottomRow,
   HomeFeedFrame,
-  PilotPending,
   TitlePending,
   TopRow,
 } from "@/components/dashboard/home-feed/home-feed-pending";
+import { PilotPending } from "@/components/dashboard/home-feed/pilot-pending";
 import {
   HomeListPending,
   RememberHomeRows,
@@ -88,63 +86,6 @@ export default async function TeamHomePage() {
       canSubmitVideo={active.canSubmitVideo}
     />
   );
-  // The same cards at every stage, each only for someone who can act on it.
-  const newMatch: StartCard[] = canUpload
-    ? [
-        {
-          href: "/dashboard/matches/new",
-          title: "New match",
-          body: "Advantage Intelligence charts every point",
-          art: "court",
-        },
-      ]
-    : [];
-  const cards: StartCard[] = myPlayerId
-    ? [
-        ...newMatch,
-        {
-          href: `/dashboard/team/roster/${myPlayerId}`,
-          title: "Your profile",
-          body: "Your season, match by match",
-          art: "roster",
-        },
-        {
-          href: "/dashboard/team/ask",
-          title: "Ask about your game",
-          body: "Your serve, your returns, an opponent",
-          art: "ask",
-        },
-        // A player who may not add matches still has three things to do.
-        ...(canUpload
-          ? []
-          : [
-              {
-                href: "/dashboard/matches",
-                title: "Team matches",
-                body: "Every match your team has added",
-                art: "court" as const,
-              },
-            ]),
-      ]
-    : [
-        ...newMatch,
-        ...(isStaff
-          ? [
-              {
-                href: "/dashboard/team/roster?add=player",
-                title: "Invite players",
-                body: "Add them or send an invite",
-                art: "roster" as const,
-              },
-            ]
-          : []),
-        {
-          href: "/dashboard/team/ask",
-          title: "Ask about the team",
-          body: "Compare players, scout an opponent",
-          art: "ask",
-        },
-      ];
   const greeting = timeOfDayGreeting(hourIn(active.timeZone));
   // From January 1 the card is the team's plan and hours: its season, its
   // pilot, or that it has neither. Until then it is the pilot's card.
@@ -173,7 +114,10 @@ export default async function TeamHomePage() {
           canUpload={canUpload}
         />,
       )}
-      <TopRow pilot={pilot} lead={<StartCards cards={cards} />} />
+      <TopRow
+        pilot={pilot}
+        lead={<StartCards cards={startCardsFor(active)} />}
+      />
       {myPlayerId && numbers ? (
         <BottomRow>
           {region(
