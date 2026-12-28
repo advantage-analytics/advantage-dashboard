@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useHeaderStatus } from "@/components/dashboard/header-status";
 import { useHeaderSlot } from "@/components/dashboard/header-slot";
+import { ProfileTrailPending } from "@/components/dashboard/loading/profile-trail-pending";
 import {
   ChevronRight,
   ChevronDown,
@@ -92,9 +93,10 @@ const SCHEDULE_CRUMB = {
 /**
  * `/dashboard/team/roster/<playerId>` — the player profile. The page publishes
  * its own leading slot (a name, or "Roster › name ⌄ n / N" with a switcher);
- * until that lands the slot stays empty rather than showing the "Roster"
- * crumb `navLabel` would prefix-match, which would flash and then be replaced
- * by a trail that starts with the same word.
+ * until that lands the slot holds the trail with its name as a bar
+ * (`ProfileTrailPending`), not the "Roster" crumb `navLabel` would
+ * prefix-match. A page with no player to name publishes an empty slot
+ * (`EmptyHeaderSlot`).
  */
 const ROSTER_PROFILE_PAGE = /^\/dashboard\/team\/roster\/[^/]+$/;
 
@@ -102,7 +104,7 @@ const ROSTER_PROFILE_PAGE = /^\/dashboard\/team\/roster\/[^/]+$/;
  * An event and its two flows: `/dashboard/team/schedule/<id>`, `/<id>/edit`,
  * `/<id>/score`. Those pages publish "Schedule › vs Stanford (› Edit)" through
  * `EventHeaderSlot`, because only the page's server read knows the event's
- * name; like the profile route, the slot stays empty until it lands. The
+ * name; the slot stays empty until it lands. The
  * create screens (`/new…`) and a single match (`/single/<id>`) are not events
  * and keep the static trail below.
  */
@@ -271,8 +273,8 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
       : greetingTitle.name;
 
   // A page that publishes its own leading slot outranks every treatment below
-  // — see `header-slot.tsx`. The profile route is the one that does, and it
-  // also holds the slot empty while the page is still on its way.
+  // — see `header-slot.tsx`. The profile route is the one that does, and
+  // while its page is on its way the slot holds the trail's own skeleton.
   const pageOwnsSlot =
     headerSlot !== null ||
     ROSTER_PROFILE_PAGE.test(pathname) ||
@@ -399,7 +401,8 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
             both. The collapse toggle moved into the sidebar's bottom group,
             where it never shifts relative to Settings and Help. */}
         <div className="flex min-w-0 flex-1 items-center">
-          {headerSlot}
+          {headerSlot ??
+            (ROSTER_PROFILE_PAGE.test(pathname) && <ProfileTrailPending />)}
 
           {showGreeting && <HeaderGreeting workspaceName={greetingWorkspace} />}
 

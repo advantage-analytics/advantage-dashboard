@@ -31,7 +31,10 @@ const passthrough = (tag: string) =>
 
 const loader = createLoader({
   stubs: {
-    "next/navigation": { useSearchParams: () => new URLSearchParams() },
+    "next/navigation": {
+      usePathname: () => "/dashboard/matches/m",
+      useSearchParams: () => new URLSearchParams(),
+    },
     "next/image": { __esModule: true, default: passthrough("img") },
     "next/link": { __esModule: true, default: passthrough("a") },
     "framer-motion": {

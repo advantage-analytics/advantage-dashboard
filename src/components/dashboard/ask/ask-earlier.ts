@@ -194,3 +194,15 @@ export function askConversationsMatching<Row extends { title: string }>(
     return words.every((word) => title.includes(word));
   });
 }
+
+/** How many rows the rail draws under each heading, pinned first. */
+export function askGroupSizes(
+  rows: readonly { pinnedAt: string | null; updatedAt: string }[],
+  timeZone?: string | null,
+): number[] {
+  const { pinned, rest } = askPinnedFirst(rows);
+  return [
+    pinned.length,
+    ...askMonthGroups(rest, timeZone).map((group) => group.rows.length),
+  ];
+}

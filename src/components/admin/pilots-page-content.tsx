@@ -18,6 +18,11 @@ import {
   SchoolPilotsTableSkeleton,
 } from "@/components/admin/pilots/school-pilots-table";
 import { PendingBar } from "@/components/dashboard/loading/pending";
+import {
+  isCount,
+  useRecalledShape,
+  useRememberShape,
+} from "@/components/dashboard/loading/shape-memory";
 import { SetHoursDialog } from "@/components/admin/pilots/set-hours-dialog";
 import {
   pilotPlacesLabel,
@@ -32,6 +37,10 @@ import { PILOT_INDIVIDUAL_MAX_PLAYERS } from "@/lib/services/splitstep/config";
 import { advButton } from "@/lib/ui/adv-button";
 
 type PilotsView = "schools" | "players";
+
+/** How many schools the table held, for the skeleton. One list for every admin. */
+const PILOTS_SHAPE = "admin-pilots";
+const ADMIN = "all";
 
 /** The one school dialog that is open, if any. */
 type SchoolDialog =
@@ -61,6 +70,7 @@ export function PilotsPageContent({
 }) {
   const view: PilotsView =
     useSearchParams().get("view") === "players" ? "players" : "schools";
+  useRememberShape(PILOTS_SHAPE, ADMIN, schools.length);
   const [school, setSchool] = useState<SchoolDialog | null>(null);
   const [adding, setAdding] = useState(false);
   const [settingHours, setSettingHours] = useState(false);
@@ -193,15 +203,17 @@ function showView(view: PilotsView) {
 /**
  * Admin › Pilots while the page loads (`app/admin/pilots/loading.tsx`): the
  * title, Start a pilot (inert), the two views without their counts, and the
- * Schools table's real header over rows of bars.
+ * Schools table's real header over as many rows of bars as it last had.
  */
 export function PilotsPageSkeleton() {
+  // An empty table's body is about as tall as the six rows drawn unasked.
+  const rows = useRecalledShape(PILOTS_SHAPE, ADMIN, isCount) || undefined;
   return (
     <AdminPage>
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-display">Pilots</h1>
-          <PendingBar className="mt-[13px] mb-[3px] h-3 w-64" />
+          <PendingBar className="mt-[12px] mb-[3px] h-3 w-64" />
         </div>
         <InertButton variant="primary" size="md">
           <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
@@ -221,7 +233,7 @@ export function PilotsPageSkeleton() {
         />
       </div>
 
-      <SchoolPilotsTableSkeleton className="mt-3.5" />
+      <SchoolPilotsTableSkeleton rows={rows} className="mt-3.5" />
     </AdminPage>
   );
 }

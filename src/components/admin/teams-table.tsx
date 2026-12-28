@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyRowsPending } from "@/components/admin/admin-table-shape";
 import { GalleryHorizontalEnd } from "lucide-react";
 import { ProgramCrest } from "@/components/dashboard/settings/teams/program-crest";
 import { EmptyMark } from "@/components/ui/empty-mark";
@@ -111,6 +112,7 @@ export function TeamsTableSkeleton({ rows = 6 }: { rows?: number }) {
       <div className={TABLE_INNER}>
         <TeamsHeaderRow />
         <PendingRegion label="teams">
+          {rows === 0 && <EmptyRowsPending />}
           {Array.from({ length: rows }, (_, i) => (
             <div key={i} className={cn(ROW, "h-[52px]")}>
               <span

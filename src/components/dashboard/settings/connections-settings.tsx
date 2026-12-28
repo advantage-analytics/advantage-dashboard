@@ -17,6 +17,8 @@ import {
 import { MCP_GUIDE_URL } from "@/lib/constants";
 import { formatShortDate } from "@/lib/ui/date-format";
 
+import { useRememberConnectedApps } from "@/components/dashboard/settings/profile-shape-memory";
+import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { disconnectApp } from "./connections-actions";
 import { TEXT_ACTION_CLASS, TEXT_LINK_CLASS } from "@/lib/ui/text-action";
 
@@ -46,6 +48,9 @@ export function ConnectionsSettings({
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const { viewer } = useWorkspace();
+  useRememberConnectedApps(viewer.id, grants?.length ?? 0);
 
   // The grants are read on the server at load. Approving an app happens in
   // another tab, so re-read them when the viewer comes back to this one —

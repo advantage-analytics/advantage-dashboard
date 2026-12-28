@@ -305,6 +305,8 @@ for (const [name, view] of Object.entries(VIEWS)) {
     );
     expect(loaded.length).toBeGreaterThanOrEqual(view.cards ?? 2);
     const settled = await marks(page);
+    // A first visit: nothing of this match is remembered on the device.
+    await page.evaluate(() => localStorage.clear());
 
     for (const state of view.pending) {
       await open(page, view, state);
@@ -389,6 +391,32 @@ test("in every window the line under the title is as tall as the page's", async 
     );
 });
 
+test("a wall seen before keeps every card's place, the match's own too", async ({
+  page,
+}) => {
+  for (const width of [640, 1000, 1280, 1440])
+    for (const query of ["", "sample=1"]) {
+      await page.setViewportSize({ width, height: 800 });
+      const view: View = { tab: "shots", query, pending: [], rowPx: 1 };
+      await open(page, view, "loaded");
+      const loaded = await cards(page, "loaded");
+      await open(page, view, "route");
+      const pending = await cards(page, "route");
+      const said = `${width} ${query}`;
+      expect(pending.length, said).toBe(loaded.length);
+      // Within a pixel: a wrapped key's lines round by the system's own font.
+      const off = loaded.filter((want, i) =>
+        (["x", "width", "height"] as const).some(
+          (side) => Math.abs(pending[i][side] - want[side]) > 1,
+        ),
+      );
+      expect(
+        off.map((card) => card.name),
+        said,
+      ).toEqual([]);
+    }
+});
+
 test("in the narrowest window the cards keep the room their keys wrap into", async ({
   page,
 }) => {
@@ -411,6 +439,7 @@ test("in the narrowest window the cards keep the room their keys wrap into", asy
     const view: View = { tab, query, pending: [], rowPx: 1 };
     await open(page, view, "loaded");
     const loaded = await cards(page, "loaded");
+    await page.evaluate(() => localStorage.clear());
     await open(page, view, "route");
     const off = (await cards(page, "route")).flatMap((got, i) => {
       const want = loaded[i];

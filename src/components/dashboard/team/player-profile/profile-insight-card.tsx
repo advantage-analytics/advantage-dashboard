@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EvidencePart } from "@/lib/ui/insight-evidence";
 import type { SeasonInsightSubject } from "@/lib/data/insight-voice";
 import type { PlayerInsight } from "@/lib/data/player-insight";
@@ -8,6 +8,10 @@ import {
   PendingBar,
   PendingRegion,
 } from "@/components/dashboard/loading/pending";
+import {
+  useRecalledInsightShape,
+  useRememberInsightShape,
+} from "@/components/dashboard/loading/insight-shape-memory";
 import { InsightFoot } from "@/components/dashboard/matches/match-detail/insight-mark";
 import { INSIGHT_SURFACE } from "@/components/dashboard/matches/match-detail/report-insight-card";
 import { ProfileInsightEmpty } from "@/components/dashboard/team/player-profile/profile-insight-empty";
@@ -155,6 +159,11 @@ export function ProfileInsightCard({
   scopeNote?: string | null;
 }) {
   const [state, setState] = useState<CardState>({ status: "loading" });
+  const card = useRef<HTMLElement>(null);
+  useRememberInsightShape(card, state.status === "done");
+  // The room the summary took last time, held until it is back.
+  const seen = useRecalledInsightShape();
+  const held = state.status === "loading" ? seen : undefined;
 
   useEffect(() => {
     // A self answer says "you": never replayed onto a card about the same
@@ -241,6 +250,7 @@ export function ProfileInsightCard({
 
   return (
     <section
+      ref={card}
       aria-label="Advantage Intelligence summary"
       aria-busy={state.status === "loading"}
       data-testid="insight-card"
@@ -258,8 +268,12 @@ export function ProfileInsightCard({
             {state.insight.claim}
           </p>
         ) : (
-          <PendingRegion label="insight" innerClassName="flex h-5 items-center">
-            <PendingBar className="h-3.5 w-[72%]" />
+          <PendingRegion label="insight" innerClassName="flex flex-col">
+            {Array.from({ length: held?.claim ?? 1 }, (_, i) => (
+              <div key={i} className="flex h-[19.5px] items-center">
+                <PendingBar className="h-3.5 w-[72%]" />
+              </div>
+            ))}
           </PendingRegion>
         )}
 
@@ -268,6 +282,7 @@ export function ProfileInsightCard({
             from first paint and needs nothing the server did not know. */}
         <p
           className="text-[11px] leading-[1.6] [text-wrap:pretty] text-[var(--ink-700)]"
+          style={held && { minHeight: `${held.description * 1.6}em` }}
           data-insight-part={description ? "description" : "evidence"}
         >
           <Parts parts={description ?? evidence} />

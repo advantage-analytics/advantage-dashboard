@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -315,6 +319,11 @@ export function LabelsBoard({
     sessionId: string;
     players: string;
   } | null>(null);
+  useRememberAdminTable(
+    "labels",
+    board.toCheck.length,
+    LANES.map(({ lane }) => ({ value: lane, count: board[lane].length })),
+  );
   const loads = labellerLoads(board, now);
   // Read once the pointer rests on a card, not all on arrival: one match is
   // about twenty database requests.
@@ -411,10 +420,16 @@ const PENDING_LANE_ROWS: Readonly<Record<AdminLane, number>> = {
  * Admin › Labels while the page loads (`app/admin/labels/loading.tsx`): the
  * heading, the lane wells under their real names and the lines the page
  * always prints, with bars for the lede, each lane's count and its rows.
- * Submitted and Requested reviews are not drawn: both appear only while they
- * have rows, and a skeleton cannot know that they will.
+ * Each lane draws as many rows as it last had on this device. Submitted
+ * appears only when it last had some, and Requested reviews not at all.
  */
 export function LabelsPageSkeleton() {
+  const { counts } = useRecalledAdminTable("labels");
+  const rowsOf = (lane: AdminLane) =>
+    Math.min(
+      counts?.[lane] ?? PENDING_LANE_ROWS[lane],
+      lane === "todo" ? TODO_VISIBLE : 10,
+    );
   return (
     <AdminPage className="gap-8">
       <LabelsHeading lede={<PendingBar className="mt-3 mb-[3px] h-3 w-80" />} />
@@ -423,16 +438,24 @@ export function LabelsPageSkeleton() {
           label="the label queue"
           innerClassName="flex flex-wrap items-start gap-4"
         >
-          {LANES.filter((lane) => !lane.onlyWithRows).map(
-            ({ lane, id, title, foot }) => (
-              <Lane
-                key={id}
-                id={`${id}-pending`}
-                title={title}
-                count={<PendingBar className="h-3 w-24" />}
-              >
+          {LANES.filter(
+            (lane) => !lane.onlyWithRows || rowsOf(lane.lane) > 0,
+          ).map(({ lane, id, title, foot }) => (
+            <Lane
+              key={id}
+              id={`${id}-pending`}
+              title={title}
+              count={<PendingBar className="h-3 w-24" />}
+            >
+              {rowsOf(lane) === 0 ? (
+                <LaneEmpty>
+                  <span className="flex h-[1.5em] items-center justify-center">
+                    <PendingBar className="h-3 w-44" />
+                  </span>
+                </LaneEmpty>
+              ) : (
                 <div className="flex flex-col gap-1">
-                  {Array.from({ length: PENDING_LANE_ROWS[lane] }, (_, i) => (
+                  {Array.from({ length: rowsOf(lane) }, (_, i) => (
                     <div
                       key={i}
                       className="flex flex-col rounded-[var(--radius-element)] bg-[var(--surface-card)] px-3 pb-2.5"
@@ -460,14 +483,14 @@ export function LabelsPageSkeleton() {
                     </div>
                   ))}
                 </div>
-                {foot ? (
-                  <p className="px-3 pb-2 text-[12px] leading-[1.5] text-[var(--ink-600)]">
-                    {foot}
-                  </p>
-                ) : null}
-              </Lane>
-            ),
-          )}
+              )}
+              {foot ? (
+                <p className="px-3 pb-2 text-[12px] leading-[1.5] text-[var(--ink-600)]">
+                  {foot}
+                </p>
+              ) : null}
+            </Lane>
+          ))}
         </PendingRegion>
       </div>
     </AdminPage>

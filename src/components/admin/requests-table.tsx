@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyRowsPending } from "@/components/admin/admin-table-shape";
 import { Inbox } from "lucide-react";
 import {
   AdminPersonCell,
@@ -95,6 +96,7 @@ export function RequestsTableSkeleton({ rows = 6 }: { rows?: number }) {
       <div className={TABLE_INNER}>
         <RequestsHeaderRow />
         <PendingRegion label="requests">
+          {rows === 0 && <EmptyRowsPending />}
           {Array.from({ length: rows }, (_, i) => (
             <div key={i} className={cn(ROW, "h-[64px]")}>
               <span

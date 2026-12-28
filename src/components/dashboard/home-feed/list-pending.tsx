@@ -50,18 +50,29 @@ export function ListPending({
   title,
   kind,
   rows,
+  link = true,
   after,
 }: {
   title: string;
   kind: ListKind;
   rows: number;
+  /** The loaded heading carries its quiet link. */
+  link?: boolean;
   /** Rendered after the rows, inside the same wrapper (`HomeListPending`). */
   after?: ReactNode;
 }) {
   const shape = ROW_SHAPE[kind];
   return (
     <div data-pending-list className="flex min-w-0 flex-col gap-2.5">
-      <SectionHead title={title} />
+      <SectionHead title={title}>
+        {/* The heading's link, held open: its line is taller than the
+            eyebrow's, and without it the list sits 2px high. */}
+        {link ? (
+          <span data-pending-link className="flex h-[18px] items-center">
+            <PendingBar className="h-2.5 w-16" />
+          </span>
+        ) : null}
+      </SectionHead>
       <PendingRegion label={title.toLowerCase()} className={LIST_CARD}>
         {Array.from({ length: rows }, (_, i) => (
           <div

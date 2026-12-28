@@ -49,6 +49,7 @@ import { COVER_PLAY_CLASS, CoverPlayFace } from "./cover-play";
 import { CheckFirstPending } from "./check-first-pending";
 import { FilmFramePending } from "./film-frame-pending";
 import { PendingBar, PendingRegion } from "./pending";
+import { useRecalledWallShape, type WallShape } from "./wall-shape-memory";
 
 /**
  * The match report's skeletons (Carbon loading pattern: a skeleton for a
@@ -627,7 +628,7 @@ function GameProfilePending() {
           );
         })}
       </svg>
-      <div className="flex h-[17px] items-center gap-3.5">
+      <div className="flex h-[15.4px] items-center gap-3.5">
         <PendingBar className="h-2.5 w-36" />
         <PendingBar className="h-2.5 w-16" />
       </div>
@@ -649,6 +650,7 @@ const ENDING_KEY = {
 } as const;
 
 /** Net game's key (`net-game-body.tsx`), on a match with no lobs told apart. */
+const BOTH_CAME_IN = [true, true] as const;
 const NET_KEY = ["Winner", "Their error", "Own error", "Passed or lobbed"];
 
 /**
@@ -664,7 +666,10 @@ export function ChartColumnPending({
   profile = false,
   judged = true,
   sample = false,
+  net = BOTH_CAME_IN,
 }: {
+  /** Whether each side came to the net at all; most have. */
+  net?: readonly [boolean, boolean];
   /** See `StatisticsPanePending`. */
   sample?: boolean;
   /** How points ended has a key for forced errors too. */
@@ -673,6 +678,7 @@ export function ChartColumnPending({
   profile?: boolean;
 }) {
   const { names } = sample ? SAMPLE_NAMES : DEFAULT_NAMES;
+  const noNet = !net[0] && !net[1];
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4 *:shrink-0">
       {profile ? (
@@ -770,14 +776,18 @@ export function ChartColumnPending({
         micro="Estimated from movement"
         padding="16px 20px 14px"
         gap="gap-3"
-        className="flex-1 justify-between"
+        className={noNet ? undefined : "flex-1 justify-between"}
       >
-        {[0, 1].map((side) => (
+        {net.map((came, side) => (
           <SideBarPending key={side} bar="h-3.5">
-            <PendingBar className="h-1.5 rounded-[var(--radius-cell)]" />
-            <div className="flex h-[16.5px] items-center">
-              <PendingBar className="h-2.5 w-40" />
-            </div>
+            {came && (
+              <>
+                <PendingBar className="h-1.5 rounded-[var(--radius-cell)]" />
+                <div className="flex h-[16.5px] items-center">
+                  <PendingBar className="h-2.5 w-40" />
+                </div>
+              </>
+            )}
           </SideBarPending>
         ))}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5">
@@ -785,6 +795,12 @@ export function ChartColumnPending({
             <KeyPending key={label}>{label}</KeyPending>
           ))}
         </div>
+        {/* Nobody came in: the card says so in a line of its own. */}
+        {noNet && (
+          <div className="flex h-[15.4px] items-center">
+            <PendingBar className="h-2.5 w-56" />
+          </div>
+        )}
       </ChartCardPending>
     </div>
   );
@@ -799,8 +815,13 @@ export function ChartColumnPending({
 export function InsightPending({
   toggle = true,
   why = false,
+  claim = 1,
+  description = 2,
 }: {
   toggle?: boolean;
+  /** Lines each paragraph runs to; the evidence is two on most matches. */
+  claim?: number;
+  description?: number;
   /** It ends in "Why this", whose 12px word makes the last line taller. */
   why?: boolean;
 }) {
@@ -810,20 +831,30 @@ export function InsightPending({
       className={INSIGHT_SURFACE}
     >
       <div className="flex flex-col gap-2 p-[16px_20px_12px]">
-        <div className="flex h-[1.5em] items-center text-[13px]">
-          <PendingBar className="h-3.5 w-[72%]" />
+        <div className="flex flex-col text-[13px]">
+          {Array.from({ length: claim }, (_, i) => (
+            <div key={i} className="flex h-[1.5em] items-center">
+              <PendingBar className="h-3.5 w-[72%]" />
+            </div>
+          ))}
         </div>
-        {/* The evidence runs to two lines on most matches; one bar left
-            everything below to jump down when the card filled. */}
         <div className="flex flex-col text-[11px]">
-          <div className="flex h-[1.6em] items-center">
-            <PendingBar className="h-2.5 w-[86%]" />
-          </div>
-          <div
-            className={cn("flex h-[1.6em] items-center", why && "text-[12px]")}
-          >
-            <PendingBar className="h-2.5 w-[58%]" />
-          </div>
+          {Array.from({ length: description }, (_, i) => {
+            const last = i === description - 1;
+            return (
+              <div
+                key={i}
+                className={cn(
+                  "flex h-[1.6em] items-center",
+                  why && last && "text-[12px]",
+                )}
+              >
+                <PendingBar
+                  className={cn("h-2.5", last && i > 0 ? "w-[58%]" : "w-[86%]")}
+                />
+              </div>
+            );
+          })}
         </div>
         <InsightFoot>
           {toggle && (
@@ -902,7 +933,9 @@ export function StatisticsRowPending({
   judged,
   flight,
   sample,
+  net,
 }: {
+  net?: readonly [boolean, boolean];
   /** See `StatisticsPanePending`. */
   sample?: boolean;
   /** The errors are split into unforced and forced (`errorSplitJudged`). */
@@ -918,7 +951,12 @@ export function StatisticsRowPending({
         <HeadToHeadPending judged={judged} flight={flight} />
         <DifferentialPending />
       </div>
-      <ChartColumnPending profile={profile} judged={judged} sample={sample} />
+      <ChartColumnPending
+        profile={profile}
+        judged={judged}
+        sample={sample}
+        net={net}
+      />
     </div>
   );
 }
@@ -930,7 +968,10 @@ export function StatisticsPanePending({
   judged,
   flight,
   sample,
+  net,
 }: {
+  /** Who came to the net last time (`ChartColumnPending`). */
+  net?: readonly [boolean, boolean];
   /** The sample match, whose players' names are known. */
   sample?: boolean;
   /** One was written; without it the card already says there is none. */
@@ -948,7 +989,12 @@ export function StatisticsPanePending({
       innerClassName="flex flex-col gap-4"
     >
       {summary ? <InsightPending why={why} /> : <InsightEmpty />}
-      <StatisticsRowPending judged={judged} flight={flight} sample={sample} />
+      <StatisticsRowPending
+        judged={judged}
+        flight={flight}
+        sample={sample}
+        net={net}
+      />
     </PendingRegion>
   );
 }
@@ -965,37 +1011,122 @@ export const WALL_ART_PENDING = { aspectRatio: "388 / 270", maxHeight: 300 };
  * The key under each default chart's bar, in the wall's order, with a usual
  * count (`wall-summary.ts`; the contact lines are the default ones, in feet).
  */
-const WALL_KEYS = [
+export const WALL_KEYS = [
   ["T", "Body", "Wide"],
   ["Crosscourt", "Middle", "Down the line"],
   ["Inside", "0–5 ft behind", "5 ft+ behind"],
   ["Deep", "Mid", "Short"],
 ];
-function WallCardPending({ labels }: { labels: readonly string[] }) {
+export function WallCardPending({
+  labels,
+  notes: [countNote, handNote] = [0, 0],
+}: {
+  /** The key's words, or how wide each entry was. */
+  labels: readonly (string | number)[];
+  /** How tall the lines above the bar and under the key were. */
+  notes?: readonly [number, number];
+}) {
   return (
     <div className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
       <div className="w-full" style={WALL_ART_PENDING}>
         <PendingBar className="h-full w-full rounded-none" />
       </div>
       <div className="flex flex-col gap-1 border-t border-[var(--border-hairline)] px-5 pt-[14px] pb-[18px]">
-        <div className="flex h-5 items-center justify-between gap-3">
+        <div className="flex h-[20.5px] items-center justify-between gap-3">
           <PendingBar className="h-3.5 w-28" />
           <PendingBar className="h-2.5 w-14" />
         </div>
+        {countNote > 0 && (
+          <div
+            className="flex items-center justify-end"
+            style={{ height: countNote }}
+          >
+            <PendingBar className="h-2 w-40" />
+          </div>
+        )}
         <PendingBar className="mt-[10px] h-1.5 rounded-[3px]" />
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-          {labels.map((label) => (
+          {labels.map((label, i) => (
             <span
-              key={label}
-              className="inline-flex items-center gap-[6px] text-[11px]"
+              key={i}
+              className="inline-flex h-[1.5em] items-center gap-[6px] text-[11px]"
+              style={typeof label === "number" ? { width: label } : undefined}
             >
               <PendingBar className="size-2 shrink-0 rounded-[2px]" />
-              <PendingWords className="tabular-nums">{label} 20</PendingWords>
+              {typeof label === "number" ? (
+                <PendingBar className="h-2 flex-1" />
+              ) : (
+                <PendingWords className="tabular-nums">{label} 20</PendingWords>
+              )}
+            </span>
+          ))}
+        </div>
+        {handNote > 0 && (
+          <div className="flex items-center" style={{ height: handNote }}>
+            <PendingBar className="h-2 w-48" />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** `WallShape`, or a card's own words where no width was ever measured. */
+type WallPendingShape = Omit<WallShape, "cards" | "notes"> & {
+  notes?: WallShape["notes"];
+  cards: readonly (readonly (string | number)[])[];
+};
+
+/** A wall at the size it last had: its strip's widths and its cards. */
+export function WallPending({ shape }: { shape: WallPendingShape }) {
+  const { chips, legend, cards, notes } = shape;
+  // `Default | Saved` comes before the two players, where the wall has it.
+  const views = chips.length > 3 ? 2 : 0;
+  const chip = (width: number, i: number) => (
+    <PendingBar
+      key={i}
+      className="h-[26px] rounded-[var(--radius-pill)]"
+      style={{ width }}
+    />
+  );
+  return (
+    <PendingRegion
+      label="visualizations"
+      className="shrink-0"
+      innerClassName="@container flex flex-col gap-[18px]"
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {views > 0 && (
+          <>
+            <div className="flex gap-2">{chips.slice(0, views).map(chip)}</div>
+            <span
+              aria-hidden="true"
+              className="h-4 w-px"
+              style={{ backgroundColor: "var(--border-medium)" }}
+            />
+          </>
+        )}
+        <div className="flex gap-2">{chips.slice(views).map(chip)}</div>
+        <div className="flex-1" />
+        <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[6px]">
+          {legend.map((width, i) => (
+            <span
+              key={i}
+              className="flex h-[1.5em] items-center gap-1.5 text-[11px]"
+              style={{ width }}
+            >
+              <PendingBar className="size-2 shrink-0 rounded-full" />
+              <PendingBar className="h-2 flex-1" />
             </span>
           ))}
         </div>
       </div>
-    </div>
+      <div className="grid grid-cols-1 items-start gap-4 @min-[640px]:grid-cols-2">
+        {cards.map((labels, i) => (
+          <WallCardPending key={i} labels={labels} notes={notes?.[i]} />
+        ))}
+      </div>
+    </PendingRegion>
   );
 }
 
@@ -1003,7 +1134,8 @@ function WallCardPending({ labels }: { labels: readonly string[] }) {
  * The wall (`viz-wall.tsx`): the chip row (Default | Saved · You |
  * Opponent) over four cards, two by two. A `?cut=` link draws the same: the
  * lightbox opens over the wall once the page is there. The saved-views
- * collection is per-workspace and so not drawn.
+ * collection is per-workspace and so not drawn. A match opened before draws
+ * the wall it had (`wall-shape-memory.ts`): a cut nobody hit has no card.
  */
 export function VisualizationsPanePending({
   saved = true,
@@ -1015,6 +1147,8 @@ export function VisualizationsPanePending({
   sample?: boolean;
 }) {
   const names = sample ? SAMPLE_NAMES : DEFAULT_NAMES;
+  const shape = useRecalledWallShape();
+  if (shape) return <WallPending shape={shape} />;
   return (
     <PendingRegion
       label="visualizations"
@@ -1310,6 +1444,7 @@ export function MatchReportPendingFrame({
   saved,
   sample,
   readOnly,
+  net,
   undecided = false,
 }: ReportShape & {
   /** Statistics' cards wait for what `judged`, `flight` and `summary` say. */
@@ -1350,6 +1485,7 @@ export function MatchReportPendingFrame({
               judged={judged}
               flight={flight}
               sample={sample}
+              net={net}
             />
           )
         ) : view === "shots" ? (
@@ -1372,6 +1508,8 @@ export interface ReportShape {
   view: ReportView;
   /** The facts line this match drew last time, when it is known. */
   facts?: readonly FactShape[];
+  /** Who came to the net, when this match drew its card before. */
+  net?: readonly [boolean, boolean];
   film?: FilmPaneShape;
   /** The match has no video, and what it came from (null: typed in by hand). */
   noFilm?: { source: string | null } | null;

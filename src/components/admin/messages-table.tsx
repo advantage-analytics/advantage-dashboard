@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyRowsPending } from "@/components/admin/admin-table-shape";
 import { MessagesSquare } from "lucide-react";
 import { AdminPersonCell, AgeText } from "@/components/admin/admin-cells";
 import {
@@ -73,6 +74,7 @@ export function MessagesTableSkeleton({ rows = 6 }: { rows?: number }) {
       <div className={INNER}>
         <MessagesHeaderRow />
         <PendingRegion label="messages">
+          {rows === 0 && <EmptyRowsPending />}
           {Array.from({ length: rows }, (_, i) => (
             <div key={i} className={cn(ROW, "h-16")}>
               <span

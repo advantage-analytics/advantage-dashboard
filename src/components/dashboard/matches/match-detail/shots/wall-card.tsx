@@ -246,6 +246,7 @@ export function WallCard({
           // the name, drawn nowhere — said here so the court can't read as
           // disagreeing with the count.
           <p
+            data-wall-count-note=""
             className="m-0 text-right text-[11px] tabular-nums"
             style={{ color: "var(--ink-600)" }}
           >
@@ -262,7 +263,7 @@ export function WallCard({
         {/* Left aligned under the bar it keys, wrapping when narrow. The
             bar's own readout says what the split is; a screen reader is told
             here. */}
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+        <div data-wall-keys="" className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
           <span className="sr-only">{summary.keyLead}</span>
           {summary.segments.map((segment, i) => (
             <span

@@ -1,6 +1,7 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { useRecalledNetSides } from "@/components/dashboard/matches/match-detail/net-game-memory";
+import { useParams, useSearchParams } from "next/navigation";
 import { usePublishHeaderSlot } from "@/components/dashboard/header-slot";
 import { MatchReportPendingFrame } from "@/components/dashboard/loading/match-report-pending";
 import {
@@ -35,10 +36,12 @@ export function AdminMatchReportPending({
   view: ReportView;
   hint?: AdminReportHint;
 }) {
+  const net = useRecalledNetSides(useParams<{ matchId?: string }>().matchId);
   return (
     <MatchReportPendingFrame
       view={view}
       undecided={!hint}
+      net={net}
       {...hint}
       readOnly={{
         footer: <ReadOnlyRailNote />,

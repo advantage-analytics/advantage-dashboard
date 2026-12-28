@@ -1,3 +1,4 @@
+import { RememberBlockHeights } from "@/components/admin/admin-block-heights";
 import { notFound } from "next/navigation";
 
 import {
@@ -225,6 +226,7 @@ export default async function AdminTeamPage({
   return (
     <>
       {header}
+      <RememberBlockHeights recordId={programId} />
 
       <section
         id="details"

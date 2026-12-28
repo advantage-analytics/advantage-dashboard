@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyRowsPending } from "@/components/admin/admin-table-shape";
 import Link from "next/link";
 import { Network } from "lucide-react";
 import { ConferenceMark } from "@/components/admin/conference-mark";
@@ -104,6 +105,7 @@ export function ConferencesTableSkeleton({ rows = 6 }: { rows?: number }) {
       <div className={TABLE_INNER}>
         <ConferencesHeaderRow />
         <PendingRegion label="conferences">
+          {rows === 0 && <EmptyRowsPending />}
           {Array.from({ length: rows }, (_, i) => (
             <div key={i} className={cn(ROW, "h-[52px]")}>
               <span

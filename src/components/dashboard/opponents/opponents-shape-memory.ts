@@ -71,6 +71,8 @@ export function useRecalledOpponentsShape(scope: OpponentsScope): {
   scouted: number;
   unnamed: number;
   programPicker: boolean;
+  /** The list ran past one page, so its footer drew the page buttons. */
+  pager: boolean;
 } {
   const { active } = useWorkspace();
   const shape = useRecalledShape(surface(scope), active.id, isOpponentsShape);
@@ -81,6 +83,7 @@ export function useRecalledOpponentsShape(scope: OpponentsScope): {
       scouted: 0,
       unnamed: shape.unnamed ?? 0,
       programPicker: false,
+      pager: false,
     };
   }
   const total = shape?.rows ?? DEFAULT_OPPONENTS_ROWS;
@@ -91,7 +94,10 @@ export function useRecalledOpponentsShape(scope: OpponentsScope): {
     rows: faced + Math.min(scouted, MAX_PENDING_ROWS - faced),
     scouted: Math.min(scouted, MAX_PENDING_ROWS - faced),
     unnamed: 0,
-    programPicker: shape?.programPicker ?? false,
+    // Nothing remembered: a team's opponents play for more than one program
+    // far more often than not, so its first visit holds the pill open.
+    programPicker: shape ? (shape.programPicker ?? false) : scope === "team",
+    pager: total > OPPONENTS_PAGE_SIZE,
   };
 }
 

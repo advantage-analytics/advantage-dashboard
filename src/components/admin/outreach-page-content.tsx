@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  RememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -602,10 +606,21 @@ export function OutreachPageContent({
     }),
   );
 
+  const emailPills = OUTREACH_EMAILS.map((email) => ({
+    value: String(email.no),
+    label: `${email.name}${customized.has(email.no) ? " (edited)" : ""}`,
+    count: listSize(email.no),
+  }));
+
   const sendLabel = `${when === "later" ? "Schedule" : "Send"} ${count(next.length)} ${next.length === 1 ? "email" : "emails"}`;
 
   return (
     <AdminPage>
+      <RememberAdminTable
+        table={`outreach:${emailNo}`}
+        rows={Math.min(rows.length, SHOWN)}
+        pills={emailPills}
+      />
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-0 flex-1">
           <h1 className="text-display">Outreach</h1>
@@ -701,11 +716,7 @@ export function OutreachPageContent({
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <CountPills
           label="Email"
-          options={OUTREACH_EMAILS.map((email) => ({
-            value: String(email.no),
-            label: `${email.name}${customized.has(email.no) ? " (edited)" : ""}`,
-            count: listSize(email.no),
-          }))}
+          options={emailPills}
           value={String(emailNo)}
           onChange={(value) => chooseEmail(Number(value))}
         />
@@ -1302,6 +1313,7 @@ function ignore() {}
 export function OutreachPageSkeleton() {
   const emailNo = outreachEmailNoFrom(useSearchParams().get("email"));
   const programs = outreachEmail(emailNo)?.programs ?? true;
+  const { rows = 8, pills } = useRecalledAdminTable(`outreach:${emailNo}`);
   const header =
     "eyebrow-sm border-b border-[var(--border-hairline)] pt-3.5 pb-2.5";
   return (
@@ -1309,7 +1321,7 @@ export function OutreachPageSkeleton() {
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-0 flex-1">
           <h1 className="text-display">Outreach</h1>
-          <PendingBar className="mt-[13px] mb-[3px] h-3 w-[420px]" />
+          <PendingBar className="mt-[12px] mb-[3px] h-3 w-[420px]" />
         </div>
         <InertButton variant="outline" size="md">
           Import send list
@@ -1319,10 +1331,13 @@ export function OutreachPageSkeleton() {
       <div inert className="mt-6 flex flex-wrap items-center gap-3">
         <CountPills
           label="Email"
-          options={OUTREACH_EMAILS.map((email) => ({
-            value: String(email.no),
-            label: email.name,
-          }))}
+          held
+          options={pills(
+            OUTREACH_EMAILS.map((email) => ({
+              value: String(email.no),
+              label: email.name,
+            })),
+          )}
           value={String(emailNo)}
           onChange={ignore}
         />
@@ -1347,9 +1362,18 @@ export function OutreachPageSkeleton() {
                 onChange={ignore}
               />
             ))}
+            <PillSearch
+              value=""
+              onChange={ignore}
+              placeholder="Search school, coach, address or key"
+              label="Search recipients"
+              className="w-[240px]"
+            />
+            <div className="flex-1" />
+            <PendingBar className="h-3 w-14" />
           </div>
           <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
-            <div className="overflow-x-auto px-6 pt-0.5 pb-1.5">
+            <div className="max-h-[760px] overflow-hidden px-6 pt-0.5 pb-1.5">
               <div className="min-w-[640px]">
                 <div className="flex items-center">
                   <span className={cn(header, "w-[30px] shrink-0")} />
@@ -1366,7 +1390,7 @@ export function OutreachPageSkeleton() {
                   </span>
                 </div>
                 <PendingRegion label="recipients">
-                  {Array.from({ length: 8 }, (_, i) => (
+                  {Array.from({ length: rows || 8 }, (_, i) => (
                     <div key={i} className="flex h-[52px] items-center">
                       <span className="w-[30px] shrink-0 pl-1">
                         <PendingBar className="size-3.5" />
