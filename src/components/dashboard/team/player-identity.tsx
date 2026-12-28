@@ -126,11 +126,13 @@ export function PlayerIdentity({
             )}
           </Heading>
           {school && (
-            <PlayerSchoolLine
-              name={school.name}
-              abbrev={school.abbrev}
-              conference={school.conference}
-            />
+            <span data-school-line="" className="contents">
+              <PlayerSchoolLine
+                name={school.name}
+                abbrev={school.abbrev}
+                conference={school.conference}
+              />
+            </span>
           )}
         </div>
       </div>

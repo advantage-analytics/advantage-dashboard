@@ -1,7 +1,11 @@
 "use client";
 
 import { useRecalledInsightShape } from "./insight-shape-memory";
-import { useRecalledProfileFrame } from "./profile-shape-memory";
+import {
+  useRecalledMatchScope,
+  useRecalledProfileFrame,
+} from "./profile-shape-memory";
+import { SeasonCardsPendingRules } from "./season-cards-memory";
 import { useRecalledWallShape } from "./wall-shape-memory";
 import { useParams } from "next/navigation";
 import { ScatterChart, Table2, type LucideIcon } from "lucide-react";
@@ -97,7 +101,14 @@ export type ProfileRailKind = "player" | "opponent" | "personal" | "team";
  * always drawn and their names are known, so the names are real text. A
  * personal workspace's opponent has no school to name and no lineup.
  */
-function PlayerBlockPending({ rail }: { rail: ProfileRailKind }) {
+function PlayerBlockPending({
+  rail,
+  school = true,
+}: {
+  rail: ProfileRailKind;
+  /** A player with no school to name has no line under the name. */
+  school?: boolean;
+}) {
   if (rail === "personal") return <PersonalBlockPending />;
   if (rail === "team") return <TeamBlockPending />;
   return (
@@ -112,7 +123,7 @@ function PlayerBlockPending({ rail }: { rail: ProfileRailKind }) {
             <div className="flex h-[22px] items-center">
               <PendingBar className="h-3 w-32" />
             </div>
-            {rail === "player" && (
+            {rail === "player" && school && (
               <div className="flex h-[18px] items-center">
                 <PendingBar className="h-2.5 w-24" />
               </div>
@@ -298,6 +309,8 @@ export function AnalyzedCountPending() {
  * and drawn the same way in the route skeleton.
  */
 export function MatchScopePickerPending() {
+  // A season with nothing analyzed has no picker to wait for.
+  if (useRecalledMatchScope() === false) return null;
   return (
     <PendingRegion
       label="match picker"
@@ -368,13 +381,13 @@ export function ProfileStatisticsPanePending() {
   const { split, net } = useRecalledSeasonShape();
   const insight = useRecalledInsightShape();
   return (
-    <PendingRegion
-      label="statistics"
-      className="shrink-0"
-      innerClassName="flex flex-col gap-4"
-    >
-      <InsightPending toggle={false} {...insight} />
-      <StatisticsRowPending profile judged={split} net={net} />
+    <PendingRegion label="statistics" className="shrink-0">
+      {/* Each box at the height the loaded page last gave it. */}
+      <SeasonCardsPendingRules />
+      <div data-season-pending="" className="flex flex-col gap-4">
+        <InsightPending toggle={false} {...insight} />
+        <StatisticsRowPending profile judged={split} net={net} />
+      </div>
     </PendingRegion>
   );
 }
@@ -411,6 +424,7 @@ export function PlayerProfilePending({
   actions = 1,
   block,
   foot = true,
+  school = true,
 }: {
   view: ProfileView;
   /** Whose rail (`ProfileRailKind`). */
@@ -421,6 +435,8 @@ export function PlayerProfilePending({
   block?: number;
   /** Whether the rail ends in a button. */
   foot?: boolean;
+  /** Whether a school stands under the name. */
+  school?: boolean;
 }) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
@@ -435,7 +451,7 @@ export function PlayerProfilePending({
               className="grid"
               style={block ? { height: block, overflow: "hidden" } : undefined}
             >
-              <PlayerBlockPending rail={rail} />
+              <PlayerBlockPending rail={rail} school={school} />
             </div>
           </PendingRegion>
           <SwitcherPending active={view} />
@@ -492,6 +508,7 @@ export function PlayerProfileSkeleton({
       actions={seen?.actions ?? (edits ? 2 : 1)}
       block={seen?.block}
       foot={seen?.foot}
+      school={seen?.school}
     />
   );
 }

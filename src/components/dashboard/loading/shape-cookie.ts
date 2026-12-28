@@ -6,7 +6,8 @@
  *
  * Its own module with no "use client": the layouts read it on the server.
  * Sizes and counts only, as everywhere in the shape memory, and each is filed
- * under a hash, so no address or id is written out.
+ * under a hash, so no address or id is written out (a record that names a
+ * match hashes its id first, `report-facts-memory.tsx`).
  */
 export const SHAPE_COOKIE = "list_shapes";
 
@@ -58,8 +59,29 @@ function decode(value: string | undefined): Entry[] {
   }
 }
 
+/** More values than any shape here holds. */
+const MOST_VALUES = 300;
+
+/** Whether a shape is small enough to be one of ours. */
+function isSmall(shape: unknown): boolean {
+  let left = MOST_VALUES;
+  const walk = (value: unknown): boolean => {
+    if (--left < 0) return false;
+    if (typeof value !== "object" || value === null) return true;
+    return Object.values(value).every(walk);
+  };
+  return walk(shape);
+}
+
+/**
+ * For the server, which draws by these: the browser wrote the cookie, so
+ * anything bigger than a shape is dropped here and each reader still checks
+ * what it takes (`isShape`).
+ */
 export function readShapeCookie(value: string | undefined): ShapeSeed {
-  return Object.fromEntries(decode(value));
+  return Object.fromEntries(
+    decode(value).filter(([, shape]) => isSmall(shape)),
+  );
 }
 
 /** The cookie with this shape newest, the oldest dropped until it fits. */

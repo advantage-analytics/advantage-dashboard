@@ -1066,7 +1066,7 @@ export function OutreachPageContent({
                     )}
                   </dl>
                 )}
-                <div className={previewError ? undefined : PREVIEW_BOX}>
+                <div className={cn(PREVIEW_BOX, !previewError && "h-[720px]")}>
                   {previewError ? (
                     <p className="text-body-sm p-4 text-[var(--danger)]">
                       {previewError}
@@ -1309,7 +1309,7 @@ export function OutreachPageContent({
 }
 
 /** The rendered email's frame, held at its height before the email is in it. */
-const PREVIEW_BOX = "h-[720px] bg-[var(--surface-subtle)]";
+const PREVIEW_BOX = "bg-[var(--surface-subtle)]";
 
 /** A no-op for the skeleton's inert controls. */
 function ignore() {}
@@ -1401,16 +1401,20 @@ export function OutreachPageSkeleton() {
               style={details ? { height: details } : undefined}
               className="grid grid-cols-[70px_minmax(0,1fr)] content-start gap-x-3 gap-y-2 overflow-hidden border-b border-[var(--border-hairline)] px-4 py-3.5 text-[12px]"
             >
-              {["To", "CC", "Subject", "Status"].map((label) => (
-                <Fragment key={label}>
-                  <span className="text-[var(--ink-600)]">{label}</span>
+              {/* Bars for the labels too: which lines a recipient has (CC,
+                  Programs, a note) is not known before they are read. */}
+              {[0, 1, 2, 3].map((line) => (
+                <Fragment key={line}>
+                  <span className="flex h-[1lh] items-center">
+                    <PendingBar className="h-2.5 w-10" />
+                  </span>
                   <span className="flex h-[1lh] items-center">
                     <PendingBar className="h-2.5 w-56" />
                   </span>
                 </Fragment>
               ))}
             </div>
-            <div className={PREVIEW_BOX} />
+            <div className={cn(PREVIEW_BOX, "h-[720px]")} />
           </div>
         </PendingRegion>
       </div>

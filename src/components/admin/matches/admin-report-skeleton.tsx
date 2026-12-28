@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { MatchReportPendingFrame } from "@/components/dashboard/loading/match-report-pending";
 import { PendingBar } from "@/components/dashboard/loading/pending";
 import { ADMIN_REPORT_BOX } from "@/components/admin/matches/admin-report-box";
+import { useRecalledAdminReport } from "@/components/admin/matches/admin-report-memory";
 import { ReadOnlyRailNote } from "@/components/admin/matches/admin-report-header";
 import {
   parseReportView,
@@ -26,17 +27,23 @@ export function AdminMatchReportPending({
   hint?: AdminReportHint;
 }) {
   const net = useRecalledNetSides(useParams<{ matchId?: string }>().matchId);
+  // What this match drew here last time; a first visit guesses the fuller.
+  const seen = useRecalledAdminReport();
   return (
     <MatchReportPendingFrame
       view={view}
       undecided={!hint}
       net={net}
+      facts={seen?.facts}
+      views={seen?.video === false ? ["statistics", "shots"] : undefined}
       {...hint}
       readOnly={{
         footer: <ReadOnlyRailNote />,
         actions: (
           <>
-            <PendingBar className="mx-2.5 h-3 w-20" />
+            {seen?.label !== false && (
+              <PendingBar className="mx-2.5 h-3 w-20" />
+            )}
             <PendingBar className="size-8 rounded-[var(--radius-button)]" />
           </>
         ),

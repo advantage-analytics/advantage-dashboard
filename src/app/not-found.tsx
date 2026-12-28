@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { EmptyHeaderSlot } from "@/components/dashboard/header-slot";
 import { PageNotFound } from "@/components/not-found/page-not-found";
 
 export const metadata: Metadata = { title: "Page not found" };
@@ -15,11 +14,5 @@ export const metadata: Metadata = { title: "Page not found" };
  * only once the page is shown (`page-not-found-body-lazy.tsx`).
  */
 export default function NotFound() {
-  return (
-    <>
-      {/* Inside an area whose header holds a place for the page's name. */}
-      <EmptyHeaderSlot />
-      <PageNotFound />
-    </>
-  );
+  return <PageNotFound />;
 }
