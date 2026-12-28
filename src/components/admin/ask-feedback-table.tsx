@@ -1,5 +1,6 @@
 "use client";
 
+import { EmptyRowsPending } from "@/components/admin/admin-table-shape";
 import { MessageSquare, ThumbsDown, ThumbsUp } from "lucide-react";
 import {
   AdminPersonCell,
@@ -109,16 +110,17 @@ function AskFeedbackHeader() {
 
 /**
  * The table while the page loads (`app/admin/ask/loading.tsx`): the card and
- * its column labels as themselves — chrome the page already knows — and five
+ * its column labels as themselves — chrome the page already knows — and
  * 64px rows of bars under the region's one `role="status"`.
  */
-export function AskFeedbackTableSkeleton() {
+export function AskFeedbackTableSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div className={CARD}>
       <div className="min-w-[960px] px-6 pt-0.5 pb-1.5">
         <AskFeedbackHeader />
         <PendingRegion label="Ask feedback">
-          {Array.from({ length: 5 }, (_, i) => (
+          {rows === 0 && <EmptyRowsPending />}
+          {Array.from({ length: rows }, (_, i) => (
             <div key={i} className={cn(ROW, "h-16")}>
               <span className={cn(COL.question, "flex items-center gap-3")}>
                 <PendingBar className="size-8 rounded-full" />

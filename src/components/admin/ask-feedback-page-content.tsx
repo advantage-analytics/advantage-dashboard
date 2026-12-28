@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markAdminRowSeen } from "@/app/admin/seen-actions";
 import {
@@ -204,6 +208,12 @@ export function AskFeedbackPageContent({
     ...option,
     count: filterAdminAskFeedback(rows, option.value).length,
   }));
+  useRememberAdminTable(
+    "ask",
+    shown.length,
+    viewOptions,
+    view === "down" && reason === "any",
+  );
   const reasonOptions: FilterMenuOption<AdminAskReasonFilter>[] = [
     { value: "any", label: "All" },
     ...ASK_FEEDBACK_REASONS.map((value) => ({
@@ -292,29 +302,33 @@ function AskHeading({ lede }: { lede: React.ReactNode }) {
  * it does not know yet, and are inert until it lands.
  */
 export function AskFeedbackPageSkeleton() {
+  const { rows, pills } = useRecalledAdminTable("ask");
   return (
     <AdminPage>
-      <AskHeading lede={<PendingBar className="mt-3 h-3 w-72" />} />
+      <AskHeading lede={<PendingBar className="mt-3 mb-[3px] h-3 w-72" />} />
 
-      <div className="mt-6 flex items-center gap-1.5" aria-hidden="true">
-        {VIEW_OPTIONS.map((option) => (
-          <span
-            key={option.value}
-            className={cn(
-              "inline-flex h-7 items-center rounded-full border px-3 text-[12px] whitespace-nowrap",
-              option.value === "down"
-                ? "border-[var(--border-medium)] bg-[var(--surface-subtle)] font-medium text-[var(--ink-900)]"
-                : "border-[var(--border-hairline)] bg-[var(--surface-card)] text-[var(--ink-600)]",
-            )}
-          >
-            {option.label}
-          </span>
-        ))}
+      <div inert className="mt-6 flex flex-wrap items-center gap-3">
+        <CountPills
+          held
+          options={pills(VIEW_OPTIONS)}
+          value="down"
+          onChange={ignore}
+        />
+        <FilterDivider />
+        <FilterMenuPill<string>
+          label="Reason"
+          options={[{ value: "any", label: "All" }]}
+          value="any"
+          onChange={ignore}
+        />
       </div>
 
       <div className="mt-4">
-        <AskFeedbackTableSkeleton />
+        <AskFeedbackTableSkeleton rows={rows} />
       </div>
     </AdminPage>
   );
 }
+
+/** A no-op for the skeleton's inert controls. */
+function ignore() {}

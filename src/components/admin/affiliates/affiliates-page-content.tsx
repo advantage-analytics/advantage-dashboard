@@ -1,10 +1,9 @@
 import Link from "next/link";
 
 import { AdminPage } from "@/components/admin/admin-page";
-import {
-  AffiliatesTable,
-  AffiliatesTableSkeleton,
-} from "@/components/admin/affiliates/affiliates-table";
+import { AffiliatesTable } from "@/components/admin/affiliates/affiliates-table";
+import { RememberAdminTable } from "@/components/admin/admin-table-shape";
+import { AffiliatesTablePending } from "@/components/admin/affiliates/affiliates-table-pending";
 import { NewAffiliateButton } from "@/components/admin/affiliates/new-affiliate-dialog";
 import type { AdminAffiliateRow } from "@/lib/data/admin-affiliates-view";
 import { advButton } from "@/lib/ui/adv-button";
@@ -48,6 +47,7 @@ export function AffiliatesPageContent({
     <AdminPage centred>
       <Header />
       <div className="mt-5">
+        <RememberAdminTable table="affiliates" rows={rows.length} />
         <AffiliatesTable rows={rows} earnedHeading={earnedHeading} />
       </div>
     </AdminPage>
@@ -63,7 +63,7 @@ export function AffiliatesPageSkeleton({
     <AdminPage centred>
       <Header />
       <div className="mt-5">
-        <AffiliatesTableSkeleton earnedHeading={earnedHeading} />
+        <AffiliatesTablePending earnedHeading={earnedHeading} />
       </div>
     </AdminPage>
   );

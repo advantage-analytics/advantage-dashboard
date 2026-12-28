@@ -46,7 +46,7 @@ export function OpponentsSkeleton({
   const team = scope === "team";
   // The opponent count is only known once the matches have been read and
   // grouped — the read this skeleton waits on — so it comes from memory.
-  const { dayZero, rows, scouted, unnamed, programPicker } =
+  const { dayZero, rows, scouted, unnamed, programPicker, pager } =
     useRecalledOpponentsShape(scope);
   // Nothing to load into rows last time: draw the page this resolves to.
   if (dayZero) {
@@ -107,11 +107,12 @@ export function OpponentsSkeleton({
             </div>
           </div>
 
-          {/* Footer — `ListPager`'s 28px line, and the link. */}
+          {/* Footer — `ListPager`'s 28px line, and its page buttons when the
+              list last ran past one page. */}
           <div className="flex h-7 items-center gap-2">
             <PendingBar className="h-2.5 w-64" />
             <div className="flex-1" />
-            <PendingBar className="h-2.5 w-[84px]" />
+            {pager && <PendingBar className="h-2.5 w-[84px]" />}
           </div>
         </PendingRegion>
       </div>

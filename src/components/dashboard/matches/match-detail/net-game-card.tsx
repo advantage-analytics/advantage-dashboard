@@ -1,5 +1,6 @@
 "use client";
 
+import { useRememberNetSides } from "@/components/dashboard/matches/match-detail/net-game-memory";
 import { useMemo } from "react";
 
 import { useMatchData } from "@/components/dashboard/matches/match-data-provider";
@@ -93,7 +94,7 @@ const NET_GAME_CUTS = Object.fromEntries(
 export function NetGameCard() {
   const { meta, actions } = useMatchReport();
   const sides = useMatchSides();
-  const { points } = useMatchData();
+  const { match, points } = useMatchData();
   const lobKeys = useStatisticsLobKeys();
   const counts = useCutCounts(NET_GAME_CUTS);
 
@@ -106,6 +107,8 @@ export function NetGameCard() {
     [points, youIsPlayer1, lobKeys],
   );
   const [youName, oppName] = surnameLabels(sides.you.name, sides.opp.name);
+
+  useRememberNetSides(match.id, youTally.total > 0, oppTally.total > 0);
 
   if (points.length === 0) return null;
 

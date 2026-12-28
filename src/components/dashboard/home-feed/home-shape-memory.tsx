@@ -52,6 +52,16 @@ const rowsFor = (list: ListKind, recalled: number | undefined) =>
       ? emptyRows(list)
       : Math.min(recalled, MAX_ROWS[list]);
 
+/** The lists whose heading keeps its link when they have nothing to show. */
+const LINKED_WHEN_EMPTY: Record<ListKind, boolean> = {
+  matches: true,
+  players: true,
+  numbers: false,
+  yours: false,
+  team: true,
+  playerNumbers: false,
+};
+
 const surface = (list: ListKind) => `home:${list}`;
 
 /**
@@ -96,11 +106,18 @@ export function HomeListPending({ list }: { list: ListKind }) {
     const rows = rowsFor(list, recalled);
     // A list that is absent when empty draws no skeleton either.
     if (rows === 0) return null;
-    return <ListPending title={TITLES[list]} kind={list} rows={rows} />;
+    return (
+      <ListPending
+        title={TITLES[list]}
+        kind={list}
+        rows={rows}
+        link={recalled !== 0 || LINKED_WHEN_EMPTY[list]}
+      />
+    );
   }
   // `list-shape:` + surface + workspace is `shape-memory.ts`'s storage key.
   const key = JSON.stringify(`list-shape:${surface(list)}:${active.id}`);
-  const script = `(function(){try{var s=document.currentScript,v=JSON.parse(localStorage.getItem(${key})),n=Number.isInteger(v)&&v>=0?(v===0?${emptyRows(list)}:Math.min(v,${MAX_ROWS[list]})):${Math.min(DEFAULT_ROWS, MAX_ROWS[list])};if(n===0){s.closest("[data-pending-list]").style.display="none";return}s.parentElement.querySelectorAll("[data-pending-row]").forEach(function(r,i){if(i>=n)r.style.display="none"})}catch(e){}})()`;
+  const script = `(function(){try{var s=document.currentScript,v=JSON.parse(localStorage.getItem(${key})),n=Number.isInteger(v)&&v>=0?(v===0?${emptyRows(list)}:Math.min(v,${MAX_ROWS[list]})):${Math.min(DEFAULT_ROWS, MAX_ROWS[list])};if(n===0){s.closest("[data-pending-list]").style.display="none";return}${LINKED_WHEN_EMPTY[list] ? "" : `if(v===0){s.closest("[data-pending-list]").querySelector("[data-pending-link]").style.display="none"}`}s.parentElement.querySelectorAll("[data-pending-row]").forEach(function(r,i){if(i>=n)r.style.display="none"})}catch(e){}})()`;
   return (
     <ListPending
       title={TITLES[list]}

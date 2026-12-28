@@ -1,5 +1,8 @@
 "use client";
 
+import { useRecalledInsightShape } from "./insight-shape-memory";
+import { useRecalledWallShape } from "./wall-shape-memory";
+import { useParams } from "next/navigation";
 import { ScatterChart, Table2, type LucideIcon } from "lucide-react";
 import {
   MatchReportFrame,
@@ -19,13 +22,17 @@ import {
   profileViewLabel,
   type ProfileView,
 } from "@/components/dashboard/team/player-profile/profile-view";
+import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { cn } from "@/lib/utils";
+import { isProgramStaff } from "@/lib/workspace/types";
 import {
   InsightPending,
+  WALL_KEYS,
+  WallPending,
   StatisticsRowPending,
-  WALL_ART_PENDING,
 } from "./match-report-pending";
 import { PendingBar, PendingRegion } from "./pending";
+import { useRecalledSeasonShape } from "./season-shape-memory";
 
 /**
  * The team player profile's skeletons (design Q — the match report's frame
@@ -294,9 +301,16 @@ export function MatchScopePickerPending() {
 /**
  * The real `<h1>` — the view's name is in the URL before the player is
  * loaded — over the facts line ("N matches" a bar, then the analyzed clause),
- * with Ask, the one action every viewer has, as a 32px square.
+ * with the row's icon buttons as 32px squares: Ask, which every viewer has,
+ * then ⋯ for a viewer with something to edit (`actions`).
  */
-function TitleRowPending({ view }: { view: ProfileView }) {
+function TitleRowPending({
+  view,
+  actions,
+}: {
+  view: ProfileView;
+  actions: number;
+}) {
   return (
     <MatchReportTitleRow>
       <div className="min-w-0">
@@ -317,8 +331,16 @@ function TitleRowPending({ view }: { view: ProfileView }) {
         </div>
       </div>
       <MatchReportTitleActions>
-        <MatchScopePickerPending />
-        <PendingBar className="size-8 rounded-[var(--radius-button)]" />
+        {/* The buttons' own 4px gap (`ProfileActions`). */}
+        <div className="flex items-center gap-1">
+          <MatchScopePickerPending />
+          {Array.from({ length: actions }, (_, i) => (
+            <PendingBar
+              key={i}
+              className="size-8 rounded-[var(--radius-button)]"
+            />
+          ))}
+        </div>
       </MatchReportTitleActions>
     </MatchReportTitleRow>
   );
@@ -332,86 +354,36 @@ function TitleRowPending({ view }: { view: ProfileView }) {
  * pane, with Game profile where the report draws its tracker.
  */
 export function ProfileStatisticsPanePending() {
+  const { split, net } = useRecalledSeasonShape();
+  const insight = useRecalledInsightShape();
   return (
     <PendingRegion
       label="statistics"
       className="shrink-0"
       innerClassName="flex flex-col gap-4"
     >
-      <InsightPending toggle={false} />
-      <StatisticsRowPending profile />
+      <InsightPending toggle={false} {...insight} />
+      <StatisticsRowPending profile judged={split} net={net} />
     </PendingRegion>
   );
 }
 
+/** The strip and cards before this page's wall was ever drawn here. */
+const FIRST_WALL = {
+  chips: [65, 59, 50, 82],
+  legend: [60, 60, 27, 32, 58, 60],
+  cards: WALL_KEYS,
+};
+
 /**
- * `profile-visualizations-view.tsx`: the redesign wall's shape
- * (`viz-wall.tsx`, canvas W5 + card D3) — the strip's chips (`Default |
- * Saved`, `You | Opponent`, the legend's keys) as 26px pills, then the four
- * cards in the wall's 2×2 grid from 640px of pane: each a court (the card's
- * 334:216 frame, Serve's 334:314) over a footer with the title and count
- * line, the 6px split bar and its key. Bars only, since every word on the loaded wall is a
- * figure or a count that has not arrived yet.
+ * `profile-visualizations-view.tsx`: the wall's strip (`Default | Saved`,
+ * `You | Opponent`, then the legend's marks, on a row of their own where they
+ * do not fit) over its cards, two by two from 640px of pane. The report's
+ * own wall (`WallPending`). The widths, and which cards there are,
+ * are the ones this page last drew (`wall-shape-memory.ts`).
  */
 export function ProfileVisualizationsPanePending() {
-  return (
-    <PendingRegion
-      label="visualizations"
-      className="shrink-0"
-      innerClassName="@container flex flex-col gap-[18px]"
-    >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex gap-2">
-          <PendingBar className="h-[26px] w-[66px] rounded-[var(--radius-pill)]" />
-          <PendingBar className="h-[26px] w-[60px] rounded-[var(--radius-pill)]" />
-        </div>
-        <span
-          aria-hidden="true"
-          className="h-4 w-px"
-          style={{ backgroundColor: "var(--border-medium)" }}
-        />
-        <div className="flex gap-2">
-          <PendingBar className="h-[26px] w-[50px] rounded-[var(--radius-pill)]" />
-          <PendingBar className="h-[26px] w-[82px] rounded-[var(--radius-pill)]" />
-        </div>
-        <div className="flex-1" />
-        <div className="flex items-center gap-x-[14px]">
-          <PendingBar className="h-2.5 w-10" />
-          <PendingBar className="h-2.5 w-10" />
-          <PendingBar className="h-2.5 w-10" />
-          <PendingBar className="h-2.5 w-14" />
-        </div>
-      </div>
-      <div className="grid grid-cols-1 gap-4 @min-[640px]:grid-cols-2">
-        {Array.from({ length: 4 }, (_, i) => (
-          <div
-            key={i}
-            className="flex flex-col rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]"
-          >
-            <div
-              className="w-full overflow-hidden rounded-t-[var(--radius-card)]"
-              style={WALL_ART_PENDING}
-            >
-              <PendingBar className="h-full w-full rounded-none" />
-            </div>
-            <div className="flex flex-col gap-1 border-t border-[var(--border-hairline)] px-5 pt-[14px] pb-[18px]">
-              <div className="flex h-5 items-center justify-between gap-3">
-                <PendingBar className="h-3 w-28" />
-                <PendingBar className="h-2.5 w-16" />
-              </div>
-              <PendingBar className="mt-[10px] h-[6px] w-full rounded-[3px]" />
-              <div className="mt-[6px] flex h-4 items-center gap-x-[14px]">
-                <PendingBar className="h-2.5 w-12" />
-                <PendingBar className="h-2.5 w-10" />
-                <PendingBar className="h-2.5 w-12" />
-                <PendingBar className="h-2.5 w-10" />
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </PendingRegion>
-  );
+  return <WallPending shape={useRecalledWallShape() ?? FIRST_WALL} />;
 }
 
 /* ── The page ──────────────────────────────────────────────────────────── */
@@ -425,10 +397,13 @@ export function ProfileVisualizationsPanePending() {
 export function PlayerProfilePending({
   view,
   rail = "player",
+  actions = 1,
 }: {
   view: ProfileView;
   /** Whose rail (`ProfileRailKind`). */
   rail?: ProfileRailKind;
+  /** The title row's icon buttons: Ask alone, or Ask and ⋯. */
+  actions?: number;
 }) {
   return (
     <div className="flex h-[calc(100dvh-var(--header-h))] w-full flex-col overflow-hidden bg-white">
@@ -449,7 +424,7 @@ export function PlayerProfilePending({
           </MatchReportRailFooter>
         </MatchReportRail>
         <MatchReportPane>
-          <TitleRowPending view={view} />
+          <TitleRowPending view={view} actions={actions} />
           <div className="flex flex-1 flex-col gap-4">
             {view === "statistics" ? (
               <ProfileStatisticsPanePending />
@@ -473,5 +448,22 @@ export function PlayerProfileSkeleton({
 }: {
   rail?: ProfileRailKind;
 }) {
-  return <PlayerProfilePending view={useProfileView()} rail={rail} />;
+  const { active, viewer } = useWorkspace();
+  const { playerId } = useParams<{ playerId?: string }>();
+  // Who gets ⋯: the viewer on their own page, and whoever may edit the
+  // player it is about. The team's own page edits nobody.
+  const edits =
+    rail === "personal" ||
+    (rail === "player" &&
+      (active.kind === "personal" ||
+        isProgramStaff(active) ||
+        playerId === active.myPlayerId ||
+        playerId === viewer.id));
+  return (
+    <PlayerProfilePending
+      view={useProfileView()}
+      rail={rail}
+      actions={edits ? 2 : 1}
+    />
+  );
 }

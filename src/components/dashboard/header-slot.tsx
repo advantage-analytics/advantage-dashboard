@@ -62,3 +62,15 @@ export function usePublishHeaderSlot(slot: React.ReactNode | null): void {
     return () => setSlot(null);
   }, [slot, setSlot]);
 }
+
+const NOTHING = <></>;
+
+/**
+ * For a page that owns the slot but has nothing to put in it (a player who
+ * is not on the roster, a profile that failed to load): the header stops
+ * waiting for a name. Renders nothing.
+ */
+export function EmptyHeaderSlot() {
+  usePublishHeaderSlot(NOTHING);
+  return null;
+}

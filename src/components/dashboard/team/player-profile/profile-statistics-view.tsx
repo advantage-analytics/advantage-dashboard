@@ -7,6 +7,7 @@ import {
 } from "@/lib/data/player-season";
 import { ProfileInsightCard } from "@/components/dashboard/team/player-profile/profile-insight-card";
 import { ProfileInsightEmpty } from "@/components/dashboard/team/player-profile/profile-insight-empty";
+import { RememberSeasonShape } from "@/components/dashboard/loading/season-shape-memory";
 import { SeasonDifferentialCard } from "@/components/dashboard/team/player-profile/season-differential-card";
 import { SeasonGameProfileCard } from "@/components/dashboard/team/player-profile/season-game-profile-card";
 import { SeasonHeadToHeadCard } from "@/components/dashboard/team/player-profile/season-head-to-head-card";
@@ -102,6 +103,10 @@ export function ProfileStatisticsView({
 }) {
   return (
     <>
+      <RememberSeasonShape
+        split={tallies.outcomes.errorSplitJudged}
+        net={[tallies.netGame.you.total > 0, tallies.netGame.opp.total > 0]}
+      />
       {scopeEmpty ? null : seasonAnalyzed > 0 && evidence ? (
         // Keyed on the signature: a season that changes under the card
         // remounts it, so its cache lookup and stream start over cleanly.

@@ -572,7 +572,7 @@ function AskThread({
           )}
           {/* The starters belong to the composer — 12px under it — and the
               hand-off below is a separate thought, the intro's 24px away. */}
-          <div className="flex flex-col gap-3">
+          <div data-ask-intro="" className="flex flex-col gap-3">
             {composer}
             <AskStarters
               label={copy.starters}

@@ -1,3 +1,4 @@
+import { EmptyRowsPending } from "@/components/admin/admin-table-shape";
 import { Handshake } from "lucide-react";
 
 import { IntentLink } from "@/components/dashboard/shared/intent-link";
@@ -172,6 +173,7 @@ export function AffiliatesTableSkeleton({
       <div className={TABLE_INNER}>
         <HeaderRow earnedHeading={earnedHeading} />
         <PendingRegion label="affiliates">
+          {rows === 0 && <EmptyRowsPending />}
           {Array.from({ length: rows }, (_, i) => (
             <div key={i} className={cn(ROW, "h-[52px]")}>
               <span

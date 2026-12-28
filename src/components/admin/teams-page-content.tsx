@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useCallback, useMemo, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CountPills, FilterMenuPill } from "@/components/admin/admin-cells";
@@ -337,6 +341,13 @@ export function TeamsPageContent({
     count: pillCounts[value],
   }));
 
+  useRememberAdminTable(
+    "teams",
+    serverRows.length,
+    viewPills,
+    viewPill === "programs" && !hasCut,
+  );
+
   return (
     <div className="flex flex-col gap-4">
       {/* Title slot — the page's one primary sits here. */}
@@ -535,6 +546,7 @@ function ignore() {}
  * carry counts, so they are bars.
  */
 export function TeamsPageSkeleton() {
+  const { rows, pills } = useRecalledAdminTable("teams");
   return (
     <AdminPage>
       <div className="flex flex-col gap-4">
@@ -551,10 +563,13 @@ export function TeamsPageSkeleton() {
         <div inert className="mt-2 flex flex-wrap items-center gap-3">
           <CountPills<TeamsViewPill>
             label="View"
-            options={TEAMS_VIEW_PILLS.map((value) => ({
-              value,
-              label: VIEW_PILL_LABELS[value],
-            }))}
+            held
+            options={pills(
+              TEAMS_VIEW_PILLS.map((value) => ({
+                value,
+                label: VIEW_PILL_LABELS[value],
+              })),
+            )}
             value="programs"
             onChange={ignore}
           />
@@ -576,7 +591,7 @@ export function TeamsPageSkeleton() {
           <SortTrigger>{SORT_OPTIONS[0].label}</SortTrigger>
         </div>
 
-        <TeamsTableSkeleton />
+        <TeamsTableSkeleton rows={rows} />
         <PendingBar className="my-[3px] h-3 w-44" />
         <p className="text-[12px] text-[var(--ink-600)]">{PROGRAMS_FOOTNOTE}</p>
       </div>

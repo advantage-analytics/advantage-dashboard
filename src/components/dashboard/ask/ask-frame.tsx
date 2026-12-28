@@ -108,3 +108,9 @@ export const ASK_RAIL =
   "flex h-full shrink-0 flex-col overflow-hidden border-r border-[var(--border-hairline)] max-md:hidden";
 export const ASK_RAIL_OPEN = "w-[280px]";
 export const ASK_RAIL_CLOSED = "w-[52px]";
+
+/** Where the viewer's choice of open or closed is kept, per device. */
+export const ASK_RAIL_STORAGE_KEY = "advantage:ask-rail";
+
+/** The filter field is drawn once the list is this long; fewer rows are scanned. */
+export const ASK_RAIL_FILTER_MIN = 6;

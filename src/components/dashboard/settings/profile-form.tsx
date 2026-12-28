@@ -1,5 +1,6 @@
 "use client";
 
+import { useRememberProfileGaps } from "@/components/dashboard/settings/profile-shape-memory";
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { AlertCircle } from "lucide-react";
 import { SettingsAlert } from "@/components/dashboard/settings/settings-alert";
@@ -141,6 +142,12 @@ export function ProfileForm({ initial }: { initial: ProfileDraft }) {
     () => FIELDS.filter((field) => draft[field].trim() === ""),
     [draft],
   );
+
+  const savedGaps = FIELDS.filter((field) => saved[field].trim() === "");
+  useRememberProfileGaps(viewer.id, {
+    left: savedGaps.length,
+    next: savedGaps[0] ? FIELD_LABELS[savedGaps[0]] : "",
+  });
 
   const handleSave = useCallback(() => {
     setError(null);

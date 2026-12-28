@@ -1,5 +1,6 @@
 "use client";
 
+import { useRememberWallShape } from "@/components/dashboard/loading/wall-shape-memory";
 import {
   startTransition,
   useCallback,
@@ -465,12 +466,22 @@ function SeasonWall({
   // and a moment old, never a skeleton; a season with nothing analyzed has
   // nothing to recompute.
   const stale = busy;
+  const wall = useRef<HTMLDivElement>(null);
+  useRememberWallShape(
+    wall,
+    collection === "default" && !stale && visible.length > 0
+      ? visible.map((card) => card.cut).join()
+      : false,
+  );
   const arriving =
     player === "you" ? `${playerName}’s courts` : "the opponents’ courts";
 
   return (
-    <div className="@container flex flex-col gap-[18px]">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div ref={wall} className="@container flex flex-col gap-[18px]">
+      <div
+        data-wall-strip=""
+        className="flex flex-wrap items-center gap-x-4 gap-y-2"
+      >
         <div className="flex gap-2" role="group" aria-label="View">
           {(["default", "saved"] as const).map((value) => (
             <LifecycleChip

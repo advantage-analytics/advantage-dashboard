@@ -1,5 +1,6 @@
 "use client";
 
+import { useRecalledNetSides } from "@/components/dashboard/matches/match-detail/net-game-memory";
 import { useParams, useSearchParams } from "next/navigation";
 import { parseReportView } from "@/components/dashboard/matches/match-detail/report-view";
 import { useRecalledReport } from "@/components/dashboard/matches/match-detail/report-facts-memory";
@@ -38,6 +39,7 @@ export function MatchReportSkeleton({
   const { matchId } = useParams<{ matchId: string }>();
   const { active, available, viewer } = useWorkspace();
   const seen = useRecalledReport(active.id, matchId);
+  const net = useRecalledNetSides(matchId);
   if (!hint)
     return (
       <MatchReportPending
@@ -73,6 +75,7 @@ export function MatchReportSkeleton({
         seen?.facts ??
         (match.sourceProvider === "swing-vision" ? IMPORTED_FACTS : undefined)
       }
+      net={net}
       film={film}
       noFilm={hint.hasVideo ? null : { source: match.sourceProvider }}
       playlists={hint.hasVideo ? playlists : null}

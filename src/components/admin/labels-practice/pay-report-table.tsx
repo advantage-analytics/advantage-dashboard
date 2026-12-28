@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type {
@@ -138,6 +142,7 @@ export function PayReportTable({
   rows: readonly PayLabellerRow[];
   lines: readonly PaySessionLine[];
 }) {
+  useRememberAdminTable("label-pay", rows.length);
   const [openLabeller, setOpenLabeller] = useState<string | null>(null);
   const [openSession, setOpenSession] = useState<string | null>(null);
 
@@ -376,6 +381,7 @@ function SessionLine({
  * as bars.
  */
 export function PayReportPageSkeleton() {
+  const { rows } = useRecalledAdminTable("label-pay");
   return (
     <AdminPage className="gap-6">
       <PayReportHeading />
@@ -408,7 +414,7 @@ export function PayReportPageSkeleton() {
           <div className={TABLE_INNER}>
             <PayHeaderRow />
             <PendingRegion label="the pay report">
-              {Array.from({ length: 4 }, (_, i) => (
+              {Array.from({ length: rows || 4 }, (_, i) => (
                 <div key={i} className={`${GRID} h-[52px]`}>
                   <span className="flex items-center gap-2.5">
                     <PendingBar className="size-3" />

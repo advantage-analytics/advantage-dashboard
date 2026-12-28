@@ -155,8 +155,8 @@ test.describe("ProfileInsightCard — first paint", () => {
     expect(html.match(/role="status"/g)).toHaveLength(1);
     expect(html).toContain("data-pending-bar");
     expect(html).toContain("bg-[var(--surface-skeleton)]");
-    // The bar sits in the claim's 20px line box, so nothing moves on arrival.
-    expect(html).toContain("flex h-5 items-center");
+    // The bar sits in the claim's own line box, so nothing moves on arrival.
+    expect(html).toContain("flex h-[19.5px] items-center");
   });
 
   test("the evidence line is the server's, figures tabular in ink-900", () => {

@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  EmptyRowsPending,
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { GalleryHorizontalEnd } from "lucide-react";
@@ -209,6 +214,13 @@ export function MatchesPageContent({
     label,
     count: scoped.filter((row) => VIEW_MATCH[value](row.bucket)).length,
   }));
+
+  useRememberAdminTable(
+    "matches",
+    Math.min(visible.length, PAGE),
+    pillOptions,
+    view === "all" && program === "all" && !needle,
+  );
 
   const programOptions = useMemo(() => {
     const teams = new Map<string, { row: AdminMatchRow; count: number }>();
@@ -519,6 +531,7 @@ function ignore() {}
  * know yet — then the table's real column labels over rows of bars.
  */
 export function MatchesPageSkeleton() {
+  const { rows = 8, pills } = useRecalledAdminTable("matches");
   return (
     <AdminPage className="gap-0">
       <MatchesHeading />
@@ -531,7 +544,12 @@ export function MatchesPageSkeleton() {
           label="Search matches"
           className="w-[260px] max-w-full"
         />
-        <CountPills options={[...VIEW_PILLS]} value="all" onChange={ignore} />
+        <CountPills
+          held
+          options={pills(VIEW_PILLS)}
+          value="all"
+          onChange={ignore}
+        />
         <FilterDivider />
         <FilterMenuPill
           label="Program"
@@ -546,7 +564,8 @@ export function MatchesPageSkeleton() {
         <div className="min-w-[820px] px-6 pt-0.5 pb-1.5">
           <MatchesHeaderRow />
           <PendingRegion label="matches">
-            {Array.from({ length: 8 }, (_, i) => (
+            {rows === 0 && <EmptyRowsPending />}
+            {Array.from({ length: rows }, (_, i) => (
               <div key={i} className={cn(GRID, "min-h-[44px] py-1.5")}>
                 <span className="flex items-center gap-1.5">
                   <PendingBar className="h-3 w-28" />

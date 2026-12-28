@@ -391,11 +391,14 @@ export function CountPills<T extends string>({
   value,
   onChange,
   label = "Show",
+  held = false,
 }: {
   options: { value: T; label: string; count?: number | null }[];
   value: T;
   onChange: (value: T) => void;
   label?: string;
+  /** A skeleton's: the counts keep their room but are not said. */
+  held?: boolean;
 }) {
   return (
     <div
@@ -419,9 +422,18 @@ export function CountPills<T extends string>({
                 : "border-[var(--border-hairline)] bg-[var(--surface-card)] text-[var(--ink-600)] hover:text-[var(--ink-900)]",
             )}
           >
-            {option.count == null
-              ? option.label
-              : `${option.label} · ${option.count}`}
+            {option.count == null ? (
+              option.label
+            ) : held ? (
+              <>
+                {option.label}
+                <span aria-hidden="true" className="invisible">
+                  {` · ${option.count}`}
+                </span>
+              </>
+            ) : (
+              `${option.label} · ${option.count}`
+            )}
           </button>
         );
       })}

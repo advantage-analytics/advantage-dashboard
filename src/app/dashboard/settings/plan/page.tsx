@@ -27,6 +27,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isPaidPlan, isProPlan, planFor } from "@/lib/user/plan";
 import { PersonalPlan } from "@/components/dashboard/settings/personal-plan";
+import { RememberPlanShape } from "@/components/dashboard/settings/plan-shape-memory";
 import { PlanSettings } from "@/components/dashboard/settings/plan-settings";
 import { TeamPlanContent } from "@/components/dashboard/settings/plan-terms-content";
 import type { HoursLot } from "@/lib/billing/video-hours-view";
@@ -153,26 +154,40 @@ export default async function PlanPage({
       (invite?.invites ?? []).map((row) => [row.id, row.name]),
     );
     const lots = creditRows ? usableLots(creditRows, friendNames) : undefined;
+    const gift = plan === "free" && freeMatchOpen;
     return (
-      <PlanSettings
-        plan={plan}
-        billing={billing}
-        renewal={renewal}
-        checkoutCode={checkoutCode}
-        invite={invite}
-        invitedBy={invitedBy}
-        allowanceKind={allowance.kind}
-        lots={lots}
-        freeMatchOpen={freeMatchOpen}
-        capSeconds={usage.capSeconds}
-        planLeftSeconds={secondsLeft(usage.usedSeconds, usage.capSeconds)}
-        extraSeconds={usage.creditSeconds}
-        nextExtraExpiresAt={usage.nextCreditExpiresAt}
-        resetsOn={usage.resetsOn ?? null}
-        freeEnds={formatPilotEnd()}
-        initialDialog={dialogForIntent(intent, plan, billing.period)}
-        cleanUrl={query.plan !== undefined || query.period !== undefined}
-      />
+      <>
+        <RememberPlanShape
+          workspaceId={context.active.id}
+          gift={gift}
+          hours={
+            gift && !lots?.length
+              ? "none"
+              : lots && plan !== "free" && allowance.kind === "plan"
+                ? "split"
+                : "one"
+          }
+        />
+        <PlanSettings
+          plan={plan}
+          billing={billing}
+          renewal={renewal}
+          checkoutCode={checkoutCode}
+          invite={invite}
+          invitedBy={invitedBy}
+          allowanceKind={allowance.kind}
+          lots={lots}
+          freeMatchOpen={freeMatchOpen}
+          capSeconds={usage.capSeconds}
+          planLeftSeconds={secondsLeft(usage.usedSeconds, usage.capSeconds)}
+          extraSeconds={usage.creditSeconds}
+          nextExtraExpiresAt={usage.nextCreditExpiresAt}
+          resetsOn={usage.resetsOn ?? null}
+          freeEnds={formatPilotEnd()}
+          initialDialog={dialogForIntent(intent, plan, billing.period)}
+          cleanUrl={query.plan !== undefined || query.period !== undefined}
+        />
+      </>
     );
   }
 

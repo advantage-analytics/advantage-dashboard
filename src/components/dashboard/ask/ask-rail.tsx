@@ -70,7 +70,9 @@ import {
 import {
   ASK_RAIL,
   ASK_RAIL_CLOSED,
+  ASK_RAIL_FILTER_MIN,
   ASK_RAIL_OPEN,
+  ASK_RAIL_STORAGE_KEY,
   ASK_SCROLL,
 } from "./ask-frame";
 import { newQuestionKeys, readIsMac } from "./ask-shortcut";
@@ -115,12 +117,6 @@ export interface AskRailProps {
    */
   deleteDisabled?: boolean;
 }
-
-/** Where the viewer's choice of open or closed is kept, per device. */
-export const ASK_RAIL_STORAGE_KEY = "advantage:ask-rail";
-
-/** The filter field is drawn once the list is this long; fewer rows are scanned. */
-export const ASK_RAIL_FILTER_MIN = 6;
 
 /** Under this the rail is a bar across the top with its list in a sheet. */
 export const ASK_RAIL_NARROW_QUERY = "(max-width: 767px)";

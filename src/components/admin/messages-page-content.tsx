@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  useRecalledAdminTable,
+  useRememberAdminTable,
+} from "@/components/admin/admin-table-shape";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -215,6 +219,12 @@ export function MessagesPageContent({
     ...option,
     count: inView(rows, option.value).length,
   }));
+  useRememberAdminTable(
+    "messages",
+    shown.length,
+    viewOptions,
+    view === "you" && origin === "any",
+  );
   const originOptions: FilterMenuOption<OriginFilter>[] = [
     { value: "any", label: "All" },
     ...SUPPORT_ORIGINS.map((value) => ({
@@ -293,6 +303,7 @@ function ignore() {}
  * over rows of bars.
  */
 export function MessagesPageSkeleton() {
+  const { rows, pills } = useRecalledAdminTable("messages");
   return (
     <AdminPage>
       <div className="flex flex-col">
@@ -303,7 +314,12 @@ export function MessagesPageSkeleton() {
       </div>
 
       <div inert className="mt-6 flex flex-wrap items-center gap-3">
-        <CountPills options={VIEW_OPTIONS} value="you" onChange={ignore} />
+        <CountPills
+          held
+          options={pills(VIEW_OPTIONS)}
+          value="you"
+          onChange={ignore}
+        />
         <FilterDivider />
         <FilterMenuPill<OriginFilter>
           label="Started from"
@@ -314,7 +330,7 @@ export function MessagesPageSkeleton() {
       </div>
 
       <div className="mt-4">
-        <MessagesTableSkeleton />
+        <MessagesTableSkeleton rows={rows} />
       </div>
     </AdminPage>
   );
