@@ -38,6 +38,17 @@ function linesOf(node: Element | null | undefined): number {
   return Math.min(MOST_LINES, Math.max(1, lines || 1));
 }
 
+/** Records a card's two paragraphs as they stand. */
+export function rememberInsightLines(page: string, card: Element): void {
+  const [claim, description] = card.querySelectorAll("p");
+  // A tab the reader is not on has no box to measure.
+  if (!claim?.getClientRects().length) return;
+  rememberShape(SURFACE, page, {
+    claim: linesOf(claim),
+    description: linesOf(description),
+  } satisfies InsightShape);
+}
+
 /** Records the card's two paragraphs once they are what they will stay. */
 export function useRememberInsightShape(
   card: RefObject<HTMLElement | null>,
@@ -46,12 +57,6 @@ export function useRememberInsightShape(
   const page = usePathname();
   useEffect(() => {
     if (!settled) return;
-    const [claim, description] = card.current?.querySelectorAll("p") ?? [];
-    // A tab the reader is not on has no box to measure.
-    if (!claim?.getClientRects().length) return;
-    rememberShape(SURFACE, page, {
-      claim: linesOf(claim),
-      description: linesOf(description),
-    } satisfies InsightShape);
+    if (card.current) rememberInsightLines(page, card.current);
   }, [card, page, settled]);
 }

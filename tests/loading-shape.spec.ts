@@ -38,6 +38,7 @@ const loader = createLoader({
     },
     "@/components/dashboard/loading/shape-memory": {
       isCount: (value: unknown) => Number.isInteger(value),
+      isTally: (value: unknown) => Number.isInteger(value),
       rememberShape: () => {},
       recallShape: () => undefined,
       useRememberShape: () => {},

@@ -173,3 +173,16 @@ export function isCount(value: unknown): value is number {
     (value as number) <= MOST_COUNT
   );
 }
+
+/**
+ * A whole number the skeleton only prints, or cuts to its own limit before
+ * drawing by it: a pill's count, a list's full length. `isCount`'s ceiling
+ * would throw the whole record away over a number nothing is sized by.
+ */
+export function isTally(value: unknown): value is number {
+  return (
+    Number.isInteger(value) &&
+    (value as number) >= 0 &&
+    (value as number) <= 1_000_000_000
+  );
+}

@@ -10,6 +10,7 @@ import {
 } from "@/components/dashboard/loading/shape-cookie";
 import {
   isCount,
+  isTally,
   ShapeSeedProvider,
   useRecalledShape,
 } from "@/components/dashboard/loading/shape-memory";
@@ -96,4 +97,13 @@ test("a count is never more than a list could draw", () => {
   expect(isCount(100_000_000)).toBe(false);
   expect(isCount(-1)).toBe(false);
   expect(isCount(2.5)).toBe(false);
+});
+
+test("a number that is only printed may pass a list's ceiling", () => {
+  // Admin Teams' pill reads "Programs 1,958": no row is drawn by it.
+  expect(isTally(1958)).toBe(true);
+  expect(isTally(0)).toBe(true);
+  expect(isTally(-1)).toBe(false);
+  expect(isTally(1.5)).toBe(false);
+  expect(isTally(Number.MAX_SAFE_INTEGER)).toBe(false);
 });

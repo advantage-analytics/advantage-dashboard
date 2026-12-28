@@ -31,6 +31,8 @@ interface SeenReport {
   playlists?: number;
   /** Some of it had been checked, so the check bar says Keep checking. */
   checking?: boolean;
+  /** False where the match had no points, so Statistics drew one sentence. */
+  points?: boolean;
 }
 
 const SURFACE = "report-facts";
@@ -58,7 +60,8 @@ function isSeen(value: unknown): value is SeenReport[] {
         seen.facts.length <= 6 &&
         seen.facts.every(isFact) &&
         (seen.playlists === undefined || isCount(seen.playlists)) &&
-        (seen.checking === undefined || typeof seen.checking === "boolean"),
+        (seen.checking === undefined || typeof seen.checking === "boolean") &&
+        (seen.points === undefined || typeof seen.points === "boolean"),
     )
   );
 }
@@ -125,6 +128,7 @@ export function RememberReportFacts() {
         facts,
         playlists,
         checking: hasSavedChecks(match.scoringCorrected, points),
+        points: points.length > 0,
       };
       // The cookie keeps this report alone, and not under the match's id.
       rememberShape(SURFACE, active.id, withReport(seen, report), [

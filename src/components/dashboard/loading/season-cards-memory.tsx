@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
+import { MATCH_SCOPE_KEYS } from "@/components/dashboard/matches/match-detail/shots/viz-url";
+import { rememberInsightLines } from "./insight-shape-memory";
 import { rememberShape, useRecalledShape } from "./shape-memory";
 
 /**
@@ -50,7 +52,12 @@ const round = (value: number) => Math.round(value * 10) / 10;
 /** Rendered by the loaded view, beside its row (`data-season-row`). */
 export function RememberSeasonCards() {
   const page = usePathname();
+  // The skeleton draws the page as it opens. A season cut to some of its
+  // matches (`MATCH_SCOPE_KEYS`) is not that page.
+  const params = useSearchParams();
+  const scoped = MATCH_SCOPE_KEYS.some((name) => params?.has(name));
   useEffect(() => {
+    if (scoped) return;
     const row = document.querySelector("[data-season-row]");
     if (!row) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -59,6 +66,10 @@ export function RememberSeasonCards() {
       // A tab the reader is not on has no box to measure.
       if (width === 0) return;
       const insight = row.previousElementSibling;
+      // The card that says there is no summary writes nothing after it lands,
+      // so its lines are counted here (`ProfileInsightEmpty`).
+      if (insight?.matches('[data-testid="insight-empty"]'))
+        rememberInsightLines(page, insight);
       rememberShape(SURFACE, page, {
         width: round(width),
         insight: round(insight?.getBoundingClientRect().height ?? 0),
@@ -84,7 +95,7 @@ export function RememberSeasonCards() {
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [page]);
+  }, [page, scoped]);
   return null;
 }
 

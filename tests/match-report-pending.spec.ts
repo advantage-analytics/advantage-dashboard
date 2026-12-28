@@ -50,6 +50,7 @@ const { MatchReportPending, MatchReportPendingFrame } = loader.load(
   MatchReportPending: React.ComponentType<{
     view: View;
     facts?: { kind: string; width: number }[];
+    noPoints?: boolean;
   }>;
   MatchReportPendingFrame: React.ComponentType<{
     view: View;
@@ -232,4 +233,19 @@ test("shots: a read-only report's wall has no Default | Saved switch to wait for
   expect(pills()).toBe(4);
   // The admin's report, whose skeleton says only that it is read-only.
   expect(pills({ footer: null, actions: null })).toBe(2);
+});
+
+test("a match that had no points loads as its one sentence, not as cards", () => {
+  const cards = renderToStaticMarkup(
+    React.createElement(MatchReportPending, { view: "statistics" }),
+  );
+  const none = renderToStaticMarkup(
+    React.createElement(MatchReportPending, {
+      view: "statistics",
+      noPoints: true,
+    }),
+  );
+  expect(cards).toContain("Head to head");
+  expect(none).not.toContain("Head to head");
+  expect(none).toContain('aria-label="Loading statistics"');
 });

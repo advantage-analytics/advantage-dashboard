@@ -967,6 +967,36 @@ export function StatisticsRowPending({
 }
 
 /** `statistics-view.tsx`: the insight card, then the widgets row. */
+/**
+ * `StatisticsEmpty` (`ReportPaneEmpty`): a heading, its sentence and the one
+ * button, for a match that had no points the last time it was opened.
+ */
+function StatisticsEmptyPending() {
+  return (
+    <PendingRegion
+      label="statistics"
+      className="flex flex-1 flex-col"
+      innerClassName="flex flex-1 flex-col items-start gap-3 py-8"
+    >
+      <div className="flex w-full max-w-[56ch] flex-col gap-2">
+        <div className="text-title flex h-[1lh] items-center text-[16px]">
+          <PendingBar className="h-3.5 w-72 max-w-full" />
+        </div>
+        <div className="text-body-sm flex flex-col">
+          {["w-full", "w-full", "w-2/3"].map((width, i) => (
+            <span key={i} className="flex h-[1lh] items-center">
+              <PendingBar className={cn("h-2.5", width)} />
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="pt-1">
+        <PendingBar className="h-8 w-36 rounded-[var(--radius-button)]" />
+      </div>
+    </PendingRegion>
+  );
+}
+
 export function StatisticsPanePending({
   summary = true,
   why,
@@ -1443,6 +1473,7 @@ export function MatchReportPendingFrame({
   checkFirst = false,
   actionCount,
   summary,
+  noPoints,
   asks,
   judged,
   flight,
@@ -1491,7 +1522,9 @@ export function MatchReportPendingFrame({
           sample={sample}
         />
         {view === "statistics" ? (
-          undecided ? null : (
+          undecided ? null : noPoints ? (
+            <StatisticsEmptyPending />
+          ) : (
             <StatisticsPanePending
               summary={summary}
               why={asks}
@@ -1536,6 +1569,8 @@ export interface ReportShape {
   actionCount?: number;
   /** A summary was written for the match; assumed when unknown. */
   summary?: boolean;
+  /** The match had no points last time: Statistics is one sentence. */
+  noPoints?: boolean;
   /** The report has a way into Ask, so its summary ends in one too. */
   asks?: boolean;
   /** Its errors are split into unforced and forced (`errorSplitJudged`). */

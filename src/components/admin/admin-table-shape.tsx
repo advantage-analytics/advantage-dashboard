@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { PendingBar } from "@/components/dashboard/loading/pending";
 import {
-  isCount,
+  isTally,
   rememberShape,
   useRecalledShape,
 } from "@/components/dashboard/loading/shape-memory";
@@ -28,10 +28,10 @@ function isAdminTableShape(value: unknown): value is AdminTableShape {
   const shape = value as AdminTableShape | null;
   return (
     !!shape &&
-    isCount(shape.rows) &&
+    isTally(shape.rows) &&
     typeof shape.counts === "object" &&
     shape.counts !== null &&
-    Object.values(shape.counts).every(isCount)
+    Object.values(shape.counts).every(isTally)
   );
 }
 

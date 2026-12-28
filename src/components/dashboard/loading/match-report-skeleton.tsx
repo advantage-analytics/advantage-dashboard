@@ -82,6 +82,7 @@ export function MatchReportSkeleton({
       eye={role !== undefined && playersSeeInsightsRefusal(role) === null}
       checkFirst={hint.checkFirst}
       summary={hint.hasSummary}
+      noPoints={seen?.points === false}
       asks={asks}
       judged={hint.errorsJudged}
       flight={match.sourceProvider === "splitstep"}
