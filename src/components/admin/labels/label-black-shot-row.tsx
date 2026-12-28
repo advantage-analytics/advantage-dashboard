@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { shotRowRevealDelay } from "@/components/dashboard/matches/match-detail/film/film-shots";
+import { controlName } from "@/lib/ui/control-name";
 import { cn } from "@/lib/utils";
 import { SHOT_GLIDER } from "./shot-row-motion";
 import {
@@ -761,6 +762,7 @@ export function BlackShotRow({
       <div
         data-row="shot"
         data-shot-id={shot.id}
+        {...controlName("label_rail_shot_row")}
         data-selected={selected ? "" : undefined}
         data-playing={playing ? "true" : undefined}
         data-fault={fault ? "" : undefined}

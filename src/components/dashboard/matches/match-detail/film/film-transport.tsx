@@ -18,6 +18,7 @@ import { useState } from "react";
 
 import { formatClock } from "@/components/dashboard/matches/match-detail/format-clock";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { controlName } from "@/lib/ui/control-name";
 import { cn } from "@/lib/utils";
 
 import { FilmDarkMenu, FilmDarkMenuItem } from "./film-dark-menu";
@@ -63,9 +64,13 @@ const CHEVRON =
  * a film that is still playing reads as breakage, and the only inert control
  * on the bar is "More", which is `aria-disabled` because it is drawn but not
  * yet defined.
+ *
+ * `control` names the click for analytics (`controlName`): a fixed word for
+ * what the glyph does, never its label, which can change with its state.
  */
 function Glyph({
   label,
+  control,
   shortcut,
   pressed,
   className,
@@ -73,6 +78,7 @@ function Glyph({
   children,
 }: {
   label: string;
+  control: string;
   shortcut?: string;
   pressed?: boolean;
   className?: string;
@@ -90,6 +96,7 @@ function Glyph({
         type="button"
         aria-label={label}
         aria-pressed={pressed}
+        {...controlName(control)}
         onClick={onClick}
         className={cn(
           GLYPH,
@@ -275,6 +282,7 @@ export function FilmTransport(p: FilmTransportProps) {
             <button
               type="button"
               aria-label="Previous point"
+              {...controlName("film_title_previous_point")}
               onClick={stepBack}
               className={cn(CHEVRON, FILM_CONTROL_HOVER)}
             >
@@ -294,6 +302,7 @@ export function FilmTransport(p: FilmTransportProps) {
             <button
               type="button"
               aria-label="Next point"
+              {...controlName("film_title_next_point")}
               onClick={stepOn}
               className={cn(CHEVRON, FILM_CONTROL_HOVER)}
             >
@@ -321,6 +330,7 @@ export function FilmTransport(p: FilmTransportProps) {
       <div className="flex h-10 items-center gap-[18px] touch:h-11 touch:@min-[640px]:gap-[26px]">
         <Glyph
           label={p.playing ? "Pause" : "Play"}
+          control="film_play_pause"
           shortcut="space"
           onClick={p.onTogglePlay}
         >
@@ -340,7 +350,12 @@ export function FilmTransport(p: FilmTransportProps) {
             />
           )}
         </Glyph>
-        <Glyph label="Previous point" shortcut="←" onClick={stepBack}>
+        <Glyph
+          label="Previous point"
+          control="film_previous_point"
+          shortcut="←"
+          onClick={stepBack}
+        >
           <SkipBack
             className="h-full w-full"
             strokeWidth={1.6}
@@ -348,7 +363,12 @@ export function FilmTransport(p: FilmTransportProps) {
             aria-hidden="true"
           />
         </Glyph>
-        <Glyph label="Next point" shortcut="→" onClick={stepOn}>
+        <Glyph
+          label="Next point"
+          control="film_next_point"
+          shortcut="→"
+          onClick={stepOn}
+        >
           <SkipForward
             className="h-full w-full"
             strokeWidth={1.6}
@@ -362,6 +382,7 @@ export function FilmTransport(p: FilmTransportProps) {
           <>
             <Glyph
               label="Back 5 seconds"
+              control="film_back_5s"
               shortcut="⇧←"
               className="hidden touch:block"
               onClick={() => p.onSeekBy?.(-5)}
@@ -374,6 +395,7 @@ export function FilmTransport(p: FilmTransportProps) {
             </Glyph>
             <Glyph
               label="Forward 5 seconds"
+              control="film_forward_5s"
               shortcut="⇧→"
               className="hidden touch:block"
               onClick={() => p.onSeekBy?.(5)}
@@ -399,6 +421,7 @@ export function FilmTransport(p: FilmTransportProps) {
         {shown("saved") && p.onToggleSaved && (
           <Glyph
             label={p.saved ? "Saved — remove bookmark" : "Save point"}
+            control="film_save_point"
             shortcut="S"
             pressed={p.saved === true}
             onClick={toggleSaved}
@@ -417,6 +440,7 @@ export function FilmTransport(p: FilmTransportProps) {
           label={
             p.skippingDeadTime ? "Skip dead time — on" : "Skip dead time — off"
           }
+          control="film_skip_dead_time"
           shortcut={p.skipDeadShortcut ?? "D"}
           pressed={p.skippingDeadTime}
           onClick={p.onToggleSkipDeadTime}
@@ -433,6 +457,7 @@ export function FilmTransport(p: FilmTransportProps) {
           <button
             type="button"
             aria-label={`Playback speed, ${p.rate}×`}
+            {...controlName("film_playback_speed")}
             // Called with no argument on purpose: the room's handler takes an
             // optional direction, and a bare `onClick={p.onCycleRate}` would
             // hand it the click event.
@@ -448,6 +473,7 @@ export function FilmTransport(p: FilmTransportProps) {
 
         <Glyph
           label={p.looping ? "Loop this point — on" : "Loop this point — off"}
+          control="film_loop"
           shortcut={p.loopShortcut ?? "L"}
           pressed={p.looping}
           onClick={p.onToggleLoop}
@@ -457,6 +483,7 @@ export function FilmTransport(p: FilmTransportProps) {
 
         <Glyph
           label={p.muted ? "Sound — off" : "Sound — on"}
+          control="film_sound"
           shortcut="M"
           pressed={!p.muted}
           onClick={p.onToggleMute}
@@ -467,6 +494,7 @@ export function FilmTransport(p: FilmTransportProps) {
         {shown("court") && (
           <Glyph
             label={p.courtOn ? "Show the court — on" : "Show the court — off"}
+            control="film_court"
             shortcut="C"
             pressed={p.courtOn}
             onClick={p.onToggleCourt}
@@ -478,6 +506,7 @@ export function FilmTransport(p: FilmTransportProps) {
         {p.onToggleNotes && (
           <Glyph
             label={p.notesOn ? "Show notes — on" : "Show notes — off"}
+            control="film_notes"
             shortcut="N"
             pressed={Boolean(p.notesOn)}
             onClick={p.onToggleNotes}
@@ -487,7 +516,12 @@ export function FilmTransport(p: FilmTransportProps) {
         )}
 
         {shown("exit") && (
-          <Glyph label="Exit fullscreen" shortcut="Esc" onClick={p.onExit}>
+          <Glyph
+            label="Exit fullscreen"
+            control="film_exit_fullscreen"
+            shortcut="Esc"
+            onClick={p.onExit}
+          >
             <Minimize
               className="h-full w-full"
               strokeWidth={1.6}

@@ -2,6 +2,7 @@
 
 import { CornerDownRight, Flag } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
+import { controlName } from "@/lib/ui/control-name";
 import { ERROR_STOP_LABEL } from "@/lib/services/labels/flag-nav";
 import type { LabelErrorKind } from "@/lib/services/labels/session";
 import { advButton } from "@/lib/ui/adv-button";
@@ -275,6 +276,7 @@ export function LabelReadyToPublish({
       <button
         type="button"
         data-ready-dismiss=""
+        {...controlName("label_ready_not_now")}
         onClick={onDismiss}
         className={STRIP_QUIET}
       >
@@ -283,6 +285,11 @@ export function LabelReadyToPublish({
       <button
         type="button"
         data-ready-next=""
+        {...controlName(
+          unchecked > 0
+            ? "label_ready_next_unchecked"
+            : "label_ready_mark_errors",
+        )}
         onClick={unchecked > 0 ? onNextUnchecked : onMarkErrors}
         className={advButton("primary", "sm")}
       >

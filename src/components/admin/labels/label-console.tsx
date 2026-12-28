@@ -36,6 +36,7 @@ import {
   type LabelPointPatch,
   type LabelShotPatch,
 } from "@/lib/services/labels/edit";
+import { controlName } from "@/lib/ui/control-name";
 import { planSeen, planUnseen } from "@/lib/services/labels/unseen";
 import type { LabelUnseenResult } from "@/lib/services/labels/unseen-session";
 import type {
@@ -6263,6 +6264,7 @@ export function LabelConsole({
           <button
             type="button"
             data-reopen-session=""
+            {...controlName("label_reopen_session")}
             className={STATUS_BUTTON}
             disabled={statusSaving !== null}
             onClick={() =>
@@ -6282,6 +6284,7 @@ export function LabelConsole({
             {...(labeller || practice
               ? { "data-submit-review": "" }
               : { "data-mark-complete": "" })}
+            {...controlName("label_submit_session")}
             data-publish-ready={nothingLeft || undefined}
             className={nothingLeft ? advButton("primary", "sm") : STATUS_BUTTON}
             disabled={savingNow || statusSaving !== null}

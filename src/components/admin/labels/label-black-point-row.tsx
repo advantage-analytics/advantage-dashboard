@@ -23,6 +23,7 @@ import {
   FILM_ROW_SLIDE_ON_REACH,
   FILM_ROW_SLIDE_TRANSITION,
 } from "@/components/dashboard/matches/match-detail/film/film-row-reveal";
+import { controlName } from "@/lib/ui/control-name";
 import { cn } from "@/lib/utils";
 import type {
   GameOverflow,
@@ -341,6 +342,7 @@ const PointRowBody = memo(function PointRowBody({
         data-point-id={point.id}
         data-point-new={fresh ? "" : undefined}
         data-playing={playing ? "true" : undefined}
+        {...controlName("label_rail_point_row")}
         onClick={(event) => {
           // A click that lands in a control is that control's, not a toggle.
           if ((event.target as Element).closest("[data-cell]")) return;
@@ -372,6 +374,7 @@ const PointRowBody = memo(function PointRowBody({
         <button
           type="button"
           data-point-go=""
+          {...controlName("label_rail_point_open")}
           onClick={(event) => {
             event.stopPropagation();
             onToggle?.(point.id);
@@ -480,6 +483,7 @@ const PointRowBody = memo(function PointRowBody({
             type="button"
             data-cell=""
             data-check-row=""
+            {...controlName("label_rail_point_check")}
             aria-pressed={checked}
             aria-label={`Point ${number} checked`}
             disabled={!operations}
