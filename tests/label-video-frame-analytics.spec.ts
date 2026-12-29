@@ -64,7 +64,9 @@ test("a click on the playing film sends one pause event", async ({ page }) => {
   await expect(frame).toHaveAttribute("data-video-ready", "true");
 
   // Play from the overlay: a button, autocaptured, so no frame event.
-  await page.getByRole("button", { name: "Play", exact: true }).first().click();
+  await page
+    .locator('[data-ph-capture-attribute-control="label_video_play_overlay"]')
+    .click();
   await expect
     .poll(() =>
       page
