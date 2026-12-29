@@ -1540,8 +1540,12 @@ test.describe("Enter and ⌘ Enter", () => {
     expect(consoleSource).toContain(
       "return asOneStep(() => check(pointId, value));",
     );
-    // The tick and "Looks right" reach the same path.
-    expect(consoleSource).toContain("onSetChecked: setChecked,");
+    // The open point's tick goes on as ⌘ Enter does; any other row's, and
+    // taking one back, only sets the tick.
+    expect(consoleSource).toContain("onSetChecked: tickPoint,");
+    expect(consoleSource).toMatch(
+      /if \(value && !confirm && pointId === expanded\?\.id\) \{\s*toggleOpenPointCheck\.current\(\);\s*\} else void setChecked\(pointId, value\);/,
+    );
     // Ticking another row never opens the point its own tick folded.
     expect(consoleSource).toContain(
       "if (pointId === currentPointId) setFoldedPointId(value ? pointId : null);",
