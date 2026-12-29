@@ -34,6 +34,7 @@ import {
 import { useSeekSettling } from "@/components/dashboard/matches/match-detail/film/use-seek-settling";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { LabelPoint, LabelVideo } from "@/lib/services/labels/session";
+import { track } from "@/lib/analytics";
 import { advButton } from "@/lib/ui/adv-button";
 import { controlName } from "@/lib/ui/control-name";
 import { cn } from "@/lib/utils";
@@ -255,6 +256,17 @@ export const LabelVideoPlayer = forwardRef<
     if (el.paused) void el.play().catch(noop);
     else el.pause();
   }, []);
+
+  const onFrameClick = useCallback(() => {
+    const el = videoRef.current;
+    if (el) {
+      track("label_video_frame_clicked", {
+        action: el.paused ? "play" : "pause",
+        ready,
+      });
+    }
+    togglePlay();
+  }, [ready, togglePlay]);
 
   const step = useCallback(
     (direction: -1 | 1) => {
@@ -567,12 +579,15 @@ export const LabelVideoPlayer = forwardRef<
 
         {/* The element's click, on a layer over it: play or pause. Named for
             analytics, like the Play overlay below: autocapture masks text
-            and attributes, so a click here was an anonymous div. */}
+            and attributes, so a click here was an anonymous div. Autocapture
+            also skips a plain div altogether, so the click is sent as its
+            own event too; give this layer a pointer cursor or a button and
+            autocapture would count it twice. */}
         <div
           aria-hidden="true"
           data-label-video-hit=""
           {...controlName("label_video_frame")}
-          onClick={togglePlay}
+          onClick={onFrameClick}
           className="absolute inset-0"
         />
 
