@@ -4052,6 +4052,17 @@ export function LabelConsole({
     return asOneStep(() => check(pointId, value));
   }
 
+  /**
+   * A point's own tick, clicked. On the open point it goes on as ⌘ Enter does:
+   * most labellers check by mouse, and had to find the next point themselves.
+   * Any other row's tick, and taking one back, leaves them where they are.
+   */
+  function tickPoint(pointId: string, value: boolean) {
+    if (value && !confirm && pointId === expanded?.id) {
+      toggleOpenPointCheck.current();
+    } else void setChecked(pointId, value);
+  }
+
   async function check(pointId: string, value: boolean) {
     const point = points.find((p) => p.id === pointId);
     if (value && point && marks) {
@@ -4226,7 +4237,7 @@ export function LabelConsole({
     onSwitchPlayers: switchPlayers,
     onSetUnseen: operations?.setPointsUnseen ? setPointsUnseen : undefined,
     onMovePoint: requestMove,
-    onSetChecked: setChecked,
+    onSetChecked: tickPoint,
     onAddShot: addShot,
     onAskResetShot: resetShot,
     onAskResetPoint: (pointId) => {
