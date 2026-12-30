@@ -1828,6 +1828,8 @@ function ErrorKindToggle({
       }
       onClick={(event) => {
         event.stopPropagation();
+        // Nor may a double click on the spin that stood here say a kind.
+        if (event.detail > 1) return;
         errorKind.toggle();
       }}
     >

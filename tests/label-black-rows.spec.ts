@@ -1818,12 +1818,18 @@ test.describe("the black shots well", () => {
       );
       expect(buttons).toHaveLength(1);
       let stopped = 0;
-      (
-        buttons[0].props.onClick as (e: { stopPropagation: () => void }) => void
-      )({ stopPropagation: () => (stopped += 1) });
+      const click = (detail: number) =>
+        (buttons[0].props.onClick as (e: unknown) => void)({
+          detail,
+          stopPropagation: () => (stopped += 1),
+        });
+      // A double click on the spin that stood here marks nothing.
+      click(2);
+      expect(patched).toEqual([]);
+      click(1);
       expect(patched).toEqual([["p-well", { error_kind: next }]]);
-      // The click never reaches the row under it.
-      expect(stopped).toBe(1);
+      // Neither click reaches the row under it.
+      expect(stopped).toBe(2);
     }
   });
 
