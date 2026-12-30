@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { startPlacement } from "@/components/admin/labels/court-placement";
 import {
   COURT_ZOOM_STORAGE_KEY,
+  isSecondPress,
   openingSide,
   sideAfter,
   type SideClue,
@@ -42,6 +43,15 @@ test("placing the hit turns the court to the landing, and a corrected end keeps 
   expect(sideAfter(empty, clue({ landingX: 1 }))).toBe("contact");
   const both = clue({ target: "landing", contactX: 1, landingX: 1 });
   expect(sideAfter(both, { ...both, landingX: 3 })).toBe("landing");
+});
+
+test("a double click's second press is told from the next placement", () => {
+  const first = { time: 1000, x: 200, y: 300 };
+  expect(isSecondPress(null, first)).toBe(false);
+  expect(isSecondPress(first, { time: 1180, x: 202, y: 301 })).toBe(true);
+  // A quick next placement somewhere else, and a later one on the same spot.
+  expect(isSecondPress(first, { time: 1180, x: 240, y: 300 })).toBe(false);
+  expect(isSecondPress(first, { time: 1700, x: 200, y: 300 })).toBe(false);
 });
 
 type Zoom = typeof import("@/components/admin/labels/court-zoom");

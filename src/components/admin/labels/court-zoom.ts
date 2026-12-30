@@ -65,3 +65,23 @@ export function sideAfter(before: SideClue, now: SideClue): PlacementTarget {
   if (now.landingX === null) return "landing";
   return now.target;
 }
+
+/** A press on the court: when, and where on screen. */
+export interface CourtPress {
+  time: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * Whether a press is a double click's second one. The first turned the court,
+ * so the same spot on screen is the other half now, and it would place an end
+ * nobody pointed at.
+ */
+export function isSecondPress(before: CourtPress | null, now: CourtPress) {
+  return (
+    before !== null &&
+    now.time - before.time < 500 &&
+    Math.hypot(now.x - before.x, now.y - before.y) < 6
+  );
+}

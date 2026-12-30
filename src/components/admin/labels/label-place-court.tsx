@@ -56,10 +56,12 @@ import {
 import {
   HALF_ZOOM,
   courtZoomed,
+  isSecondPress,
   openingSide,
   setCourtZoomed,
   sideAfter,
   subscribeCourtZoom,
+  type CourtPress,
   type SideClue,
 } from "./court-zoom";
 import { AcceptKeyChip } from "./label-black-parts";
@@ -217,6 +219,8 @@ export function LabelPlaceCourt({
       : null,
   );
 
+  const pressed = useRef<CourtPress | null>(null);
+
   const end = onEstimate
     ? estimateEnd(
         placement,
@@ -335,6 +339,13 @@ export function LabelPlaceCourt({
         <div
           ref={scroller}
           data-place-court=""
+          onPointerDownCapture={(e) => {
+            const press = { time: e.timeStamp, x: e.clientX, y: e.clientY };
+            if (zoomed && isSecondPress(pressed.current, press)) {
+              e.stopPropagation();
+            }
+            pressed.current = press;
+          }}
           className="[container-type:size] absolute inset-0 flex [scrollbar-width:none] overflow-auto"
         >
           <div
