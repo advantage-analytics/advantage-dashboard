@@ -6195,6 +6195,7 @@ export function LabelConsole({
         placedEnd={placedEnd}
         notice={courtNotice}
         landingOnly={landingOnly}
+        hovered={!placing}
         onLandingLink={placing ? toggleLandingLink : undefined}
         onEstimate={placing ? setEstimate : undefined}
         onPlace={(end, at) => place(end, at, courtPlacement)}

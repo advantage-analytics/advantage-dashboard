@@ -7,12 +7,7 @@ import {
   type LabelShot,
   type LabelStroke,
 } from "@/lib/services/labels/session";
-import {
-  STROKE_LABEL,
-  STROKE_OPTIONS,
-  isFault,
-  spinOptions,
-} from "./label-format";
+import { STROKE_OPTIONS, isFault, spinOptions } from "./label-format";
 import { strokeKeyChange } from "./stroke-keys";
 
 /**
@@ -21,8 +16,8 @@ import { strokeKeyChange } from "./stroke-keys";
  * offers while one of the two is missing. Pure.
  */
 
-export interface ShotChoice {
-  value: string;
+export interface ShotChoice<V extends string = string> {
+  value: V;
   label: string;
   /** Its key, where one key says exactly this. */
   shortcut?: string;
@@ -35,7 +30,7 @@ export interface ShotChoice {
 export function strokeChoices(
   shot: Pick<LabelShot, "stroke" | "spin">,
   earlierServe = false,
-): ShotChoice[] {
+): ShotChoice<LabelStroke>[] {
   const keys = new Map<LabelStroke, string>();
   for (const key of ["F", "B", "V", "O", "S"]) {
     const change = strokeKeyChange(key, shot, earlierServe);
@@ -97,12 +92,10 @@ export function missingChoice(
     return {
       field: "stroke",
       choices: strokeChoices(shot, earlierServe)
-        .filter(({ value }) => isServeStroke(value as LabelStroke) === serveDue)
+        .filter(({ value }) => isServeStroke(value) === serveDue)
         .map((choice) => ({
           ...choice,
-          short:
-            SHORT_STROKE[choice.value as LabelStroke] ??
-            STROKE_LABEL[choice.value as LabelStroke],
+          short: SHORT_STROKE[choice.value] ?? choice.label,
         })),
     };
   }

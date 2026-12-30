@@ -104,7 +104,8 @@ export const AMBER_SUGGESTION_INK = railAmber(0.75);
 /**
  * A text action's resting ink: amber for the slot's one answer, quiet for its
  * other answers, plain for Undo / Show / Hide, muted for a stroke's Delete in
- * its tray, full for the strip's stroke and spin. Every one goes to full strength on hover.
+ * its tray, full for the strip's stroke and spin. Every one goes to full
+ * strength on hover.
  */
 export type BlackTextActionInk = "amber" | "quiet" | "plain" | "muted" | "full";
 

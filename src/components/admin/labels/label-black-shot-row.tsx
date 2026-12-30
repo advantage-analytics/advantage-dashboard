@@ -1781,6 +1781,9 @@ function ShotChoices({
           aria-label={`Shot ${number} ${choice.field}: ${label}`}
           onClick={(event) => {
             event.stopPropagation();
+            // A double click's second click lands on whatever took this
+            // answer's place: the spins, or the next stroke's strip.
+            if (event.detail > 1) return;
             choice.pick(value);
           }}
         >

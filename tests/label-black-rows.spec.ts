@@ -1486,7 +1486,11 @@ test.describe("the black shots well", () => {
     };
     const point = rally();
     const selected: string[] = [];
-    const press = (over: Record<string, unknown>, value: string) => {
+    const press = (
+      over: Record<string, unknown>,
+      value: string,
+      detail = 1,
+    ) => {
       const patched: unknown[][] = [];
       const row = BlackShotRow({
         shot: { ...point.shots.find((s) => s.id === "w-return"), ...over },
@@ -1507,6 +1511,7 @@ test.describe("the black shots well", () => {
       );
       let stopped = 0;
       (button!.props.onClick as (e: unknown) => void)({
+        detail,
         stopPropagation: () => (stopped += 1),
       });
       expect(stopped).toBe(1);
@@ -1521,6 +1526,9 @@ test.describe("the black shots well", () => {
     expect(stroke.tray).toEqual(["delete"]);
     expect(stroke.patched[0][0]).toBe("w-return");
     expect(stroke.patched[0][1]).toMatchObject({ stroke: "backhand_volley" });
+    // A double click's second click: by then the spins stand where it was.
+    const double = press({ stroke: "forehand", spin: null }, "topspin", 2);
+    expect(double.patched).toEqual([]);
     expect(selected).toEqual([]);
   });
 

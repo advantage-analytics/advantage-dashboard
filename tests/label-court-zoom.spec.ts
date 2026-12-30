@@ -79,14 +79,14 @@ test("Zoom is off until chosen, then kept, and still works with storage blocked"
   expect(blocked.courtZoomed()).toBe(true);
 });
 
-test("the placing court carries the Zoom button, and no half to pick until it is on", () => {
+function placeCourt(props: Record<string, unknown> = {}) {
   const { LabelPlaceCourt } = createLoader().load(
     "src/components/admin/labels/label-place-court.tsx",
   ) as { LabelPlaceCourt: React.ComponentType<Record<string, unknown>> };
   const point = labelSessionFixture().points.find(
     (p) => p.id === FIXTURE_POINT_IDS.P1,
   )!;
-  const html = renderToStaticMarkup(
+  return renderToStaticMarkup(
     React.createElement(LabelPlaceCourt, {
       points: [point],
       point,
@@ -94,8 +94,19 @@ test("the placing court carries the Zoom button, and no half to pick until it is
       placement: startPlacement(liveShotsInOrder(point, true)[0].id),
       onPlace: () => {},
       onNet: () => {},
+      ...props,
     }),
   );
+}
+
+test("the placing court carries the Zoom button, and no half to pick until it is on", () => {
+  const html = placeCourt();
   expect(html).toMatch(/aria-pressed="false"[^>]*data-court-zoom=""/);
   expect(html).not.toContain("data-court-sides");
+});
+
+test("the court only pointed at while the film plays has no Zoom: it stays whole", () => {
+  const html = placeCourt({ hovered: true });
+  expect(html).toContain("data-place-court");
+  expect(html).not.toContain("data-court-zoom");
 });

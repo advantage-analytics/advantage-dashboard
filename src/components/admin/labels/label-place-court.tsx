@@ -102,6 +102,16 @@ const ROW_BUTTON =
 const ROW_ON = "bg-white/[0.16] text-white";
 const ROW_OFF = "text-white/70 hover:bg-white/[0.08] hover:text-white";
 
+/** The row's two toggles with an icon, Link and Zoom, pressed or not. */
+const rowToggle = (on: boolean) =>
+  cn(
+    "inline-flex h-6 shrink-0 gap-[5px] rounded-[6px] px-2",
+    ROW_BUTTON,
+    on ? ROW_ON : ROW_OFF,
+  );
+const rowIcon = (on: boolean) =>
+  cn("size-[13px] text-white", !on && "opacity-70");
+
 /**
  * The court panel while a stroke is selected and the console may write: Check
  * match's court (`CleanCourtOverlay`) over the console's drawing. The whole
@@ -117,7 +127,8 @@ const ROW_OFF = "text-white/70 hover:bg-white/[0.08] hover:text-white";
  * pointer says hit or landing, so nothing else explains the court.
  *
  * Zoom (court-zoom.ts) shows one half bigger: the hitter's for the hit, then
- * the other for the landing. Hit side and Landing side turn it by hand.
+ * the other for the landing. Hit side and Landing side turn it by hand. Only
+ * with a stroke selected.
  */
 export function LabelPlaceCourt({
   points,
@@ -130,6 +141,7 @@ export function LabelPlaceCourt({
   placedEnd = null,
   notice = null,
   landingOnly = false,
+  hovered = false,
   onLandingLink,
   onEstimate,
   onPlace,
@@ -150,6 +162,11 @@ export function LabelPlaceCourt({
   notice?: string | null;
   /** The next landing moves alone, not the volley hit from it. */
   landingOnly?: boolean;
+  /**
+   * No stroke is selected: the pointer is on the court while the film plays.
+   * It stays whole then, or it would resize and turn under the pointer.
+   */
+  hovered?: boolean;
   onLandingLink?: () => void;
   onEstimate?: (estimate: boolean) => void;
   onPlace: (end: PlacementTarget, at: CourtPoint) => void;
@@ -179,11 +196,12 @@ export function LabelPlaceCourt({
       contact_y: far ? COURT_LENGTH : 0,
     };
   }, [points, point.id, shot?.contactX, far, adScoring, startScore]);
-  const zoomed = useSyncExternalStore(
+  const zoomOn = useSyncExternalStore(
     subscribeCourtZoom,
     courtZoomed,
     () => false,
   );
+  const zoomed = zoomOn && !hovered;
   const [side, setSide] = useCourtSide(shotId, {
     target: placement.target,
     contactX: shot?.contactX ?? null,
@@ -261,14 +279,10 @@ export function LabelPlaceCourt({
             aria-pressed={linkOn}
             data-court-link=""
             onClick={onLandingLink}
-            className={cn(
-              "inline-flex h-6 shrink-0 gap-[5px] rounded-[6px] px-2",
-              ROW_BUTTON,
-              linkOn ? ROW_ON : ROW_OFF,
-            )}
+            className={rowToggle(linkOn)}
           >
             <Link2
-              className={cn("size-[13px] text-white", !linkOn && "opacity-70")}
+              className={rowIcon(linkOn)}
               strokeWidth={1.6}
               aria-hidden="true"
             />
@@ -300,24 +314,22 @@ export function LabelPlaceCourt({
             ))}
           </span>
         ) : null}
-        <button
-          type="button"
-          aria-pressed={zoomed}
-          data-court-zoom=""
-          onClick={() => setCourtZoomed(!zoomed)}
-          className={cn(
-            "inline-flex h-6 shrink-0 gap-[5px] rounded-[6px] px-2",
-            ROW_BUTTON,
-            zoomed ? ROW_ON : ROW_OFF,
-          )}
-        >
-          <ZoomIn
-            className={cn("size-[13px] text-white", !zoomed && "opacity-70")}
-            strokeWidth={1.6}
-            aria-hidden="true"
-          />
-          Zoom
-        </button>
+        {hovered ? null : (
+          <button
+            type="button"
+            aria-pressed={zoomed}
+            data-court-zoom=""
+            onClick={() => setCourtZoomed(!zoomed)}
+            className={rowToggle(zoomed)}
+          >
+            <ZoomIn
+              className={rowIcon(zoomed)}
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+            Zoom
+          </button>
+        )}
       </div>
       <div className={cn("relative", COURT_BODY)}>
         <div
