@@ -20,6 +20,7 @@ import {
 import { scoreMismatchSentence } from "@/lib/services/labels/set-scores";
 import {
   isBusinessRefusal,
+  LABELLER_REFUSALS,
   SUBMIT_PRACTICE_FAILED,
   SUBMIT_PUBLISH_FAILED,
 } from "@/lib/services/labels/submit-session";
@@ -131,6 +132,11 @@ test.describe("labelSessionSubmittedProperties", () => {
     // One reason per sentence, so no two refusals read alike.
     const reasons = REFUSED.map(([, reason]) => reason);
     expect(new Set(reasons).size).toBe(reasons.length);
+    // And these are all of them: a refusal added to the submit path's list
+    // fails here until it is given its own reason.
+    expect(REFUSED.map(([error]) => error).sort()).toEqual(
+      [...LABELLER_REFUSALS].sort(),
+    );
   });
 
   test("a sentence named nowhere is `refused` with reason `unknown`", () => {
