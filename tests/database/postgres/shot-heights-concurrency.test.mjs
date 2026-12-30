@@ -12,6 +12,7 @@ import {
   NO_AD,
   P1,
   S1,
+  id,
   point,
   save,
   setupMatchCheck,
@@ -63,7 +64,16 @@ async function harness() {
 const storeHeights = (db) =>
   db.query("select replace_shot_heights($1, true, $2)", [
     MATCH,
-    JSON.stringify([{ contact_time: 10, peak_height_m: 5 }]),
+    JSON.stringify([
+      { contact_time: 10, peak_height_m: 5 },
+      // Enough clean net crossings for the match to be trusted.
+      ...Array.from({ length: 30 }, (_, i) => ({
+        contact_time: 900000 + i,
+        peak_height_m: 2,
+        net_height_m: 1.5,
+        landed_over: true,
+      })),
+    ]),
   ]);
 const ending = async (db) =>
   (
@@ -102,6 +112,34 @@ test("heights wait for a writer that changes points, and label what it wrote", a
     );
     assert.ifError(loser.error);
     assert.equal(await ending(p.db), "own_error");
+  } finally {
+    await p.close();
+  }
+});
+
+test("heights wait for a writer inserting shots, and label those too", async () => {
+  const p = await harness();
+  const late = id(22);
+  try {
+    const { loser } = await overlapping(
+      p.a,
+      p.b,
+      p.db,
+      () =>
+        p.a.query(
+          `insert into shots (id, point_id, match_id, shot_number, is_player1,
+             shot_type, contact_y, landing_y, video_time)
+           values ($1, $2, $3, 4, false, 'Forehand', 2, 20, 10)`,
+          [late, P1, MATCH],
+        ),
+      () => storeHeights(p.b),
+    );
+    assert.ifError(loser.error);
+    const { rows } = await p.db.query(
+      "select count(*)::int n from shot_labels where shot_id = $1 and peak_height_m = 5",
+      [late],
+    );
+    assert.equal(rows[0].n, 1);
   } finally {
     await p.close();
   }

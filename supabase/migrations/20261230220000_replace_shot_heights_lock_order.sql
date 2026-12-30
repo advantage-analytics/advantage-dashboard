@@ -2,7 +2,7 @@
 --
 -- replace_shot_heights() locked the match row first, then read the points and
 -- wrote labels that point at the shots. save_match_check() locks points, then
--- shots, then the match, so the two could deadlock. A writer that changes
+-- shots, the version and the match, so the two could deadlock. A writer that changes
 -- points without the match lock could also commit in between, and its labels
 -- would be replaced by ones worked out from the old points.
 --
@@ -26,6 +26,9 @@ declare
     where s.point_id in (
       select p.id from public.points p where p.match_id = p_match_id
     ) order by s.id for share;
+  -- Rows being inserted cannot be locked above; their writer holds this one.
+  perform 1 from public.match_points_versions v
+    where v.match_id = p_match_id for update;
 ';
 begin
   if (length(def) - length(replace(def, old_lock, ''))) <> length(old_lock) then
@@ -46,7 +49,20 @@ begin
     returning h.match_id
   )
   select array_agg(distinct g.match_id) into ids from gone g;
-  -- Its own statement, so it no longer sees the deleted heights.
+  -- Those balls also counted as too low at the net, so judge the file again.
+  -- Its own statement, as is the rebuild: neither may see the deleted heights.
+  update public.match_height_quality q
+     set net_checked = c.checked, net_too_low = c.too_low
+    from (
+      select i.match_id,
+             count(h.net_height_m) as checked,
+             count(*) filter (where h.net_height_m < 0.85) as too_low
+        from unnest(ids) as i (match_id)
+        left join public.shot_heights h
+          on h.match_id = i.match_id and h.landed_over
+       group by i.match_id
+    ) c
+   where q.match_id = c.match_id;
   perform public.rebuild_shot_labels(ids);
 end
 $clean$;

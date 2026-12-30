@@ -21,7 +21,16 @@ const MATCH = "00000000-0000-4000-8000-00000000000a";
 const uuid = (n: number) =>
   `00000000-0000-4000-9000-${n.toString(16).padStart(12, "0")}`;
 
-async function openDb(): Promise<PGlite> {
+const MIGRATIONS = [
+  "20261230201419_shot_labels.sql",
+  "20261230203551_shot_labels_drop_shot_rule.sql",
+  "20261230204932_shot_labels_drop_shot_35.sql",
+  "20261230220000_replace_shot_heights_lock_order.sql",
+];
+const migrate = (db: PGlite, file: string) =>
+  db.exec(readFileSync(resolve("supabase/migrations", file), "utf8"));
+
+async function openDb(files = MIGRATIONS): Promise<PGlite> {
   const db = new PGlite();
   await db.exec(`
     create role anon; create role authenticated; create role service_role;
@@ -40,6 +49,7 @@ async function openDb(): Promise<PGlite> {
       contact_y float8, landing_y float8, result text, video_time real,
       speed_mph float8);
     create index on shots(point_id);
+    create table match_points_versions(match_id uuid primary key);
     create function net_attempt_shot(
       p_shot_type text, p_shot_number integer, p_contact_y double precision)
     returns boolean language sql immutable set search_path to '' as $f$
@@ -53,13 +63,7 @@ async function openDb(): Promise<PGlite> {
       end $f$;
     insert into matches values ('${MATCH}');
   `);
-  for (const file of [
-    "20261230201419_shot_labels.sql",
-    "20261230203551_shot_labels_drop_shot_rule.sql",
-    "20261230204932_shot_labels_drop_shot_35.sql",
-    "20261230220000_replace_shot_heights_lock_order.sql",
-  ])
-    await db.exec(readFileSync(resolve("supabase/migrations", file), "utf8"));
+  for (const file of files) await migrate(db, file);
   return db;
 }
 
@@ -338,6 +342,41 @@ test("height types, the 4 m and 4.5 m limits, and matches we cannot trust", asyn
     [MATCH, low],
   );
   expect(answer.rows[0].t).toBe(false);
+  await db.close();
+});
+
+test("the lock migration drops heights stored as 0, and judges the file again", async () => {
+  const db = await openDb(MIGRATIONS.slice(0, -1));
+  await insertPoints(db, [passedPoint]);
+  const time = 10 + 6 * 1.3;
+  // 4 of 34 "too low", but only because 0 stands for a height never given.
+  const zeros = Array.from({ length: 4 }, (_, i) => ({
+    contact_time: i === 0 ? time : 800000 + i,
+    peak_height_m: 0,
+    net_height_m: 0,
+    landed_over: true,
+  }));
+  const real = Array.from({ length: 30 }, (_, i) => ({
+    contact_time: 900000 + i,
+    peak_height_m: 2,
+    net_height_m: 1.5,
+    landed_over: true,
+  }));
+  await db.query("select replace_shot_heights($1, true, $2)", [
+    MATCH,
+    JSON.stringify([...zeros, ...real]),
+  ]);
+  const judged = async () =>
+    (
+      await db.query(
+        `select q.net_checked c, q.net_too_low l, q.trusted t, s.height_type h
+           from match_height_quality q, shot_labels s
+          where s.shot_id = '${uuid(506)}'`,
+      )
+    ).rows[0];
+  expect(await judged()).toEqual({ c: 34, l: 4, t: false, h: null });
+  await migrate(db, MIGRATIONS[3]);
+  expect(await judged()).toEqual({ c: 30, l: 0, t: true, h: null });
   await db.close();
 });
 

@@ -357,16 +357,21 @@ test.describe("splitstep webhook — completed branch gated on a cancelled row",
     expect(calls.pipeline).not.toContain("storeShotHeights");
   });
 
-  test("ball paths that failed leave the heights alone", async () => {
-    const { calls, deliver } = loadRoute(record("completed"), {
-      completedPath: true,
-      ballPaths: { status: "failed", error: "storage is down" },
+  for (const ballPaths of [
+    { status: "failed", error: "storage is down" },
+    { status: "skipped", reason: "no_results", matchId: "m-1" },
+  ]) {
+    test(`ball paths ${ballPaths.status} without an analysis leave the heights alone`, async () => {
+      const { calls, deliver } = loadRoute(record("completed"), {
+        completedPath: true,
+        ballPaths,
+      });
+
+      await deliver(completion);
+
+      expect(calls.pipeline.at(-1)).toBe("deriveAndStoreBallPaths");
     });
-
-    await deliver(completion);
-
-    expect(calls.pipeline.at(-1)).toBe("deriveAndStoreBallPaths");
-  });
+  }
 
   test("a stored file that cannot be read back is logged as a failure", async () => {
     const { calls, deliver } = loadRoute(record("completed"), {

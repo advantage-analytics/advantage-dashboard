@@ -507,18 +507,25 @@ export async function POST(request: NextRequest) {
             }
 
             // The heights behind the lob and high-ball labels, read off the
-            // file just stored. No file for this analysis: drop any heights an
+            // file just stored. An analysis with no paths drops the heights an
             // earlier one left. A miss leaves them unknown, never wrong.
-            if (ballPaths.status !== "failed" && ballPaths.matchId) {
-              const { matchId } = ballPaths;
-              const heights = await (
+            const { matchId } =
+              ballPaths.status === "stored" ||
+              (ballPaths.status === "skipped" &&
+                ballPaths.reason === "no_trajectories")
+                ? ballPaths
+                : { matchId: null };
+            if (matchId) {
+              const heights =
                 ballPaths.status === "stored"
-                  ? storeShotHeights
-                  : clearShotHeights
-              )({ supabase, matchId });
-              // `skipped` right after a store means the file could not be read
+                  ? await storeShotHeights({ supabase, matchId })
+                  : await clearShotHeights({ supabase, matchId, jobId });
+              // `no_file` right after a store means the file could not be read
               // back, so it is a failure here.
-              if (heights.status !== "stored") {
+              if (
+                heights.status === "failed" ||
+                (heights.status === "skipped" && heights.reason === "no_file")
+              ) {
                 pipelineLog.error(
                   `${LOG} shot heights FAILED — re-run scripts/shot-heights.ts --match ${matchId} --apply`,
                   { jobId, ...heights },

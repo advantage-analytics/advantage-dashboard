@@ -72,15 +72,17 @@ export async function deriveAndStoreBallPaths(params: {
         error: `job not found: ${jobError?.message ?? "no row"}`,
       };
     }
+    if (!job.results_object_key) {
+      return { status: "skipped", reason: "no_results", matchId: job.match_id };
+    }
+    // Second, so this answer means "analysed, and it came with no paths", never
+    // a job whose downloads all failed.
     if (!job.trajectories_object_key) {
       return {
         status: "skipped",
         reason: "no_trajectories",
         matchId: job.match_id,
       };
-    }
-    if (!job.results_object_key) {
-      return { status: "skipped", reason: "no_results", matchId: job.match_id };
     }
     if (!job.match_id) {
       // The match id is the third key segment and the only thing the sweeper

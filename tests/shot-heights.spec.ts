@@ -168,15 +168,24 @@ test("a dry run and a match with no file write nothing", async () => {
 
 test("clearing leaves the match with no heights, and an untrusted file", async () => {
   const { supabase, rpc } = fakeClient({});
-  expect((await clearShotHeights({ supabase, matchId: "m-1" })).status).toBe(
-    "stored",
-  );
+  expect(
+    (await clearShotHeights({ supabase, matchId: "m-1", jobId: "job-1" }))
+      .status,
+  ).toBe("stored");
   expect(rpc).toEqual([
     [
       "replace_shot_heights",
       { p_match_id: "m-1", p_new_ball_model: false, p_heights: [] },
     ],
   ]);
+});
+
+test("a late delivery for an older job clears nothing", async () => {
+  const { supabase, rpc } = fakeClient({});
+  expect(
+    await clearShotHeights({ supabase, matchId: "m-1", jobId: "job-0" }),
+  ).toEqual({ status: "skipped", reason: "newer_job" });
+  expect(rpc).toEqual([]);
 });
 
 test("a bad file and a refused write come back as values", async () => {

@@ -157,6 +157,19 @@ test.describe("deriveAndStoreBallPaths", () => {
     expect(fake.downloads).toHaveLength(0);
   });
 
+  test("a job whose downloads all failed is not read as one with no paths", async () => {
+    const fake = fakeClient({
+      job: { ...JOB, results_object_key: null, trajectories_object_key: null },
+    });
+
+    expect(
+      await deriveAndStoreBallPaths({
+        supabase: fake.supabase,
+        jobId: "job-1",
+      }),
+    ).toMatchObject({ status: "skipped", reason: "no_results" });
+  });
+
   test("a job with no stored results is skipped and nothing is uploaded", async () => {
     const fake = fakeClient({
       job: { ...JOB, results_object_key: null },

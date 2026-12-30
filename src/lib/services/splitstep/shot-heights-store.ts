@@ -12,7 +12,7 @@
  */
 
 import type { createAdminClient } from "@/lib/supabase/admin";
-import { supabaseBallPathsBody } from "./ball-paths-access";
+import { newestCompletedJob, supabaseBallPathsBody } from "./ball-paths-access";
 import type { BallPathsFile } from "./derivation/ball-paths";
 import {
   measureShotHeights,
@@ -27,7 +27,7 @@ export type ShotHeightsOutcome =
       /** The database's verdict; null on a dry run, which never asks it. */
       trusted: boolean | null;
     }
-  | { status: "skipped"; reason: "no_file" }
+  | { status: "skipped"; reason: "no_file" | "newer_job" }
   | { status: "failed"; error: string };
 
 export async function storeShotHeights(params: {
@@ -66,15 +66,23 @@ export async function storeShotHeights(params: {
  * Forget a match's heights, for an analysis that came with no ball paths: the
  * ones an earlier analysis left would be matched to the new shots by time.
  *
- * The caller must KNOW there is no file. `storeShotHeights` cannot decide it,
- * since the reader answers a failed download the same way as a missing one.
+ * The caller must KNOW `jobId` has no file. `storeShotHeights` cannot decide it,
+ * since the reader answers a failed download the same way as a missing one. A
+ * late delivery for an older job changes nothing: the match shows a newer one.
  */
 export async function clearShotHeights(params: {
   supabase: ReturnType<typeof createAdminClient>;
   matchId: string;
+  jobId: string;
 }): Promise<ShotHeightsOutcome> {
+  const { supabase, matchId, jobId } = params;
   try {
-    return await replaceHeights(params.supabase, params.matchId, {
+    const { data: newest, error } = await newestCompletedJob(supabase, matchId);
+    if (error) return { status: "failed", error: error.message };
+    if (newest && newest.id !== jobId) {
+      return { status: "skipped", reason: "newer_job" };
+    }
+    return await replaceHeights(supabase, matchId, {
       newBallModel: false,
       heights: [],
     });
