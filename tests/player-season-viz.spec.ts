@@ -72,6 +72,7 @@ import {
   SERVE_VOLLEY,
   passedBy,
   withoutLanding,
+  MATCH as NET_MATCH,
 } from "./fixtures/approach-points";
 import { RALLY_POINTS, rallyShot } from "./fixtures/viz-rally-points";
 import { ASYMMETRIC_SERVES, servePoint } from "./fixtures/viz-serve-points";
@@ -2037,7 +2038,7 @@ test.describe("statRowDots encoding", () => {
   });
 });
 
-/* ── Dots, zones or hexagons ────────────────────────────────────────────── */
+/* ── Dots, zones or heat ────────────────────────────────────────────── */
 
 test.describe("how a card draws its court", () => {
   const seasonOf = (matches: number): SeasonVizMatch[] =>
@@ -2057,29 +2058,55 @@ test.describe("how a card draws its court", () => {
     expect(cards.every((card) => !card.zones && !card.bandZones)).toBe(true);
   });
 
-  test("from five on: zones where a court has them, and the card opens on them", () => {
+  test("from five on: zones on every card but Errors, which keeps its marks; each opens as it is drawn", () => {
     const cards = buildSeasonCards(
       seasonOf(CROWDED_FROM_MATCHES),
       "you",
       BANDS,
     );
-    expect(charts(cards)).toMatchObject({
-      serve: "zones",
-      returnPlacement: "zones",
-      errors: "scatter",
-      approaches: "scatter",
-    });
     for (const card of cards) {
+      expect(card.chart, card.cut).toBe(
+        card.cut === "errors" ? "scatter" : "zones",
+      );
       expect(card.state.chart).toBe(card.chart);
-      if (card.chart !== "zones") continue;
+      if (card.cut === "errors") continue;
       // The shades are the season's own figures, not one match's.
       const counted =
         card.cut === "serve"
           ? sum(Object.values(card.zones!).map((zone) => zone.count))
-          : sum(card.bandZones!.statRows!.map((row) => row.count));
+          : card.sections
+            ? sum(card.sections.map((section) => section.count))
+            : sum(card.bandZones!.statRows!.map((row) => row.count));
       if (card.cut === "serve") expect(counted).toBeGreaterThan(0);
       expect(counted % CROWDED_FROM_MATCHES).toBe(0);
     }
+  });
+
+  test("a third holds the shots its key counts, on Approaches, deep and short together", () => {
+    const season = Array.from({ length: CROWDED_FROM_MATCHES }, (_, i) => ({
+      ...A,
+      matchId: `m${i}`,
+      points: [...A.points, ...NET_MATCH],
+      opponentHand: "right" as const,
+    }));
+    const cards = buildSeasonCards(season, "you", BANDS);
+    // Against right-handers the hitter's left third is the forehand side.
+    const keyOf: Record<string, string> = {
+      left: "forehand",
+      right: "backhand",
+    };
+    const card = cards.find((c) => c.cut === "approaches")!;
+    for (const { key, count, parts } of card.sections!) {
+      expect(
+        card.summary.segments.find((s) => s.key === (keyOf[key] ?? key))
+          ?.count ?? 0,
+        key,
+      ).toBe(count);
+      expect(sum(parts.map((part) => part.count)), key).toBe(count);
+    }
+    expect(sum(card.sections!.map((s) => s.count))).toBe(
+      sum(card.summary.segments.map((s) => s.count)),
+    );
   });
 
   test("the page's match scope is what is counted", () => {
@@ -2089,7 +2116,7 @@ test.describe("how a card draws its court", () => {
     expect(charts(cards).serve).toBe("scatter");
   });
 
-  test("a saved view kept as Heat shows hexagons, and opens on its own chart", () => {
+  test("a saved view kept as Heat shows the heat map, and opens on its own chart", () => {
     const view = (id: string, chart: "heat" | "scatter") => ({
       id,
       name: id,
@@ -2108,7 +2135,7 @@ test.describe("how a card draws its court", () => {
       ["heat", "heat"],
       ["zones", "scatter"],
     ]);
-    // Only a hexagon's label needs the viewer's unit.
+    // Only the heat map's label needs the viewer's unit.
     expect(cards.map((card) => card.unit)).toEqual([BANDS.unit, undefined]);
   });
 });

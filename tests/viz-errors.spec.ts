@@ -127,7 +127,17 @@ test("the errors cut plots the subject's own errors where they landed", () => {
   expect(result.total).toBe(3);
   expect(result.count).toBe(3);
   expect(result.dots.map((d) => d.id)).toEqual(["ue-p1", "fe-p1", "df-p1"]);
-  expect(result.dots.every((d) => d.outcome === "lost")).toBe(true);
+  // Net, long and wide are misses; a ball that read in court is a lost point.
+  expect(result.dots.every((d) => d.outcome === "miss")).toBe(true);
+  const landedIn = errorPoint("in-p1", "Forehand Unforced Error", true, {
+    lateral: 1,
+    depth: 6,
+    result: "In",
+    shotType: "Forehand",
+  });
+  expect(
+    computeViz([landedIn], "errors", EMPTY_VIZ_FILTERS, true).dots[0].outcome,
+  ).toBe("lost");
   const [net, long, wide] = result.dots;
   expect(net.atNet).toBe(true);
   expect(long.depthM).toBeCloseTo(13);
@@ -215,6 +225,10 @@ test("errors stats are shares of the errors shown, by miss and by stroke", () =>
     "Long: 33% of errors, 1",
   );
   expect(chartAllowedOn("errors", "zones")).toBe(false);
+  // An old link or view that asks for them opens the marks.
+  expect(
+    parseVizState(new URLSearchParams("cut=errors&chart=zones")).chart,
+  ).toBe("scatter");
   expect(chartAllowedOn("errors", "heat")).toBe(true);
 });
 
@@ -558,7 +572,12 @@ test("the stats noun names first serves only for the Ball pill", () => {
 
 test("the errors legend never calls a serve or volley a forehand", () => {
   const labels = legendItemsFor("errors", "scatter").map((i) => i.label);
-  expect(labels).toEqual(["Error", "Forehand, serve or other", "Backhand"]);
+  expect(labels).toEqual([
+    "Out or net",
+    "Landed in",
+    "Forehand, serve or other",
+    "Backhand",
+  ]);
 });
 
 test("switching to Errors drops advanced filters that ask for the court player's wins", () => {

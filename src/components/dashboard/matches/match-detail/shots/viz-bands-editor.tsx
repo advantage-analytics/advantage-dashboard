@@ -35,7 +35,6 @@ import {
   type BandEditorKind,
   type BandEditorState,
 } from "./band-editor-state";
-import { LINE_COLOR } from "./court-art";
 import {
   VIEWER_COURT,
   viewerBandLayerY,
@@ -263,7 +262,7 @@ export function VizBandsEditorHandles({
             <span
               aria-hidden="true"
               className="mono tabular absolute top-1/2 right-[6px] -translate-y-1/2 rounded-full bg-[var(--blue)] px-1.5 text-[10px] leading-[16px] whitespace-nowrap group-focus-visible:shadow-[var(--focus-ring)]"
-              style={{ color: LINE_COLOR }}
+              style={{ color: "#FFFFFF" }}
             >
               {chip}
             </span>

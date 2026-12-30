@@ -27,18 +27,28 @@ import {
   DARK_READOUT_CLASS,
   DARK_READOUT_STYLE,
 } from "@/components/dashboard/matches/match-detail/chart-tooltip";
+import { busiestPart } from "./court-section-zones";
+import { ZoneDivider } from "./zone-parts";
+import { ACE_STAR_FILL, ACE_STAR_RADIUS_RATIO } from "./court-art";
 import {
-  ACE_STAR_FILL,
-  ACE_STAR_RADIUS_RATIO,
-  APRON_FILL,
   approachLaneText,
   approachLeftLaneSide,
+  courtSectionsFor,
+  sectionRect,
+  sectionStatRow,
+  type CourtSection,
+  type SectionRect,
+} from "./court-sections";
+import {
+  APRON_FILL,
   COURT_FILL,
-  ZONE_WASH,
   LINE_COLOR,
+  MARKER_INK,
   outcomeColor,
-  VIEWER_MISS_FILL,
-} from "./court-art";
+  WORD_INK,
+  zoneFill,
+  ZONE_WASH,
+} from "./court-colors";
 import {
   VIEWER_APPROACH_FRAME,
   VIEWER_COURT,
@@ -54,6 +64,7 @@ import {
 } from "./court-geometry";
 import type { PanZoom, Size } from "./pan-zoom";
 import {
+  BAND_WASH_TRANSITION,
   bandSpan,
   COURT_LABEL_OPACITY,
   COURT_LABEL_SIZE,
@@ -79,9 +90,9 @@ import {
   type PairPart,
 } from "./viz-readout";
 import type { DistanceUnit } from "@/lib/format/distance";
-import { hexSpot, rowTotals, spotReadout } from "./court-spot";
-import { HexLayer } from "./hex-layer";
-import { buildHexField, hexAt } from "./hexagons";
+import { heatCourtSpot, rowTotals, spotReadout } from "./court-spot";
+import { HeatLayer } from "./heat-layer";
+import { buildHeatField, spotAt } from "./heat-field";
 import { nextMarkIndex } from "./viz-mark-roving";
 import { bandKindFor, isPlacementCut } from "./cut-kinds";
 import type { Hand } from "../match-filters/shot-geometry";
@@ -105,8 +116,8 @@ import {
  * (the cropped serve half, the rotated landscape return frame), each with its
  * own group transforms, sized to fit a card. The viewer needs a single stable
  * frame that survives a cut change so pan/zoom has something continuous to
- * operate on. What the two DO share is what they count: one hexagon builder
- * (`hexagons.ts`) and one zone shade (`zoneShade`), so a card and the court it
+ * operate on. What the two DO share is what they count: one heat map
+ * (`heat-field.ts`) and one zone shade (`zoneShade`), so a card and the court it
  * opens cannot disagree.
  *
  * ── How the zoom is applied (fix round 1) ───────────────────────────────────
@@ -143,7 +154,8 @@ export type CourtOutline =
       dividersFt: number[];
       index: number;
     }
-  | { kind: "lane"; lane: ApproachLane };
+  /** `deep`: only that side of the service line. */
+  | { kind: "lane"; lane: ApproachLane; deep?: boolean };
 
 /**
  * A Statistics row the court has pinned (plan §8): a depth or contact band's
@@ -164,7 +176,7 @@ export interface CourtClick {
  *  approach lane. Never a filter — it outlines, and nothing else. */
 type CourtPin =
   | { kind: "band"; band: "depth" | "contact"; key: string }
-  | { kind: "lane"; lane: ApproachLane };
+  | { kind: "lane"; lane: ApproachLane; deep?: boolean };
 
 /**
  * The opponent's wing a lane faces, by which way the apron names its thirds
@@ -183,8 +195,8 @@ function laneWing(
 
 /* ── Type inside the art ─────────────────────────────────────────────────── */
 // Every word on this court is set in one style — `COURT_LABEL_*`
-// (`viz-bands-overlay.tsx`): mono caps at the 11px equivalent, 1.4px
-// tracking, white at 78–90%. They are SVG attributes in viewBox units, so
+// (`viz-bands-overlay.tsx`): mono caps at one size with an even
+// tracking, at 78–90% ink. They are SVG attributes in viewBox units, so
 // they scale with the art (and are not the type scale
 // `scripts/check-design-drift.mjs` polices).
 
@@ -199,13 +211,11 @@ const DEUCE_LABEL_X = (VIEWER_COURT.singlesLeft + VIEWER_COURT.centreX) / 2;
 const AD_LABEL_X = (VIEWER_COURT.centreX + VIEWER_COURT.singlesRight) / 2;
 
 // The court's side words: Approaches' wing names just past the far baseline
-// and Both's "Placement" / "Contact" — always on the green, never on the
-// court. Like every court word they are in court units at one size
+// and Both's "Placement" / "Contact" — always beside the court, never on
+// it. Like every court word they are in court units at one size
 // (`COURT_LABEL_SIZE`), so they are part of the court: the same size on it in
 // every view, smaller as it zooms out. A line's box runs about an ascent above
 // its baseline and a descent below it (`--font-mono`'s metrics, rounded up).
-// The wall card's `ApproachCourtArt` keeps `court-art.tsx`'s own `APPROACH_*`
-// type.
 const APRON_FONT_ASCENT = 1.05;
 const APRON_FONT_DESCENT = 0.3;
 
@@ -252,7 +262,7 @@ const EDITING_ART_OPACITY = 0.35;
  *  so they scale with the drawn court rather than staying a fixed px. */
 const LINE_SCALE = 1.3;
 /** The selection ring: the shipped active treatment — the mark at its own
- *  size, a white ring at its radius + 3, in court units like the mark. */
+ *  size, a dark ring at its radius + 3, in court units like the mark. */
 const SELECTED_RING_R = VIEWER_COURT.markRadius + 3;
 const SELECTED_RING_W = 0.9;
 /** An active (hovered, focused or selected) mark's glyph scale — the same
@@ -268,11 +278,11 @@ const UNSELECTED_OPACITY = 0.4;
  * with the same hairline edge. The half of the court says which is which —
  * a contact is struck in the near half, a landing is in the far one — and
  * the pair's dashed line joins the two. */
-/** The line joining a hovered or selected shot's two ends: dashed white,
+/** The line joining a hovered or selected shot's two ends: dashed,
  *  1.5px however far the court is zoomed (non-scaling, dash included). */
 const PAIR_LINK_STROKE = {
   fill: "none",
-  stroke: LINE_COLOR,
+  stroke: MARKER_INK,
   strokeWidth: 1.5,
   strokeDasharray: "4 3",
   vectorEffect: "non-scaling-stroke",
@@ -281,6 +291,8 @@ const PAIR_LINK_STROKE = {
 const MARK_CARD_W = 236;
 /** A serve zone's card clears the zone names under it by this much. */
 const ZONE_READOUT_GAP = 6;
+/** The heat map's label clears its hover circle by this much. */
+const HEAT_READOUT_GAP = 12;
 /** The keyboard-only ring, outside the hover halo. */
 const FOCUS_RING_R = 7.6;
 /** A mark's hit area: its own radius and a little more for the hand, so the
@@ -304,7 +316,7 @@ const APRON_READOUT_TRANSFORM: Record<
 };
 
 /** The handoff's own highlighted-box alpha (P2b's `fill-opacity="0.09"`). */
-const ZONE_HIGHLIGHT_OPACITY = 0.09;
+const ZONE_HIGHLIGHT_OPACITY = 0.12;
 
 /**
  * The ends `cut`'s court draws under the view `ends` (`courtEndsFor`): the
@@ -332,7 +344,7 @@ type CourtPoint = { x: number; y: number };
  * bottom, so a contact goes where every contact cut draws its marks — the
  * near half, `nearBaselineY + depthM` — and the placement (the dot's own
  * position) where every landing cut does: the same two halves, and the same
- * lateral sense, `projectApproachPair` gives `FULL_COURT_VERTICAL`.
+ * lateral sense.
  *
  * A shot with no recorded contact (`VizDot.pair` absent) has a placement
  * only: in Both it draws that landing alone, in Contact it draws nothing.
@@ -424,9 +436,7 @@ export function framingCut(
 
 function fillFor(dot: VizDot): string {
   if (dot.shape === "star") return ACE_STAR_FILL;
-  // P2b: the viewer's miss grey is the literal, not `--ink-300` — its stage is
-  // not a white card.
-  return outcomeColor(dot.outcome, VIEWER_MISS_FILL);
+  return outcomeColor(dot.outcome);
 }
 
 /**
@@ -567,7 +577,7 @@ export function LightboxCourt({
    * else the hitter's "Left · Middle · Right".
    */
   opponentHand?: Hand | null;
-  /** The hovered or chosen Statistics row's zone or band, outlined dashed white. */
+  /** The hovered or chosen Statistics row's zone or band, outlined dashed. */
   outline?: CourtOutline | null;
   /**
    * Plan §8: a click on a depth/contact band or an approach lane pins it —
@@ -740,7 +750,7 @@ export function LightboxCourt({
     if (onPickRow?.({ group: "serve", row: zone }, at)) return;
     setPinnedZone(zone);
   };
-  // On Heat the hexagons answer the pointer, so a zone under one says nothing
+  // On Heat the map answers the pointer, so a zone under one says nothing
   // of its own.
   const activeZone =
     panning || editing || heat || active !== null || zoneStats === null
@@ -769,6 +779,10 @@ export function LightboxCourt({
         ? opponentHand !== "left"
         : approachLeftLaneSide(dots)
       : null;
+  const sections = useMemo(
+    () => (onZones ? courtSectionsFor(cut, dots, leftIsForehand) : null),
+    [onZones, cut, dots, leftIsForehand],
+  );
   const [pinned, setPinned] = useState<CourtPin | null>(null);
   const unpin = useCallback(() => {
     setPinned(null);
@@ -808,7 +822,9 @@ export function LightboxCourt({
   const outlineOf = (pin: CourtPin | null): CourtOutline | null => {
     if (pin === null || editing) return null;
     if (pin.kind === "lane")
-      return cut === "approaches" ? { kind: "lane", lane: pin.lane } : null;
+      return cut === "approaches"
+        ? { kind: "lane", lane: pin.lane, deep: pin.deep }
+        : null;
     const layer = hitLayers.find((b) => b.kind === pin.band) ?? null;
     const index = layer?.rows.findIndex((r) => r.key === pin.key) ?? -1;
     return layer !== null && index >= 0
@@ -869,45 +885,68 @@ export function LightboxCourt({
         )
       : null;
 
-  const hexField = useMemo(
+  const hoveredLane =
+    !panning && !editing && hoveredPin?.kind === "lane" ? hoveredPin : null;
+  const shownSection =
+    sections?.find((s) => s.key === hoveredLane?.lane) ?? null;
+  const shownPart =
+    shownSection !== null && hoveredLane?.deep !== undefined
+      ? sectionStatRow(shownSection, hoveredLane.deep)
+      : null;
+  const sectionZoneReadout =
+    sections !== null && shownSection !== null && shownPart?.count
+      ? sectionTooltip(
+          statRowTooltip(
+            shownPart,
+            cut,
+            { label: null, ...rowTotals(sections) },
+            pickedRow?.row === laneWing(shownSection.key, leftIsForehand),
+            playerLabel,
+          ),
+          shownSection.count,
+          shownPart.count,
+        )
+      : null;
+
+  const heatField = useMemo(
     () =>
-      heat ? buildHexField(cut, dots, "viewer", VIEWER_PROJECTORS[cut]) : null,
+      heat ? buildHeatField(cut, dots, "viewer", VIEWER_PROJECTORS[cut]) : null,
     [heat, cut, dots],
   );
-  // Found by position, not by the hexagon taking the pointer: a click must
-  // still reach the zone or band underneath, which picks its row.
-  const [hoveredHexKey, setHoveredHexKey] = useState<string | null>(null);
-  // A finger has no hover: the hexagon it tapped keeps its label until the
-  // next press anywhere. In the capture phase, so a press on another hexagon
-  // clears this one before it is found.
-  const hexShown = hoveredHexKey !== null;
+  // Where the pointer is on the heat map. Found by position, not by the map
+  // taking the pointer: a click must still reach the zone or band underneath,
+  // which picks its row.
+  const [heatPoint, setHeatPoint] = useState<{ x: number; y: number } | null>(
+    null,
+  );
+  // A finger has no hover: the spot it tapped keeps its label until the next
+  // press anywhere. In the capture phase, so a press on another spot clears
+  // this one before it is found.
+  const heatPointed = heatPoint !== null;
   useEffect(() => {
-    if (!hexShown) return;
-    const clear = () => setHoveredHexKey(null);
+    if (!heatPointed) return;
+    const clear = () => setHeatPoint(null);
     window.addEventListener("pointerdown", clear, true);
     return () => window.removeEventListener("pointerdown", clear, true);
-  }, [hexShown]);
-  const hoveredHex =
-    hexField !== null && !panning && !editing
-      ? (hexField.cells.find((cell) => cell.key === hoveredHexKey) ?? null)
+  }, [heatPointed]);
+  const heatSpot =
+    heatField !== null && heatPoint !== null && !panning && !editing
+      ? spotAt(heatField, heatPoint.x, heatPoint.y)
       : null;
-  const hexReadout =
-    hexField !== null && hoveredHex !== null
-      ? spotReadout(hexSpot(hexField, hoveredHex, unit), cut, playerLabel)
+  const heatReadout =
+    heatField !== null && heatSpot !== null
+      ? spotReadout(heatCourtSpot(heatField, heatSpot, unit), cut, playerLabel)
       : null;
-  function trackHexagon(event: PointerEvent<SVGSVGElement>): void {
-    if (hexField === null) return;
+  function trackHeat(event: PointerEvent<SVGSVGElement>): void {
     const box = event.currentTarget.getBoundingClientRect();
-    const cell = hexAt(
-      hexField,
-      vb.minX + ((event.clientX - box.left) / box.width) * vb.w,
-      vb.minY + ((event.clientY - box.top) / box.height) * vb.h,
-    );
-    setHoveredHexKey(cell?.key ?? null);
+    setHeatPoint({
+      x: vb.minX + ((event.clientX - box.left) / box.width) * vb.w,
+      y: vb.minY + ((event.clientY - box.top) / box.height) * vb.h,
+    });
   }
 
-  const sectionReadout = zoneReadout ?? bandReadout;
-  const courtReadout = sectionReadout ?? hexReadout;
+  const sectionReadout = zoneReadout ?? bandReadout ?? sectionZoneReadout;
+  const courtReadout = sectionReadout ?? heatReadout;
   const shownReadout = markReadout ?? courtReadout;
   let readoutStyle: React.CSSProperties | null = null;
   let readoutSide: string | undefined;
@@ -928,14 +967,17 @@ export function LightboxCourt({
         (cell.x1 + cell.x2) / 2,
         ZONE_LABEL_Y - COURT_LABEL_SIZE,
       );
+    } else if (shownSection !== null && sectionZoneReadout !== null) {
+      const box = viewerRect(sectionRect(shownSection.key));
+      art = viewerArtPoint(box.x + box.width / 2, box.y);
     } else if (hoveredBand !== null && bandLayer !== null) {
       const index = bandLayer.rows.findIndex((r) => r.key === hoveredBand.key);
       art = viewerArtPoint(
         VIEWER_COURT.centreX,
         viewerBandEdges(bandLayer.kind, bandLayer.dividersFt)[index],
       );
-    } else if (hexField !== null && hoveredHex !== null) {
-      art = viewerArtPoint(hoveredHex.x, hoveredHex.y - hexField.radius);
+    } else if (heatField !== null && heatSpot !== null) {
+      art = viewerArtPoint(heatSpot.x, heatSpot.y - heatField.radius);
     }
     if (art !== null) {
       // A mark's card clears its selection ring by 8px; the ring's radius is
@@ -968,11 +1010,12 @@ export function LightboxCourt({
           transform: APRON_READOUT_TRANSFORM[place.side],
         };
       } else if (markReadout === null) {
+        const heatShown = sectionReadout === null && heatSpot !== null;
         const placeAt = (y: number) =>
           placeReadout(
             { x: anchor.x, y },
             stage,
-            ZONE_READOUT_GAP,
+            heatShown ? HEAT_READOUT_GAP : ZONE_READOUT_GAP,
             ZONE_READOUT_W,
             ZONE_READOUT_H,
           );
@@ -983,10 +1026,16 @@ export function LightboxCourt({
           place = placeAt(
             transform.py + viewerArtPoint(0, VIEWER_COURT.netY).y * z,
           );
+        // Under the hover circle, never over it.
+        const circlePx =
+          heatShown && place.below && heatField !== null
+            ? (2 * heatField.radius * VIEWER_COURT.artPx.w * z) /
+              VIEWER_COURT.viewBox.w
+            : 0;
         readoutStyle = {
           ...DARK_READOUT_STYLE,
           left: place.left,
-          top: place.top,
+          top: place.top + circlePx,
           transform: `translate(-50%, ${place.below ? "0" : "-100%"})`,
         };
       } else {
@@ -1035,12 +1084,12 @@ export function LightboxCourt({
           role="group"
           aria-label={`${subjectName} — full court, ${dots.length} mark${dots.length === 1 ? "" : "s"}`}
           className="absolute top-0 left-0 block"
-          onPointerMove={heat ? trackHexagon : undefined}
-          onPointerDown={heat ? trackHexagon : undefined}
+          onPointerMove={heat ? trackHeat : undefined}
+          onPointerDown={heat ? trackHeat : undefined}
           onPointerLeave={
             heat
               ? (event) => {
-                  if (event.pointerType !== "touch") setHoveredHexKey(null);
+                  if (event.pointerType !== "touch") setHeatPoint(null);
                 }
               : undefined
           }
@@ -1071,23 +1120,28 @@ export function LightboxCourt({
             ZONES.map((zone, index) => {
               const cell = zoneCellX(index);
               return (
-                <rect
-                  key={`cell-${zone.key}`}
-                  data-serve-zone-cell={zone.key}
-                  x={cell.x1}
-                  y={VIEWER_COURT.farServiceY}
-                  width={cell.x2 - cell.x1}
-                  height={VIEWER_COURT.netY - VIEWER_COURT.farServiceY}
-                  fill={ZONE_WASH}
-                  fillOpacity={zoneShade(zoneCells[zone.key].pct, maxZonePct)}
-                  stroke={LINE_COLOR}
-                  strokeOpacity={zone.key === shownZone ? 1 : 0.5}
-                  strokeWidth={1}
-                  vectorEffect="non-scaling-stroke"
-                  onMouseEnter={() => setHoveredZone(zone.key)}
-                  onMouseLeave={() => setHoveredZone(null)}
-                  onClick={(event) => clickZone(zone.key, event)}
-                />
+                <g key={`cell-${zone.key}`}>
+                  <rect
+                    data-serve-zone-cell={zone.key}
+                    x={cell.x1}
+                    y={VIEWER_COURT.farServiceY}
+                    width={cell.x2 - cell.x1}
+                    height={VIEWER_COURT.netY - VIEWER_COURT.farServiceY}
+                    fill={ZONE_WASH}
+                    fillOpacity={zoneShade(zoneCells[zone.key].pct, maxZonePct)}
+                    onMouseEnter={() => setHoveredZone(zone.key)}
+                    onMouseLeave={() => setHoveredZone(null)}
+                    onClick={(event) => clickZone(zone.key, event)}
+                  />
+                  {index % 3 !== 0 && (
+                    <ZoneDivider
+                      x1={cell.x1}
+                      x2={cell.x1}
+                      y1={VIEWER_COURT.farServiceY}
+                      y2={VIEWER_COURT.netY}
+                    />
+                  )}
+                </g>
               );
             })}
 
@@ -1103,7 +1157,7 @@ export function LightboxCourt({
                   y={VIEWER_COURT.farServiceY}
                   width={cell.x2 - cell.x1}
                   height={VIEWER_COURT.netY - VIEWER_COURT.farServiceY}
-                  fill={LINE_COLOR}
+                  fill={ZONE_WASH}
                   fillOpacity={ZONE_HIGHLIGHT_OPACITY}
                 />
               );
@@ -1122,28 +1176,44 @@ export function LightboxCourt({
             />
           ))}
 
-          <CourtLines />
+          {/* Its thirds answer through their lane, below. */}
+          {sections !== null && <SectionZones sections={sections} />}
+
+          <CourtLines
+            bare={
+              sections !== null
+                ? "centre"
+                : onZones && bands?.kind === "depth"
+                  ? "both"
+                  : undefined
+            }
+          />
           {/* One element for as long as any section is marked: its lines fade
             in when they first appear (globals.css `[data-viz-outline]`) and
             then move from section to section with the pointer, without
             fading again. */}
-          {drawnOutline !== null && (
-            <OutlineRect outline={drawnOutline} painted={onZones} />
-          )}
-          {chart === "zones" && cut !== "serve" && bands === null && (
-            <text
-              x={VIEWER_COURT.centreX}
-              y={VIEWER_COURT.farServiceY}
-              textAnchor="middle"
-              fill={LINE_COLOR}
-              fontFamily="var(--font-sans)"
-              fontSize={8}
-            >
-              {isPlacementCut(cut)
-                ? "No depth bands selected"
-                : "No contact bands selected"}
-            </text>
-          )}
+          {/* The heat map's circle already says where the pointer is. */}
+          {drawnOutline !== null &&
+            !(heatSpot !== null && drawnOutline === hoverOutline) && (
+              <OutlineRect outline={drawnOutline} painted={onZones} />
+            )}
+          {chart === "zones" &&
+            cut !== "serve" &&
+            sections === null &&
+            bands === null && (
+              <text
+                x={VIEWER_COURT.centreX}
+                y={VIEWER_COURT.farServiceY}
+                textAnchor="middle"
+                fill={WORD_INK}
+                fontFamily="var(--font-sans)"
+                fontSize={8}
+              >
+                {isPlacementCut(cut)
+                  ? "No depth bands selected"
+                  : "No contact bands selected"}
+              </text>
+            )}
 
           {/* Approaches' wing names, wherever its landings are drawn. Under
             the marks, as the band names are. */}
@@ -1195,8 +1265,11 @@ export function LightboxCourt({
             <LaneHitAreas
               pinned={pinned?.kind === "lane" ? pinned.lane : pickedLane}
               onPin={pinLane}
-              onHover={(lane) =>
-                setHoveredPin(lane === null ? null : { kind: "lane", lane })
+              split={sections !== null}
+              onHover={(lane, deep) =>
+                setHoveredPin(
+                  lane === null ? null : { kind: "lane", lane, deep },
+                )
               }
             />
           )}
@@ -1214,8 +1287,13 @@ export function LightboxCourt({
               endWordsShown && !editing ? `url(#${endWordsMaskId})` : undefined
             }
           >
-            {hexField !== null && (
-              <HexLayer field={hexField} activeKey={hoveredHex?.key ?? null} />
+            {heatField !== null && (
+              <HeatLayer field={heatField} spot={heatSpot} />
+            )}
+            {heatField !== null && (
+              <g opacity={0.55} pointerEvents="none">
+                <CourtLines />
+              </g>
             )}
 
             {showMarks && (
@@ -1333,7 +1411,7 @@ function CourtEndWords() {
     <g
       data-court-end-labels=""
       aria-hidden="true"
-      fill={LINE_COLOR}
+      fill={WORD_INK}
       {...END_WORD_TYPE}
       style={{ ...END_WORD_TYPE.style, pointerEvents: "none" }}
     >
@@ -1387,7 +1465,7 @@ function ApproachLaneLabels({
     <g
       data-approach-labels=""
       aria-hidden="true"
-      fill={LINE_COLOR}
+      fill={WORD_INK}
       fontFamily="var(--font-mono)"
       letterSpacing={COURT_LABEL_TRACKING}
       textAnchor="middle"
@@ -1409,6 +1487,78 @@ function ApproachLaneLabels({
   );
 }
 
+function viewerRect({ left, right, near, far }: SectionRect) {
+  const a = projectViewerDot("errors", {
+    lateralM: left,
+    depthM: far,
+    atNet: false,
+  });
+  const b = projectViewerDot("errors", {
+    lateralM: right,
+    depthM: near,
+    atNet: false,
+  });
+  return { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y };
+}
+
+/** The service line, where Approaches' zones part deep from short. */
+const SECTION_SPLIT_Y =
+  viewerRect(sectionRect("left", true)).y +
+  viewerRect(sectionRect("left", true)).height;
+
+/** A part's tooltip. Its click keeps the whole third, so the hint says how
+ *  many that is where the other part holds some too. */
+function sectionTooltip<T extends { hint: string }>(
+  tooltip: T,
+  inThird: number,
+  inPart: number,
+): T {
+  if (inThird === inPart || !tooltip.hint.startsWith("Click to keep"))
+    return tooltip;
+  return {
+    ...tooltip,
+    hint: `Click to keep all ${inThird}, deep and short`,
+  };
+}
+
+/** The zones of Approaches: the card's own (`CourtSectionZones`) on this
+ *  court. */
+function SectionZones({ sections }: { sections: readonly CourtSection[] }) {
+  const busiest = busiestPart(sections);
+  return (
+    <g data-viz-sections="" aria-hidden="true" pointerEvents="none">
+      {sections.map(({ key, count: inThird, parts }) => (
+        <g key={key} data-viz-section={key} data-count={inThird}>
+          {parts.map(({ deep, count }) => {
+            const box = viewerRect(sectionRect(key, deep));
+            return (
+              <g key={deep ? "deep" : "short"}>
+                <rect
+                  {...box}
+                  fill={zoneFill(zoneShade(count, busiest))}
+                  style={BAND_WASH_TRANSITION}
+                />
+              </g>
+            );
+          })}
+        </g>
+      ))}
+      {(["middle", "right"] as const).map((lane) => {
+        const { x1 } = laneX(lane);
+        return (
+          <ZoneDivider
+            key={lane}
+            x1={x1}
+            x2={x1}
+            y1={VIEWER_COURT.farBaselineY}
+            y2={VIEWER_COURT.netY}
+          />
+        );
+      })}
+    </g>
+  );
+}
+
 /**
  * One transparent hit area per drawn band (plan §8): the band's full depth,
  * as wide as its wash (`BAND_BLEED` past the art on both sides). A click
@@ -1424,7 +1574,7 @@ function BandHitAreas({
   onHover,
   painted,
 }: {
-  /** Zones: the painted zone answers, not the green beside it. */
+  /** Zones: the painted zone answers, not the ground beside it. */
   painted: boolean;
   kind: "depth" | "contact";
   dividersFt: number[];
@@ -1465,38 +1615,47 @@ function BandHitAreas({
 /**
  * The Approaches court's three lanes as hit areas (plan §8): each third of
  * the singles court's far half, from its wing name on the apron down to the
- * net. A click pins the lane.
+ * net. A click pins the lane. `split` (Zones) parts each at the service
+ * line, so its deep and short zones answer apart; a click still takes both.
  */
 function LaneHitAreas({
   pinned,
+  split,
   onPin,
   onHover,
 }: {
   pinned: ApproachLane | null;
+  split: boolean;
   onPin: (lane: ApproachLane, at: CourtClick) => void;
-  onHover: (lane: ApproachLane | null) => void;
+  onHover: (lane: ApproachLane | null, deep?: boolean) => void;
 }) {
   const top =
     APPROACH_LANE_Y - APRON_FONT_ASCENT * COURT_LABEL_SIZE - LANE_HIT_PAD;
+  const parts: { deep?: boolean; y1: number; y2: number }[] = split
+    ? [
+        { deep: true, y1: top, y2: SECTION_SPLIT_Y },
+        { deep: false, y1: SECTION_SPLIT_Y, y2: VIEWER_COURT.netY },
+      ]
+    : [{ y1: top, y2: VIEWER_COURT.netY }];
   return (
     <g data-approach-lane-hits="" aria-hidden="true">
-      {(["left", "middle", "right"] as const).map((lane) => {
+      {(["left", "middle", "right"] as const).flatMap((lane) => {
         const x = laneX(lane);
-        return (
+        return parts.map(({ deep, y1, y2 }) => (
           <rect
-            key={lane}
+            key={`${lane}-${deep ?? "all"}`}
             data-approach-lane-hit={lane}
             data-pinned={lane === pinned ? "" : undefined}
             x={x.x1}
-            y={top}
+            y={y1}
             width={x.x2 - x.x1}
-            height={VIEWER_COURT.netY - top}
+            height={y2 - y1}
             fill="transparent"
             onClick={(event) => onPin(lane, event)}
-            onMouseEnter={() => onHover(lane)}
+            onMouseEnter={() => onHover(lane, deep)}
             onMouseLeave={() => onHover(null)}
           />
-        );
+        ));
       })}
     </g>
   );
@@ -1524,11 +1683,11 @@ function laneX(lane: ApproachLane): { x1: number; x2: number } {
   return { x1, x2: x1 + third };
 }
 
-/** The outline's stroke: the court's line colour, dashed so it reads as a
+/** The outline's stroke: dashed, so it reads as a
  *  marker laid over the court and never as one of its painted lines. */
 const OUTLINE_STROKE = {
   fill: "none",
-  stroke: LINE_COLOR,
+  stroke: MARKER_INK,
   strokeWidth: 1.5,
   strokeDasharray: "4 3",
   vectorEffect: "non-scaling-stroke",
@@ -1573,8 +1732,9 @@ function OutlineRect({
     if (index % 3 !== 2) lines.push({ x1: cell.x2, x2: cell.x2, y1, y2 });
   } else if (outline.kind === "lane") {
     const lane = laneX(outline.lane);
-    const y1 = VIEWER_COURT.farBaselineY;
-    const y2 = VIEWER_COURT.netY;
+    const y1 =
+      outline.deep === false ? SECTION_SPLIT_Y : VIEWER_COURT.farBaselineY;
+    const y2 = outline.deep === true ? SECTION_SPLIT_Y : VIEWER_COURT.netY;
     if (outline.lane !== "left")
       lines.push({ x1: lane.x1, x2: lane.x1, y1, y2 });
     if (outline.lane !== "right")
@@ -1835,7 +1995,13 @@ function MarkCard({
  * now that the `<svg>` itself is the thing being scaled (see the file
  * docstring) — the court keeps hairlines at 320% instead of fattening them.
  */
-const CourtLines = memo(function CourtLines() {
+const CourtLines = memo(function CourtLines({
+  bare,
+}: {
+  /** The far half's lines that would cut through its zones, left out: both
+   *  the service line and the centre one, or the centre one alone. */
+  bare?: "both" | "centre";
+}) {
   const left = VIEWER_COURT.doubles.x;
   const right = VIEWER_COURT.doubles.x + VIEWER_COURT.doubles.w;
   const top = VIEWER_COURT.farBaselineY;
@@ -1858,25 +2024,32 @@ const CourtLines = memo(function CourtLines() {
     [VIEWER_COURT.singlesRight, top, VIEWER_COURT.singlesRight, bottom],
     [
       VIEWER_COURT.singlesLeft,
-      VIEWER_COURT.farServiceY,
-      VIEWER_COURT.singlesRight,
-      VIEWER_COURT.farServiceY,
-    ],
-    [
-      VIEWER_COURT.singlesLeft,
       VIEWER_COURT.nearServiceY,
       VIEWER_COURT.singlesRight,
       VIEWER_COURT.nearServiceY,
     ],
     [
       VIEWER_COURT.centreX,
-      VIEWER_COURT.farServiceY,
+      bare ? VIEWER_COURT.netY : VIEWER_COURT.farServiceY,
       VIEWER_COURT.centreX,
       VIEWER_COURT.nearServiceY,
     ],
-    [VIEWER_COURT.centreX, top, VIEWER_COURT.centreX, top + centreMark],
     [VIEWER_COURT.centreX, bottom - centreMark, VIEWER_COURT.centreX, bottom],
   ];
+  if (bare !== "both")
+    segments.push([
+      VIEWER_COURT.singlesLeft,
+      VIEWER_COURT.farServiceY,
+      VIEWER_COURT.singlesRight,
+      VIEWER_COURT.farServiceY,
+    ]);
+  if (!bare)
+    segments.push([
+      VIEWER_COURT.centreX,
+      top,
+      VIEWER_COURT.centreX,
+      top + centreMark,
+    ]);
   return (
     <>
       <g
@@ -2203,7 +2376,7 @@ const MarkLayer = memo(function MarkLayer({
                   cy={p.y}
                   r={SELECTED_RING_R}
                   fill="none"
-                  stroke={LINE_COLOR}
+                  stroke={MARKER_INK}
                   strokeWidth={SELECTED_RING_W}
                 />
                 {/* Grows with the group it copies: `data-viz-mark-glyph`
@@ -2253,7 +2426,7 @@ function MarkBody({
   fill: string;
   end: PairPart;
   focused: boolean;
-  /** Draw the white ring: the selection, or a pair being read. */
+  /** Draw the ring: the selection, or a pair being read. */
   ringed: boolean;
   selected: boolean;
   pair?: boolean;
@@ -2283,7 +2456,7 @@ function MarkBody({
           cy={y}
           r={SELECTED_RING_R}
           fill="none"
-          stroke={LINE_COLOR}
+          stroke={MARKER_INK}
           strokeWidth={SELECTED_RING_W}
         />
       )}
@@ -2314,7 +2487,7 @@ function MarkBody({
 
 /**
  * The heat layer's per-dot projection for this frame — module-level per cut,
- * so the hexagons' own `useMemo` has a stable identity to key on (the same
+ * so the heat map's own `useMemo` has a stable identity to key on (the same
  * contract `court-art.tsx` honours).
  */
 const VIEWER_PROJECTORS: Record<
@@ -2420,7 +2593,7 @@ function ServeBoxLabels({
   return (
     <>
       <g
-        fill={LINE_COLOR}
+        fill={WORD_INK}
         fontFamily="var(--font-mono)"
         fontSize={COURT_LABEL_SIZE}
         letterSpacing={COURT_LABEL_TRACKING}

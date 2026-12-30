@@ -4,7 +4,7 @@ import type { Hand } from "@/components/dashboard/matches/match-detail/match-fil
 import {
   approachLaneText,
   approachLeftLaneSide,
-} from "@/components/dashboard/matches/match-detail/shots/court-art";
+} from "@/components/dashboard/matches/match-detail/shots/court-sections";
 import {
   computeViz,
   EMPTY_VIZ_FILTERS,

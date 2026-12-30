@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useRef,
   useState,
   type ComponentProps,
   type MouseEvent,
@@ -13,9 +14,17 @@ import {
   ChartReadout,
   readoutAlign,
 } from "@/components/dashboard/matches/match-detail/chart-readout";
-import { APRON_FILL, CourtArt } from "./court-art";
+import { CourtArt } from "./court-art";
+import { APRON_FILL } from "./court-colors";
 import { CARD_ART } from "./court-geometry";
-import { readCourtSpot, spotReadout, type CourtSpot } from "./court-spot";
+import type { CourtSection } from "./court-sections";
+import {
+  heatCourtSpot,
+  readCourtSpot,
+  spotReadout,
+  type CourtSpot,
+} from "./court-spot";
+import type { PlacedHeatSpot } from "./heat-layer";
 import type { Chart, Cut, VizBandZones, VizDot, VizResult } from "./viz-model";
 import type { VizState } from "./viz-url";
 import { viewIdentityKey } from "./viz-url";
@@ -47,7 +56,7 @@ import { useTweenedNumber } from "./use-tweened-number";
 
 /** The bar's shades, darkest first — the player's own blue steps
  *  (`--viz-you*`, the codebase's data-viz palette; charts only). A fourth
- *  row (errors whose landing read in) takes the miss grey. */
+ *  row (errors whose landing read in) takes grey. */
 const SEGMENT_FILLS = [
   "var(--viz-you)",
   "var(--viz-you-mid)",
@@ -84,7 +93,8 @@ export function WallCard({
   chart = "scatter",
   zones,
   bandZones,
-  unit,
+  sections,
+  unit = "ft",
 }: {
   name: string;
   /** A small glyph after the name — a saved view's "shared with team" mark. */
@@ -98,10 +108,12 @@ export function WallCard({
   /** How the court draws them: marks unless the card is over enough matches
    *  (`seasonCardChart`). */
   chart?: Chart;
-  /** The Zones court's own figures: Serve's, or a banded court's. */
+  /** The Zones court's own figures: Serve's, a banded court's, or an
+   *  Approaches or Errors court's. */
   zones?: VizResult["zoneStats"];
   bandZones?: VizBandZones | null;
-  /** The viewer's distance unit, for a hexagon's label. */
+  sections?: CourtSection[] | null;
+  /** The viewer's distance unit, for the heat map's label. */
   unit?: DistanceUnit;
   summary: WallSummary;
   href: string;
@@ -119,6 +131,7 @@ export function WallCard({
   const ownKey = viewIdentityKey(navigateState);
   const domId = ownKey !== null ? courtTileDomId(ownKey) : undefined;
   const [spot, setSpot] = useState<PlacedSpot | null>(null);
+  const courtRef = useRef<HTMLDivElement>(null);
 
   // Switching players keeps the card mounted (the wall keys it by cut), so
   // the court crossfades: the last player's marks fade out over the new
@@ -153,6 +166,20 @@ export function WallCard({
     setState(navigateState);
   }
 
+  function handleHeatSpot(placed: PlacedHeatSpot | null): void {
+    const box = courtRef.current?.parentElement?.getBoundingClientRect();
+    if (placed === null || box === undefined) return setSpot(null);
+    const left = placed.clientX - box.left;
+    setSpot({
+      spot: heatCourtSpot(placed.field, placed.spot, unit),
+      left,
+      top: placed.clientY - placed.radiusPx - box.top,
+      height: 2 * placed.radiusPx,
+      across: (100 * left) / box.width,
+      gap: 12,
+    });
+  }
+
   const label = `${name}, ${playerName}: ${summary.countLabel}${
     summary.countNote ? `, ${summary.countNote}` : ""
   }${summary.handNote ? `, ${summary.handNote}` : ""}`;
@@ -161,7 +188,7 @@ export function WallCard({
     chart,
     zones: zones ?? undefined,
     bandZones,
-    unit,
+    sections,
     labels: chart === "zones",
     fill: true,
     card: true,
@@ -173,9 +200,10 @@ export function WallCard({
         <CourtSpotReadout spot={spot} cut={cut} playerLabel={playerLabel} />
       )}
       <div
+        ref={courtRef}
         className="flex w-full flex-1 flex-col justify-center overflow-hidden rounded-t-[var(--radius-card)]"
         style={{ backgroundColor: APRON_FILL }}
-        // Only the court answers: off a zone or a hexagon, nothing is said.
+        // Only the court answers: off a zone or the heat map, nothing is said.
         onPointerOver={(e) => setSpot(placedSpot(e))}
         onPointerLeave={() => setSpot(null)}
       >
@@ -190,6 +218,7 @@ export function WallCard({
           <CourtArt
             {...courtProps}
             dots={dots}
+            onHeatSpot={handleHeatSpot}
             // Absolutely placed so the box's own aspect alone sets the
             // card's height, whatever the svg inside it would ask for.
             className="absolute inset-0 block h-full w-full"
@@ -330,7 +359,7 @@ export function WallCard({
   );
 }
 
-/** The zone or hexagon under the pointer, and where it sits on the card. */
+/** The zone or heat map spot under the pointer, and where it sits on the card. */
 interface PlacedSpot {
   spot: CourtSpot;
   left: number;
@@ -338,6 +367,8 @@ interface PlacedSpot {
   height: number;
   /** How far across the card its middle is, 0–100. */
   across: number;
+  /** Between the spot and its label. */
+  gap: number;
 }
 
 function placedSpot(e: PointerEvent<HTMLDivElement>): PlacedSpot | null {
@@ -352,11 +383,12 @@ function placedSpot(e: PointerEvent<HTMLDivElement>): PlacedSpot | null {
     top: box.top - card.top,
     height: box.height,
     across: (100 * left) / card.width,
+    gap: 6,
   };
 }
 
 function CourtSpotReadout({
-  spot: { spot, left, top, height, across },
+  spot: { spot, left, top, height, across, gap },
   cut,
   playerLabel,
 }: {
@@ -372,7 +404,7 @@ function CourtSpotReadout({
     >
       <ChartReadout
         open
-        offset={6}
+        offset={gap}
         align={readoutAlign(across)}
         {...spotReadout(spot, cut, playerLabel)}
       />

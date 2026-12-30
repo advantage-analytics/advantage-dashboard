@@ -51,6 +51,29 @@ test("a rally landing carries its own contact: the Rally position mark of the sa
   }
 });
 
+test("a rally shot that went out or into the net is a miss from where it was struck too, never a won point", () => {
+  for (const player1 of [true, false]) {
+    const of = (cut: "rallyPlacement" | "rallyPosition") =>
+      computeViz(RALLY_POINTS, cut, EMPTY_VIZ_FILTERS, player1).dots;
+    const missed = new Set(
+      of("rallyPlacement")
+        .filter((d) => d.outcome === "miss")
+        .map((d) => d.id),
+    );
+    const won = new Set(
+      RALLY_POINTS.filter((p) => p.wonByPlayer1 === player1).map((p) => p.id),
+    );
+    for (const dot of of("rallyPosition"))
+      expect(dot.outcome, dot.id).toBe(
+        won.has(dot.meta!.pointId!)
+          ? "won"
+          : missed.has(dot.id)
+            ? "miss"
+            : "lost",
+      );
+  }
+});
+
 test("rally placement counts each role-resolved landing for either player at both ends", () => {
   for (const player1 of [true, false]) {
     const result = computeViz(

@@ -5,9 +5,9 @@ import type {
   VizDotMeta,
 } from "@/components/dashboard/matches/match-detail/shots/viz-model";
 
-/** `CourtArt` on the Approaches cut, from hand-built dots: the opened view
- *  (`labels`), the wall card (no `labels`), and an opened view whose dots
- *  carry a KNOWN left-handed opponent. No database, no model. */
+/** The wall cards' `CourtArt`, from hand-built dots: Approaches as marks
+ *  beside Rally shots, then Approaches on Zones (hand unknown, and a KNOWN
+ *  left-handed opponent) and Errors on Zones. No database, no model. */
 
 function meta(extra: Partial<VizDotMeta>): VizDotMeta {
   return {
@@ -55,7 +55,7 @@ const DOTS: VizDot[] = [
     meta: meta({ wing: "middle" }),
   },
   {
-    // Far out and far back: clamped to whichever window is drawn.
+    // Far out and far back.
     id: "wild",
     outcome: "lost",
     shape: "circle",
@@ -81,18 +81,27 @@ const LEFTY_DOTS: VizDot[] = [
   },
 ];
 
+const CARDS = [
+  { id: "card", cut: "approaches", dots: DOTS, chart: "scatter" },
+  { id: "rally", cut: "rallyPlacement", dots: DOTS, chart: "scatter" },
+  { id: "zones", cut: "approaches", dots: DOTS, chart: "zones" },
+  { id: "lefty", cut: "approaches", dots: LEFTY_DOTS, chart: "zones" },
+] as const;
+
 function Harness() {
   return (
-    <div style={{ display: "flex", gap: 24, padding: 16 }}>
-      <section data-testid="opened" style={{ width: 244 }}>
-        <CourtArt cut="approaches" dots={DOTS} labels />
-      </section>
-      <section data-testid="card" style={{ width: 220 }}>
-        <CourtArt cut="approaches" dots={DOTS} />
-      </section>
-      <section data-testid="lefty" style={{ width: 244 }}>
-        <CourtArt cut="approaches" dots={LEFTY_DOTS} labels />
-      </section>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 24, padding: 16 }}>
+      {CARDS.map(({ id, cut, dots, chart }) => (
+        <section key={id} data-testid={id} style={{ width: 388, height: 270 }}>
+          <CourtArt
+            cut={cut}
+            dots={[...dots]}
+            chart={chart}
+            card
+            labels={chart === "zones"}
+          />
+        </section>
+      ))}
     </div>
   );
 }

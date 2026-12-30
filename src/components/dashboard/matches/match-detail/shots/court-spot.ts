@@ -1,9 +1,9 @@
 import { formatDistance, type DistanceUnit } from "@/lib/format/distance";
-import type { HexCell, HexField } from "./hexagons";
+import type { HeatField, HeatSpot } from "./heat-field";
 import { rowReadout, type RowReadout } from "./viz-readout";
 import type { Cut } from "./viz-model";
 
-/** What one place on a court — a zone or a hexagon — says when pointed at. */
+/** What one place on a court — a zone or a spot on the heat map — says when pointed at. */
 export interface CourtSpot {
   title: string;
   count: number;
@@ -12,16 +12,16 @@ export interface CourtSpot {
   average: { name: string; count: number; won: number };
 }
 
-/** A hexagon as a spot, its reach said in the viewer's unit. */
-export function hexSpot(
-  field: HexField,
-  cell: HexCell,
+/** The heat map's hover circle as a spot, its reach said in the viewer's unit. */
+export function heatCourtSpot(
+  field: HeatField,
+  spot: HeatSpot,
   unit: DistanceUnit,
 ): CourtSpot {
   return {
     title: `Within ${formatDistance(unit, 3)}`,
-    count: cell.count,
-    won: cell.won,
+    count: spot.count,
+    won: spot.won,
     average: { name: "Average", count: field.total, won: field.totalWon },
   };
 }

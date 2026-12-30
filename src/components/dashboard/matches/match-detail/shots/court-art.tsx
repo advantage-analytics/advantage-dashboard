@@ -1,4 +1,3 @@
-import type { DistanceUnit } from "@/lib/format/distance";
 import { cn } from "@/lib/utils";
 import { useId, useMemo } from "react";
 import {
@@ -7,9 +6,21 @@ import {
   COURT_LABEL_OPACITY,
   COURT_SIDE_LABEL_OPACITY,
 } from "./viz-bands-overlay";
-import { HexLayer } from "./hex-layer";
-import { buildHexField } from "./hexagons";
+import {
+  APRON_FILL,
+  COURT_FILL,
+  LINE_COLOR,
+  MARKER_INK,
+  WORD_INK,
+  ZONE_WASH,
+  outcomeColor,
+} from "./court-colors";
+import { CardHeatLayer, type PlacedHeatSpot } from "./heat-layer";
+import { buildHeatField } from "./heat-field";
 import { courtSpotProps } from "./court-spot";
+import { CourtSectionLabels, CourtSectionZones } from "./court-section-zones";
+import { ZoneDivider } from "./zone-parts";
+import { courtSectionsFor, type CourtSection } from "./court-sections";
 import {
   ZONES,
   ZONE_NAME,
@@ -35,11 +46,7 @@ import {
   trianglePointsFor,
   type TriangleKind,
   starPoints,
-  FULL_COURT_VERTICAL,
-  projectApproachPair,
 } from "./court-geometry";
-import { laneOf } from "../match-filters/approach";
-import type { Hand } from "../match-filters/shot-geometry";
 import { isPlacementCut } from "./cut-kinds";
 import {
   type Chart,
@@ -56,7 +63,7 @@ import { nextMarkIndex } from "./viz-mark-roving";
  * Geometry only, drawn straight from `court-geometry.ts`'s constants — those
  * are copied verbatim from the design handoff's own SVG markup (F4, frame
  * P1a: see `.superpowers/sdd/2026-09-19-visualizations-tab-phase-1/
- * design-court-frames.md`), padded inside a green apron rather than the
+ * design-court-frames.md`), padded inside an apron rather than the
  * cropped half-courts an earlier plan drew.
  *
  * Serve draws inside the design's `<g transform="translate(260,117)
@@ -66,40 +73,8 @@ import { nextMarkIndex } from "./viz-mark-roving";
  * rotate(180deg)"` on the `<svg>` itself, exactly as the design does.
  */
 
-// Exported so `court-tile.tsx` can give the art box the same apron colour
-// as its background (Defect 2 fix), rather than introducing a second
-// `#86AC91` literal in a file the design-drift checker doesn't allowlist.
-export const APRON_FILL = "#86AC91";
-// Exported for the fullscreen viewer's court (`viz-fullscreen-court.tsx`),
-// which draws the SAME two-tone court in `VIEWER_COURT`'s own frame — sharing
-// the constants rather than repeating the literals in a second file the
-// design-drift checker would have to allowlist separately.
-export const COURT_FILL = "#6092CE";
-export const LINE_COLOR = "#FFFFFF";
 const DOT_STROKE = "#000";
 const DOT_STROKE_W = 0.4;
-
-/**
- * The viewer's own "miss" fill (f4b-report P2b: "`--pt-miss` in the VIEWER is
- * the literal `#C9CBCE`, not `--ink-300` as in-shell") — a grey picked to sit
- * on the viewer's darker, unlit stage rather than on a white card. Declared
- * here, beside the other court literals, so `scripts/check-design-drift.mjs`
- * keeps ONE allowlisted file for the court palette.
- */
-export const VIEWER_MISS_FILL = "#C9CBCE";
-
-/** A zone's wash: the court's own blue, darkened. More shots, more of it
- *  (`zoneShade`), so the busiest zone is the darkest. */
-export const ZONE_WASH = "#16305C";
-/** A hexagon's colour, points lost to points won: the outcome red and green
- *  at the ends, a cool near-white for about even. */
-export const HEX_COLORS = [
-  "#E51837",
-  "#E46B81",
-  "#E2E8F0",
-  "#92D892",
-  "#5DCD54",
-] as const;
 
 // Serve marks are 2.54 radius, return marks 2.4 (`RETURN_DOT_R`, imported
 // from `court-geometry.ts` — fix round 5: that module's own `RETURN_COURT`
@@ -168,7 +143,7 @@ function CourtMark({
   count: number;
   interaction?: CourtMarkInteraction;
 }) {
-  const color = colorFor(dot.outcome);
+  const color = outcomeColor(dot.outcome);
   const shape =
     dot.shape === "star" ? (
       <polygon
@@ -303,7 +278,7 @@ function CourtMark({
           cy={cy}
           r={radius + 3}
           fill="none"
-          stroke={LINE_COLOR}
+          stroke={MARKER_INK}
           strokeWidth={1.5}
           pointerEvents="none"
         />
@@ -314,7 +289,7 @@ function CourtMark({
           cy={cy}
           r={radius + 5.5}
           fill="none"
-          stroke={LINE_COLOR}
+          stroke={MARKER_INK}
           strokeWidth={1.5}
           pointerEvents="none"
         />
@@ -323,25 +298,6 @@ function CourtMark({
       {interaction && <circle cx={cx} cy={cy} r={9} fill="transparent" />}
     </g>
   );
-}
-
-/**
- * The won/lost/neutral colour for a dot's outcome — the one piece this
- * file's `colorFor` and `viz-fullscreen-court.tsx`'s `fillFor` agree on.
- * Each caller supplies its own neutral: a light-card token here, a literal
- * grey in the fullscreen viewer, whose stage is not a white card.
- */
-export function outcomeColor(
-  outcome: VizDot["outcome"],
-  missFill: string,
-): string {
-  if (outcome === "won") return "var(--viz-good)";
-  if (outcome === "lost") return "var(--viz-bad)";
-  return missFill;
-}
-
-function colorFor(outcome: VizDot["outcome"]): string {
-  return outcomeColor(outcome, "var(--ink-300)");
 }
 
 /**
@@ -464,8 +420,10 @@ function ReturnCourtSurface({ fill }: { fill: string }) {
   );
 }
 
-/** The landscape full court's lines and net, in `RETURN_COURT` units. */
-function ReturnCourtLines() {
+/** The landscape full court's lines and net, in `RETURN_COURT` units. `bare`:
+ *  the near half's lines that would cut through its zones are left out, both
+ *  the service line and the centre one, or the centre one alone. */
+function ReturnCourtLines({ bare }: { bare?: "both" | "centre" }) {
   const lines: [number, number, number, number][] = [
     // Doubles and singles sidelines.
     [
@@ -513,18 +471,19 @@ function ReturnCourtLines() {
       RETURN_COURT.singlesBottom,
     ],
     [
+      RETURN_COURT.serviceLineFarX,
+      RETURN_COURT.centerY,
+      bare ? RETURN_COURT.netX : RETURN_COURT.serviceLineNearX,
+      RETURN_COURT.centerY,
+    ],
+  ];
+  if (bare !== "both")
+    lines.push([
       RETURN_COURT.serviceLineNearX,
       RETURN_COURT.singlesTop,
       RETURN_COURT.serviceLineNearX,
       RETURN_COURT.singlesBottom,
-    ],
-    [
-      RETURN_COURT.serviceLineFarX,
-      RETURN_COURT.centerY,
-      RETURN_COURT.serviceLineNearX,
-      RETURN_COURT.centerY,
-    ],
-  ];
+    ]);
   return (
     <g pointerEvents="none">
       {lines.map(([x1, y1, x2, y2]) => (
@@ -551,231 +510,12 @@ function ReturnCourtLines() {
   );
 }
 
-// Apron labels on the Approaches frame (`approach-map-v9.html`): Roboto Mono,
-// capitals, in the court's own white — the same ink as the depth bands'
-// "DEEP · 0–13 FT" labels beside them, so every word on the green reads as
-// one family. The apron is the same green in both themes, so white holds in
-// dark mode too. Exported for the opened court (`lightbox-court.tsx`), which
-// draws the same words on its own `VIEWER_COURT` apron.
-export const APPROACH_LABEL_INK = LINE_COLOR;
-export const APPROACH_SIDE_LABEL_SIZE = 7.4;
-export const APPROACH_SIDE_LABEL_OPACITY = 0.72;
-export const APPROACH_LANE_LABEL_SIZE = 6.8;
-export const APPROACH_LANE_LABEL_OPACITY = 0.5;
-export const APPROACH_LABEL_TRACKING = 1.05;
-
-/**
- * The words over each hitter's-view third, left to right: the opponent's
- * wing when one hand sides the apron (`true`: their forehand on the left, a
- * right-hander), or the hitter's own sides when none does (`null`).
- */
-export function approachLaneText(leftIsForehand: boolean | null) {
-  if (leftIsForehand === null)
-    return { left: "Left", middle: "Middle", right: "Right" } as const;
-  return {
-    left: leftIsForehand ? "Their FH" : "Their BH",
-    middle: "Middle",
-    right: leftIsForehand ? "Their BH" : "Their FH",
-  } as const;
-}
-
-/**
- * The opponent's hand behind one dot: its own `opponentHand`, else read off
- * a wing worked out from a KNOWN hand (`handAssumed: false`) whose placement
- * sits in an outer third. `null` is an assumed hand; `undefined`, a dot that
- * cannot say (a hand-built dot in the middle third, or one with no meta).
- */
-function dotOpponentHand(d: VizDot): Hand | null | undefined {
-  const meta = d.meta;
-  if (!meta) return undefined;
-  if (meta.handAssumed === true) return null;
-  if (meta.opponentHand !== undefined) return meta.opponentHand;
-  const wing = meta.wing;
-  if (meta.handAssumed !== false || !wing || wing === "middle")
-    return undefined;
-  const lane = laneOf(d.lateralM);
-  if (lane === "middle") return undefined;
-  return (lane === "left") === (wing === "forehand") ? "right" : "left";
-}
-
-/**
- * Which way the apron's thirds are named, read off the dots — for a court
- * over several opponents (the season's), which has no one hand to pass.
- * Every dot from one KNOWN hand: `true` for a right-hander (their forehand
- * is the hitter's left third, `wingOf`), `false` for a left-hander. Dots
- * that do not share one known hand — two hands, any hand assumed — or no
- * dot that says: `null`, and the thirds read "Left · Middle · Right" from
- * the hitter's side. So an empty court names the hitter's sides too.
- */
-export function approachLeftLaneSide(dots: VizDot[]): boolean | null {
-  let shared: Hand | undefined;
-  for (const d of dots) {
-    const hand = dotOpponentHand(d);
-    if (hand === undefined) continue;
-    if (hand === null) return null;
-    if (shared !== undefined && shared !== hand) return null;
-    shared = hand;
-  }
-  return shared === undefined ? null : shared === "right";
-}
-
-/** Keeps a mark inside the wall card's tighter window, one radius in, so a
- *  wild placement or a deep contact sits on the card's edge rather than off
- *  it (`projectApproachPair` only clamps to the opened view). */
-function clampToCard(p: { x: number; y: number }): { x: number; y: number } {
-  const vb = FULL_COURT_VERTICAL.cardViewBox;
-  const m = RETURN_DOT_R;
-  return {
-    x: Math.min(Math.max(p.x, vb.minX + m), vb.minX + vb.w - m),
-    y: Math.min(Math.max(p.y, vb.minY + m), vb.minY + vb.h - m),
-  };
-}
-
-/**
- * The Approaches cut: `FULL_COURT_VERTICAL`, the landscape court turned
- * upright with the subject at the bottom, and each dot drawn as a PAIR — its
- * contact (`pair`) in the near half and its placement in the far half, two
- * marks with the same id and nothing joining them. A dot without `pair` draws
- * its placement alone. Marks are drawn in screen space, outside the rotated
- * group, so a backhand triangle keeps its apex up.
- *
- * `labels` is the opened view: the roomier viewBox and, on the apron only,
- * "Placement" above the far baseline, "Contact" below the near one and the
- * opponent's wing over each third (`approachLeftLaneSide`). Without it (the
- * wall card) the viewBox is the tighter `cardViewBox` and no text is drawn.
- */
-function ApproachCourtArt({
-  dots,
-  chart,
-  className,
-  fill,
-  labels,
-  ariaLabel,
-  markInteraction,
-}: {
-  dots: VizDot[];
-  chart: Chart;
-  className?: string;
-  fill?: boolean;
-  labels?: boolean;
-  ariaLabel: string;
-  markInteraction?: CourtMarkInteraction;
-}) {
-  const box = labels
-    ? FULL_COURT_VERTICAL.viewBox
-    : FULL_COURT_VERTICAL.cardViewBox;
-  const laneText = approachLaneText(approachLeftLaneSide(dots));
-  const place = labels ? (p: { x: number; y: number }) => p : clampToCard;
-  return (
-    <svg
-      viewBox={`${box.minX} ${box.minY} ${box.w} ${box.h}`}
-      data-approach-frame={labels ? "opened" : "card"}
-      {...(fill ? { height: "100%" } : {})}
-      width="100%"
-      preserveAspectRatio="xMidYMid meet"
-      role={markInteraction ? "group" : "img"}
-      aria-label={ariaLabel}
-      className={className}
-    >
-      <rect
-        x={box.minX}
-        y={box.minY}
-        width={box.w}
-        height={box.h}
-        fill={APRON_FILL}
-      />
-      <g transform={FULL_COURT_VERTICAL.groupTransform}>
-        <ReturnCourtSurface fill={COURT_FILL} />
-        <ReturnCourtLines />
-      </g>
-      {chart === "scatter" &&
-        dots.map((d, index) => {
-          const projected = projectApproachPair(d);
-          const placement = place(projected.placement);
-          const contact = projected.contact ? place(projected.contact) : null;
-          return (
-            <g key={d.id} data-approach-pair={d.id}>
-              {contact && (
-                <g data-approach-mark={d.id} data-approach-part="contact">
-                  <CourtMark
-                    dot={d}
-                    cut="approaches"
-                    triangleKind="serve"
-                    cx={contact.x}
-                    cy={contact.y}
-                    radius={RETURN_DOT_R}
-                    index={index}
-                    count={dots.length}
-                  />
-                </g>
-              )}
-              {/* Only the placement takes the focused-inspection handlers,
-                  so keyboard roving keeps one stop per dot. */}
-              <g data-approach-mark={d.id} data-approach-part="placement">
-                <CourtMark
-                  dot={d}
-                  cut="approaches"
-                  triangleKind="serve"
-                  cx={placement.x}
-                  cy={placement.y}
-                  radius={RETURN_DOT_R}
-                  index={index}
-                  count={dots.length}
-                  interaction={markInteraction}
-                />
-              </g>
-            </g>
-          );
-        })}
-      {labels && (
-        <g
-          data-approach-labels=""
-          aria-hidden="true"
-          fill={APPROACH_LABEL_INK}
-          fontFamily="var(--font-mono)"
-          letterSpacing={APPROACH_LABEL_TRACKING}
-          textAnchor="middle"
-          style={{ textTransform: "uppercase" }}
-        >
-          <text
-            x={FULL_COURT_VERTICAL.labels.placement.x}
-            y={FULL_COURT_VERTICAL.labels.placement.y}
-            fontSize={APPROACH_SIDE_LABEL_SIZE}
-            fillOpacity={APPROACH_SIDE_LABEL_OPACITY}
-          >
-            Placement
-          </text>
-          <text
-            x={FULL_COURT_VERTICAL.labels.contact.x}
-            y={FULL_COURT_VERTICAL.labels.contact.y}
-            fontSize={APPROACH_SIDE_LABEL_SIZE}
-            fillOpacity={APPROACH_SIDE_LABEL_OPACITY}
-          >
-            Contact
-          </text>
-          {(["left", "middle", "right"] as const).map((lane) => (
-            <text
-              key={lane}
-              data-approach-lane={lane}
-              x={FULL_COURT_VERTICAL.labels.lanes[lane].x}
-              y={FULL_COURT_VERTICAL.labels.lanes[lane].y}
-              fontSize={APPROACH_LANE_LABEL_SIZE}
-              fillOpacity={APPROACH_LANE_LABEL_OPACITY}
-            >
-              {laneText[lane]}
-            </text>
-          ))}
-        </g>
-      )}
-    </svg>
-  );
-}
-
 export function CourtArt({
   cut,
   dots,
   zones,
   bandZones,
+  sections: givenSections,
   chart = "scatter",
   className,
   fill,
@@ -784,7 +524,7 @@ export function CourtArt({
   markInteraction,
   zoneInteraction,
   card = false,
-  unit,
+  onHeatSpot,
 }: {
   cut: Cut;
   dots: VizDot[];
@@ -797,7 +537,13 @@ export function CourtArt({
   zones?: Record<ZoneKey, ZoneStats>;
   bandZones?: VizBandZones | null;
   /**
-   * `"heat"` draws the hexagons (`hexagons.ts`) instead of the
+   * The Zones chart of Approaches and Errors, whose zones are neither boxes
+   * nor bands (`court-sections.ts`). Omitted, they are counted off `dots`;
+   * a season card, whose dots travel bare, passes its own.
+   */
+  sections?: CourtSection[] | null;
+  /**
+   * `"heat"` draws the heat map (`heat-field.ts`) instead of the
    * outcome-coloured marks, off the SAME `dots` every other chart draws.
    */
   chart?: Chart;
@@ -830,16 +576,23 @@ export function CourtArt({
   /**
    * The wall card's window (`CARD_ART`): every half court at one depth, its
    * baseline and net level with the cards beside it, a mark past the window's
-   * edge pinned on the edge. Its zones and hexagons say what they hold when
-   * pointed at (`courtSpotProps`).
+   * edge pinned on the edge. Its zones say what they hold when pointed at
+   * (`courtSpotProps`), and its heat map hands up its own (`onHeatSpot`).
    */
   card?: boolean;
-  /** The viewer's distance unit, for a hexagon's label. */
-  unit?: DistanceUnit;
+  /** Told what the pointer is over on a Heat court, for the card's label. */
+  onHeatSpot?: (placed: PlacedHeatSpot | null) => void;
 }) {
   const clipId = useId();
   const showHeat = chart === "heat";
   const showZones = chart === "zones" && cut === "serve" && zones != null;
+  const sections = useMemo(
+    () =>
+      chart === "zones" && !draft
+        ? (givenSections ?? courtSectionsFor(cut, dots))
+        : null,
+    [chart, draft, givenSections, cut, dots],
+  );
   const maxZonePct = zones
     ? Math.max(...ZONES.map((z) => zones[z.key].pct))
     : 0;
@@ -853,16 +606,17 @@ export function CourtArt({
     ? "Empty court — pick what to plot"
     : showHeat
       ? `${HEAT_CUT_LABEL[cut]} heat map, ${dots.length} ${HEAT_NOUN[cut]}`
-      : chart === "zones" && cut !== "serve"
-        ? `${CUT_NOUN[cut]} by ${bandZones?.kind ?? (isPlacementCut(cut) ? "depth" : "contact")} bands${bandZones ? "" : " — no bands selected"}`
-        : showZones
-          ? "Serve placement by zone: six service-box zones shaded by serve frequency"
-          : `${CUT_NOUN[cut]} court, ${dots.length} ${dotNoun}${dots.length === 1 ? "" : "s"} shown`;
-  // Approaches draws its own frame below, whatever the chart.
-  const hexField = useMemo(
+      : sections !== null
+        ? `${CUT_NOUN[cut]} by zone, ${dots.length} ${dotNoun}${dots.length === 1 ? "" : "s"}`
+        : chart === "zones" && cut !== "serve"
+          ? `${CUT_NOUN[cut]} by ${bandZones?.kind ?? (isPlacementCut(cut) ? "depth" : "contact")} bands${bandZones ? "" : " — no bands selected"}`
+          : showZones
+            ? "Serve placement by zone: six service-box zones shaded by serve frequency"
+            : `${CUT_NOUN[cut]} court, ${dots.length} ${dotNoun}${dots.length === 1 ? "" : "s"} shown`;
+  const heatField = useMemo(
     () =>
-      showHeat && cut !== "approaches"
-        ? buildHexField(
+      showHeat
+        ? buildHeatField(
             cut,
             dots,
             "card",
@@ -971,16 +725,19 @@ export function CourtArt({
                       height={SERVE_COURT.zoneBottom - SERVE_COURT.zoneTop}
                       fill={ZONE_WASH}
                       fillOpacity={zoneShade(zs.pct, maxZonePct)}
-                      stroke={LINE_COLOR}
-                      strokeOpacity={
-                        zoneInteraction?.activeKey === z.key ? 1 : 0.5
-                      }
-                      strokeWidth={1}
                     />
+                    {i % 3 !== 0 && (
+                      <ZoneDivider
+                        x1={cell.x1}
+                        x2={cell.x1}
+                        y1={SERVE_COURT.zoneTop}
+                        y2={SERVE_COURT.zoneBottom}
+                      />
+                    )}
                     {labels && (
                       <g
                         textAnchor="middle"
-                        fill={LINE_COLOR}
+                        fill={WORD_INK}
                         fontFamily="var(--font-mono)"
                         fontSize={SERVE_CARD_LABEL_SIZE}
                         letterSpacing={0.8}
@@ -1119,7 +876,9 @@ export function CourtArt({
               />
             </g>
 
-            {hexField !== null && <HexLayer field={hexField} unit={unit} />}
+            {heatField !== null && (
+              <CardHeatLayer field={heatField} onSpot={onHeatSpot} />
+            )}
 
             {!showHeat &&
               !showZones &&
@@ -1171,19 +930,6 @@ export function CourtArt({
     );
   }
 
-  if (cut === "approaches")
-    return (
-      <ApproachCourtArt
-        dots={dots}
-        chart={chart}
-        className={className}
-        fill={fill}
-        labels={labels}
-        ariaLabel={ariaLabel}
-        markInteraction={markInteraction}
-      />
-    );
-
   // Return cuts — one shared landscape full-court frame. `returnPlacement`
   // sets the design's own `rotate(180deg)` on the svg; `returnContact` does
   // not. `projectReturnDot` accounts for that extra flip in the lateral
@@ -1210,15 +956,33 @@ export function CourtArt({
         <g transform={RETURN_COURT.outerGroupTransform}>
           <g transform={RETURN_COURT.innerGroupTransform}>
             <ReturnCourtSurface fill={COURT_FILL} />
-            {chart === "zones" && !draft && bandZones && (
+            {sections === null && chart === "zones" && !draft && bandZones && (
               <CourtBandZones zones={bandZones} spots={card} />
             )}
-            <ReturnCourtLines />
-            {chart === "zones" && !draft && bandZones && labels && (
-              <CourtBandLabels zones={bandZones} />
+            {sections !== null && (
+              <CourtSectionZones sections={sections} spots={card} />
             )}
+            <ReturnCourtLines
+              bare={
+                sections !== null
+                  ? "centre"
+                  : chart === "zones" && bandZones?.kind === "depth"
+                    ? "both"
+                    : undefined
+              }
+            />
+            {sections !== null && labels && (
+              <CourtSectionLabels sections={sections} />
+            )}
+            {sections === null &&
+              chart === "zones" &&
+              !draft &&
+              bandZones &&
+              labels && <CourtBandLabels zones={bandZones} />}
 
-            {hexField !== null && <HexLayer field={hexField} unit={unit} />}
+            {heatField !== null && (
+              <CardHeatLayer field={heatField} onSpot={onHeatSpot} />
+            )}
 
             {chart === "scatter" &&
               dots.map((d, index) => {
@@ -1254,25 +1018,29 @@ export function CourtArt({
           </g>
         </g>
       </g>
-      {chart === "zones" && !draft && !bandZones && labels && (
-        <text
-          x={RETURN_COURT.viewBox.minX + RETURN_COURT.viewBox.w / 2}
-          y={RETURN_COURT.viewBox.minY + RETURN_COURT.viewBox.h / 2}
-          transform={
-            kind === "placement"
-              ? `rotate(180 ${RETURN_COURT.viewBox.minX + RETURN_COURT.viewBox.w / 2} ${RETURN_COURT.viewBox.minY + RETURN_COURT.viewBox.h / 2})`
-              : undefined
-          }
-          textAnchor="middle"
-          fill={LINE_COLOR}
-          fontFamily="var(--font-sans)"
-          fontSize={10}
-        >
-          {kind === "placement"
-            ? "No depth bands selected"
-            : "No contact bands selected"}
-        </text>
-      )}
+      {sections === null &&
+        chart === "zones" &&
+        !draft &&
+        !bandZones &&
+        labels && (
+          <text
+            x={RETURN_COURT.viewBox.minX + RETURN_COURT.viewBox.w / 2}
+            y={RETURN_COURT.viewBox.minY + RETURN_COURT.viewBox.h / 2}
+            transform={
+              kind === "placement"
+                ? `rotate(180 ${RETURN_COURT.viewBox.minX + RETURN_COURT.viewBox.w / 2} ${RETURN_COURT.viewBox.minY + RETURN_COURT.viewBox.h / 2})`
+                : undefined
+            }
+            textAnchor="middle"
+            fill={WORD_INK}
+            fontFamily="var(--font-sans)"
+            fontSize={10}
+          >
+            {kind === "placement"
+              ? "No depth bands selected"
+              : "No contact bands selected"}
+          </text>
+        )}
     </svg>
   );
 }

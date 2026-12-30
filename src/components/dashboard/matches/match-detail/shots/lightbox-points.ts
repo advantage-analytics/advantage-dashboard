@@ -73,7 +73,7 @@ export type LegendPick = "won" | "lost" | "out" | "ace";
 export const LEGEND_PICKS: { key: LegendPick; label: string }[] = [
   { key: "won", label: "Won" },
   { key: "lost", label: "Lost" },
-  { key: "out", label: "Out" },
+  { key: "out", label: "Out or net" },
   { key: "ace", label: "Ace" },
 ];
 
