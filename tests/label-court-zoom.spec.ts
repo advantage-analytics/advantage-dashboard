@@ -1,0 +1,101 @@
+import { expect, test } from "@playwright/test";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { startPlacement } from "@/components/admin/labels/court-placement";
+import {
+  COURT_ZOOM_STORAGE_KEY,
+  openingSide,
+  sideAfter,
+  type SideClue,
+} from "@/components/admin/labels/court-zoom";
+import { liveShotsInOrder } from "@/lib/services/labels/session";
+import {
+  FIXTURE_POINT_IDS,
+  labelSessionFixture,
+} from "./fixtures/label-session";
+import { createLoader } from "./fixtures/vm-modules";
+
+/** The placing court's Zoom: which half it opens on, turns to and remembers. */
+
+const clue = (over: Partial<SideClue> = {}): SideClue => ({
+  target: "contact",
+  contactX: null,
+  landingX: null,
+  ...over,
+});
+
+test("a stroke opens on the hitter's half, or the other when only its landing is missing", () => {
+  expect(openingSide(clue())).toBe("contact");
+  expect(openingSide(clue({ contactX: 1, landingX: 2 }))).toBe("contact");
+  expect(openingSide(clue({ contactX: 1 }))).toBe("landing");
+  expect(openingSide(clue({ target: "landing", contactX: 1 }))).toBe("landing");
+});
+
+test("placing the hit turns the court to the landing, and a corrected end keeps its half", () => {
+  const empty = clue();
+  expect(sideAfter(empty, clue({ target: "landing", contactX: 1 }))).toBe(
+    "landing",
+  );
+  expect(sideAfter(empty, clue({ contactX: 1 }))).toBe("landing");
+  // The landing first: the hit is what is left.
+  expect(sideAfter(empty, clue({ landingX: 1 }))).toBe("contact");
+  const both = clue({ target: "landing", contactX: 1, landingX: 1 });
+  expect(sideAfter(both, { ...both, landingX: 3 })).toBe("landing");
+});
+
+type Zoom = typeof import("@/components/admin/labels/court-zoom");
+
+function zoomModule(storage: unknown) {
+  return createLoader({ globals: { window: { localStorage: storage } } }).load(
+    "src/components/admin/labels/court-zoom.ts",
+  ) as Zoom;
+}
+
+test("Zoom is off until chosen, then kept, and still works with storage blocked", () => {
+  const kept = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+  };
+  const first = zoomModule(storage);
+  expect(first.courtZoomed()).toBe(false);
+  let told = 0;
+  const stop = first.subscribeCourtZoom(() => (told += 1));
+  first.setCourtZoomed(true);
+  stop();
+  first.setCourtZoomed(true);
+  expect(told).toBe(1);
+  expect(kept.get(COURT_ZOOM_STORAGE_KEY)).toBe("1");
+  // The next visit.
+  expect(zoomModule(storage).courtZoomed()).toBe(true);
+
+  const refuse = () => {
+    throw new Error("blocked");
+  };
+  const blocked = zoomModule({ getItem: refuse, setItem: refuse });
+  expect(blocked.courtZoomed()).toBe(false);
+  blocked.setCourtZoomed(true);
+  expect(blocked.courtZoomed()).toBe(true);
+});
+
+test("the placing court carries the Zoom button, and no half to pick until it is on", () => {
+  const { LabelPlaceCourt } = createLoader().load(
+    "src/components/admin/labels/label-place-court.tsx",
+  ) as { LabelPlaceCourt: React.ComponentType<Record<string, unknown>> };
+  const point = labelSessionFixture().points.find(
+    (p) => p.id === FIXTURE_POINT_IDS.P1,
+  )!;
+  const html = renderToStaticMarkup(
+    React.createElement(LabelPlaceCourt, {
+      points: [point],
+      point,
+      names: { p1: "Ana", p2: "Bea" },
+      placement: startPlacement(liveShotsInOrder(point, true)[0].id),
+      onPlace: () => {},
+      onNet: () => {},
+    }),
+  );
+  expect(html).toMatch(/aria-pressed="false"[^>]*data-court-zoom=""/);
+  expect(html).not.toContain("data-court-sides");
+});

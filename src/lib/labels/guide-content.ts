@@ -41,7 +41,7 @@ export const GUIDE_SECTIONS = {
     id: "court",
     heading: "Place a shot",
     intro:
-      "The court under the video shows where the highlighted shot was hit and where it landed. Click the court to change it, even while the point plays. After you add a shot, click where it was hit, then where it landed. Hold {Shift} while you click to place the other one instead.",
+      "The court under the video shows where the highlighted shot was hit and where it landed. Click the court to change it, even while the point plays. After you add a shot, click where it was hit, then where it landed. Hold {Shift} while you click to place the other one instead. Zoom, above the court, shows one half at a time, bigger.",
   },
   shortcuts: {
     id: "shortcuts",

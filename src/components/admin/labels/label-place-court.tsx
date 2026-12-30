@@ -1,7 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link2 } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Link2, ZoomIn } from "lucide-react";
 import { CleanCourtOverlay } from "@/components/dashboard/matches/match-detail/film/clean/clean-court-overlay";
 import {
   COURT_BODY,
@@ -40,11 +47,21 @@ import {
 import {
   estimateEnd,
   estimateLabel,
+  hitterHalfIn,
   isEstimate,
   type PlacedEnd,
   type PlacementState,
   type PlacementTarget,
 } from "./court-placement";
+import {
+  HALF_ZOOM,
+  courtZoomed,
+  openingSide,
+  setCourtZoomed,
+  sideAfter,
+  subscribeCourtZoom,
+  type SideClue,
+} from "./court-zoom";
 import { AcceptKeyChip } from "./label-black-parts";
 import { LabelCourt, MAX_ZOOM } from "./label-court";
 import { RESULT_LABEL, STROKE_LABEL, type SideNames } from "./label-format";
@@ -75,6 +92,16 @@ const BACK = (50 * (COURT_HEIGHT - COURT_LENGTH)) / COURT_HEIGHT;
 const BOX = { left: SIDE, right: 100 - SIDE, top: BACK, bottom: 100 - BACK };
 const NONE: ReadonlyMap<string, MatchShot> = new Map();
 const NO_STROKES: [] = [];
+const HALVES: [PlacementTarget, string][] = [
+  ["contact", "Hit side"],
+  ["landing", "Landing side"],
+];
+/** A quiet button in the court's row of words, and the same one pressed. */
+const ROW_BUTTON =
+  "cursor-pointer items-center text-[11px] whitespace-nowrap transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none";
+const ROW_ON = "bg-white/[0.16] text-white";
+const ROW_OFF = "text-white/70 hover:bg-white/[0.08] hover:text-white";
+
 /**
  * The court panel while a stroke is selected and the console may write: Check
  * match's court (`CleanCourtOverlay`) over the console's drawing. The whole
@@ -88,6 +115,9 @@ const NO_STROKES: [] = [];
  *
  * One row of words above it: which stroke, then only what applies to it. The
  * pointer says hit or landing, so nothing else explains the court.
+ *
+ * Zoom (court-zoom.ts) shows one half bigger: the hitter's for the hit, then
+ * the other for the landing. Hit side and Landing side turn it by hand.
  */
 export function LabelPlaceCourt({
   points,
@@ -149,7 +179,25 @@ export function LabelPlaceCourt({
       contact_y: far ? COURT_LENGTH : 0,
     };
   }, [points, point.id, shot?.contactX, far, adScoring, startScore]);
-  const { scroller, zoom } = useCourtScroll();
+  const zoomed = useSyncExternalStore(
+    subscribeCourtZoom,
+    courtZoomed,
+    () => false,
+  );
+  const [side, setSide] = useCourtSide(shotId, {
+    target: placement.target,
+    contactX: shot?.contactX ?? null,
+    landingX: shot?.landingX ?? null,
+  });
+  const hitterTop = far ?? hitterHalfIn(placement) === "far";
+  const { scroller, zoom } = useCourtScroll(
+    zoomed
+      ? {
+          key: `${shotId}:${side}`,
+          top: side === "contact" ? hitterTop : !hitterTop,
+        }
+      : null,
+  );
 
   const end = onEstimate
     ? estimateEnd(
@@ -188,7 +236,7 @@ export function LabelPlaceCourt({
           {notice ?? (landingOnly ? "Next click moves the landing only" : null)}
         </span>
         {/* Only where the row has nothing else to say. */}
-        {estimateShown || link !== null ? null : (
+        {zoomed || estimateShown || link !== null ? null : (
           <span
             data-court-shift-hint=""
             className="flex shrink-0 items-center text-[11px] leading-4 whitespace-nowrap text-white/50"
@@ -214,20 +262,62 @@ export function LabelPlaceCourt({
             data-court-link=""
             onClick={onLandingLink}
             className={cn(
-              "inline-flex h-6 shrink-0 cursor-pointer items-center gap-[5px] rounded-[6px] px-2 text-[11px] transition-colors duration-200 focus-visible:shadow-[var(--focus-ring)] focus-visible:outline-none",
-              linkOn
-                ? "bg-white/[0.16] text-white"
-                : "text-white/70 hover:bg-white/[0.08] hover:text-white",
+              "inline-flex h-6 shrink-0 gap-[5px] rounded-[6px] px-2",
+              ROW_BUTTON,
+              linkOn ? ROW_ON : ROW_OFF,
             )}
           >
             <Link2
-              className="size-[13px]"
+              className={cn("size-[13px] text-white", !linkOn && "opacity-70")}
               strokeWidth={1.6}
               aria-hidden="true"
             />
             {`${linkOn ? "Linked" : "Link"} to shot ${nextNumber}`}
           </button>
         ) : null}
+        {zoomed ? (
+          <span
+            role="group"
+            aria-label="Half of the court shown"
+            data-court-sides=""
+            className="inline-flex h-6 shrink-0 items-center rounded-[6px] bg-white/[0.06] p-[2px]"
+          >
+            {HALVES.map(([end, label]) => (
+              <button
+                key={end}
+                type="button"
+                aria-pressed={side === end}
+                data-court-side={end}
+                onClick={() => setSide(end)}
+                className={cn(
+                  "inline-flex h-5 rounded-[4px] px-2",
+                  ROW_BUTTON,
+                  side === end ? ROW_ON : ROW_OFF,
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          aria-pressed={zoomed}
+          data-court-zoom=""
+          onClick={() => setCourtZoomed(!zoomed)}
+          className={cn(
+            "inline-flex h-6 shrink-0 gap-[5px] rounded-[6px] px-2",
+            ROW_BUTTON,
+            zoomed ? ROW_ON : ROW_OFF,
+          )}
+        >
+          <ZoomIn
+            className={cn("size-[13px] text-white", !zoomed && "opacity-70")}
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+          Zoom
+        </button>
       </div>
       <div className={cn("relative", COURT_BODY)}>
         <div
@@ -277,14 +367,47 @@ export function LabelPlaceCourt({
   );
 }
 
+/** The half Zoom shows for this stroke, and the labeller's own pick of it. */
+function useCourtSide(shotId: string | null, clue: SideClue) {
+  const [state, setState] = useState(() => ({
+    shotId,
+    clue,
+    side: openingSide(clue),
+  }));
+  const { target, contactX, landingX } = state.clue;
+  let side = state.side;
+  if (
+    state.shotId !== shotId ||
+    target !== clue.target ||
+    contactX !== clue.contactX ||
+    landingX !== clue.landingX
+  ) {
+    side =
+      state.shotId === shotId ? sideAfter(state.clue, clue) : openingSide(clue);
+    setState({ shotId, clue, side });
+  }
+  const setSide = (next: PlacementTarget) =>
+    setState({ shotId, clue, side: next });
+  return [side, setSide] as const;
+}
+
 /**
  * Zoom by drawing the court bigger in a scroller: a pinch or ⌃ scroll zooms
- * about the pointer, a plain scroll pans, and the marks keep their size.
+ * about the pointer, a plain scroll pans, and the marks keep their size. With
+ * a `half`, the court starts at `HALF_ZOOM` on that half, and goes back there
+ * whenever its `key` changes; the pinch then zooms in from it.
  */
-function useCourtScroll() {
+function useCourtScroll(half: { key: string; top: boolean } | null) {
+  const base = half ? HALF_ZOOM : 1;
+  const view = half ? `${half.key}:${half.top}` : null;
   const scroller = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(1);
-  const now = useRef(1);
+  const [zoom, setZoom] = useState(base);
+  const [shown, setShown] = useState(view);
+  if (shown !== view) {
+    setShown(view);
+    setZoom(base);
+  }
+  const now = useRef(base);
   const keep = useRef<{
     x: number;
     y: number;
@@ -296,7 +419,7 @@ function useCourtScroll() {
     if (!el) return;
     const to = Math.min(
       MAX_ZOOM,
-      Math.max(1, Math.abs(next - 1) < 0.02 ? 1 : next),
+      Math.max(base, Math.abs(next - base) < 0.02 * base ? base : next),
     );
     const rect = el.getBoundingClientRect();
     const x = client ? client.x - rect.left : rect.width / 2;
@@ -313,6 +436,23 @@ function useCourtScroll() {
     now.current = to;
     setZoom(to);
   };
+  // Before paint, so the court never shows the other half first; and again
+  // when the panel is resized, unless the labeller has zoomed further in.
+  const top = half?.top ?? null;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    now.current = base;
+    if (!el || view === null || top === null) return;
+    const show = () => {
+      if (now.current !== base) return;
+      el.scrollTop = top ? 0 : el.scrollHeight;
+      el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+    };
+    show();
+    const resized = new ResizeObserver(show);
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, [view, top, base]);
   const latest = useRef(zoomTo);
   useEffect(() => {
     latest.current = zoomTo;
