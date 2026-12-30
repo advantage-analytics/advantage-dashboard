@@ -165,8 +165,12 @@ function loadRoute(
       },
       "@/lib/services/splitstep/ball-paths-store": {
         deriveAndStoreBallPaths: seam("deriveAndStoreBallPaths", {
-          status: "skipped",
+          status: "stored",
+          matchId: "m-1",
         }),
+      },
+      "@/lib/services/splitstep/shot-heights-store": {
+        storeShotHeights: seam("storeShotHeights", { status: "skipped" }),
       },
     },
   });
@@ -318,6 +322,7 @@ test.describe("splitstep webhook — completed branch gated on a cancelled row",
       "gradeResults",
       "deriveAndPublish",
       "deriveAndStoreBallPaths",
+      "storeShotHeights",
     ]);
     expect(calls.warn.some((m) => m.includes("SKIPPED"))).toBe(false);
   });

@@ -81,6 +81,7 @@ import { gradeResults } from "@/lib/services/splitstep/grade-results";
 import { secureResults } from "@/lib/services/splitstep/secure-results";
 import { deriveAndPublish } from "@/lib/services/splitstep/derive-and-publish";
 import { deriveAndStoreBallPaths } from "@/lib/services/splitstep/ball-paths-store";
+import { storeShotHeights } from "@/lib/services/splitstep/shot-heights-store";
 import { archiveVendorJson } from "@/lib/services/splitstep/vendor-archive";
 import {
   notifyAnalysisOutcome,
@@ -500,6 +501,24 @@ export async function POST(request: NextRequest) {
                 jobId,
                 ...ballPaths,
               });
+            }
+
+            // The heights behind the lob and high-ball labels, read off the
+            // file just stored. A miss leaves them unknown, never wrong.
+            if (ballPaths.status === "stored") {
+              const { matchId } = ballPaths;
+              const heights = await storeShotHeights({ supabase, matchId });
+              if (heights.status === "failed") {
+                pipelineLog.error(
+                  `${LOG} shot heights FAILED — re-run scripts/shot-heights.ts --match ${matchId} --apply`,
+                  { jobId, error: heights.error },
+                );
+              } else {
+                pipelineLog.info(`${LOG} shot heights ${heights.status}`, {
+                  jobId,
+                  ...heights,
+                });
+              }
             }
           } catch (err) {
             pipelineLog.error(`${LOG} ball paths threw`, {

@@ -200,6 +200,7 @@ test.describe("deriveAndStoreBallPaths", () => {
 
     expect(outcome).toEqual({
       status: "stored",
+      matchId: "match-1",
       objectKey: "results/user-1/match-1/job-1.ball-paths.json",
       bytes: Buffer.byteLength(upload.body),
       strokes: 1,

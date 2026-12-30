@@ -29,7 +29,13 @@ import { deriveBallPaths } from "./derivation/ball-paths";
 import { parseStrokes } from "./derivation/parse";
 
 export type BallPathsStoreOutcome =
-  | { status: "stored"; objectKey: string; bytes: number; strokes: number }
+  | {
+      status: "stored";
+      matchId: string;
+      objectKey: string;
+      bytes: number;
+      strokes: number;
+    }
   | { status: "skipped"; reason: "no_trajectories" | "no_results" }
   | { status: "failed"; error: string };
 
@@ -130,6 +136,7 @@ export async function deriveAndStoreBallPaths(params: {
 
     return {
       status: "stored",
+      matchId: job.match_id,
       objectKey,
       bytes: Buffer.byteLength(body),
       strokes: file.strokes.length,
