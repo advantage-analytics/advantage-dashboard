@@ -148,7 +148,11 @@ test.describe("deriveAndStoreBallPaths", () => {
       jobId: "job-1",
     });
 
-    expect(outcome).toEqual({ status: "skipped", reason: "no_trajectories" });
+    expect(outcome).toEqual({
+      status: "skipped",
+      reason: "no_trajectories",
+      matchId: "match-1",
+    });
     expect(fake.uploads).toHaveLength(0);
     expect(fake.downloads).toHaveLength(0);
   });
@@ -164,7 +168,11 @@ test.describe("deriveAndStoreBallPaths", () => {
       jobId: "job-1",
     });
 
-    expect(outcome).toEqual({ status: "skipped", reason: "no_results" });
+    expect(outcome).toEqual({
+      status: "skipped",
+      reason: "no_results",
+      matchId: "match-1",
+    });
     expect(fake.uploads).toHaveLength(0);
   });
 

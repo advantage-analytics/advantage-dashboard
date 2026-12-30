@@ -59,12 +59,15 @@ export function measureShotHeights(file: BallPathsFile): MatchHeights {
     const flight =
       bounceTime === null ? path : path.filter(([t]) => t <= bounceTime);
     if (flight.length < MIN_SAMPLES) continue;
+    // The file writes a height the vendor never gave as 0.
+    const peak = Math.max(...flight.map(([, , , z]) => z));
+    if (peak <= 0) continue;
 
     const start = fromNet(flight[0][2]);
     const end = fromNet(flight[flight.length - 1][2]);
     heights.push({
       contact_time: contactTime,
-      peak_height_m: Math.max(...flight.map(([, , , z]) => z)),
+      peak_height_m: peak,
       net_height_m: heightAtNet(flight),
       landed_over:
         bounceTime !== null && start * end < 0 && Math.abs(end) > LANDED_OVER_M,

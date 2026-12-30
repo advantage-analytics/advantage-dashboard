@@ -57,6 +57,7 @@ async function openDb(): Promise<PGlite> {
     "20261230201419_shot_labels.sql",
     "20261230203551_shot_labels_drop_shot_rule.sql",
     "20261230204932_shot_labels_drop_shot_35.sql",
+    "20261230220000_replace_shot_heights_lock_order.sql",
   ])
     await db.exec(readFileSync(resolve("supabase/migrations", file), "utf8"));
   return db;

@@ -36,7 +36,11 @@ export type BallPathsStoreOutcome =
       bytes: number;
       strokes: number;
     }
-  | { status: "skipped"; reason: "no_trajectories" | "no_results" }
+  | {
+      status: "skipped";
+      reason: "no_trajectories" | "no_results";
+      matchId: string | null;
+    }
   | { status: "failed"; error: string };
 
 type JobRow = {
@@ -69,10 +73,14 @@ export async function deriveAndStoreBallPaths(params: {
       };
     }
     if (!job.trajectories_object_key) {
-      return { status: "skipped", reason: "no_trajectories" };
+      return {
+        status: "skipped",
+        reason: "no_trajectories",
+        matchId: job.match_id,
+      };
     }
     if (!job.results_object_key) {
-      return { status: "skipped", reason: "no_results" };
+      return { status: "skipped", reason: "no_results", matchId: job.match_id };
     }
     if (!job.match_id) {
       // The match id is the third key segment and the only thing the sweeper

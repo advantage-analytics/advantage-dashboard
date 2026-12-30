@@ -5,7 +5,10 @@ import type {
   BallPathStroke,
 } from "@/lib/services/splitstep/derivation/ball-paths";
 import { measureShotHeights } from "@/lib/services/splitstep/derivation/shot-heights";
-import { storeShotHeights } from "@/lib/services/splitstep/shot-heights-store";
+import {
+  clearShotHeights,
+  storeShotHeights,
+} from "@/lib/services/splitstep/shot-heights-store";
 
 /** Struck at 10 s from one baseline, bouncing 1 s later deep in the far court. */
 const stroke = (over: Partial<BallPathStroke> = {}): BallPathStroke => ({
@@ -88,6 +91,11 @@ test("a flight of one or two samples is not measured", () => {
   );
 });
 
+test("a flight the vendor gave no heights for is not measured as a low ball", () => {
+  const path = stroke().path.map(([t, x, y]): BallPathSample => [t, x, y, 0]);
+  expect(measure(stroke({ path })).heights).toEqual([]);
+});
+
 function fakeClient(opts: { body?: string; rpcError?: string }) {
   const rpc: unknown[] = [];
   const query = {
@@ -156,6 +164,19 @@ test("a dry run and a match with no file write nothing", async () => {
     await storeShotHeights({ supabase: none.supabase, matchId: "m-1" }),
   ).toEqual({ status: "skipped", reason: "no_file" });
   expect([...dry.rpc, ...none.rpc]).toEqual([]);
+});
+
+test("clearing leaves the match with no heights, and an untrusted file", async () => {
+  const { supabase, rpc } = fakeClient({});
+  expect((await clearShotHeights({ supabase, matchId: "m-1" })).status).toBe(
+    "stored",
+  );
+  expect(rpc).toEqual([
+    [
+      "replace_shot_heights",
+      { p_match_id: "m-1", p_new_ball_model: false, p_heights: [] },
+    ],
+  ]);
 });
 
 test("a bad file and a refused write come back as values", async () => {

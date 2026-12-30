@@ -14,7 +14,10 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { supabaseBallPathsBody } from "./ball-paths-access";
 import type { BallPathsFile } from "./derivation/ball-paths";
-import { measureShotHeights } from "./derivation/shot-heights";
+import {
+  measureShotHeights,
+  type MatchHeights,
+} from "./derivation/shot-heights";
 
 export type ShotHeightsOutcome =
   | {
@@ -45,20 +48,63 @@ export async function storeShotHeights(params: {
     const { newBallModel, heights } = measureShotHeights(
       JSON.parse(body.value) as BallPathsFile,
     );
-    const measured = { balls: heights.length, newBallModel };
-    if (dryRun) return { status: "measured", ...measured, trusted: null };
-
-    const { data, error } = await supabase.rpc("replace_shot_heights", {
-      p_match_id: matchId,
-      p_new_ball_model: newBallModel,
-      p_heights: heights,
-    });
-    if (error) return { status: "failed", error: error.message };
-    return { status: "stored", ...measured, trusted: data === true };
+    if (dryRun) {
+      return {
+        status: "measured",
+        balls: heights.length,
+        newBallModel,
+        trusted: null,
+      };
+    }
+    return await replaceHeights(supabase, matchId, { newBallModel, heights });
   } catch (err) {
-    return {
-      status: "failed",
-      error: err instanceof Error ? err.message : String(err),
-    };
+    return failed(err);
   }
+}
+
+/**
+ * Forget a match's heights, for an analysis that came with no ball paths: the
+ * ones an earlier analysis left would be matched to the new shots by time.
+ *
+ * The caller must KNOW there is no file. `storeShotHeights` cannot decide it,
+ * since the reader answers a failed download the same way as a missing one.
+ */
+export async function clearShotHeights(params: {
+  supabase: ReturnType<typeof createAdminClient>;
+  matchId: string;
+}): Promise<ShotHeightsOutcome> {
+  try {
+    return await replaceHeights(params.supabase, params.matchId, {
+      newBallModel: false,
+      heights: [],
+    });
+  } catch (err) {
+    return failed(err);
+  }
+}
+
+async function replaceHeights(
+  supabase: ReturnType<typeof createAdminClient>,
+  matchId: string,
+  { newBallModel, heights }: MatchHeights,
+): Promise<ShotHeightsOutcome> {
+  const { data, error } = await supabase.rpc("replace_shot_heights", {
+    p_match_id: matchId,
+    p_new_ball_model: newBallModel,
+    p_heights: heights,
+  });
+  if (error) return { status: "failed", error: error.message };
+  return {
+    status: "stored",
+    balls: heights.length,
+    newBallModel,
+    trusted: data === true,
+  };
+}
+
+function failed(err: unknown): ShotHeightsOutcome {
+  return {
+    status: "failed",
+    error: err instanceof Error ? err.message : String(err),
+  };
 }

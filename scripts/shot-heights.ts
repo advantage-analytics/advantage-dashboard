@@ -14,21 +14,11 @@
  * Requires in .env.local: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
  */
 
-import { readFileSync } from "node:fs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { storeShotHeights } from "@/lib/services/splitstep/shot-heights-store";
+import { loadEnvLocal } from "./lib/env";
 
-// Minimal .env.local loader, matching scripts/splitstep-ball-paths.ts.
-try {
-  for (const line of readFileSync(".env.local", "utf8").split("\n")) {
-    const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
-    if (!match) continue;
-    const [, k, v] = match;
-    if (!process.env[k]) process.env[k] = v.replace(/^["']|["']$/g, "").trim();
-  }
-} catch {
-  // Fine when the variables are already exported in the environment.
-}
+loadEnvLocal();
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
