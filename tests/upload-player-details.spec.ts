@@ -8,6 +8,7 @@ import * as jsx from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
+import * as kbd from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 /**
@@ -88,6 +89,7 @@ function loadUiModule(file: string): Record<string, unknown> {
       if (id === "lucide-react") return icons;
       if (id === "@/lib/utils") return { cn };
       if (id === "@/components/ui/popover") return popover;
+      if (id === "@/components/ui/kbd") return kbd;
       if (id === "@/components/ui/float-menu") return floatMenuModule;
       throw new Error(`unexpected import in ${file}: ${id}`);
     },

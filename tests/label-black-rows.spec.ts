@@ -1480,6 +1480,50 @@ test.describe("the black shots well", () => {
     expect(trayButtons(rest)).toEqual([]);
   });
 
+  test("a missing spin or stroke is picked in the tray: one click writes it, and never selects the row", () => {
+    const { BlackShotRow } = createLoader().load(WELL) as {
+      BlackShotRow: (props: Record<string, unknown>) => React.ReactElement;
+    };
+    const point = rally();
+    const selected: string[] = [];
+    const press = (over: Record<string, unknown>, value: string) => {
+      const patched: unknown[][] = [];
+      const row = BlackShotRow({
+        shot: { ...point.shots.find((s) => s.id === "w-return"), ...over },
+        number: 3,
+        point,
+        pointNumber: 7,
+        edit: wellEdit({
+          selectedShotId: "w-return",
+          onSelectShot: (id: string) => selected.push(id),
+          onPatchShot: (...args: unknown[]) => patched.push(args),
+          operations: OPERATIONS,
+        }),
+      });
+      const button = elements(row).find(
+        (element) =>
+          typeof element.type === "function" &&
+          element.props["data-shot-choice"] === value,
+      );
+      let stopped = 0;
+      (button!.props.onClick as (e: unknown) => void)({
+        stopPropagation: () => (stopped += 1),
+      });
+      expect(stopped).toBe(1);
+      return { patched, tray: trayButtons(row).map((b) => b.key) };
+    };
+    // Add stays beside four spins; five strokes leave room for Delete alone.
+    expect(press({ stroke: "forehand", spin: null }, "topspin")).toEqual({
+      patched: [["w-return", { spin: "topspin" }]],
+      tray: ["add", "delete"],
+    });
+    const stroke = press({ stroke: null, spin: null }, "backhand_volley");
+    expect(stroke.tray).toEqual(["delete"]);
+    expect(stroke.patched[0][0]).toBe("w-return");
+    expect(stroke.patched[0][1]).toMatchObject({ stroke: "backhand_volley" });
+    expect(selected).toEqual([]);
+  });
+
   test("an override from the Result menu writes the call alone: the landing stays", () => {
     const { shotResultPatch } = createLoader().load(WELL) as {
       shotResultPatch: (

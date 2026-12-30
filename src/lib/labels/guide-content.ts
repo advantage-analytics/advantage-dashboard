@@ -14,7 +14,7 @@
  * labeller can tell the guide they read from the one in front of them.
  */
 
-export const GUIDE_VERSION = "2026-12-27";
+export const GUIDE_VERSION = "2026-12-30";
 
 /** The page's sections in order: each its anchor, heading and first line. */
 export const GUIDE_SECTIONS = {
@@ -46,8 +46,7 @@ export const GUIDE_SECTIONS = {
   shortcuts: {
     id: "shortcuts",
     heading: "Shortcuts",
-    intro:
-      "Press ? in the console for the same list. On Windows and Linux, use Ctrl for ⌘.",
+    intro: "Press ? in the console for the same list.",
   },
 } as const;
 

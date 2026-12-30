@@ -32,6 +32,8 @@ export interface MenuOption<T extends string> {
    * result the landing gives.
    */
   divider?: boolean;
+  /** The key that picks it, a keycap at the row's right edge. */
+  shortcut?: string;
 }
 
 /**
@@ -295,6 +297,7 @@ function MenuSelectRow<T extends string>({
       label={option.label}
       description={option.description}
       chosen={chosen}
+      shortcut={option.shortcut}
       onSelect={select}
     />
   );

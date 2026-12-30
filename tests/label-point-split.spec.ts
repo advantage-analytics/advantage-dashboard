@@ -904,10 +904,16 @@ test("a render of the black console draws Split on the open point's later shots 
   const { LabelConsole } = createLoader().load(CONSOLE) as {
     LabelConsole: React.ComponentType<Record<string, unknown>>;
   };
+  // Every spin given: while one is missing the strip asks for it instead. A
+  // copy, since the fixture shares its strokes with the other specs.
+  const session = structuredClone(labelSessionFixture());
+  for (const shot of session.points.flatMap((point) => point.shots)) {
+    shot.spin ??= "flat";
+  }
   const render = (initialSelectedShotId: string | null) =>
     renderToStaticMarkup(
       React.createElement(LabelConsole, {
-        session: labelSessionFixture(),
+        session,
         video: null,
         marks: null,
         initialExpandedPointId: P1,

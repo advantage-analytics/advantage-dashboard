@@ -316,6 +316,7 @@ import {
 import type { LabelFirstRunKind } from "@/lib/labels/first-run";
 import type { LabelSeenId } from "@/lib/onboarding/tours";
 import { LabelFirstRun } from "./label-first-run";
+import { KeyNamesProvider } from "@/components/ui/key-names";
 import { LabelShortcutsDialog } from "./label-shortcuts-dialog";
 import { isShortcutSheetKey } from "./label-shortcuts";
 import { LabelCourtPanel, isPlacing } from "./label-court-panel";
@@ -6481,49 +6482,51 @@ export function LabelConsole({
   );
 
   return (
-    <div
-      ref={rootRef}
-      data-label-console=""
-      className="flex min-h-0 flex-1 flex-col gap-6"
-    >
-      {/* A child of this root so `--film-t` reaches the rail's rows. */}
-      <LabelBlackView
-        initialRailWidth={initialRailWidth}
-        video={videoPlayer}
-        court={
-          <div className="contents" {...courtReach}>
-            {courtPanel}
-          </div>
-        }
-        placing={placing}
+    <KeyNamesProvider>
+      <div
+        ref={rootRef}
+        data-label-console=""
+        className="flex min-h-0 flex-1 flex-col gap-6"
       >
-        {rail}
-      </LabelBlackView>
-
-      <LabelShortcutsDialog
-        dark
-        audience={viewerKind}
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-      />
-      <LabelFirstRun kind={firstRunOpen} onClose={closeFirstRun} />
-      {/* A complete or submitted session is not operable, but its Reopen
-          still asks — and a submitted one's Publish. */}
-      {operable ||
-      confirm?.kind === "reopen-session" ||
-      (status === "submitted" && confirm?.kind === "complete-session") ? (
-        <LabelConfirmDialog
-          confirm={confirm}
-          onCancel={() => setConfirm(null)}
-          onConfirm={confirmed}
-          // A submitted session takes no edits, so Publish's "Mark
-          // errors" has nowhere to go: Reopen is the way back to them.
-          onAlternative={
-            status === "submitted" ? undefined : confirmAlternative
+        {/* A child of this root so `--film-t` reaches the rail's rows. */}
+        <LabelBlackView
+          initialRailWidth={initialRailWidth}
+          video={videoPlayer}
+          court={
+            <div className="contents" {...courtReach}>
+              {courtPanel}
+            </div>
           }
+          placing={placing}
+        >
+          {rail}
+        </LabelBlackView>
+
+        <LabelShortcutsDialog
+          dark
+          audience={viewerKind}
+          open={shortcutsOpen}
+          onOpenChange={setShortcutsOpen}
         />
-      ) : null}
-    </div>
+        <LabelFirstRun kind={firstRunOpen} onClose={closeFirstRun} />
+        {/* A complete or submitted session is not operable, but its Reopen
+          still asks — and a submitted one's Publish. */}
+        {operable ||
+        confirm?.kind === "reopen-session" ||
+        (status === "submitted" && confirm?.kind === "complete-session") ? (
+          <LabelConfirmDialog
+            confirm={confirm}
+            onCancel={() => setConfirm(null)}
+            onConfirm={confirmed}
+            // A submitted session takes no edits, so Publish's "Mark
+            // errors" has nowhere to go: Reopen is the way back to them.
+            onAlternative={
+              status === "submitted" ? undefined : confirmAlternative
+            }
+          />
+        ) : null}
+      </div>
+    </KeyNamesProvider>
   );
 }
 

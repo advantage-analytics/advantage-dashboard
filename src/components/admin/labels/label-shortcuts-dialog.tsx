@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { KeyChips } from "@/components/ui/kbd";
+import { KeyWords, useWindowsKeys } from "@/components/ui/key-names";
 import { cn } from "@/lib/utils";
 import { shortcutGroupsFor, type LabelShortcutGroup } from "./label-shortcuts";
 
@@ -100,6 +101,7 @@ export function LabelShortcutsDialog({
  * height, and the sheet, centred, grows with it.
  */
 function ShortcutGroups({ groups }: { groups: readonly LabelShortcutGroup[] }) {
+  const windows = useWindowsKeys();
   const [showMore, setShowMore] = useState(false);
   const more = groups.filter((group) => group.more);
   return (
@@ -153,9 +155,11 @@ function ShortcutGroups({ groups }: { groups: readonly LabelShortcutGroup[] }) {
             />
           </button>
         ) : null}
-        <p className="text-[11px] text-[var(--ink-600)]">
-          Use Ctrl instead of ⌘ on Windows and Linux.
-        </p>
+        {windows ? null : (
+          <p className="text-[11px] text-[var(--ink-600)]">
+            Use Ctrl instead of ⌘ on Windows and Linux.
+          </p>
+        )}
       </div>
     </>
   );
@@ -192,7 +196,7 @@ function ShortcutGroup({ group }: { group: LabelShortcutGroup }) {
               </span>
               {shortcut.note ? (
                 <span className="text-[11px] leading-[1.4] text-[var(--ink-600)]">
-                  {shortcut.note}
+                  <KeyWords>{shortcut.note}</KeyWords>
                 </span>
               ) : null}
             </dd>

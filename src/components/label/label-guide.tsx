@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { shortcutGroupsFor } from "@/components/admin/labels/label-shortcuts";
 import { KeyChips } from "@/components/ui/kbd";
+import { KeyWords } from "@/components/ui/key-names";
 import {
   GUIDE_CHANGE_GROUPS,
   GUIDE_QUESTION_GROUPS,
@@ -199,7 +200,7 @@ function Shortcuts() {
                   {shortcut.action}
                   {shortcut.note ? (
                     <span className="block text-[11px] leading-[1.5] text-[var(--ink-600)]">
-                      {shortcut.note}
+                      <KeyWords>{shortcut.note}</KeyWords>
                     </span>
                   ) : null}
                 </dt>

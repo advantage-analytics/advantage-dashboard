@@ -7,6 +7,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 
 /**
@@ -243,8 +244,16 @@ type FloatMenuItemBase = {
  */
 type FloatMenuItemProps = FloatMenuItemBase &
   (
-    | { chosen?: boolean; trailing?: never }
-    | { trailing: React.ReactNode; chosen?: never }
+    | {
+        chosen?: boolean;
+        trailing?: never;
+        /**
+         * The key that picks this option, a keycap in the check's own column:
+         * the chosen row shows its check there instead.
+         */
+        shortcut?: string;
+      }
+    | { trailing: React.ReactNode; chosen?: never; shortcut?: never }
   );
 
 export function FloatMenuItem({
@@ -255,6 +264,7 @@ export function FloatMenuItem({
   onSelect,
   icon,
   trailing,
+  shortcut,
   meta,
   className,
   descriptionClassName,
@@ -284,6 +294,7 @@ export function FloatMenuItem({
       role={isAction ? "menuitem" : "menuitemradio"}
       aria-checked={isAction ? undefined : resolvedChosen}
       aria-disabled={disabled || undefined}
+      aria-keyshortcuts={shortcut}
       onClick={disabled ? undefined : onSelect}
       className={cn(
         "flex cursor-pointer items-start gap-2.5 rounded-[var(--radius-element)] py-[7px] text-left transition-colors duration-100",
@@ -359,6 +370,13 @@ export function FloatMenuItem({
           )}
         >
           {trailing}
+        </span>
+      ) : shortcut && !resolvedChosen ? (
+        // 16px of key over the check's 13px column, so both end on one edge.
+        <span className="mt-[1px] -ml-[3px] flex shrink-0">
+          <Kbd size="sm" variant={dark ? "dark" : "flat"}>
+            {shortcut}
+          </Kbd>
         </span>
       ) : (
         // The gutter renders for every selectable row (so a check appearing

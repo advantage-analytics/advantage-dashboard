@@ -1,5 +1,6 @@
 import { AdminPage } from "@/components/admin/admin-page";
 import { LabelGuide } from "@/components/label/label-guide";
+import { KeyNamesProvider } from "@/components/ui/key-names";
 import { requireLabelViewerOrNotFound } from "@/lib/services/programs/admin-guard";
 
 /**
@@ -17,7 +18,9 @@ export default async function LabelGuidePage() {
   return (
     // `AdminPage` is only the shared page column — no admin chrome with it.
     <AdminPage>
-      <LabelGuide />
+      <KeyNamesProvider>
+        <LabelGuide />
+      </KeyNamesProvider>
     </AdminPage>
   );
 }
