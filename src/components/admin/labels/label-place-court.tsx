@@ -362,7 +362,9 @@ export function LabelPlaceCourt({
             <CleanCourtOverlay
               shots={shot ? [courtShot(shot, at + 1)] : []}
               hitterFar={far}
-              target={placement.target}
+              // Where nothing says which half is the hitter's, a zoomed click
+              // places the end the pressed side names.
+              target={zoomed ? side : placement.target}
               originals={NONE}
               selectedId={shotId}
               youIsPlayer1

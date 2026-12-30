@@ -1480,6 +1480,33 @@ test.describe("the black shots well", () => {
     expect(trayButtons(rest)).toEqual([]);
   });
 
+  test("the tray's actions run on a click, never on a double click's second", () => {
+    const { ShotTray } = createLoader().load(WELL) as {
+      ShotTray: (props: Record<string, unknown>) => React.ReactElement;
+    };
+    let ran = 0;
+    const tray = ShotTray({
+      number: 3,
+      actions: [
+        { key: "add", label: "Add shot", ariaLabel: "Add", run: () => ran++ },
+      ],
+    });
+    const add = elements(tray).find(
+      (element) => element.props["data-shot-action"] === "add",
+    )!;
+    const click = (detail: number) =>
+      (add.props.onClick as (e: unknown) => void)({
+        detail,
+        stopPropagation: () => {},
+      });
+    click(2);
+    expect(ran).toBe(0);
+    click(1);
+    // The keyboard's own click counts none.
+    click(0);
+    expect(ran).toBe(2);
+  });
+
   test("a missing spin or stroke is picked in the tray: one click writes it, and never selects the row", () => {
     const { BlackShotRow } = createLoader().load(WELL) as {
       BlackShotRow: (props: Record<string, unknown>) => React.ReactElement;

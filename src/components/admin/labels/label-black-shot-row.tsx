@@ -1723,6 +1723,9 @@ export function ShotTray({
               aria-label={action.ariaLabel}
               onClick={(event) => {
                 event.stopPropagation();
+                // The strip's last answer gives its place to these: a double
+                // click on it must not add, split or delete a stroke.
+                if (event.detail > 1) return;
                 action.run();
               }}
             >
