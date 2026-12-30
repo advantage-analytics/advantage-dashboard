@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -91,6 +92,25 @@ test.describe("labelSessionSubmittedProperties", () => {
     ],
     ["Not published: a gate sentence not yet named.", "gate_other"],
   ];
+
+  test("the gate sentences above are the ones apply-session.ts writes", () => {
+    // Read from the source, since the gate's sentences are not exported: a
+    // reworded one would otherwise read `gate_other` with nothing failing.
+    const source = readFileSync(
+      "src/lib/services/labels/apply-session.ts",
+      "utf8",
+    );
+    for (const written of [
+      '"Not published: there are no points to write."',
+      `"Not published: the match's video job is gone, so the backup would have nowhere to be recorded."`,
+      "`Not published: ${scoreMismatchSentence(",
+      ". Fix the set, mark the video as ending early, or correct the match record.`",
+      "`Not published: the match holds ${",
+      ", and providers are never mixed.`",
+    ]) {
+      expect(source, written).toContain(written);
+    }
+  });
 
   test("the publish gate's refusals are `not_published`, each with its reason", () => {
     for (const [error, reason] of GATE) {
