@@ -6,8 +6,10 @@
 # live file would be worse than no test at all.
 set -uo pipefail
 HOOK=$(cd "$(dirname "$0")" && pwd)/bootstrap-worktree.sh
-TMPROOT=$(mktemp -d)
-trap 'rm -rf "$TMPROOT"' EXIT
+. "$(dirname "$HOOK")/../../scripts/lib/test-tmproot.sh" || exit 1
+make_tmproot
+# Out of the checkout: a `cd ""` in a fixture now stays in the throwaway dir.
+cd "$TMPROOT" || exit 1
 
 pass=0; fail=0
 n=0
@@ -31,10 +33,6 @@ fixture() {
   local n="$1"
   local root="$TMPROOT/f$n"
   mkdir -p "$root"
-  # Physical path: on macOS mktemp -d returns /var/..., a symlink to
-  # /private/var/..., while git rev-parse returns the resolved path. Without
-  # this the symlink-target assertion compares the two and fails.
-  root=$(cd "$root" && pwd -P)
   git init -q "$root/main"
   git -C "$root/main" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
   git -C "$root/main" worktree add -q "$root/main/wt" -b "wt-$n" >/dev/null 2>&1
