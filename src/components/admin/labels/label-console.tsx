@@ -102,6 +102,7 @@ import {
   stepKeyOf,
 } from "@/lib/services/labels/review-flow";
 import {
+  flaggedPlace,
   missingShotAt,
   openMissingShot,
 } from "@/lib/services/labels/review-target";
@@ -1260,12 +1261,22 @@ export function LabelConsole({
     // moving off it: the flag keys step from the current point again.
     if (owner?.id !== lastFlagPointId.current) leaveFlagWalk();
     const shot = findShot(points, shotId);
-    // A position cell names its end: the court opens on that end's half.
+    // A position cell names its end, and an open flag on the stroke the one it
+    // asks about: the court opens on that end's half.
     const start = placementOf(points, shotId, drawsGhosts(marks));
+    const end =
+      target ??
+      (owner && liveMarks
+        ? flaggedPlace(
+            openReviewItems(owner, liveMarks, points),
+            shotId,
+            owner,
+            liveMarks,
+            drawsGhosts(liveMarks),
+          )
+        : null);
     setPlacement(
-      target
-        ? setPlacementTarget(start, target, shot?.contactY ?? null)
-        : start,
+      end ? setPlacementTarget(start, end, shot?.contactY ?? null) : start,
     );
     if (seek && shot?.videoTime != null) {
       player.current?.seekTo(shot.videoTime);

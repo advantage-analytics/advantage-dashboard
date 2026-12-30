@@ -181,6 +181,30 @@ export function reviewItemTarget(
   return NO_TARGET;
 }
 
+/**
+ * The end an open flag asks for on a stroke the labeller went to themself, so
+ * coming back to it opens the court where the flag's own jump did. Null where
+ * none asks for a place on it.
+ */
+export function flaggedPlace(
+  items: readonly ReviewItem[],
+  shotId: string,
+  point: LabelPoint,
+  marks: LabelMarks,
+  ghosts: boolean,
+): ReviewPlace | null {
+  const live = liveShotsInOrder(point, ghosts);
+  const shot = live.find((s) => s.id === shotId);
+  if (!shot) return null;
+  const place = items
+    .flatMap((item) => item.members)
+    .filter((member) => member.state === "open")
+    .map((member) => memberTarget(member, point, marks, ghosts, live))
+    .find(([id, end]) => id === shotId && end !== null)?.[1];
+  if (!place) return null;
+  return contactMissingOn(shot) ? "contact" : place;
+}
+
 function memberTarget(
   member: ReviewMember,
   point: LabelPoint,
