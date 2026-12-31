@@ -620,6 +620,18 @@ test("an eligible manual retry inserts the child, reserves for it, then submits"
   expect(h.released).toEqual([]);
 });
 
+test("a retry names the same customer the first attempt did", async () => {
+  const h = harness({
+    match: matchRow({ program: { org_type: "college" } }),
+  });
+  expect((await manual(h)).ok).toBe(true);
+  expect(h.sent[0]).toMatchObject({
+    CustomerID: PROGRAM,
+    CustomerType: "college",
+    Queue: "standard",
+  });
+});
+
 test("a retried match tiebreak stored as 1-0 is sent as its points", async () => {
   const h = harness({
     job: parentJob({ error_category: "internal" }),

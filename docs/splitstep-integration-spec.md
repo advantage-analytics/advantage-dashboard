@@ -248,6 +248,9 @@ Field mapping:
 | `SetGameScores`       | zip of `matches.score.player1` / `.player2`, ordered **top player first** |
 | `FixedCamera`         | `matches.fixed_camera`                                                    |
 | `Ad`                  | `matches.format.ad_scoring`                                               |
+| `CustomerID`          | `matches.program_id`, or `matches.created_by` on a personal match         |
+| `CustomerType`        | `programs.org_type`, or `individual`                                      |
+| `Queue`               | always `standard`                                                         |
 
 Critical details:
 
