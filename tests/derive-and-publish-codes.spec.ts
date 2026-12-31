@@ -38,6 +38,8 @@ interface FakeOptions {
   /** What `raw_webhook_payload` holds; default is no completion to judge. */
   deliveries?: unknown;
   derivationVersion?: string;
+  /** Points already on the match, from labels or an earlier job. */
+  storedPoints?: number;
 }
 
 function fakeSupabase(opts: FakeOptions = {}) {
@@ -49,6 +51,12 @@ function fakeSupabase(opts: FakeOptions = {}) {
 
   const client = {
     from(table: string) {
+      if (table === "points")
+        return {
+          select: () => ({
+            eq: async () => ({ count: opts.storedPoints ?? 0, error: null }),
+          }),
+        };
       if (table !== "processing_jobs")
         throw new Error(`unexpected table ${table}`);
       return {
@@ -82,11 +90,12 @@ function fakeSupabase(opts: FakeOptions = {}) {
           return b;
         },
         select(cols: string) {
-          if (cols === "raw_webhook_payload, derivation_version")
+          if (cols === "match_id, raw_webhook_payload, derivation_version")
             return {
               eq: () => ({
                 maybeSingle: async () => ({
                   data: {
+                    match_id: MATCH,
                     raw_webhook_payload: opts.deliveries ?? [],
                     derivation_version: opts.derivationVersion ?? null,
                   },
@@ -722,6 +731,11 @@ test.describe("a video filmed from an unusable angle", () => {
     [
       "a match already published",
       { deliveries: [completion(0.012)], derivationVersion: "0.8.12" },
+      {},
+    ],
+    [
+      "a match that already holds points, hand labels above all",
+      { deliveries: [completion(0.012)], storedPoints: 60 },
       {},
     ],
     ["a rebuild", { deliveries: [completion(0.012)] }, { rebuild: true }],

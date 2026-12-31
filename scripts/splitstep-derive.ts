@@ -6,6 +6,10 @@
  *   ... --write --force-over-labels   # replace rows applied from hand labels
  *   ... --write --ignore-camera-check # publish a match failed as CAMERA_ANGLE
  *
+ * That match's reserved time, and any paid check, was returned when it failed.
+ * Publishing it this way does not charge again: it is free to the player. If
+ * the job's `verify` is still set, its human check is free too.
+ *
  * A match whose rows came from `scripts/label-apply.ts` (points flagged
  * `hand_labelled`) refuses --write unless --force-over-labels is passed: a
  * re-derive from the vendor's file would put the vendor's version back.

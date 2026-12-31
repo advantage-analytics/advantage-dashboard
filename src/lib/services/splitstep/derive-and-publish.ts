@@ -113,8 +113,10 @@ export async function deriveAndPublish(params: {
    */
   allowOverwriteLabels?: boolean;
   /**
-   * Publish even when the camera angle check would fail the match, for one it
-   * caught wrongly; the CLI's `--ignore-camera-check`.
+   * Skip the camera angle check. The CLI's `--ignore-camera-check`, for a
+   * match it caught wrongly: the time was already handed back and is not taken
+   * again. And the "Rebuild statistics" route, whose job passed the check on
+   * delivery: a player's own request must never be able to end in a refund.
    */
   ignoreCameraCheck?: boolean;
   /**
@@ -476,8 +478,9 @@ export async function deriveAndPublish(params: {
 /**
  * Why this job's camera angle makes it unpublishable, or null to carry on.
  *
- * Null too for a job that has published before (`derivation_version` set), so a
- * hand re-run never takes statistics off a match, and for a failed read: this
+ * Null too when there is something published to protect: this job published
+ * before (`derivation_version` set), or the match already holds points, which
+ * hand labels write without stamping the job. And null for a failed read: this
  * check may only ever stop a match it has evidence against.
  */
 async function unusableCamera(
@@ -487,9 +490,10 @@ async function unusableCamera(
   try {
     const { data, error } = await supabase
       .from("processing_jobs")
-      .select("raw_webhook_payload, derivation_version")
+      .select("match_id, raw_webhook_payload, derivation_version")
       .eq("id", jobId)
       .maybeSingle<{
+        match_id: string;
         raw_webhook_payload: unknown;
         derivation_version: string | null;
       }>();
@@ -497,6 +501,12 @@ async function unusableCamera(
     if (!data || data.derivation_version) return null;
     const camera = checkCamera(data.raw_webhook_payload);
     if (camera.usable) return null;
+    const { count, error: pointsError } = await supabase
+      .from("points")
+      .select("id", { count: "exact", head: true })
+      .eq("match_id", data.match_id);
+    if (pointsError) throw new Error(pointsError.message);
+    if (count) return null;
     return `players could not be tracked: player score ${camera.playerScore}, court score ${camera.courtScore ?? "none"}`;
   } catch (err) {
     console.warn(`${LOG} camera check skipped`, {
