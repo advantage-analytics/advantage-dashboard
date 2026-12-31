@@ -44,7 +44,6 @@ import {
   zoneCellX,
   zoneShade,
   trianglePointsFor,
-  type TriangleKind,
   starPoints,
 } from "./court-geometry";
 import { isPlacementCut } from "./cut-kinds";
@@ -129,13 +128,9 @@ function CourtMark({
   index,
   count,
   interaction,
-  triangleKind,
 }: {
   dot: VizDot;
   cut: Cut;
-  /** Overrides the cut's own triangle orientation — the Approaches frame
-   *  draws in unrotated screen space, so its backhands point up ("serve"). */
-  triangleKind?: TriangleKind;
   cx: number;
   cy: number;
   radius: number;
@@ -156,12 +151,11 @@ function CourtMark({
     ) : dot.shape === "triangle" ? (
       <polygon
         points={trianglePointsFor(
-          triangleKind ??
-            (cut === "serve"
-              ? "serve"
-              : isPlacementCut(cut)
-                ? "placement"
-                : "contact"),
+          cut === "serve"
+            ? "serve"
+            : isPlacementCut(cut)
+              ? "placement"
+              : "contact",
           cx,
           cy,
           radius,
@@ -397,8 +391,7 @@ const projectReturnContact = (d: VizDot) =>
 const SERVE_CARD_LABEL_SIZE = 8.1;
 
 /** The landscape full court's two surface rects (doubles, then singles), in
- *  `RETURN_COURT` units — shared by the return frames and, turned upright,
- *  the Approaches frame. */
+ *  `RETURN_COURT` units. */
 function ReturnCourtSurface({ fill }: { fill: string }) {
   return (
     <>
@@ -593,6 +586,8 @@ export function CourtArt({
         : null,
     [chart, draft, givenSections, cut, dots],
   );
+  // Zones drawn as depth or contact bands, where the cut has no sections.
+  const banded = chart === "zones" && !draft && sections === null;
   const maxZonePct = zones
     ? Math.max(...ZONES.map((z) => zones[z.key].pct))
     : 0;
@@ -956,7 +951,7 @@ export function CourtArt({
         <g transform={RETURN_COURT.outerGroupTransform}>
           <g transform={RETURN_COURT.innerGroupTransform}>
             <ReturnCourtSurface fill={COURT_FILL} />
-            {sections === null && chart === "zones" && !draft && bandZones && (
+            {banded && bandZones && (
               <CourtBandZones zones={bandZones} spots={card} />
             )}
             {sections !== null && (
@@ -974,11 +969,9 @@ export function CourtArt({
             {sections !== null && labels && (
               <CourtSectionLabels sections={sections} />
             )}
-            {sections === null &&
-              chart === "zones" &&
-              !draft &&
-              bandZones &&
-              labels && <CourtBandLabels zones={bandZones} />}
+            {banded && bandZones && labels && (
+              <CourtBandLabels zones={bandZones} />
+            )}
 
             {heatField !== null && (
               <CardHeatLayer field={heatField} onSpot={onHeatSpot} />
@@ -1018,29 +1011,25 @@ export function CourtArt({
           </g>
         </g>
       </g>
-      {sections === null &&
-        chart === "zones" &&
-        !draft &&
-        !bandZones &&
-        labels && (
-          <text
-            x={RETURN_COURT.viewBox.minX + RETURN_COURT.viewBox.w / 2}
-            y={RETURN_COURT.viewBox.minY + RETURN_COURT.viewBox.h / 2}
-            transform={
-              kind === "placement"
-                ? `rotate(180 ${RETURN_COURT.viewBox.minX + RETURN_COURT.viewBox.w / 2} ${RETURN_COURT.viewBox.minY + RETURN_COURT.viewBox.h / 2})`
-                : undefined
-            }
-            textAnchor="middle"
-            fill={WORD_INK}
-            fontFamily="var(--font-sans)"
-            fontSize={10}
-          >
-            {kind === "placement"
-              ? "No depth bands selected"
-              : "No contact bands selected"}
-          </text>
-        )}
+      {banded && !bandZones && labels && (
+        <text
+          x={RETURN_COURT.viewBox.minX + RETURN_COURT.viewBox.w / 2}
+          y={RETURN_COURT.viewBox.minY + RETURN_COURT.viewBox.h / 2}
+          transform={
+            kind === "placement"
+              ? `rotate(180 ${RETURN_COURT.viewBox.minX + RETURN_COURT.viewBox.w / 2} ${RETURN_COURT.viewBox.minY + RETURN_COURT.viewBox.h / 2})`
+              : undefined
+          }
+          textAnchor="middle"
+          fill={WORD_INK}
+          fontFamily="var(--font-sans)"
+          fontSize={10}
+        >
+          {kind === "placement"
+            ? "No depth bands selected"
+            : "No contact bands selected"}
+        </text>
+      )}
     </svg>
   );
 }

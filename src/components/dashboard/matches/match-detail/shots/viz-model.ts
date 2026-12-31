@@ -1738,7 +1738,9 @@ function computeApproachViz(
     // the ball never crossed, exactly where `approach.lane` is null. Without
     // one the approach is listed, not drawn.
     const lateralM = approachLateralM(shot);
-    const landing = lateralM === null ? null : rallyLandingMetrics(shot);
+    const landing = rallyLandingMetrics(shot);
+    if (mark.outcome === "lost" && shotMissed(shot, landing))
+      mark.outcome = "miss";
     if (lateralM === null || !landing) {
       undrawn.push(mark);
       continue;
@@ -1747,7 +1749,6 @@ function computeApproachViz(
 
     dots.push({
       ...mark,
-      outcome: mark.outcome === "lost" && landing.miss ? "miss" : mark.outcome,
       lateralM,
       depthM: landing.depthM,
       atNet: false,
@@ -2878,7 +2879,7 @@ function cutStats(
  * How one error missed — the errors cut's Miss rows, one rule for the rows
  * (`errorStats`) and the lightbox's row filter (`statRowKeyOf`).
  */
-export function errorMissKey(dot: VizDot): "net" | "long" | "wide" | "in" {
+function errorMissKey(dot: VizDot): "net" | "long" | "wide" | "in" {
   if (dot.atNet) return "net";
   if (isServeShotType(dot.meta?.shotType ?? null)) {
     // A double fault's serve missed the SERVICE BOX, not the court: past

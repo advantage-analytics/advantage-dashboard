@@ -1289,3 +1289,22 @@ test("Approaches on Zones: three thirds parted at the service line and dashed be
   expect(seen).toEqual(counts);
   expect(errors).toEqual([]);
 });
+
+test("Approaches on Zones: a side no Statistics row stands for offers no click", async ({
+  page,
+}) => {
+  const hint = page.locator("[data-viz-readout]").getByText(/Click to keep/);
+  for (const [query, shown] of [
+    ["hand=right&chart=zones", 1],
+    ["chart=zones", 0],
+  ] as const) {
+    const { stage } = await openWith(page, query, 0);
+    const box = (await stage
+      .locator('[data-viz-section="left"] rect')
+      .first()
+      .boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator("[data-viz-readout]")).toHaveCount(1);
+    await expect(hint).toHaveCount(shown);
+  }
+});

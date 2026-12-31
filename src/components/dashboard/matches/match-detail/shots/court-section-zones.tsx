@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { SINGLES_HALF_M } from "../match-filters/approach";
 import { WORD_INK, zoneFill } from "./court-colors";
 import { projectReturnDot, zoneShade } from "./court-geometry";
@@ -33,16 +34,30 @@ function cardRect({ left, right, near, far }: SectionRect) {
   };
 }
 
-/** The zones of Approaches on a card's court. `spots`: each says what it holds
- *  when pointed at. */
-export function CourtSectionZones({
+/** The fills of Approaches' zones, on whichever court `box` places them, with
+ *  that court's dividers as `children`. `spots`: each says what it holds when
+ *  pointed at. */
+export function SectionZoneLayer({
   sections,
+  box,
   spots = false,
+  children,
 }: {
   sections: readonly CourtSection[];
+  box: (rect: SectionRect) => {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
   spots?: boolean;
+  children: ReactNode;
 }) {
-  const busiest = busiestPart(sections);
+  // The count a zone's shade is measured against.
+  const busiest = Math.max(
+    0,
+    ...sections.flatMap((s) => s.parts.map((p) => p.count)),
+  );
   const average = { name: "Average", ...rowTotals(sections) };
   return (
     <g
@@ -52,40 +67,46 @@ export function CourtSectionZones({
     >
       {sections.map(({ key, title, count: inThird, parts }) => (
         <g key={key} data-viz-section={key} data-count={inThird}>
-          {parts.map(({ deep, count, won }) => {
-            const box = cardRect(sectionRect(key, deep));
-            return (
-              <g key={deep ? "deep" : "short"}>
-                <rect
-                  {...(spots && count > 0
-                    ? courtSpotProps({
-                        title: sectionTitle(title, deep),
-                        count,
-                        won,
-                        average,
-                      })
-                    : {})}
-                  {...box}
-                  fill={zoneFill(zoneShade(count, busiest))}
-                  style={BAND_WASH_TRANSITION}
-                />
-              </g>
-            );
-          })}
+          {parts.map(({ deep, count, won }) => (
+            <rect
+              key={deep ? "deep" : "short"}
+              {...(spots && count > 0
+                ? courtSpotProps({
+                    title: sectionTitle(title, deep),
+                    count,
+                    won,
+                    average,
+                  })
+                : {})}
+              {...box(sectionRect(key, deep))}
+              fill={zoneFill(zoneShade(count, busiest))}
+              style={BAND_WASH_TRANSITION}
+            />
+          ))}
         </g>
       ))}
+      {children}
+    </g>
+  );
+}
+
+/** The zones of Approaches on a card's court. */
+export function CourtSectionZones({
+  sections,
+  spots,
+}: {
+  sections: readonly CourtSection[];
+  spots?: boolean;
+}) {
+  return (
+    <SectionZoneLayer sections={sections} box={cardRect} spots={spots}>
       {[-1, 1].map((side) => {
         const a = at((side * SINGLES_HALF_M) / 3, 0);
         const b = at((side * SINGLES_HALF_M) / 3, BASELINE_M);
         return <ZoneDivider key={side} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
       })}
-    </g>
+    </SectionZoneLayer>
   );
-}
-
-/** The count a zone's shade is measured against. */
-export function busiestPart(sections: readonly CourtSection[]): number {
-  return Math.max(0, ...sections.flatMap((s) => s.parts.map((p) => p.count)));
 }
 
 /** Their names, over the baseline, turned upright. */

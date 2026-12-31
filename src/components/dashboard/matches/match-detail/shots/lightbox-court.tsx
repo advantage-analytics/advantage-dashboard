@@ -27,7 +27,7 @@ import {
   DARK_READOUT_CLASS,
   DARK_READOUT_STYLE,
 } from "@/components/dashboard/matches/match-detail/chart-tooltip";
-import { busiestPart } from "./court-section-zones";
+import { SectionZoneLayer } from "./court-section-zones";
 import { ZoneDivider } from "./zone-parts";
 import { ACE_STAR_FILL, ACE_STAR_RADIUS_RATIO } from "./court-art";
 import {
@@ -905,6 +905,7 @@ export function LightboxCourt({
           ),
           shownSection.count,
           shownPart.count,
+          laneWing(shownSection.key, leftIsForehand) !== null,
         )
       : null;
 
@@ -1366,7 +1367,7 @@ export function LightboxCourt({
               rows={courtReadout.rows}
               // Only where the click does it: not while a view is being edited.
               footer={
-                onPickRow && sectionReadout !== null
+                onPickRow && sectionReadout?.hint
                   ? { kind: "action", text: sectionReadout.hint }
                   : undefined
               }
@@ -1501,18 +1502,20 @@ function viewerRect({ left, right, near, far }: SectionRect) {
   return { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y };
 }
 
+const DEEP_LEFT = viewerRect(sectionRect("left", true));
 /** The service line, where Approaches' zones part deep from short. */
-const SECTION_SPLIT_Y =
-  viewerRect(sectionRect("left", true)).y +
-  viewerRect(sectionRect("left", true)).height;
+const SECTION_SPLIT_Y = DEEP_LEFT.y + DEEP_LEFT.height;
 
 /** A part's tooltip. Its click keeps the whole third, so the hint says how
- *  many that is where the other part holds some too. */
+ *  many that is where the other part holds some too, and nothing where the
+ *  third has no Statistics row to keep (`laneWing`). */
 function sectionTooltip<T extends { hint: string }>(
   tooltip: T,
   inThird: number,
   inPart: number,
+  keeps: boolean,
 ): T {
+  if (!keeps) return { ...tooltip, hint: "" };
   if (inThird === inPart || !tooltip.hint.startsWith("Click to keep"))
     return tooltip;
   return {
@@ -1524,25 +1527,8 @@ function sectionTooltip<T extends { hint: string }>(
 /** The zones of Approaches: the card's own (`CourtSectionZones`) on this
  *  court. */
 function SectionZones({ sections }: { sections: readonly CourtSection[] }) {
-  const busiest = busiestPart(sections);
   return (
-    <g data-viz-sections="" aria-hidden="true" pointerEvents="none">
-      {sections.map(({ key, count: inThird, parts }) => (
-        <g key={key} data-viz-section={key} data-count={inThird}>
-          {parts.map(({ deep, count }) => {
-            const box = viewerRect(sectionRect(key, deep));
-            return (
-              <g key={deep ? "deep" : "short"}>
-                <rect
-                  {...box}
-                  fill={zoneFill(zoneShade(count, busiest))}
-                  style={BAND_WASH_TRANSITION}
-                />
-              </g>
-            );
-          })}
-        </g>
-      ))}
+    <SectionZoneLayer sections={sections} box={viewerRect}>
       {(["middle", "right"] as const).map((lane) => {
         const { x1 } = laneX(lane);
         return (
@@ -1555,7 +1541,7 @@ function SectionZones({ sections }: { sections: readonly CourtSection[] }) {
           />
         );
       })}
-    </g>
+    </SectionZoneLayer>
   );
 }
 

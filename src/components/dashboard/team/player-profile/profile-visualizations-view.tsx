@@ -713,6 +713,7 @@ function SavedWall({
                     chart: card.chart,
                     zones: card.zones,
                     bandZones: card.bandZones,
+                    sections: card.sections,
                     unit: card.unit,
                     summary: card.summary,
                     href,
