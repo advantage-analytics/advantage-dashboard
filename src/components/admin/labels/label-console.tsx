@@ -4339,6 +4339,8 @@ export function LabelConsole({
   // ⇧X: the open point joined with its neighbour, as X splits it.
   const combineKey = useRef<() => boolean>(() => false);
   const hitterKey = useRef<() => boolean>(() => false);
+  // Z / ⇧Z: the placing court's Zoom, which fills this in while it is up.
+  const zoomKeyRef = useRef<(off: boolean) => boolean>(() => false);
   const timeKey = useRef<() => boolean>(() => false);
   const errorKindKey = useRef<() => boolean>(() => false);
   const letKey = useRef<() => boolean>(() => false);
@@ -5527,7 +5529,7 @@ export function LabelConsole({
       }
       // A stroke key reaches the selected stroke from a focused cell too (a
       // cell is a button), and so do A / ⇧A (add a stroke after / before),
-      // C (call), D (direction), X (split here), ⇧X (combine points), H (hitter), T (time = frame),
+      // C (call), D (direction), X (split here), ⇧X (combine points), H (hitter), T (time = frame), Z / ⇧Z (the court's Zoom),
       // E (forced ↔ unforced), L (let), Y / N (the question),
       // Delete / Backspace (delete the stroke)
       // and R / ⇧R (reset the stroke / point); a text field, a menu and
@@ -5545,29 +5547,32 @@ export function LabelConsole({
               ? event.shiftKey
                 ? () => combineKey.current()
                 : () => splitKey.current()
-              : lower === "h" && !event.shiftKey
-                ? () => hitterKey.current()
-                : lower === "t" && !event.shiftKey
-                  ? () => timeKey.current()
-                  : isErrorKindKey(key) && !event.shiftKey
-                    ? () => errorKindKey.current()
-                    : isUnforcedKey(key) && !event.shiftKey
-                      ? () => unforcedKey.current()
-                      : isLetKey(key) && !event.shiftKey
-                        ? () => letKey.current()
-                        : lower === REFUSE_KEY.toLowerCase() && !event.shiftKey
-                          ? () => refuseKey.current()
-                          : lower === ACCEPT_KEY.toLowerCase()
-                            ? event.shiftKey
-                              ? () => otherKey.current()
-                              : () => acceptKey.current()
-                            : lower === "r"
+              : lower === "z"
+                ? () => zoomKeyRef.current(event.shiftKey)
+                : lower === "h" && !event.shiftKey
+                  ? () => hitterKey.current()
+                  : lower === "t" && !event.shiftKey
+                    ? () => timeKey.current()
+                    : isErrorKindKey(key) && !event.shiftKey
+                      ? () => errorKindKey.current()
+                      : isUnforcedKey(key) && !event.shiftKey
+                        ? () => unforcedKey.current()
+                        : isLetKey(key) && !event.shiftKey
+                          ? () => letKey.current()
+                          : lower === REFUSE_KEY.toLowerCase() &&
+                              !event.shiftKey
+                            ? () => refuseKey.current()
+                            : lower === ACCEPT_KEY.toLowerCase()
                               ? event.shiftKey
-                                ? () => resetPointKey.current()
-                                : () => resetShotKey.current()
-                              : key === "Delete" || key === "Backspace"
-                                ? () => deleteShotKey.current()
-                                : null;
+                                ? () => otherKey.current()
+                                : () => acceptKey.current()
+                              : lower === "r"
+                                ? event.shiftKey
+                                  ? () => resetPointKey.current()
+                                  : () => resetShotKey.current()
+                                : key === "Delete" || key === "Backspace"
+                                  ? () => deleteShotKey.current()
+                                  : null;
       if (
         consoleKey &&
         !event.metaKey &&
@@ -6223,6 +6228,7 @@ export function LabelConsole({
         notice={courtNotice}
         landingOnly={landingOnly}
         hovered={!placing}
+        zoomKeyRef={zoomKeyRef}
         onLandingLink={placing ? toggleLandingLink : undefined}
         onEstimate={placing ? setEstimate : undefined}
         onPlace={(end, at) => place(end, at, courtPlacement)}

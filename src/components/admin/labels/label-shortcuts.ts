@@ -138,6 +138,12 @@ export const LABEL_SHORTCUT_GROUPS: readonly LabelShortcutGroup[] = [
         note: "The court places the hit on the hitter’s half, the landing across",
       },
       {
+        keys: ["Z"],
+        action: "Zoom the court, then switch sides",
+        note: "Hit side or landing side",
+      },
+      { keys: ["⇧", "Z"], action: "Zoom off" },
+      {
         keys: ["X"],
         action: "Split the point here",
         note: "This shot and those after it become the next point",
