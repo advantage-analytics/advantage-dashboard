@@ -2,7 +2,7 @@
  * The `label_session_submitted` properties: one event per labeller's Publish
  * (a practice copy's Submit) on `/label/[sessionId]`, once the submit has
  * answered, so a held match that left the labeller's hands can be told apart
- * as handed in or not. The session id, an outcome flag and a fixed code only —
+ * as handed in or not. The session id, an outcome flag and fixed codes only —
  * never the refusal's sentence, a label, a note or a name.
  *
  * The labeller's submit answers a sentence and no code (`submitLabelSession`,

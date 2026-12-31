@@ -76,7 +76,7 @@ export const SUBMIT_PRACTICE_FAILED =
  * `tests/label-session-submitted.spec.ts` fails until each of these has its
  * own `reason` (session-submitted.ts).
  */
-export const LABELLER_REFUSALS: readonly string[] = [
+export const LABELLER_REFUSALS: ReadonlySet<string> = new Set([
   ACTOR_REQUIRED,
   FROZEN,
   SUBMITTED,
@@ -87,11 +87,12 @@ export const LABELLER_REFUSALS: readonly string[] = [
   racedMessage("row"),
   "Invalid session id.",
   "Session not found.",
-];
-const BUSINESS = new Set<string>(LABELLER_REFUSALS);
+]);
 
 export function isBusinessRefusal(sentence: string): boolean {
-  return BUSINESS.has(sentence) || sentence.startsWith("Not published: ");
+  return (
+    LABELLER_REFUSALS.has(sentence) || sentence.startsWith("Not published: ")
+  );
 }
 
 export type LabelSubmitResult = LabelOpResult<{

@@ -30,9 +30,9 @@ import { createLoader } from "./fixtures/vm-modules";
 
 /**
  * `label_session_submitted`: one event per labeller's Publish on
- * `/label/[sessionId]`, once the submit answers, with the session id, `ok`
- * a fixed code and the finer reason — never the sentence the labeller read. An admin's
- * Publish and Reopen on the same console send nothing.
+ * `/label/[sessionId]`, once the submit answers, with the session id, `ok`,
+ * a fixed code and the finer reason — never the sentence the labeller read.
+ * An admin's Publish and Reopen on the same console send nothing.
  */
 
 type Props = Record<string, unknown>;
