@@ -618,7 +618,7 @@ export function CourtArt({
             cut === "serve"
               ? projectServe
               : isPlacementCut(cut)
-                ? projectReturnPlacement
+                ? (d) => atNetPosition(d.atNet, cut, projectReturnPlacement(d))
                 : projectReturnContact,
           )
         : null,

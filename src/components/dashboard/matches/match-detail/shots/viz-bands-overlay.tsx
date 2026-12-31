@@ -415,6 +415,21 @@ export function CourtBandZones({
   );
 }
 
+/** A band's lines on a card, whose margin is narrower than the opened court's:
+ *  a placement band keeps its name alone, and a contact band's one long line
+ *  ("0–5 FT BEHIND") breaks in two. */
+function cardBandLines(
+  { name, range }: { name: string; range: string | null },
+  placement: boolean,
+): { name: string; range: string | null } {
+  if (placement) return { name, range: null };
+  const short = name.replace(" THE BASELINE", "");
+  const at = short.search(/ (→|BEHIND)/);
+  return at < 0
+    ? { name: short, range }
+    : { name: short.slice(0, at), range: short.slice(at + 1) };
+}
+
 /** Their names, over the court lines and beside the court as the opened one
  *  sets them: the name, its range beneath, ending just outside the left
  *  sideline. Counter-rotated, so they read upright on either half. */
@@ -428,9 +443,7 @@ export function CourtBandLabels({ zones }: { zones: VizBandZones }) {
     <g data-viz-band-names="" aria-hidden="true" pointerEvents="none">
       {courtBandSlices(zones).map(({ row, from, to }) => {
         if (to - from <= 8) return null;
-        const words = bandLines(row, false);
-        // A card names its zones; the distances are for the opened court.
-        const lines = placement ? { ...words, range: null } : words;
+        const lines = cardBandLines(bandLines(row, false), placement);
         const cx = (from + to) / 2;
         const half = (to - from) / 2;
         const x = cx - halfCourt - 6 * px;
@@ -451,8 +464,7 @@ export function CourtBandLabels({ zones }: { zones: VizBandZones }) {
             letterSpacing={0.755 * px}
           >
             <text x={x} y={y} fillOpacity={COURT_LABEL_OPACITY}>
-              {/* "Inside the baseline" is too long for a card's margin. */}
-              {lines.name.replace(" THE BASELINE", "")}
+              {lines.name}
             </text>
             {lines.range !== null && (
               <text

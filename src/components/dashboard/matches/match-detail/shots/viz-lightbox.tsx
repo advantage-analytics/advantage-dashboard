@@ -677,7 +677,9 @@ export function VizLightbox({
         </>
       )}
       bandsMenu={({ enterBandEdit }) =>
-        isDraft ? null : (
+        // Approaches' zones are its own (deep and short, `courtSectionsFor`):
+        // no band changes them.
+        isDraft || (cut === "approaches" && state.chart === "zones") ? null : (
           <VizBandsMenu
             // The bands the court is drawing: Contact's on a Contact view.
             cut={bandsCut(

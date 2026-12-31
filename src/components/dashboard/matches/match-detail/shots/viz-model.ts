@@ -414,7 +414,7 @@ export interface VizDotMeta {
  * grey circle (triangle as well if it is a return/rally contact/
  * placement)." `court-geometry.ts`'s `netGutterFor` is the fixed position
  * `court-art.tsx` substitutes in when this is true; `atNet` dots are also
- * excluded from the heat density blobs (not a real position). Only
+ * excluded from the heat map (not a real position), except on Errors. Only
  * `serve` and `returnPlacement` dots ever set it — `returnContact`/
  * `rallyPosition` dots are drawn at their own contact point, which has no
  * "never crossed the net" concept.

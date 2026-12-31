@@ -148,6 +148,17 @@ test("contact and errors stay where they were, off the court too", () => {
   expect(new Set(errors.layers.map((l) => l.tone))).toEqual(new Set(["lost"]));
 });
 
+test("errors into the net are on the map at the net, the busiest place when most went there", () => {
+  const errors = field("errors", [
+    ...many(9, () => dot(0, -2, "miss", { atNet: true })),
+    ...many(3, () => dot(0, 12.8, "miss")),
+  ]);
+  expect(errors.total).toBe(12);
+  expect(at("errors", errors, 0, 0)?.count).toBe(9);
+  expect(painted("errors", errors, 0, 0.1)?.step).toBe(HEAT_STEPS - 1);
+  expect(painted("errors", errors, 0, 12.8)!.step).toBeLessThan(HEAT_STEPS - 1);
+});
+
 test("no shots, no map", () => {
   expect(field("serve", []).layers).toEqual([]);
 });

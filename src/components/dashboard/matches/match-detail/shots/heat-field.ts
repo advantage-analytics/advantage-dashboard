@@ -135,12 +135,14 @@ function frameFor(
   };
 }
 
-/** The shots the map reads. A net ball has no landing spot; a missed serve is
- *  a fault, not a point, so it is left out as Zones leaves it. */
+/** The shots the map reads. A net ball has no landing spot, so only Errors
+ *  keeps it, at the net where its dot sits: a map of misses without them hides
+ *  the commonest one. A missed serve is a fault, not a point, so it is left out
+ *  as Zones leaves it. */
 function shotsRead(cut: Cut, dots: readonly VizDot[]): VizDot[] {
   return dots.filter(
     (d) =>
-      !d.atNet &&
+      (cut === "errors" || !d.atNet) &&
       !(cut === "serve" && d.outcome === "miss") &&
       (!landsIn(cut) || isPlacementRow(d)),
   );
@@ -279,7 +281,7 @@ export function buildHeatField(
     shots,
     bounds,
     radius: REACH_M * Math.sqrt(perMetreX * perMetreY),
-    total: cut === "errors" ? dots.length : shots.length,
+    total: shots.length,
     totalWon: won.length,
   };
   if (shots.length === 0) return field;
