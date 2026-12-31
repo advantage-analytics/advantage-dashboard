@@ -38,6 +38,7 @@ interface Calls {
   /** The completed branch's seams, in call order. */
   pipeline: string[];
   warn: string[];
+  error: string[];
   unreadable: Row[];
 }
 
@@ -65,7 +66,12 @@ const { isDownloadFailure } = createLoader().load(
 
 function loadRoute(
   rpcRecord: Row,
-  opts: { completedPath?: boolean; signed?: boolean } = {},
+  opts: {
+    completedPath?: boolean;
+    signed?: boolean;
+    ballPaths?: Row;
+    heights?: Row;
+  } = {},
 ) {
   const calls: Calls = {
     rpc: [],
@@ -74,6 +80,7 @@ function loadRoute(
     resubmitJob: [],
     pipeline: [],
     warn: [],
+    error: [],
     unreadable: [],
   };
   const pending: Promise<unknown>[] = [];
@@ -113,7 +120,9 @@ function loadRoute(
           warn: (message: string) => {
             calls.warn.push(message);
           },
-          error: () => {},
+          error: (message: string) => {
+            calls.error.push(message);
+          },
         },
         redactSignedUrls: (text: string) => text,
       },
@@ -164,9 +173,17 @@ function loadRoute(
         askOnArrival: async () => null,
       },
       "@/lib/services/splitstep/ball-paths-store": {
-        deriveAndStoreBallPaths: seam("deriveAndStoreBallPaths", {
-          status: "skipped",
-        }),
+        deriveAndStoreBallPaths: seam(
+          "deriveAndStoreBallPaths",
+          opts.ballPaths ?? { status: "stored", matchId: "m-1" },
+        ),
+      },
+      "@/lib/services/splitstep/shot-heights-store": {
+        storeShotHeights: seam(
+          "storeShotHeights",
+          opts.heights ?? { status: "stored" },
+        ),
+        clearShotHeights: seam("clearShotHeights", { status: "stored" }),
       },
     },
   });
@@ -318,8 +335,55 @@ test.describe("splitstep webhook — completed branch gated on a cancelled row",
       "gradeResults",
       "deriveAndPublish",
       "deriveAndStoreBallPaths",
+      "storeShotHeights",
     ]);
     expect(calls.warn.some((m) => m.includes("SKIPPED"))).toBe(false);
+    expect(calls.error).toEqual([]);
+  });
+
+  test("an analysis with no trajectories drops the heights an earlier one left", async () => {
+    const { calls, deliver } = loadRoute(record("completed"), {
+      completedPath: true,
+      ballPaths: {
+        status: "skipped",
+        reason: "no_trajectories",
+        matchId: "m-1",
+      },
+    });
+
+    await deliver(completion);
+
+    expect(calls.pipeline).toContain("clearShotHeights");
+    expect(calls.pipeline).not.toContain("storeShotHeights");
+  });
+
+  for (const ballPaths of [
+    { status: "failed", error: "storage is down" },
+    { status: "skipped", reason: "no_results", matchId: "m-1" },
+  ]) {
+    test(`ball paths ${ballPaths.status} without an analysis leave the heights alone`, async () => {
+      const { calls, deliver } = loadRoute(record("completed"), {
+        completedPath: true,
+        ballPaths,
+      });
+
+      await deliver(completion);
+
+      expect(calls.pipeline.at(-1)).toBe("deriveAndStoreBallPaths");
+    });
+  }
+
+  test("a stored file that cannot be read back is logged as a failure", async () => {
+    const { calls, deliver } = loadRoute(record("completed"), {
+      completedPath: true,
+      heights: { status: "skipped", reason: "no_file" },
+    });
+
+    await deliver(completion);
+
+    expect(calls.error.some((m) => m.includes("shot heights FAILED"))).toBe(
+      true,
+    );
   });
 });
 

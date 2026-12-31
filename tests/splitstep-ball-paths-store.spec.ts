@@ -148,9 +148,26 @@ test.describe("deriveAndStoreBallPaths", () => {
       jobId: "job-1",
     });
 
-    expect(outcome).toEqual({ status: "skipped", reason: "no_trajectories" });
+    expect(outcome).toEqual({
+      status: "skipped",
+      reason: "no_trajectories",
+      matchId: "match-1",
+    });
     expect(fake.uploads).toHaveLength(0);
     expect(fake.downloads).toHaveLength(0);
+  });
+
+  test("a job whose downloads all failed is not read as one with no paths", async () => {
+    const fake = fakeClient({
+      job: { ...JOB, results_object_key: null, trajectories_object_key: null },
+    });
+
+    expect(
+      await deriveAndStoreBallPaths({
+        supabase: fake.supabase,
+        jobId: "job-1",
+      }),
+    ).toMatchObject({ status: "skipped", reason: "no_results" });
   });
 
   test("a job with no stored results is skipped and nothing is uploaded", async () => {
@@ -164,7 +181,11 @@ test.describe("deriveAndStoreBallPaths", () => {
       jobId: "job-1",
     });
 
-    expect(outcome).toEqual({ status: "skipped", reason: "no_results" });
+    expect(outcome).toEqual({
+      status: "skipped",
+      reason: "no_results",
+      matchId: "match-1",
+    });
     expect(fake.uploads).toHaveLength(0);
   });
 
@@ -200,6 +221,7 @@ test.describe("deriveAndStoreBallPaths", () => {
 
     expect(outcome).toEqual({
       status: "stored",
+      matchId: "match-1",
       objectKey: "results/user-1/match-1/job-1.ball-paths.json",
       bytes: Buffer.byteLength(upload.body),
       strokes: 1,

@@ -116,6 +116,26 @@ export async function respondWithBallPaths(
  * Production wiring
  * ---------------------------------------------------------------------- */
 
+/** The job whose analysis a match shows. "Newest" is explained below. */
+export async function newestCompletedJob(
+  admin: SupabaseClient,
+  matchId: string,
+) {
+  return admin
+    .from("processing_jobs")
+    .select("id, created_by, results_object_key")
+    .eq("match_id", matchId)
+    .eq("status", "completed")
+    .order("completed_at", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<{
+      id: string;
+      created_by: string | null;
+      results_object_key: string | null;
+    }>();
+}
+
 /**
  * The match's most recent completed job, then its ball-paths object, through
  * the SERVICE-ROLE client. `processing_jobs` RLS is per-creator, so a coach
@@ -138,19 +158,10 @@ export function supabaseBallPathsBody(
   admin: SupabaseClient,
 ): BallPathsAccessDeps["loadBallPathsBody"] {
   return async (matchId) => {
-    const { data: job, error: jobError } = await admin
-      .from("processing_jobs")
-      .select("id, created_by, results_object_key")
-      .eq("match_id", matchId)
-      .eq("status", "completed")
-      .order("completed_at", { ascending: false, nullsFirst: false })
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle<{
-        id: string;
-        created_by: string | null;
-        results_object_key: string | null;
-      }>();
+    const { data: job, error: jobError } = await newestCompletedJob(
+      admin,
+      matchId,
+    );
 
     if (jobError) {
       console.error(`${LOG} could not read the match's jobs`, {

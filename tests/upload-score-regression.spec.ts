@@ -526,6 +526,11 @@ async function setFormat(page: Page, label: string) {
   await page.locator("button").filter({ hasText: "Best of 1" }).last().click();
   // The format menu is a MenuSelect: its options are radio menu items.
   await page.getByRole("menuitemradio", { name: label, exact: true }).click();
+  // The menu fades out, then hands the focus back to its trigger: a field
+  // clicked in between would lose the focus again.
+  await expect(
+    page.locator('button[aria-haspopup="menu"]').filter({ hasText: label }),
+  ).toBeFocused();
 }
 
 async function enterSecondAndThirdSets(

@@ -5,7 +5,8 @@
  * real exercise of the production path rather than a reimplementation of it.
  *
  * Idempotent: the output key is deterministic and the upload upserts, so a
- * re-run overwrites the same object with the same derivation.
+ * re-run overwrites the same object with the same derivation. The match's ball
+ * heights are measured again from each stored file.
  *
  * Run from repo root:
  *   npx tsx scripts/splitstep-ball-paths.ts               # every job with trajectories
@@ -17,6 +18,7 @@
 import { readFileSync } from "node:fs";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { deriveAndStoreBallPaths } from "@/lib/services/splitstep/ball-paths-store";
+import { storeShotHeights } from "@/lib/services/splitstep/shot-heights-store";
 
 // Minimal .env.local loader, matching scripts/splitstep-backfill-grades.ts. A
 // dotenv dependency for two variables in a script would be a dependency the app
@@ -92,6 +94,17 @@ async function main() {
         `  ${job.id}  stored  ${outcome.strokes} strokes, ${outcome.bytes} bytes → ${outcome.objectKey}`,
       );
       stored += 1;
+      // As the webhook does: the lob labels are measured from this file.
+      const heights = await storeShotHeights({
+        supabase,
+        matchId: outcome.matchId,
+      });
+      if (heights.status !== "stored") {
+        console.error(
+          `  ${job.id}  shot heights ${JSON.stringify(heights)} — re-run scripts/shot-heights.ts --match ${outcome.matchId} --apply`,
+        );
+        failed += 1;
+      }
     } else if (outcome.status === "skipped") {
       console.log(`  ${job.id}  skipped  ${outcome.reason}`);
       skipped += 1;
