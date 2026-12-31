@@ -252,8 +252,15 @@ type FloatMenuItemProps = FloatMenuItemBase &
          * the chosen row shows its check there instead.
          */
         shortcut?: string;
+        /** The keycaps to print instead, a character each, pressed in turn. */
+        keys?: string;
       }
-    | { trailing: React.ReactNode; chosen?: never; shortcut?: never }
+    | {
+        trailing: React.ReactNode;
+        chosen?: never;
+        shortcut?: never;
+        keys?: never;
+      }
   );
 
 export function FloatMenuItem({
@@ -265,6 +272,7 @@ export function FloatMenuItem({
   icon,
   trailing,
   shortcut,
+  keys = shortcut,
   meta,
   className,
   descriptionClassName,
@@ -371,12 +379,14 @@ export function FloatMenuItem({
         >
           {trailing}
         </span>
-      ) : shortcut && !resolvedChosen ? (
+      ) : keys && !resolvedChosen ? (
         // 16px of key over the check's 13px column, so both end on one edge.
-        <span className="mt-[1px] -ml-[3px] flex shrink-0">
-          <Kbd size="sm" variant={dark ? "dark" : "flat"}>
-            {shortcut}
-          </Kbd>
+        <span className="mt-[1px] -ml-[3px] flex shrink-0 gap-[2px]">
+          {[...keys].map((key, i) => (
+            <Kbd key={i} size="sm" variant={dark ? "dark" : "flat"}>
+              {key}
+            </Kbd>
+          ))}
         </span>
       ) : (
         // The gutter renders for every selectable row (so a check appearing

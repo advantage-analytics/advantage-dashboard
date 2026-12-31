@@ -21,7 +21,18 @@ export interface ShotChoice<V extends string = string> {
   label: string;
   /** Its key, where one key says exactly this. */
   shortcut?: string;
+  /** What its keycaps print, where that is not `shortcut`: keys in turn. */
+  keys?: string;
 }
+
+/**
+ * The volleys' keycaps: the side, then V. Those two keys make that volley from
+ * any stroke, where V alone keeps the side the stroke is on.
+ */
+const VOLLEY_KEYS: Partial<Record<LabelStroke, string>> = {
+  forehand_volley: "FV",
+  backhand_volley: "BV",
+};
 
 /**
  * The Stroke menu. Which stroke V and S make depends on the stroke it is now
@@ -39,6 +50,7 @@ export function strokeChoices(
   return STROKE_OPTIONS.map((option) => ({
     ...option,
     shortcut: keys.get(option.value),
+    keys: VOLLEY_KEYS[option.value],
   }));
 }
 

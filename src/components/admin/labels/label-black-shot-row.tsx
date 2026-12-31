@@ -1729,7 +1729,9 @@ export function ShotTray({
                 action.run();
               }}
             >
-              {action.shortcut ? (
+              {/* The five strokes and their keys need Delete's own key's room:
+                  "Backspace" on Windows. The key still works. */}
+              {action.shortcut && choice?.field !== "stroke" ? (
                 <>
                   {action.label}
                   <AcceptKeyChip letter={action.shortcut} />
@@ -1773,32 +1775,34 @@ function ShotChoices({
       <span aria-hidden="true" className="mr-0.5 shrink-0 text-white/55">
         {word}
       </span>
-      {choice.choices.map(({ value, label, short, shortcut }) => (
-        <BlackTextAction
-          key={value}
-          ink="full"
-          small
-          data-shot-choice={value}
-          {...controlName(`label_strip_${choice.field}`)}
-          aria-keyshortcuts={shortcut}
-          aria-label={`Shot ${number} ${choice.field}: ${label}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            // A double click's second click lands on whatever took this
-            // answer's place: the spins, or the next stroke's strip.
-            if (event.detail > 1) return;
-            choice.pick(value);
-          }}
-        >
-          {short}
-          {shortcut ? (
-            <KeyCaps
-              keys={shortcut}
-              className="ml-1 hidden @min-[540px]/tray:inline-flex"
-            />
-          ) : null}
-        </BlackTextAction>
-      ))}
+      {choice.choices.map(
+        ({ value, label, short, shortcut, keys = shortcut }) => (
+          <BlackTextAction
+            key={value}
+            ink="full"
+            small
+            data-shot-choice={value}
+            {...controlName(`label_strip_${choice.field}`)}
+            aria-keyshortcuts={shortcut}
+            aria-label={`Shot ${number} ${choice.field}: ${label}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              // A double click's second click lands on whatever took this
+              // answer's place: the spins, or the next stroke's strip.
+              if (event.detail > 1) return;
+              choice.pick(value);
+            }}
+          >
+            {short}
+            {keys ? (
+              <KeyCaps
+                keys={keys}
+                className="ml-1 hidden @min-[550px]/tray:inline-flex"
+              />
+            ) : null}
+          </BlackTextAction>
+        ),
+      )}
     </span>
   );
 }

@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { STROKE_OPTIONS } from "@/components/admin/labels/label-format";
+import { strokeKeyChange } from "@/components/admin/labels/stroke-keys";
 import {
   missingChoice,
   serveIsDue,
@@ -44,6 +46,26 @@ test.describe("the menus' keys", () => {
     expect(backhand.backhand_volley).toBe("V");
     expect(backhand.forehand_volley).toBeUndefined();
     expect(backhand.second_serve).toBe("S");
+  });
+
+  test("a volley prints its side then V, and those two keys make it", () => {
+    for (const from of [null, ...STROKE_OPTIONS.map(({ value }) => value)]) {
+      const volleys = strokeChoices(shot({ stroke: from })).filter(
+        ({ keys }) => keys,
+      );
+      expect(volleys.map(({ value, keys }) => [value, keys])).toEqual([
+        ["forehand_volley", "FV"],
+        ["backhand_volley", "BV"],
+      ]);
+      for (const { value, keys } of volleys) {
+        let stroke = from;
+        for (const key of keys!) {
+          const change = strokeKeyChange(key, shot({ stroke }));
+          if (change && "stroke" in change) stroke = change.stroke;
+        }
+        expect(stroke, `${keys} from ${from}`).toBe(value);
+      }
+    }
   });
 
   test("the Spin menu: 1 up, in the menu's order", () => {
