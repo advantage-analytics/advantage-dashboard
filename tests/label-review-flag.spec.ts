@@ -30,6 +30,7 @@ import {
 } from "@/lib/services/labels/marks-state";
 import {
   currentReviewItem,
+  flaggedPlace,
   reviewItemTarget,
 } from "@/lib/services/labels/review-target";
 import type { LabelPoint, LabelShot } from "@/lib/services/labels/session";
@@ -1227,6 +1228,26 @@ test.describe("reviewItemTarget", () => {
   const at = (shotId: string | null, place: "contact" | "landing" | null) => ({
     shotId,
     place,
+  });
+
+  test("a stroke gone back to opens on the end its open flag asks for", () => {
+    const flag: LabelMark = {
+      code: "serve_in_landing_out",
+      tier: "count",
+      scope: "shot",
+      params: { shotId: "a" },
+    } as LabelMark;
+    const back = (item: ReviewItem, shotId: string, p: LabelPoint = rally()) =>
+      flaggedPlace([item], shotId, p, marksOf({}), true);
+    // Its landing is there, only doubted: nothing else says to open on it.
+    expect(back(itemOf(3, flag), "a")).toBe("landing");
+    expect(back(itemOf(3, flag), "b")).toBeNull();
+    expect(back(itemOf(3, [flag, "settled"]), "a")).toBeNull();
+    // A hit still missing comes first, as on the flag's own jump.
+    const unhit = rally(["a", { contactX: null, contactY: null }]);
+    expect(back(itemOf(3, flag), "a", unhit)).toBe("contact");
+    // A flag that asks for no place leaves the stroke as it opens.
+    expect(back(itemOf(6, sample("score_side_mismatch")), "a")).toBeNull();
   });
 
   test("1: the stroke before the first open missing-shot slot, no end", () => {

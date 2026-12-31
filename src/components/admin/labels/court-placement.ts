@@ -160,7 +160,8 @@ export function startPlacement(
   return { shotId, target: "contact", half, flipped: false };
 }
 
-function hitterHalfIn(state: PlacementState): CourtHalf {
+/** The hitter's half, as the state on screen implies it. */
+export function hitterHalfIn(state: PlacementState): CourtHalf {
   // Wherever the labeller is about to place the contact IS the hitter's half,
   // flipped or not; a landing is across the net from it unless flipped.
   if (state.target === "contact") return state.half;

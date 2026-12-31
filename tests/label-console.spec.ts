@@ -193,11 +193,11 @@ test("a selected stroke is on the court alone, at full strength (T22)", () => {
   expect(placing.match(/text-\[9px\] leading-none/g)).toHaveLength(1);
   expect(html).toContain('data-court-view="whole"');
   expect(html).toMatch(/data-court-title=""[^>]*>Shot 2 · Backhand · /);
-  // The pointer says hit or landing: no sentence, no key, no zoom buttons,
-  // and no estimate box until there is something to call one.
+  // The pointer says hit or landing: no sentence, no key, no half to pick
+  // with Zoom off, and no estimate box until there is something to call one.
   expect(html).not.toContain("Shift swaps them");
   expect(html).not.toContain("data-court-legend");
-  expect(html).not.toContain("data-court-zoom");
+  expect(html).not.toContain("data-court-sides");
   expect(html).not.toContain("data-court-estimate-box");
   expect(html).not.toContain("data-court-steps");
 

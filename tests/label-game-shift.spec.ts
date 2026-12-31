@@ -684,6 +684,8 @@ test.describe("writeLabelGameShift", () => {
       ["label_sessions", "select"],
       ["label_points", "select"],
       ["matches", "select"],
+      // A refusal is final only once the strokes were read too.
+      ["label_shots", "select"],
     ]);
     expect(fake.calls.find((c) => c.table === "matches")?.filters).toEqual({
       id: MATCH_ID,
@@ -1602,6 +1604,66 @@ test.describe("writeLabelGamePull", () => {
         },
         { id: [UUID(6)] },
       ],
+    ]);
+  });
+
+  test("a pull that settles only once the pulled point switches players is written, as the console drew it", async () => {
+    // A labeller's own set: game 13 stops at 40–15 and its last point, an ace,
+    // sits at the top of game 14 under the other server. Read without strokes
+    // the ace stays the returner's, the pull drains game 14 and is declined.
+    const points = match([
+      { set: 2, game: 13, server: "p1", winners: ["p1", "p1", "p2", "p1"] },
+      {
+        set: 2,
+        game: 14,
+        server: "p2",
+        winners: ["p2", "p2", "p2", "p1", "p1", "p2", "p1", "p1", "p1"],
+      },
+      {
+        set: 2,
+        game: 15,
+        server: "p1",
+        winners: ["p2", "p1", "p1", "p1", "p1"],
+      },
+      {
+        set: 2,
+        game: 16,
+        server: "p2",
+        winners: ["p2", "p1", "p2", "p1", "p2", "p1", "p1", "p1"],
+      },
+      {
+        set: 2,
+        game: 17,
+        server: "p1",
+        winners: ["p1", "p1", "p1", "p2", "p1"],
+      },
+    ]);
+    const ace = points[4].id;
+    expect(planGamePull(points, "2·13", true)).toEqual({ kind: "add_point" });
+
+    const fake = fakeClient({
+      points: rowsOf(points),
+      shots: [
+        labelShotRow("s-ace", ace, {
+          hitter: "p2",
+          stroke: "first_serve",
+          video_time: 1,
+        }),
+      ],
+    });
+    const result = await writeLabelGamePull({
+      supabase: fake.supabase,
+      sessionId: SESSION_ID,
+      gameKey: "2·13",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      writes: [{ id: ace, game_number: 13, server: "p1", winner: "p1" }],
+      shots: [{ id: "s-ace", hitter: "p1" }],
+    });
+    expect(writes(fake).map((c) => c.table)).toEqual([
+      "label_points",
+      "label_shots",
     ]);
   });
 

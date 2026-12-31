@@ -192,8 +192,9 @@ export type SelectOption = MenuOption<string>;
 /**
  * A menu's keys, from its trigger or its rows (the menu portals out of the
  * DOM but its events still bubble here through React): ↓ on the closed
- * trigger opens it; ↑ ↓ Home End walk the rows. Enter picks and Escape closes
- * on their own — the row is a button, and the menu's surface owns Escape.
+ * trigger opens it; ↑ ↓ Home End walk the rows; a row's own key picks it.
+ * Enter picks and Escape closes on their own — the row is a button, and the
+ * menu's surface owns Escape.
  */
 function menuKeys(event: KeyboardEvent<HTMLElement>) {
   const target = event.target as HTMLElement;
@@ -209,6 +210,16 @@ function menuKeys(event: KeyboardEvent<HTMLElement>) {
     return;
   }
   const rows = [...menu.querySelectorAll<HTMLElement>("[role^='menuitem']")];
+  // A row's own key picks it, as it would with the menu shut.
+  if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+    const key = event.key.toUpperCase();
+    const keyed = rows.find((r) => r.getAttribute("aria-keyshortcuts") === key);
+    if (keyed) {
+      event.preventDefault();
+      if (!event.repeat) keyed.click();
+      return;
+    }
+  }
   const at = rows.indexOf(target);
   const next =
     event.key === "ArrowDown"

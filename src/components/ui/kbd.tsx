@@ -1,3 +1,5 @@
+"use client";
+
 import {
   ArrowBigUp,
   ArrowDown,
@@ -11,6 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useWindowsKeys, windowsKeys } from "./key-names";
 
 type KbdSize = "xs" | "sm" | "md";
 type KbdVariant = "raised" | "flat" | "dark";
@@ -118,10 +121,15 @@ export function KeyLegend({
 
 /**
  * A shortcut's keys, a chip each: every one-symbol key is the same square,
- * and only a word (space, esc) is wider.
+ * and only a word (space, esc) is wider. Word keys are lowercase here, the
+ * Windows names (`KeyNamesProvider`) among them.
  */
 export function KeyChips({ keys }: { keys: readonly string[] }) {
-  return keys.map((key) => (
+  const windows = useWindowsKeys();
+  const named = windows
+    ? windowsKeys(keys).map((key) => (key.length > 1 ? key.toLowerCase() : key))
+    : keys;
+  return named.map((key) => (
     <Kbd key={key} className={key.length === 1 ? "w-6 px-0" : undefined}>
       {key}
     </Kbd>

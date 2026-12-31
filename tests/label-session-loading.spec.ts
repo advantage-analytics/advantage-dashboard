@@ -69,6 +69,13 @@ test("the court is upright and the rows run past the window's foot", () => {
   expect(html).not.toContain("data-grip-pending");
   // Publish sits in a footer under the points, not in the header.
   expect(html).toMatch(/data-label-footer-pending[\s\S]*h-8 w-\[68px\]/);
+  // The arrow keys come before the way out, on both, at the same width.
+  expect(html).toMatch(
+    /data-label-footer-pending[\s\S]*data-move-keys-pending="" class="[^"]*@min-\[480px\]:inline-flex[\s\S]*h-8 w-\[68px\]/,
+  );
+  expect(
+    readFileSync("src/components/admin/labels/label-black-rail.tsx", "utf8"),
+  ).toMatch(/data-move-keys=""\s+className="[^"]*@min-\[480px\]:inline-flex/);
   expect(html).not.toContain("w-[60px]");
   // 2 m and 4 m behind each baseline.
   expect(html.match(/data-court-guide-pending/g)).toHaveLength(4);

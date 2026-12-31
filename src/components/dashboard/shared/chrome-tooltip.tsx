@@ -1,5 +1,6 @@
 "use client";
 
+import { useWindowsKeys, windowsKeys } from "@/components/ui/key-names";
 import {
   ArrowBigUp,
   ArrowDown,
@@ -86,7 +87,9 @@ function shortcutKeys(shortcut: string): string[] {
  * sit 3px apart — one combo — and 10px from the label — a different thing.
  */
 function ShortcutKeys({ shortcut }: { shortcut: string }) {
-  const keys = shortcutKeys(shortcut);
+  const windows = useWindowsKeys();
+  const written = shortcutKeys(shortcut);
+  const keys = windows ? windowsKeys(written) : written;
   if (keys.length === 0) return null;
   return (
     <kbd className="flex items-center gap-[3px] font-sans">

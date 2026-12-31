@@ -5,8 +5,9 @@
  * and the short games are read off the labeller's own rows.
  *
  * The plan is run twice: once over the points alone to learn whether any moves
- * under a new server, then, only when one does, again with the session's shot
- * rows attached so the players' swap (player-swap.ts) can read them.
+ * under a new server, then, only when one does or that first plan is refused,
+ * again with the session's shot rows attached so the players' swap
+ * (player-swap.ts) can read them.
  *
  * Writes `label_points` and `label_shots` only: one UPDATE per destination by
  * id list (`groupWrites`), each compare-and-set on the status its points were
@@ -168,9 +169,9 @@ type GamePlan =
 
 /**
  * The run every write here shares: the session's gate and scoring in one
- * read, the points, the plan — twice when a point changes server — then the
- * grouped writes and the flipped strokes. `plan` is the pure rule over the
- * rows.
+ * read, the points, the plan — twice when a point changes server or the first
+ * is refused — then the grouped writes and the flipped strokes. `plan` is the
+ * pure rule over the rows.
  *
  * The match row is read once, its `score` beside its `format` (`readMatchScore`,
  * in place of the scoring fallback's own read): the format is the scoring's
@@ -267,13 +268,15 @@ async function runGamePlan(
     shots: [],
   }));
   const dry = plan(shiftPoints, adScoring, tiebreakSet, start, entered, sets);
-  if ("error" in dry) return dry;
+  // A refusal read without strokes is not the answer either: a pulled point
+  // whose winner would flip leaves its game unsettled here, and the plan is
+  // declined where the console, which holds the strokes, drew it.
   const byId = new Map(shiftPoints.map((point) => [point.id, point]));
-  const switching = dry.writes.some(
-    (write) => write.server !== byId.get(write.id)?.server,
-  );
+  const needsShots =
+    "error" in dry ||
+    dry.writes.some((write) => write.server !== byId.get(write.id)?.server);
   let planned = dry;
-  if (switching) {
+  if (needsShots) {
     const owned = await readShotsOfSession(supabase, sessionId);
     if ("error" in owned) return owned;
     shiftPoints = withShots(shiftPoints, owned.shots);
@@ -285,9 +288,9 @@ async function runGamePlan(
       entered,
       sets,
     );
-    if ("error" in full) return full;
     planned = full;
   }
+  if ("error" in planned) return planned;
 
   // Each group compare-and-set on the status its points were read with: a
   // group that writes fewer rows than it named hit a point another tab

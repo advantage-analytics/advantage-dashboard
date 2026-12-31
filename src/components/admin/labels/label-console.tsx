@@ -102,6 +102,7 @@ import {
   stepKeyOf,
 } from "@/lib/services/labels/review-flow";
 import {
+  flaggedPlace,
   missingShotAt,
   openMissingShot,
 } from "@/lib/services/labels/review-target";
@@ -316,6 +317,7 @@ import {
 import type { LabelFirstRunKind } from "@/lib/labels/first-run";
 import type { LabelSeenId } from "@/lib/onboarding/tours";
 import { LabelFirstRun } from "./label-first-run";
+import { KeyNamesProvider } from "@/components/ui/key-names";
 import { LabelShortcutsDialog } from "./label-shortcuts-dialog";
 import { isShortcutSheetKey } from "./label-shortcuts";
 import { LabelCourtPanel, isPlacing } from "./label-court-panel";
@@ -460,6 +462,7 @@ import {
   hasEarlierServe,
   isErrorKindKey,
   isStrokeKey,
+  finishesVolleyAnswer,
   strokeKeyChange,
   withServeHitter,
 } from "./stroke-keys";
@@ -1259,12 +1262,22 @@ export function LabelConsole({
     // moving off it: the flag keys step from the current point again.
     if (owner?.id !== lastFlagPointId.current) leaveFlagWalk();
     const shot = findShot(points, shotId);
-    // A position cell names its end: the court opens on that end's half.
+    // A position cell names its end, and an open flag on the stroke the one it
+    // asks about: the court opens on that end's half.
     const start = placementOf(points, shotId, drawsGhosts(marks));
+    const end =
+      target ??
+      (owner && liveMarks
+        ? flaggedPlace(
+            openReviewItems(owner, liveMarks, points),
+            shotId,
+            owner,
+            liveMarks,
+            drawsGhosts(liveMarks),
+          )
+        : null);
     setPlacement(
-      target
-        ? setPlacementTarget(start, target, shot?.contactY ?? null)
-        : start,
+      end ? setPlacementTarget(start, end, shot?.contactY ?? null) : start,
     );
     if (seek && shot?.videoTime != null) {
       player.current?.seekTo(shot.videoTime);
@@ -4306,6 +4319,8 @@ export function LabelConsole({
   // A adds a stroke.
   // True when the key was the selected stroke's to take.
   const strokeKey = useRef<(key: string) => boolean>(() => false);
+  /** When F or B last answered "Volley?" (`finishesVolleyAnswer`). */
+  const volleyAnsweredAt = useRef<number | null>(null);
   // A: add a stroke after the selected one, else after the open point's last.
   // ⇧A: add one before the selected one, else before the open point's first
   // (a serve the vendor missed).
@@ -5336,6 +5351,9 @@ export function LabelConsole({
     };
     strokeKey.current = (key) => {
       if (!operable || confirm) return false;
+      const answeredAt = volleyAnsweredAt.current;
+      volleyAnsweredAt.current = null;
+      if (finishesVolleyAnswer(key, answeredAt, performance.now())) return true;
       // At a "Missing shot?" slot nothing is selected, and the stroke before
       // the gap is often the one with no spin: the vendor lost the ball off
       // it, which is also why the next stroke is missing. A spin key there
@@ -5360,6 +5378,7 @@ export function LabelConsole({
       );
       if (volley) {
         volley.run();
+        volleyAnsweredAt.current = performance.now();
         return true;
       }
       const shot = keyShot();
@@ -5464,8 +5483,13 @@ export function LabelConsole({
     return () => window.removeEventListener("keydown", onEscape);
   }, [selectedShotId]);
   useEffect(() => {
+    // Anything between a "Volley?" answer and a V makes that V its own.
+    const dropVolleyAnswer = () => {
+      volleyAnsweredAt.current = null;
+    };
     function onKeyDown(event: KeyboardEvent) {
       const key = event.key;
+      if (!isStrokeKey(key)) dropVolleyAnswer();
       // ⌘ / (or ?) opens the shortcut sheet, from anywhere but a text field;
       // an open menu or dialog keeps the key.
       if (isShortcutSheetKey(event) && !event.defaultPrevented) {
@@ -5615,7 +5639,11 @@ export function LabelConsole({
       }
     }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", dropVolleyAnswer, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", dropVolleyAnswer, true);
+    };
   }, []);
   // Space always plays or pauses, and ← / → step the film a point, with a
   // cell, a row or a button focused too — the point's tick, clicked to mark it
@@ -6194,6 +6222,7 @@ export function LabelConsole({
         placedEnd={placedEnd}
         notice={courtNotice}
         landingOnly={landingOnly}
+        hovered={!placing}
         onLandingLink={placing ? toggleLandingLink : undefined}
         onEstimate={placing ? setEstimate : undefined}
         onPlace={(end, at) => place(end, at, courtPlacement)}
@@ -6481,49 +6510,51 @@ export function LabelConsole({
   );
 
   return (
-    <div
-      ref={rootRef}
-      data-label-console=""
-      className="flex min-h-0 flex-1 flex-col gap-6"
-    >
-      {/* A child of this root so `--film-t` reaches the rail's rows. */}
-      <LabelBlackView
-        initialRailWidth={initialRailWidth}
-        video={videoPlayer}
-        court={
-          <div className="contents" {...courtReach}>
-            {courtPanel}
-          </div>
-        }
-        placing={placing}
+    <KeyNamesProvider>
+      <div
+        ref={rootRef}
+        data-label-console=""
+        className="flex min-h-0 flex-1 flex-col gap-6"
       >
-        {rail}
-      </LabelBlackView>
-
-      <LabelShortcutsDialog
-        dark
-        audience={viewerKind}
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-      />
-      <LabelFirstRun kind={firstRunOpen} onClose={closeFirstRun} />
-      {/* A complete or submitted session is not operable, but its Reopen
-          still asks — and a submitted one's Publish. */}
-      {operable ||
-      confirm?.kind === "reopen-session" ||
-      (status === "submitted" && confirm?.kind === "complete-session") ? (
-        <LabelConfirmDialog
-          confirm={confirm}
-          onCancel={() => setConfirm(null)}
-          onConfirm={confirmed}
-          // A submitted session takes no edits, so Publish's "Mark
-          // errors" has nowhere to go: Reopen is the way back to them.
-          onAlternative={
-            status === "submitted" ? undefined : confirmAlternative
+        {/* A child of this root so `--film-t` reaches the rail's rows. */}
+        <LabelBlackView
+          initialRailWidth={initialRailWidth}
+          video={videoPlayer}
+          court={
+            <div className="contents" {...courtReach}>
+              {courtPanel}
+            </div>
           }
+          placing={placing}
+        >
+          {rail}
+        </LabelBlackView>
+
+        <LabelShortcutsDialog
+          dark
+          audience={viewerKind}
+          open={shortcutsOpen}
+          onOpenChange={setShortcutsOpen}
         />
-      ) : null}
-    </div>
+        <LabelFirstRun kind={firstRunOpen} onClose={closeFirstRun} />
+        {/* A complete or submitted session is not operable, but its Reopen
+          still asks — and a submitted one's Publish. */}
+        {operable ||
+        confirm?.kind === "reopen-session" ||
+        (status === "submitted" && confirm?.kind === "complete-session") ? (
+          <LabelConfirmDialog
+            confirm={confirm}
+            onCancel={() => setConfirm(null)}
+            onConfirm={confirmed}
+            // A submitted session takes no edits, so Publish's "Mark
+            // errors" has nowhere to go: Reopen is the way back to them.
+            onAlternative={
+              status === "submitted" ? undefined : confirmAlternative
+            }
+          />
+        ) : null}
+      </div>
+    </KeyNamesProvider>
   );
 }
 

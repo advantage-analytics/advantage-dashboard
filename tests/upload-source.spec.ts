@@ -10,6 +10,7 @@ import ts from "typescript";
 
 import { providers } from "@/lib/providers";
 import { providerKindOrNull } from "@/lib/services/upload";
+import * as kbd from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { replayMask, replayUnmask } from "@/lib/ui/replay-unmask";
 import { getInitials } from "@/lib/data/match-utils";
@@ -210,6 +211,7 @@ const stepModule = (() => {
         if (dep === "lucide-react") return icons;
         if (dep === "@/lib/utils") return { cn };
         if (dep === "@/components/ui/popover") return popover;
+        if (dep === "@/components/ui/kbd") return kbd;
         throw new Error(`unexpected import in the float menu: ${dep}`);
       },
     },
