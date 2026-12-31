@@ -73,6 +73,12 @@ test("a birth year two decades back is two picks, and the day lands in the field
   ).not.toBeInViewport();
   await page.keyboard.press("Escape");
   await expect(calendar).toBeVisible();
+  // The menu fades out, then hands the focus back to its trigger: a month
+  // menu opened in between would lose the focus and close.
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+  await expect(
+    calendar.getByRole("button", { name: "Date of birth year" }),
+  ).toBeFocused();
 
   await calendar.getByRole("button", { name: "Date of birth month" }).click();
   await page.getByRole("menuitemradio", { name: "March", exact: true }).click();

@@ -102,13 +102,13 @@ export const COURT_ENDS: readonly CourtEnds[] = [
 ];
 
 /**
- * The ends `cut` draws when nothing says otherwise: Both for Approaches,
- * Placement for Errors, Returns and Rally shots. `null` for Serves, which
- * has no such choice (a serve's contact is the baseline).
+ * The ends `cut` draws when nothing says otherwise:
+ * where the shot landed, on every chart, so every court opens at one size.
+ * `null` for Serves, which has no such choice (a serve's contact is the
+ * baseline).
  */
 export function defaultCourtEnds(cut: Cut): CourtEnds | null {
-  if (cut === "serve") return null;
-  return cut === "approaches" ? "both" : "placement";
+  return cut === "serve" ? null : "placement";
 }
 
 /**
@@ -374,7 +374,7 @@ export interface VizDotMeta {
    * subject approached against — or null where the match does not give it
    * (`handAssumed`). Carried so a court over several opponents (the
    * season's) can tell whether they share one hand, which a middle-lane
-   * wing alone cannot say (`approachLeftLaneSide`, `court-art.tsx`).
+   * wing alone cannot say (`approachLeftLaneSide`, `court-sections.ts`).
    */
   opponentHand?: Hand | null;
 }
@@ -414,7 +414,7 @@ export interface VizDotMeta {
  * grey circle (triangle as well if it is a return/rally contact/
  * placement)." `court-geometry.ts`'s `netGutterFor` is the fixed position
  * `court-art.tsx` substitutes in when this is true; `atNet` dots are also
- * excluded from the heat density blobs (not a real position). Only
+ * excluded from the heat map (not a real position), except on Errors. Only
  * `serve` and `returnPlacement` dots ever set it — `returnContact`/
  * `rallyPosition` dots are drawn at their own contact point, which has no
  * "never crossed the net" concept.
@@ -466,21 +466,12 @@ export interface VizResult {
   serveOutOrNetCount?: number;
 }
 
-/** All three chart types support every visualization cut except Errors,
- * which has no service boxes or bands to count into — scatter and heat —
- * and Approaches, whose dot is a contact/placement pair — scatter only. */
+/** Every visualization cut has all three charts, except Approaches, which has
+ * no heat map, and Errors, which has no zones: its shots miss the court, so
+ * there is nothing on it to divide. */
 export function chartAllowedOn(cut: Cut, chart: Chart): boolean {
-  if (cut === "approaches") return chart === "scatter";
-  if (cut === "errors") return chart === "scatter" || chart === "heat";
-  return (
-    [
-      "serve",
-      "returnPlacement",
-      "returnContact",
-      "rallyPosition",
-      "rallyPlacement",
-    ].includes(cut) && ["scatter", "heat", "zones"].includes(chart)
-  );
+  if (cut === "approaches") return chart !== "heat";
+  return cut !== "errors" || chart !== "zones";
 }
 
 const CHARTS: readonly Chart[] = ["scatter", "zones", "heat"];
@@ -1506,6 +1497,15 @@ function rallyLandingMetrics(shot: MatchShot) {
   };
 }
 
+/** The shot went out or into the net: by its measured landing, or by its
+ *  recorded call where none was measured. */
+function shotMissed(
+  shot: MatchShot,
+  landing: ReturnType<typeof rallyLandingMetrics>,
+): boolean {
+  return landing?.miss ?? (shot.result === "Out" || shot.result === "Net");
+}
+
 /**
  * Rally cuts: every shot AFTER the return the SUBJECT struck,
  * across every point — not gated on who served, unlike the serve/return arms
@@ -1519,8 +1519,8 @@ function rallyLandingMetrics(shot: MatchShot) {
  * is every qualifying rally shot regardless of filters (the drawable pool,
  * same "before filtering" meaning `total` carries for every other cut, just
  * measured in shots here), `count` the ones whose POINT also passes
- * `filters`. Position uses point won/lost; placement additionally marks
- * out/net landings as misses. Both retain the actual point result in meta.
+ * `filters`. A shot that went out or into the net is a miss on
+ * either. Both retain the actual point result in meta.
  */
 function computeRallyViz(
   points: MatchPoint[],
@@ -1551,7 +1551,7 @@ function computeRallyViz(
     for (const shot of rallyShots) {
       if (shot.isPlayer1 !== subjectIsPlayer1) continue;
 
-      const landing = placement ? rallyLandingMetrics(shot) : null;
+      const landing = rallyLandingMetrics(shot);
       const metrics = placement
         ? landing
         : contactMetrics(shot.contactX, shot.contactY);
@@ -1571,9 +1571,16 @@ function computeRallyViz(
         id: shot.id,
         lateralM: metrics.lateralM,
         depthM: metrics.depthM,
-        outcome: landing?.miss ? "miss" : subjectWon ? "won" : "lost",
+        // A contact is a place the point was won or lost from, so a won point
+        // stays won there whatever the shot's own call says.
+        outcome:
+          shotMissed(shot, landing) && (placement || !subjectWon)
+            ? "miss"
+            : subjectWon
+              ? "won"
+              : "lost",
         shape: shapeFromShotType(shot.shotType),
-        atNet: landing?.atNet ?? false,
+        atNet: placement && (landing?.atNet ?? false),
         ...(contact ? { pair: contact } : {}),
         meta: pointDotMeta(p, subjectIsPlayer1, shot),
       });
@@ -1600,8 +1607,9 @@ function computeRallyViz(
  * whose deciding shot has no measured landing is not drawable and stays out
  * of `total`, as with every other cut.
  *
- * Every dot is a lost point, so outcome reads `"lost"`; a ball that never
- * crossed sets `atNet` and is drawn at the net, as elsewhere. `error`
+ * Every dot is a lost point. A ball that went out or into the net is a
+ * `"miss"`, as everywhere; one whose landing read in court stays `"lost"`. A
+ * ball that never crossed sets `atNet` and is drawn at the net, as elsewhere. `error`
  * narrows by kind (`errorKindOf`); `ball` reads the serve that started the
  * point, `court` stays score-based, like the rally cuts.
  */
@@ -1650,11 +1658,11 @@ function computeErrorsViz(
 
     const contact = contactMetrics(shot.contactX, shot.contactY);
     const storedKind = errorKindOf(p, true);
-    dots.push({
+    const dot: VizDot = {
       id: p.id,
       lateralM: landing.lateralM,
       depthM: landing.depthM,
-      outcome: "lost",
+      outcome: "miss",
       shape: shapeFromShotType(shot.shotType),
       atNet: landing.atNet,
       ...(contact ? { pair: contact } : {}),
@@ -1664,7 +1672,9 @@ function computeErrorsViz(
         errorKind:
           storedKind === "doubleFault" || errorSplitJudged ? storedKind : null,
       },
-    });
+    };
+    if (errorMissKey(dot) === "in") dot.outcome = "lost";
+    dots.push(dot);
   }
 
   return { dots, count, total, noun: "errors", zoneStats: null };
@@ -1728,7 +1738,9 @@ function computeApproachViz(
     // the ball never crossed, exactly where `approach.lane` is null. Without
     // one the approach is listed, not drawn.
     const lateralM = approachLateralM(shot);
-    const landing = lateralM === null ? null : rallyLandingMetrics(shot);
+    const landing = rallyLandingMetrics(shot);
+    if (mark.outcome === "lost" && shotMissed(shot, landing))
+      mark.outcome = "miss";
     if (lateralM === null || !landing) {
       undrawn.push(mark);
       continue;

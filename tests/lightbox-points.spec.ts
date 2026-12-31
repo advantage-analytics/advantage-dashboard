@@ -127,6 +127,22 @@ test("Approaches: a legend pick narrows the undrawn approaches by outcome, and t
   expect(won.map((m) => m.id)).toEqual(["serve-volley", "opp-error"]);
 });
 
+test("Approaches: one hit into the net has no landing and still counts under Out or net", () => {
+  const points = netMatch(() => false).map((point) =>
+    point.id === PASSED_DTL.id
+      ? {
+          ...point,
+          shots: point.shots!.map((shot) => ({ ...shot, result: "Net" })),
+        }
+      : point,
+  );
+  const result = computeViz(points, "approaches", EMPTY_VIZ_FILTERS, true);
+  const netted = result.undrawn!.find((m) => m.id === PASSED_DTL.id)!;
+  expect(dotMatchesPick(netted, "out")).toBe(true);
+  const { won, lost, out } = legendCounts(resultMarks(result));
+  expect(won + lost + out).toBe(result.count);
+});
+
 test("Approaches: How it ended keeps an undrawn approach; Approach to cannot (it has no wing)", () => {
   const points = netMatch(() => true);
   const result = computeViz(points, "approaches", EMPTY_VIZ_FILTERS, true);

@@ -140,12 +140,12 @@ test("Rally placement selector projects Scatter and Heat consistently in preview
     }
     await page.getByRole("button", { name: "Scatter", exact: true }).click();
     await page.getByRole("menuitemradio", { name: /^Heat/ }).click();
-    // Hexagons in place of the marks, on every court; the two net shots stay
-    // counted but make no hexagon at the net.
+    // The heat map in place of the marks, on every court; the two net shots stay
+    // counted but make no heat at the net.
     for (const surface of [preview, focused, fullscreen]) {
       await expect(surface.locator("circle")).toHaveCount(0);
       await expect(
-        surface.locator("[data-viz-hexagon]").first(),
+        surface.locator("[data-viz-heat-step]").first(),
       ).toBeAttached();
     }
     await expect(preview.getByRole("img")).toHaveAttribute(

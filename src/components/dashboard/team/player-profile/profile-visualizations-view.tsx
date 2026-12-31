@@ -14,7 +14,7 @@ import {
 } from "react";
 
 import {
-  HexLegend,
+  HeatLegend,
   ZoneLegend,
 } from "@/components/dashboard/matches/match-detail/shots/chart-legend";
 import { LegendMark } from "@/components/dashboard/matches/match-detail/shots/legend-mark";
@@ -379,17 +379,20 @@ function SeasonVizBody({
   );
 }
 
-/**
- * Which charts the strip's legend explains: each one drawn. An Errors card
- * keeps its marks beside zones without bringing the marks' key back: its title
- * says what every one of them is.
- */
-function chartsKeyed(cards: readonly SeasonCard[]): Set<Chart> {
-  const charts = new Set(
-    cards.filter((card) => card.cut !== "errors").map((card) => card.chart),
+/** Which charts the strip's legend explains: each one drawn. `"errors"`: the
+ *  only marks are errors, which are never won, lost or aces. */
+function chartsKeyed(cards: readonly SeasonCard[]): Set<Chart | "errors"> {
+  if (cards.length === 0) return new Set(["scatter"]);
+  const marks = cards.filter((card) => card.chart === "scatter");
+  const onlyErrors = marks.every((card) => card.cut === "errors");
+  return new Set(
+    cards.map((card) =>
+      card.chart === "scatter" && onlyErrors ? "errors" : card.chart,
+    ),
   );
-  return charts.size > 0 ? charts : new Set<Chart>(["scatter"]);
 }
+
+const ERROR_KEYS = ["miss", "forehand", "backhand"];
 
 function SeasonWall({
   playerName,
@@ -513,11 +516,16 @@ function SeasonWall({
             className="flex flex-wrap items-center gap-x-[14px] gap-y-[6px]"
           >
             {keyed.has("zones") && <ZoneLegend />}
-            {keyed.has("heat") && <HexLegend />}
-            {keyed.has("scatter") &&
-              wallLegendItems(player, chipLabels).map((item) => (
-                <LegendMark key={item.key} item={item} />
-              ))}
+            {keyed.has("heat") && (
+              <HeatLegend player={player} labels={chipLabels} />
+            )}
+            {(keyed.has("scatter") || keyed.has("errors")) &&
+              wallLegendItems(player, chipLabels)
+                .filter(
+                  (item) =>
+                    keyed.has("scatter") || ERROR_KEYS.includes(item.key),
+                )
+                .map((item) => <LegendMark key={item.key} item={item} />)}
           </div>
         </>
       </div>
@@ -576,6 +584,7 @@ function SeasonWall({
                       chart={card.chart}
                       zones={card.zones}
                       bandZones={card.bandZones}
+                      sections={card.sections}
                       summary={card.summary}
                       href={hrefFor(card.state)}
                       navigateState={card.state}
@@ -704,6 +713,7 @@ function SavedWall({
                     chart: card.chart,
                     zones: card.zones,
                     bandZones: card.bandZones,
+                    sections: card.sections,
                     unit: card.unit,
                     summary: card.summary,
                     href,
@@ -746,6 +756,7 @@ function SavedWall({
                   chart={card.chart}
                   zones={card.zones}
                   bandZones={card.bandZones}
+                  sections={card.sections}
                   unit={card.unit}
                   summary={card.summary}
                   href={href}

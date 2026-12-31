@@ -3156,9 +3156,9 @@ test.describe("computeViz — approaches cut", () => {
       ],
     });
 
-  test("the cut is scatter only and has its own three filter groups", () => {
-    expect(chartsFor("approaches")).toEqual(["scatter"]);
-    expect(chartAllowedOn("approaches", "zones")).toBe(false);
+  test("the cut draws marks or zones, never heat, and has its own three filter groups", () => {
+    expect(chartsFor("approaches")).toEqual(["scatter", "zones"]);
+    expect(chartAllowedOn("approaches", "zones")).toBe(true);
     expect(chartAllowedOn("approaches", "heat")).toBe(false);
 
     expect(EMPTY_VIZ_FILTERS.entry).toEqual([]);
@@ -3525,12 +3525,10 @@ test.describe("computeVizStats — approaches cut", () => {
 
   test("Approach to: their backhand, middle and their forehand, won x of n and %", () => {
     const { stats: s } = stats();
-    // Approaches opens in Both, so its contact bands have rows too.
     expect(s.groups.map((g) => g.label)).toEqual([
       "Approach to",
       "Direction",
       "How it ended",
-      "Contact",
     ]);
     expect(wonRows(s, "approach-to")).toEqual([
       "Their backhand: 1 of 2 50",
@@ -3553,7 +3551,6 @@ test.describe("computeVizStats — approaches cut", () => {
     expect(sv.groups.map((g) => g.key)).toEqual([
       "approach-to",
       "approach-ended",
-      "contact",
     ]);
 
     const all = stats().stats;

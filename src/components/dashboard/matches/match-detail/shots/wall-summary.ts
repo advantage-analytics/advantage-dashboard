@@ -73,10 +73,8 @@ export function wallCountLabel(
 
 /**
  * The sentence naming approaches that count but draw no mark — "2 not drawn:
- * no landing recorded" — or `null` when every one is drawn. One wording for
- * the wall card's note under its count and for the opened court's line
- * (`viz-lightbox-shell.tsx`), so the two never describe the same approaches
- * differently.
+ * no landing recorded" — or `null` when every one is drawn. The opened court
+ * says it (`viz-lightbox-shell.tsx`); a wall card does not.
  */
 export function notDrawnNote(notDrawn: number): string | null {
   return notDrawn > 0 ? `${notDrawn} not drawn: no landing recorded` : null;
@@ -103,9 +101,6 @@ export interface WallSummary {
   /** The approaches card's points with no placement: counted in `total`,
    *  in no segment, drawn nowhere. `0` on every other card. */
   notDrawn: number;
-  /** The line under the count that names them — "2 not drawn: no landing
-   *  recorded" — or `null` when every point is drawn. */
-  countNote: string | null;
   /** The approaches card's caveat on its wings — `HAND_ASSUMED_NOTE`
    *  ("assumes right-handed") when any drawn approach's wing was worked out
    *  from an assumed hand (`VizDot.meta.handAssumed`), the opened court's
@@ -204,7 +199,7 @@ export function wallSummaryFor(
     // Approaches counted but none drawn (no landing anywhere): a wing is
     // only known from a landing, so there are no wings to name — three
     // "0"s beside "7 approaches" would read as "you hit none". No
-    // segments; the note says why. A card with no approaches at all
+    // segments; the opened court says why. A card with no approaches at all
     // (`total === 0`) keeps its three zero wings.
     const noWings = drawnCount === 0 && total > 0;
     // A wing named from a hand the match does not hold: said on the card,
@@ -220,7 +215,6 @@ export function wallSummaryFor(
       segments: noWings ? [] : segments,
       won: drawnWon,
       notDrawn,
-      countNote: notDrawnNote(notDrawn),
       handNote: handAssumed ? HAND_ASSUMED_NOTE : null,
     };
   } else if (cut === "serve") {
@@ -277,7 +271,6 @@ export function wallSummaryFor(
     segments,
     won,
     notDrawn: 0,
-    countNote: null,
     handNote: null,
   };
 }

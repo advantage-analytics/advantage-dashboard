@@ -197,7 +197,7 @@ export function zoneCellX(index: number): { x1: number; x2: number } {
  * below only ever computes a point in this pre-transform ("logical") space;
  * the browser's SVG engine does the actual 90° turn into a portrait court.
  *
- * 400 units = 23.77 m baseline-to-baseline (`UNITS_PER_METER`); 138.8 units
+ * 400 units = 23.77 m baseline-to-baseline (`UNITS_PER_METER`); 168.9 units
  * = 8.23 m singles width.
  */
 
@@ -262,10 +262,12 @@ export const RETURN_COURT = {
   },
   outerGroupTransform: "translate(-60.6,-125) rotate(90 240 104.5)",
   innerGroupTransform: "translate(240,112) scale(1.02) translate(-240,-104.5)",
-  doublesTop: 12,
-  doublesBottom: 197,
-  singlesTop: 35.1,
-  singlesBottom: 173.9,
+  // As wide for its depth as the serve court and the opened one (250 across
+  // to 222 deep), so every card and the court it opens are one shape.
+  doublesTop: -8.1,
+  doublesBottom: 217.1,
+  singlesTop: 20.05,
+  singlesBottom: 188.95,
   centerY: 104.5,
   // The far baseline (opponent's, x=40) and the returner's OWN baseline
   // (x=440) — "near" from the returner's point of view.
@@ -274,8 +276,8 @@ export const RETURN_COURT = {
   serviceLineFarX: 132.3,
   serviceLineNearX: 347.7,
   netX: 240,
-  netTopY: 0,
-  netBottomY: 209,
+  netTopY: -19.8,
+  netBottomY: 228.8,
   netStrokeWidth: 1.74,
   lineWidth: 1.09,
 } as const;
@@ -289,12 +291,10 @@ export const UNITS_PER_METER = 400 / 23.77; // ≈16.829
 
 // The lateral axis is scaled independently so the singles sideline lands
 // exactly on `singlesTop`/`singlesBottom` at the real singles half-width
-// (4.115 m) — using `UNITS_PER_METER` there would land short (≈173.75
-// instead of 173.9): the design's own lateral spacing isn't quite the same
-// scale as its depth spacing.
+// (4.115 m): the court is drawn wider for its depth than a real one.
 const SINGLES_HALF_WIDTH_M = 4.115;
 const LATERAL_UNITS_PER_METER =
-  (RETURN_COURT.singlesBottom - RETURN_COURT.centerY) / SINGLES_HALF_WIDTH_M; // ≈16.865
+  (RETURN_COURT.singlesBottom - RETURN_COURT.centerY) / SINGLES_HALF_WIDTH_M; // ≈20.52
 
 export interface ReturnDotMetrics {
   /** Signed metres from the centre line, positive = the returner's right. */
@@ -313,7 +313,7 @@ export interface ReturnDotMetrics {
  *
  * Depth: `"placement"` runs net (x=240, depthM=0) → that half's baseline
  * (x=440, depthM≈11.885); `"contact"` runs from the returner's own baseline
- * (x=440, depthM=0), with a positive depthM pushing INTO the green run-off
+ * (x=440, depthM=0), with a positive depthM pushing INTO the run-off
  * past x=440 (a contact struck behind the baseline) and negative pulling
  * back toward the net (a contact struck inside the court).
  *
@@ -353,7 +353,7 @@ export function projectReturnDot(
  * `heatBoundsFor(cut)` below is each frame's WHOLE VISIBLE VIEW — its own
  * `viewBox` — mapped back through that frame's group transform(s) into the
  * SAME pre-transform (dots') coordinate space `projectServeDot`/
- * `projectReturnDot` output. The hexagons lay their grid over it and the
+ * `projectReturnDot` output. The heat map reads over it and the
  * zones run to its edge.
  */
 export interface HeatBounds {
@@ -573,11 +573,9 @@ export function returnCardBounds(kind: "placement" | "contact"): HeatBounds {
 
 /* ── Zones ─────────────────────────────────────────────────────────────── */
 
-const ZONE_SHADE_MIN = 0.08;
-const ZONE_SHADE_RANGE = 0.5;
-/** Behind the baseline a zone lies on the green, which the same wash darkens
- *  less than the blue; this evens the two out. */
-export const ZONE_APRON_LIFT = 0.16;
+// Even the faintest keeps the white figure printed on it readable.
+const ZONE_SHADE_MIN = 0.35;
+const ZONE_SHADE_RANGE = 0.6;
 
 /**
  * How strongly a zone is washed with `ZONE_WASH`: darker for more shots,
@@ -1393,191 +1391,5 @@ export function viewerPanLimits(
       (stage.h - home.py) / home.z,
       (stage.h - full.py) / full.z,
     ),
-  };
-}
-
-/* ── Full vertical court (Approaches cut) ──────────────────────────────────
- *
- * The Approaches cut draws a pair per point — where the approach was struck
- * and where it landed — so it needs both halves at once. This frame is the
- * landscape `RETURN_COURT` content (every rect/line constant reused as-is)
- * turned upright by ONE group, `rotate(-90 240 104.5)`, so the subject's
- * baseline (`RETURN_COURT.farBaselineX`, x=40) sits at the BOTTOM and the
- * opponent's (`RETURN_COURT.nearBaselineX`, x=440) at the TOP — the reverse
- * of which landscape baseline the return frames call "near", because there
- * the court is drawn from the returner's far side.
- *
- * Unlike the return frames, marks are NOT drawn inside that group: they are
- * projected to screen (viewBox) coordinates by `projectApproachPair` and
- * drawn on top, so a backhand triangle keeps its apex up with the unrotated
- * `trianglePointsFor("serve", …)`, and labels read upright.
- *
- * The rotation maps landscape (x, y) to screen (X, Y):
- *   X = netX + (y − centerY)       — landscape lateral becomes screen x
- *   Y = centerY − (x − netX)       — landscape depth becomes screen y
- * (`fullVerticalToScreen`). Ground truth for every number below is the
- * approved look, `work/approach-heatmap/02_design/references/approach-map-v9.html`.
- */
-const FULL_VERTICAL_ROTATE_CX = RETURN_COURT.netX; // 240
-const FULL_VERTICAL_ROTATE_CY = RETURN_COURT.centerY; // 104.5
-
-/** Landscape `RETURN_COURT` coordinates → this frame's screen (viewBox) space. */
-export function fullVerticalToScreen(
-  x: number,
-  y: number,
-): { x: number; y: number } {
-  return {
-    x: FULL_VERTICAL_ROTATE_CX + (y - FULL_VERTICAL_ROTATE_CY),
-    y: FULL_VERTICAL_ROTATE_CY - (x - FULL_VERTICAL_ROTATE_CX),
-  };
-}
-
-// Screen lines the viewBoxes and labels hang off.
-const FV_CENTRE_X = fullVerticalToScreen(0, RETURN_COURT.centerY).x; // 240
-const FV_NET_Y = fullVerticalToScreen(RETURN_COURT.netX, 0).y; // 104.5
-const FV_SUBJECT_BASELINE_Y = fullVerticalToScreen(
-  RETURN_COURT.farBaselineX,
-  0,
-).y; // 304.5
-const FV_FAR_BASELINE_Y = fullVerticalToScreen(RETURN_COURT.nearBaselineX, 0).y; // -95.5
-const FV_DOUBLES_HALF_W = RETURN_COURT.centerY - RETURN_COURT.doublesTop; // 92.5
-
-// Apron beyond each edge of the court, in screen units. The opened view
-// leaves room above the far baseline for the wing names and "Placement",
-// and below the subject's baseline for "Contact"; the wall card is tighter
-// so the court fills the art box's height.
-const FV_OPEN_APRON = { side: 29.5, top: 46.5, bottom: 35.5 } as const;
-const FV_CARD_APRON = { side: 17.5, top: 8.5, bottom: 9.5 } as const;
-
-function fullVerticalViewBox(apron: {
-  side: number;
-  top: number;
-  bottom: number;
-}) {
-  const minY = FV_FAR_BASELINE_Y - apron.top;
-  return {
-    minX: FV_CENTRE_X - FV_DOUBLES_HALF_W - apron.side,
-    minY,
-    w: 2 * (FV_DOUBLES_HALF_W + apron.side),
-    h: FV_SUBJECT_BASELINE_Y + apron.bottom - minY,
-  };
-}
-
-/** Singles-court thirds as seen by the hitter (`approach.ts`'s `laneOf`). */
-export type FullVerticalLane = "left" | "middle" | "right";
-
-const FV_SINGLES_W = RETURN_COURT.singlesBottom - RETURN_COURT.singlesTop;
-/** Landscape lateral-y bounds of each hitter's-view third. Hitter's left is
- *  screen left, which is the smaller landscape y. */
-const FV_LANE_Y: Record<FullVerticalLane, [number, number]> = {
-  left: [RETURN_COURT.singlesTop, RETURN_COURT.singlesTop + FV_SINGLES_W / 3],
-  middle: [
-    RETURN_COURT.singlesTop + FV_SINGLES_W / 3,
-    RETURN_COURT.singlesTop + (2 * FV_SINGLES_W) / 3,
-  ],
-  right: [
-    RETURN_COURT.singlesTop + (2 * FV_SINGLES_W) / 3,
-    RETURN_COURT.singlesBottom,
-  ],
-};
-
-function laneScreenX(lane: FullVerticalLane): { x1: number; x2: number } {
-  const [a, b] = FV_LANE_Y[lane];
-  return {
-    x1: fullVerticalToScreen(0, a).x,
-    x2: fullVerticalToScreen(0, b).x,
-  };
-}
-
-function laneLabel(lane: FullVerticalLane): { x: number; y: number } {
-  const { x1, x2 } = laneScreenX(lane);
-  return { x: (x1 + x2) / 2, y: FV_FAR_BASELINE_Y - 9.5 }; // y -105
-}
-
-export const FULL_COURT_VERTICAL = {
-  /** The opened view's viewBox ("118 -142 244 482"). */
-  viewBox: fullVerticalViewBox(FV_OPEN_APRON),
-  /** The wall card's tighter viewBox ("130 -104 220 418"). */
-  cardViewBox: fullVerticalViewBox(FV_CARD_APRON),
-  /** Wraps the landscape `RETURN_COURT` court drawing (rects, lines, net). */
-  groupTransform: `rotate(-90 ${FV_CENTRE_X} ${FV_NET_Y})`,
-  /** Landscape depth-x of the subject's baseline (drawn at the bottom). */
-  subjectBaselineX: RETURN_COURT.farBaselineX,
-  /** Landscape depth-x of the opponent's baseline (drawn at the top). */
-  opponentBaselineX: RETURN_COURT.nearBaselineX,
-  /** Screen positions, in viewBox units. */
-  centreX: FV_CENTRE_X,
-  netY: FV_NET_Y,
-  subjectBaselineY: FV_SUBJECT_BASELINE_Y,
-  farBaselineY: FV_FAR_BASELINE_Y,
-  /** Screen x-span of each hitter's-view third of the singles court. */
-  lanes: {
-    left: laneScreenX("left"),
-    middle: laneScreenX("middle"),
-    right: laneScreenX("right"),
-  },
-  /** Text anchors (text-anchor="middle"), all on the apron. */
-  labels: {
-    placement: { x: FV_CENTRE_X, y: FV_FAR_BASELINE_Y - 28.5 }, // -124
-    contact: { x: FV_CENTRE_X, y: FV_SUBJECT_BASELINE_Y + 23.5 }, // 328
-    /** Wing names, one above each third, just over the far baseline. */
-    lanes: {
-      left: laneLabel("left"),
-      middle: laneLabel("middle"),
-      right: laneLabel("right"),
-    },
-  },
-} as const;
-
-/**
- * Projects an Approaches dot to screen coordinates on `FULL_COURT_VERTICAL`.
- *
- * - **Placement** (the dot's own `lateralM`/`depthM`, `rallyLandingMetrics`'
- *   frame): depth is metres past the net, so it runs from the net up to the
- *   opponent's baseline at ≈11.885 m — the far (top) half.
- * - **Contact** (`pair`, `contactMetrics`' frame): depth is signed metres
- *   behind (+) / inside (−) the subject's own baseline, so it runs from the
- *   bottom baseline toward the net — the near (bottom) half. `null` when the
- *   dot has no `pair`.
- *
- * Lateral, for both: metres to the hitter's right as they face the net. The
- * hitter stands at the bottom facing up, so their right is screen right on
- * both halves — no per-mark sign flip, unlike `projectReturnDot`.
- *
- * Both points are clamped inside the opened `viewBox`, inset by one mark's
- * radius, so a wild out or a contact far behind the baseline sits at the
- * edge rather than vanishing.
- */
-export function projectApproachPair(
-  dot: Pick<VizDot, "lateralM" | "depthM" | "pair">,
-): {
-  placement: { x: number; y: number };
-  contact: { x: number; y: number } | null;
-} {
-  const lateralY = (lateralM: number) =>
-    RETURN_COURT.centerY + lateralM * LATERAL_UNITS_PER_METER;
-  const placement = fullVerticalToScreen(
-    RETURN_COURT.netX + dot.depthM * UNITS_PER_METER,
-    lateralY(dot.lateralM),
-  );
-  const contact = dot.pair
-    ? fullVerticalToScreen(
-        FULL_COURT_VERTICAL.subjectBaselineX -
-          dot.pair.depthM * UNITS_PER_METER,
-        lateralY(dot.pair.lateralM),
-      )
-    : null;
-  return {
-    placement: clampToFullVertical(placement),
-    contact: contact ? clampToFullVertical(contact) : null,
-  };
-}
-
-function clampToFullVertical(p: { x: number; y: number }) {
-  const vb = FULL_COURT_VERTICAL.viewBox;
-  const m = RETURN_DOT_R;
-  return {
-    x: clampNum(p.x, vb.minX + m, vb.minX + vb.w - m),
-    y: clampNum(p.y, vb.minY + m, vb.minY + vb.h - m),
   };
 }

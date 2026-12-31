@@ -618,10 +618,11 @@ function advancedSummary(match: MatchFilters): string {
 /* ── Legend as a filter ────────────────────────────────────────────────── */
 
 /** The legend keys a pick stands for, by the shipped legend's own key. */
-const PICK_FOR_ITEM: Record<string, LegendPick> = {
+export const PICK_FOR_ITEM: Record<string, LegendPick> = {
   won: "won",
   lost: "lost",
   miss: "out",
+  "landed-in": "lost",
   ace: "ace",
 };
 
@@ -639,8 +640,7 @@ const STROKE_FOR_ITEM: Record<string, StrokePick> = {
  * hairline, the STROKE keys (Forehand · Backhand), which a mark's shape says.
  * They combine — one of each — so "Park won" and "Backhand" is the backhands
  * Park won. A chosen key keeps full ink and its group's others sit back at
- * 35%; choosing it again clears it. A key with no marks is not offered, and a
- * key that stands for every mark (Errors' "Error") stays plain legend.
+ * 35%; choosing it again clears it. A key with no marks is not offered.
  */
 export function LegendFilter({
   items,

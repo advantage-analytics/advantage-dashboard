@@ -56,7 +56,7 @@ async function open(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1512, height: 982 });
-  await page.goto(`${origin}/`);
+  await page.goto(`${origin}/?ends=both`);
   const dialog = page.getByRole("dialog", { name: "Approaches" });
   await expect(dialog).toBeVisible();
   // Both halves on the stage, so every contact and placement can be pointed at.
@@ -201,7 +201,7 @@ async function openAtHome(page: Page) {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1512, height: 982 });
-  await page.goto(`${origin}/`);
+  await page.goto(`${origin}/?ends=both`);
   const dialog = page.getByRole("dialog", { name: "Approaches" });
   await expect(dialog).toBeVisible();
   const stage = dialog.locator("[data-court-stage]");
@@ -241,7 +241,7 @@ async function glyphsInStage(
   return out;
 }
 
-test("the court opens on its full length: every contact and placement is on the stage before any click", async ({
+test("Both opens on the full length: every contact and placement is on the stage before any click", async ({
   page,
 }) => {
   const { stage, errors } = await openAtHome(page);
@@ -355,18 +355,18 @@ for (const hand of ["right", "unknown"] as const) {
   test(`the opened court names its apron, Their FH on the left, when the opponent's hand is ${hand}`, async ({
     page,
   }) => {
-    const { stage, errors } = await openWith(page, `hand=${hand}`);
+    const { stage, errors } = await openWith(page, `ends=both&hand=${hand}`);
     const { all, lanes } = await apronLabels(stage);
     expect(all.map((l) => l.text)).toEqual(
       expect.arrayContaining(["Placement", "Contact"]),
     );
     expect(all).toHaveLength(5);
     expect(lanes).toEqual(["Their FH", "Middle", "Their BH"]);
-    // Set in the mono face, in the court's white.
+    // Set in the mono face, in the court's word ink.
     const group = stage.locator("[data-approach-labels]");
     await expect(group).toHaveAttribute("font-family", "var(--font-mono)");
     await expect(group).toHaveAttribute("fill", "#FFFFFF");
-    // Plan §5: the court's one type — every word at one size, white at
+    // Plan §5: the court's one type — every word at one size, at
     // 78–90%.
     const words = stage.locator(
       "[data-approach-labels] text, [data-court-end-labels] text",
@@ -395,7 +395,7 @@ test("a known left-handed opponent swaps the outer wing names", async ({
 test("every apron word lies inside the stage at the opening frame", async ({
   page,
 }) => {
-  const { stage, errors } = await openWith(page, "hand=right");
+  const { stage, errors } = await openWith(page, "ends=both&hand=right");
   const stageBox = (await stage.boundingBox())!;
   const { all } = await apronLabels(stage);
   expect(all).toHaveLength(5);
@@ -429,8 +429,8 @@ test("another cut's opened court draws no apron words", async ({ page }) => {
 
 /**
  * The art's words are SVG `font-size`s in viewBox units, so their size on
- * screen is size × the opening zoom — and Approaches opens on the whole
- * length, about half the zoom a landing cut opens at. Measured on the real
+ * screen is size × the opening zoom. Approaches opens on the landing half,
+ * as every chart does. Measured on the real
  * shell with the cut's saved bands drawn (`?bands=1`), against Returns
  * (`returnPlacement`) opened at the same viewport.
  */
@@ -444,12 +444,13 @@ async function openBanded(
   page: Page,
   cut: "approaches" | "returnPlacement",
   viewport: { width: number; height: number },
+  ends: "placement" | "both" = "placement",
 ) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize(viewport);
-  await page.goto(`${origin}/?hand=right&bands=1&cut=${cut}`);
+  await page.goto(`${origin}/?hand=right&bands=1&cut=${cut}&ends=${ends}`);
   const dialog = page.getByRole("dialog", { name: "Approaches" });
   await expect(dialog).toBeVisible();
   const stage = dialog.locator("[data-court-stage]");
@@ -481,9 +482,7 @@ test("a depth band label is the same size on the court on Approaches as on Retur
   const approaches = await openBanded(page, "approaches", viewport);
   const approachLabel = await firstBandLabel(approaches.stage);
   expect(returnsLabel.height).toBeGreaterThan(0);
-  // Approaches opens on the whole court, so the same words are smaller on
-  // screen with it.
-  expect(approachLabel.height).toBeLessThan(returnsLabel.height);
+  expect(approachLabel.height).toBeCloseTo(returnsLabel.height, 2);
   const unitsOf = (stage: ReturnType<Page["locator"]>) =>
     stage
       .locator("[data-viz-band-label]")
@@ -499,7 +498,12 @@ for (const viewport of VIEWPORTS) {
   test(`at ${viewport.width}×${viewport.height} every apron word is the band labels' size, and no two words or band labels overlap`, async ({
     page,
   }) => {
-    const { stage, errors } = await openBanded(page, "approaches", viewport);
+    const { stage, errors } = await openBanded(
+      page,
+      "approaches",
+      viewport,
+      "both",
+    );
     // Every word is the band labels' own size on the court.
     const sizes = await stage
       .locator("[data-court] text")
@@ -570,15 +574,15 @@ test("a band label is its name with the range on its own line beneath, and no fi
     expect(
       Math.abs(nameBox.x + nameBox.width - (rangeBox.x + rangeBox.width)),
     ).toBeLessThan(1);
-    // Mono caps at the 11px equivalent with 1.4px tracking, white at 78–90%.
+    // Mono caps in the one court label size and tracking, at 78–90%.
     const type = name.locator("..");
     await expect(type).toHaveAttribute("font-family", "var(--font-mono)");
     expect(Number(await type.getAttribute("font-size"))).toBeCloseTo(
-      (11 * 366) / 652,
+      (8.81 * 366) / 652,
       2,
     );
     expect(Number(await type.getAttribute("letter-spacing"))).toBeCloseTo(
-      (1.4 * 366) / 652,
+      (0.871 * 366) / 652,
       2,
     );
     for (const text of [name, range]) {
@@ -640,7 +644,7 @@ test("Errors in Both draws each shot's landing and its contact as the same solid
     expect(contact.y).toBeGreaterThan(landing.y);
   }
 
-  // A lost point's mark is red at both ends, with one black hairline edge, in
+  // An error whose landing read in court is red at both ends, with one black hairline edge, in
   // the mark's own shape (a backhand's triangle).
   for (const [id, tag] of [
     ["pair-a", "circle"],
@@ -662,7 +666,7 @@ test("Errors in Both draws each shot's landing and its contact as the same solid
   expect(errors).toEqual([]);
 });
 
-test("Errors in Both: pointing at a shot joins its two ends with a dashed white line and sets the others back", async ({
+test("Errors in Both: pointing at a shot joins its two ends with a dashed dark line and sets the others back", async ({
   page,
 }) => {
   const { stage, errors } = await openWith(page, "cut=errors&ends=both");
@@ -673,7 +677,7 @@ test("Errors in Both: pointing at a shot joins its two ends with a dashed white 
   const link = a.locator("[data-viz-pair-link]");
   await expect(link).toHaveCount(1);
   await expect(link).toHaveAttribute("stroke-dasharray", "4 3");
-  await expect(link).toHaveAttribute("stroke", /^#fff(fff)?$/i);
+  await expect(link).toHaveAttribute("stroke", "#FFFFFF");
   await expect(link).toHaveAttribute("vector-effect", "non-scaling-stroke");
   await expect(a.locator("[data-viz-pair-ring]")).toHaveCount(2);
   // The line runs from one end's centre to the other's.
@@ -741,7 +745,7 @@ test("Errors in Both names its ends, centred on the court in its label type: PLA
     [placement, "PLACEMENT"],
     [contact, "CONTACT"],
   ] as const) {
-    // Mono caps, the one court label size and tracking, white at 78–90%.
+    // Mono caps, the one court label size and tracking, at 78–90%.
     const shown = await word.evaluate((node) => ({
       text: (node as SVGTextElement).textContent ?? "",
       transform: getComputedStyle(node).textTransform,
@@ -754,7 +758,7 @@ test("Errors in Both names its ends, centred on the court in its label type: PLA
     expect(shown.transform).toBe("uppercase");
     expect(shown.family).toBe("var(--font-mono)");
     expect(Number(shown.tracking) / Number(shown.size)).toBeCloseTo(
-      1.4 / 11,
+      0.871 / 8.81,
       3,
     );
     expect(shown.opacity).toBeGreaterThanOrEqual(0.78);
@@ -1221,4 +1225,86 @@ test("Forehand keeps forehands: a volley shares the circle and is neither key", 
   await stroke.getByRole("button", { name: /^Forehand/ }).click();
   await expect(stage.locator("[data-viz-mark]")).toHaveCount(3);
   await expect(stage.locator('[data-viz-mark="volley-f"]')).toHaveCount(0);
+});
+
+/* ── Approaches on Zones ───────────────────────────────────── */
+
+test("Approaches opens on the landing half, framed as Returns is", async ({
+  page,
+}) => {
+  const frame = async (cut: string) => {
+    const { stage } = await openWith(page, `cut=${cut}`);
+    const lines = (await stage.locator("[data-court]").boundingBox())!;
+    return [lines.x, lines.y, lines.width, lines.height].map(Math.round);
+  };
+  expect(await frame("approaches")).toEqual(await frame("returnPlacement"));
+});
+
+test("Approaches on Zones: three thirds parted at the service line and dashed between, no marks and no depth bands; pointing at one reads its row", async ({
+  page,
+}) => {
+  const { stage, errors } = await openWith(
+    page,
+    "hand=right&bands=1&chart=zones",
+    0,
+  );
+  const zones = stage.locator("[data-viz-section]");
+  await expect(zones).toHaveCount(3);
+  await expect(stage.locator("[data-viz-bands] rect")).toHaveCount(0);
+  const counts = await zones.evaluateAll((nodes) =>
+    nodes.map((n) => Number(n.getAttribute("data-count"))),
+  );
+  expect(counts.reduce((a, b) => a + b, 0)).toBe(4);
+  await expect(zones.locator("rect")).toHaveCount(6);
+  await expect(stage.locator("[data-zone-divider]")).toHaveCount(2);
+  for (const word of await stage.locator("svg text").allTextContents())
+    expect(word).not.toMatch(/%/);
+  const { lanes } = await apronLabels(stage);
+  expect(lanes).toEqual(["Their FH", "Middle", "Their BH"]);
+
+  // Each side's deep and short zones answer apart, and add up to the side.
+  const readout = page.locator("[data-viz-readout]");
+  const hits = stage.locator("[data-approach-lane-hit]");
+  await expect(hits).toHaveCount(6);
+  const seen = [0, 0, 0];
+  for (let index = 0; index < 6; index += 1) {
+    const side = Math.floor(index / 2);
+    const part = index % 2 === 0 ? "deep" : "short";
+    const box = (await zones
+      .nth(side)
+      .locator("rect")
+      .nth(index % 2)
+      .boundingBox())!;
+    await page.mouse.move(2, 2);
+    await expect(readout).toHaveCount(0);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(stage.locator('[data-viz-outline="lane"]')).toHaveCount(1);
+    if ((await readout.count()) === 0) continue;
+    const text = await readout.innerText();
+    expect(text).toContain(
+      `${["Their forehand", "Middle", "Their backhand"][side]}, ${part}`,
+    );
+    seen[side] += Number(/of (\d+)/.exec(text)![1]);
+  }
+  expect(seen).toEqual(counts);
+  expect(errors).toEqual([]);
+});
+
+test("Approaches on Zones: a side no Statistics row stands for offers no click", async ({
+  page,
+}) => {
+  const hint = page.locator("[data-viz-readout]").getByText(/Click to keep/);
+  for (const [query, shown] of [
+    ["hand=right&chart=zones", 1],
+    ["chart=zones", 0],
+  ] as const) {
+    const { stage } = await openWith(page, query, 0);
+    const box = (await stage
+      .locator('[data-viz-section="left"] rect')
+      .first()
+      .boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator("[data-viz-readout]")).toHaveCount(1);
+    await expect(hint).toHaveCount(shown);
+  }
 });

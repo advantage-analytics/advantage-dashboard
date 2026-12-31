@@ -1585,6 +1585,38 @@ test("the chart menu holds Scatter, Heat and Zones only — no return rows, no b
   await expect(menu.getByText(/bands$/)).toHaveCount(0); // no bands heading
 });
 
+test("Approaches offers the Bands menu on Scatter, and not on Zones, which no band changes", async ({
+  page,
+}) => {
+  await page.goto(`${origin}/?tab=shots&cut=approaches`);
+  const bands = page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Bands · / });
+  await expect(bands).toBeVisible();
+  await page.goto(`${origin}/?tab=shots&cut=approaches&chart=zones`);
+  await expect(
+    page.getByRole("dialog").locator("[data-viz-sections]"),
+  ).toBeVisible();
+  await expect(bands).toHaveCount(0);
+});
+
+test("the heat map is cut away under the bands' names, so a contact name still reads", async ({
+  page,
+}) => {
+  await page.goto(`${origin}/?tab=shots&cut=returnContact&chart=heat`);
+  const dialog = page.getByRole("dialog");
+  const heat = dialog.locator("[data-viz-heat]");
+  await expect(heat).toBeAttached();
+  const names = await dialog.locator("[data-viz-band-label]").allTextContents();
+  expect(names.length).toBeGreaterThan(1);
+  const cut = await heat.evaluate((el) => {
+    const url = el.closest("[mask]")!.getAttribute("mask")!;
+    const mask = document.getElementById(url.slice(5, -1))!;
+    return [...mask.querySelectorAll("text")].map((t) => t.textContent);
+  });
+  expect(cut).toEqual(names);
+});
+
 test("the Bands menu beside the legend carries the depth rows a placement cut had", async ({
   page,
 }) => {

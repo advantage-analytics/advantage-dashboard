@@ -1227,13 +1227,11 @@ test.describe("approaches cut URL state", () => {
     expect(s.filters.approachDir).toEqual(["Crosscourt", "Down the Line"]);
   });
 
-  test("approaches is scatter only: chart=zones and chart=heat read as scatter", () => {
-    for (const chart of ["zones", "heat"]) {
-      expect(
-        parseVizState(new URLSearchParams(`cut=approaches&chart=${chart}`))
-          .chart,
-      ).toBe("scatter");
-    }
+  test("approaches has zones and no heat: chart=heat reads as scatter", () => {
+    const chartOf = (chart: string) =>
+      parseVizState(new URLSearchParams(`cut=approaches&chart=${chart}`)).chart;
+    expect(chartOf("zones")).toBe("zones");
+    expect(chartOf("heat")).toBe("scatter");
   });
 
   test("the approach groups parse away off the Approaches cut and never serialize there", () => {
@@ -1509,11 +1507,12 @@ test.describe("approaches cut URL state", () => {
 
 /* ── Placement · Contact · Both (`VizFilters.ends`, `?vends=`) ───────────
  * Which ends of a shot the court draws. Stored only as a choice away from
- * the cut's default, so an unsaid value is the default — Both on Approaches,
- * Placement on Errors, Returns and Rally shots — and Serves has none. */
+ * the cut's default, so an unsaid value is the default — Placement — and
+ * Serves has none. */
 
 test.describe("court ends URL state", () => {
   const PLACEMENT_CUTS: Cut[] = [
+    "approaches",
     "errors",
     "returnPlacement",
     "rallyPosition",
@@ -1524,17 +1523,13 @@ test.describe("court ends URL state", () => {
     expect(COURT_ENDS_PARAM).toBe("vends");
   });
 
-  test("an absent value is Placement on Errors, Returns and Rally shots, Both on Approaches, nothing on Serves", () => {
+  test("an absent value is Placement, and nothing on Serves", () => {
     for (const cut of PLACEMENT_CUTS) {
       const s = parseVizState(new URLSearchParams(`cut=${cut}`));
       expect(s.filters.ends, cut).toBeNull();
       expect(courtEndsFor(cut, s.filters), cut).toBe("placement");
       expect(defaultCourtEnds(cut), cut).toBe("placement");
     }
-    const approaches = parseVizState(new URLSearchParams("cut=approaches"));
-    expect(approaches.filters.ends).toBeNull();
-    expect(courtEndsFor("approaches", approaches.filters)).toBe("both");
-
     const serve = parseVizState(new URLSearchParams("cut=serve"));
     expect(serve.filters.ends).toBeNull();
     expect(courtEndsFor("serve", serve.filters)).toBeNull();
@@ -1543,7 +1538,7 @@ test.describe("court ends URL state", () => {
 
   test("a filters object with no ends key at all resolves to the default", () => {
     expect(courtEndsFor("errors", {})).toBe("placement");
-    expect(courtEndsFor("approaches", {})).toBe("both");
+    expect(courtEndsFor("approaches", {})).toBe("placement");
     expect(courtEndsFor("serve", {})).toBeNull();
   });
 
@@ -1555,7 +1550,7 @@ test.describe("court ends URL state", () => {
       ["returnPlacement", "both"],
       ["rallyPosition", "contact"],
       ["rallyPlacement", "both"],
-      ["approaches", "placement"],
+      ["approaches", "both"],
       ["approaches", "contact"],
     ] as const) {
       const parsed = parseVizState(
@@ -1592,27 +1587,25 @@ test.describe("court ends URL state", () => {
       );
       expect(named.filters.ends, cut).toBeNull();
       expect(named).toEqual(parseVizState(new URLSearchParams(`cut=${cut}`)));
-      expect(vizStateQuery(new URLSearchParams(), named)).toBe(`cut=${cut}`);
+      expect(
+        new URLSearchParams(vizStateQuery(new URLSearchParams(), named)).has(
+          "vends",
+        ),
+        cut,
+      ).toBe(false);
       // A state holding the default outright (built by hand, not parsed).
       expect(
-        vizStateQuery(new URLSearchParams(), {
-          cut,
-          chart: "scatter",
-          viewId: null,
-          filters: { ...EMPTY_VIZ_FILTERS, ends: "placement" },
-        }),
-      ).toBe(`cut=${cut}`);
+        new URLSearchParams(
+          vizStateQuery(new URLSearchParams(), {
+            cut,
+            chart: "scatter",
+            viewId: null,
+            filters: { ...EMPTY_VIZ_FILTERS, ends: "placement" },
+          }),
+        ).has("vends"),
+        cut,
+      ).toBe(false);
     }
-    const both = parseVizState(
-      new URLSearchParams("cut=approaches&vends=both"),
-      { errorSplitJudged: true },
-    );
-    expect(both.filters.ends).toBeNull();
-    expect(
-      new URLSearchParams(vizStateQuery(new URLSearchParams(), both)).has(
-        "vends",
-      ),
-    ).toBe(false);
   });
 
   test("Serves carries no value and never serialises one", () => {
@@ -1658,7 +1651,7 @@ test.describe("court ends URL state", () => {
     expect(contact).toEqual({ ...EMPTY_VIZ_FILTERS, ends: "contact" });
     expect(withCourtEnds(contact, "errors", "placement").ends).toBeNull();
     expect(withCourtEnds(contact, "errors", "contact")).toBe(contact);
-    expect(withCourtEnds(EMPTY_VIZ_FILTERS, "approaches", "both")).toBe(
+    expect(withCourtEnds(EMPTY_VIZ_FILTERS, "approaches", "placement")).toBe(
       EMPTY_VIZ_FILTERS,
     );
   });
@@ -1734,9 +1727,8 @@ test.describe("court ends URL state", () => {
     expect(carryFilters(contact, "rallyPlacement").ends).toBe("contact");
     expect(carryFilters(contact, "approaches").ends).toBe("contact");
     expect(carryFilters(contact, "serve").ends).toBeNull();
-    // Both is Approaches' own default, so it stops being a stored choice.
     const both = { ...EMPTY_VIZ_FILTERS, ends: "both" as const };
-    expect(carryFilters(both, "approaches").ends).toBeNull();
+    expect(carryFilters(both, "approaches").ends).toBe("both");
     expect(carryFilters(both, "errors").ends).toBe("both");
     // Unsaid stays unsaid: each cut's own default.
     expect(carryFilters(EMPTY_VIZ_FILTERS, "approaches").ends).toBeNull();

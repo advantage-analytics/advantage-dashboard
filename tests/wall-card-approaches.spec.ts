@@ -14,7 +14,7 @@ import type { MatchPoint } from "@/lib/data/match-points-server";
  * The Approaches wall card's markup, rendered offline from the real
  * `wall-card.tsx` through `createLoader()`, on a match whose approaches
  * all lack a landing (real match 9e4d293e). A wing is only known from a
- * landing, so the card must say the count and why nothing is drawn — never
+ * landing, so the card says its count and leaves the why to the opened court — never
  * "To backhand 0 / Middle 0 / To forehand 0" over an empty grey bar, which
  * reads as "you hit none" (`docs/ui-revamp-guardrails.md`).
  *
@@ -88,23 +88,20 @@ function ariaLabel(html: string): string {
 
 const WINGS = ["To backhand", "Middle", "To forehand"];
 
-test("approaches with no landing: the card says the count and the note, and draws no wings or bar", () => {
+test("approaches with no landing: the card says the count alone, and draws no wings or bar", () => {
   const { html, summary } = renderApproachesCard(MATCH.map(withoutLanding));
   const n = summary.total;
   expect(n).toBeGreaterThan(0);
   const countLabel = `${n} ${n === 1 ? "approach" : "approaches"}`;
-  const note = `${n} not drawn: no landing recorded`;
 
   expect(html).toContain(countLabel);
-  expect(html).toContain(note);
+  // The opened court says why; the card and its accessible name do not.
+  expect(html).not.toContain("not drawn");
   expect(html).toContain(summary.keyLead);
   for (const wing of WINGS) expect(html).not.toContain(wing);
   expect(html).not.toContain("data-wall-split-bar");
 
-  // The accessible name still carries the count and why nothing is drawn.
-  const label = ariaLabel(html);
-  expect(label).toContain(countLabel);
-  expect(label).toContain(note);
+  expect(ariaLabel(html)).toContain(countLabel);
 });
 
 test("approaches all drawn: the card keeps its split bar and all three wing keys", () => {
