@@ -328,8 +328,15 @@ test("New playlist gets its ring back when its next field closes by a click away
   await expect(newPlaylist).not.toHaveAttribute("data-focus-ring");
 });
 
-/** Counts the animations of one name, pausing each so a spec can look at it. */
+/**
+ * Counts the animations of one name, pausing each so a spec can look at it.
+ * They are also made to last a minute: on a busy machine a 260ms one can be
+ * over before the pause takes hold.
+ */
 async function holdAnimations(page: Page, name: string) {
+  await page.addStyleTag({
+    content: `.${name} { animation-duration: 60s !important; }`,
+  });
   await page.evaluate((wanted) => {
     const w = window as unknown as { __held: number };
     w.__held = 0;
