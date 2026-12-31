@@ -1,7 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 import { STROKE_OPTIONS } from "@/components/admin/labels/label-format";
-import { strokeKeyChange } from "@/components/admin/labels/stroke-keys";
+import {
+  finishesVolleyAnswer,
+  strokeKeyChange,
+} from "@/components/admin/labels/stroke-keys";
 import {
   missingChoice,
   serveIsDue,
@@ -66,6 +69,15 @@ test.describe("the menus' keys", () => {
         expect(stroke, `${keys} from ${from}`).toBe(value);
       }
     }
+  });
+
+  test("the V right after a “Volley?” answer finishes it, and only that V", () => {
+    expect(finishesVolleyAnswer("v", 1000, 1200)).toBe(true);
+    expect(finishesVolleyAnswer("V", 1000, 1200)).toBe(true);
+    // Later, with no such answer before it, or another key: its own work.
+    expect(finishesVolleyAnswer("v", 1000, 2600)).toBe(false);
+    expect(finishesVolleyAnswer("v", null, 1200)).toBe(false);
+    expect(finishesVolleyAnswer("1", 1000, 1200)).toBe(false);
   });
 
   test("the Spin menu: 1 up, in the menu's order", () => {

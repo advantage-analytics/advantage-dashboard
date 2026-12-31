@@ -462,6 +462,7 @@ import {
   hasEarlierServe,
   isErrorKindKey,
   isStrokeKey,
+  finishesVolleyAnswer,
   strokeKeyChange,
   withServeHitter,
 } from "./stroke-keys";
@@ -4318,6 +4319,8 @@ export function LabelConsole({
   // A adds a stroke.
   // True when the key was the selected stroke's to take.
   const strokeKey = useRef<(key: string) => boolean>(() => false);
+  /** When F or B last answered "Volley?" (`finishesVolleyAnswer`). */
+  const volleyAnsweredAt = useRef<number | null>(null);
   // A: add a stroke after the selected one, else after the open point's last.
   // ⇧A: add one before the selected one, else before the open point's first
   // (a serve the vendor missed).
@@ -5348,6 +5351,9 @@ export function LabelConsole({
     };
     strokeKey.current = (key) => {
       if (!operable || confirm) return false;
+      const answeredAt = volleyAnsweredAt.current;
+      volleyAnsweredAt.current = null;
+      if (finishesVolleyAnswer(key, answeredAt, performance.now())) return true;
       // At a "Missing shot?" slot nothing is selected, and the stroke before
       // the gap is often the one with no spin: the vendor lost the ball off
       // it, which is also why the next stroke is missing. A spin key there
@@ -5372,6 +5378,7 @@ export function LabelConsole({
       );
       if (volley) {
         volley.run();
+        volleyAnsweredAt.current = performance.now();
         return true;
       }
       const shot = keyShot();

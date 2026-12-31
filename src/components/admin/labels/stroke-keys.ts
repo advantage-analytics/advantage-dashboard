@@ -95,6 +95,27 @@ export function strokeKeyChange(
   return { stroke };
 }
 
+/** How soon after its F or B a V still belongs to a "Volley?" answer. */
+const VOLLEY_KEYS_MS = 1500;
+
+/**
+ * Whether a key only finishes a "Volley?" answer. There F or B alone makes the
+ * volley, but the keycaps read F V and B V: that V would turn the shot back,
+ * or change the next one the answer went on to. `answeredAt` and `now` are
+ * milliseconds on one clock; null, no such answer came just before.
+ */
+export function finishesVolleyAnswer(
+  key: string,
+  answeredAt: number | null,
+  now: number,
+): boolean {
+  return (
+    key.toLowerCase() === "v" &&
+    answeredAt !== null &&
+    now - answeredAt < VOLLEY_KEYS_MS
+  );
+}
+
 /** Whether a key is one of the stroke keys at all. */
 export function isStrokeKey(key: string): boolean {
   return /^[fbvos1-4]$/i.test(key);
