@@ -695,6 +695,33 @@ test.describe("add shot", () => {
     expect(planAddedShot(point, null)).toEqual(planAddedShot(point, "s-added"));
   });
 
+  test("after a missed first serve or a let it is the server's again", () => {
+    const [serve, ...rest] = point.shots;
+    for (const result of ["out", "net", "let"] as const) {
+      const shots = [
+        { ...serve, stroke: "first_serve" as const, result },
+        ...rest,
+      ];
+      // Lee (p1) serves; the return would be p2's.
+      expect(planAddedShot({ ...point, shots }, "s-serve")).toMatchObject({
+        ok: true,
+        write: { hitter: "p1" },
+      });
+    }
+  });
+
+  test("after a double fault it is still the opponent's", () => {
+    const [serve, ...rest] = point.shots;
+    const shots = [
+      { ...serve, stroke: "second_serve" as const, result: "out" as const },
+      ...rest,
+    ];
+    expect(planAddedShot({ ...point, shots }, "s-serve")).toMatchObject({
+      ok: true,
+      write: { hitter: "p2" },
+    });
+  });
+
   test("an empty rally's first stroke is the server's, after nothing", () => {
     const empty = { ...labelSessionFixture().points[3], shots: [] };
     expect(planAddedShot(empty, null)).toEqual({
@@ -764,25 +791,39 @@ test.describe("add shot", () => {
 // ── Move a point ────────────────────────────────────────────────────────────
 
 test.describe("the hitter H gives (switchedHitter)", () => {
+  const rally = (hitter: "p1" | "p2" | null) => ({
+    hitter,
+    stroke: "forehand" as const,
+    result: "in" as const,
+  });
+  const fault = (hitter: "p1" | "p2" | null) => ({
+    hitter,
+    stroke: "first_serve" as const,
+    result: "net" as const,
+  });
+
   test("a stroke with a hitter goes to the other player", () => {
-    expect(switchedHitter({ hitter: "p1" }, { hitter: "p1" }, "p1")).toBe("p2");
+    expect(switchedHitter({ hitter: "p1" }, rally("p1"), "p1")).toBe("p2");
     expect(switchedHitter({ hitter: "p2" }, null, "p2")).toBe("p1");
   });
 
   test("a stroke with none takes what an added stroke would", () => {
     // The opponent of the stroke before it.
-    expect(switchedHitter({ hitter: null }, { hitter: "p1" }, "p1")).toBe("p2");
+    expect(switchedHitter({ hitter: null }, rally("p1"), "p1")).toBe("p2");
     // The rally's first: the point's server.
     expect(switchedHitter({ hitter: null }, null, "p2")).toBe("p2");
     // The stroke before has no hitter either: nothing to give.
-    expect(switchedHitter({ hitter: null }, { hitter: null }, "p1")).toBeNull();
+    expect(switchedHitter({ hitter: null }, rally(null), "p1")).toBeNull();
     expect(switchedHitter({ hitter: null }, null, null)).toBeNull();
+    // After a missed first serve: the server again, even one not named on it.
+    expect(switchedHitter({ hitter: null }, fault("p1"), "p1")).toBe("p1");
+    expect(switchedHitter({ hitter: null }, fault(null), "p2")).toBe("p2");
   });
 
   test("one rule with the add: planAddedShot seeds through hitterAfter", () => {
-    expect(hitterAfter({ hitter: "p2" }, "p2")).toBe("p1");
+    expect(hitterAfter(rally("p2"), "p2")).toBe("p1");
     expect(hitterAfter(null, "p1")).toBe("p1");
-    expect(hitterAfter({ hitter: null }, "p1")).toBeNull();
+    expect(hitterAfter(rally(null), "p1")).toBeNull();
   });
 });
 
