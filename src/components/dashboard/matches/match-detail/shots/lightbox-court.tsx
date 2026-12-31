@@ -70,6 +70,7 @@ import {
   COURT_LABEL_SIZE,
   COURT_LABEL_TRACKING,
   COURT_SIDE_LABEL_OPACITY,
+  BandNameShapes,
   VizBandsOverlay,
   type VizBandsOverlayProps,
 } from "./viz-bands-overlay";
@@ -628,6 +629,7 @@ export function LightboxCourt({
   const endWordsShown =
     endsDrawn === "both" && (showMarks || cut === "approaches");
   const endWordsMaskId = useId();
+  const bandNamesMaskId = useId();
   const labelBottom =
     frame === "approaches"
       ? BOTH_FRAME_BOTTOM
@@ -1289,7 +1291,25 @@ export function LightboxCourt({
             }
           >
             {heatField !== null && (
-              <HeatLayer field={heatField} spot={heatSpot} />
+              <>
+                <defs>
+                  <WordKnockout id={bandNamesMaskId}>
+                    {bandLayers.map((layer) => (
+                      <BandNameShapes
+                        key={layer.kind}
+                        kind={layer.kind}
+                        dividersFt={layer.dividersFt}
+                        rows={layer.rows}
+                        labelBottom={labelBottom}
+                      />
+                    ))}
+                  </WordKnockout>
+                </defs>
+                {/* The bands' names are on the court under the map. */}
+                <g mask={`url(#${bandNamesMaskId})`}>
+                  <HeatLayer field={heatField} spot={heatSpot} />
+                </g>
+              </>
             )}
             {heatField !== null && (
               <g opacity={0.55} pointerEvents="none">
@@ -1428,6 +1448,17 @@ function CourtEndWords() {
  * part in hit-testing, so a mark half under a word keeps its hover.
  */
 function CourtEndWordsKnockout({ id }: { id: string }) {
+  return (
+    <WordKnockout id={id}>
+      <g {...END_WORD_TYPE}>
+        <CourtEndWordTexts withOpacity={false} />
+      </g>
+    </WordKnockout>
+  );
+}
+
+/** A mask of everything less the words in it, each grown by `END_WORD_HALO`. */
+function WordKnockout({ id, children }: { id: string; children: ReactNode }) {
   const far = 1e4;
   return (
     <mask
@@ -1444,9 +1475,8 @@ function CourtEndWordsKnockout({ id }: { id: string }) {
         stroke="black"
         strokeWidth={END_WORD_HALO}
         strokeLinejoin="round"
-        {...END_WORD_TYPE}
       >
-        <CourtEndWordTexts withOpacity={false} />
+        {children}
       </g>
     </mask>
   );

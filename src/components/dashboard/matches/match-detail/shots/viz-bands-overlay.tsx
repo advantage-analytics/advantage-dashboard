@@ -239,18 +239,6 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
         const height = bottom - top;
         if (height < BAND_MIN_H) return null;
 
-        const lines = bandLines(row, editing);
-        const size = COURT_LABEL_SIZE;
-        const shownBottom =
-          labelBottom !== undefined && top < labelBottom
-            ? Math.min(bottom, labelBottom)
-            : bottom;
-        const nameY = bandLabelBaseline(
-          top,
-          shownBottom,
-          lines.range === null ? 1 : 2,
-        );
-
         const stat = statRows?.find((r) => r.key === row.key) ?? null;
 
         return (
@@ -276,38 +264,101 @@ export const VizBandsOverlay = memo(function VizBandsOverlay({
             {painted && index > 0 && !onBaseline(top) && (
               <ZoneDivider x1={left} y1={top} x2={left + width} y2={top} />
             )}
-            <g
-              textAnchor="end"
-              fill={WORD_INK}
-              fontFamily="var(--font-mono)"
-              fontSize={size}
-              letterSpacing={COURT_LABEL_TRACKING}
-            >
-              <text
-                data-viz-band-label=""
-                x={BAND_LABEL_X}
-                y={nameY}
-                fillOpacity={COURT_LABEL_OPACITY}
-              >
-                {lines.name}
-              </text>
-              {lines.range !== null && (
-                <text
-                  data-viz-band-range=""
-                  x={BAND_LABEL_X}
-                  y={nameY + BAND_LINE_STEP * size}
-                  fillOpacity={COURT_SIDE_LABEL_OPACITY}
-                >
-                  {lines.range}
-                </text>
-              )}
-            </g>
+            <BandName
+              row={row}
+              top={top}
+              bottom={bottom}
+              editing={editing}
+              labelBottom={labelBottom}
+            />
           </g>
         );
       })}
     </g>
   );
 });
+
+/** One band's name and range, at its left edge. `cut`: its shape alone, for a
+ *  mask, taking the fill of whatever holds it. */
+function BandName({
+  row,
+  top,
+  bottom,
+  editing = false,
+  labelBottom,
+  cut = false,
+}: {
+  row: BandRow;
+  top: number;
+  bottom: number;
+  editing?: boolean;
+  labelBottom?: number;
+  cut?: boolean;
+}) {
+  const lines = bandLines(row, editing);
+  const size = COURT_LABEL_SIZE;
+  const shownBottom =
+    labelBottom !== undefined && top < labelBottom
+      ? Math.min(bottom, labelBottom)
+      : bottom;
+  const nameY = bandLabelBaseline(
+    top,
+    shownBottom,
+    lines.range === null ? 1 : 2,
+  );
+  return (
+    <g
+      textAnchor="end"
+      fill={cut ? undefined : WORD_INK}
+      fontFamily="var(--font-mono)"
+      fontSize={size}
+      letterSpacing={COURT_LABEL_TRACKING}
+    >
+      <text
+        data-viz-band-label={cut ? undefined : ""}
+        x={BAND_LABEL_X}
+        y={nameY}
+        fillOpacity={cut ? undefined : COURT_LABEL_OPACITY}
+      >
+        {lines.name}
+      </text>
+      {lines.range !== null && (
+        <text
+          data-viz-band-range={cut ? undefined : ""}
+          x={BAND_LABEL_X}
+          y={nameY + BAND_LINE_STEP * size}
+          fillOpacity={cut ? undefined : COURT_SIDE_LABEL_OPACITY}
+        >
+          {lines.range}
+        </text>
+      )}
+    </g>
+  );
+}
+
+/** The names of a court's bands as shapes to cut out of what is drawn over
+ *  them (the heat map), so each still reads. */
+export function BandNameShapes({
+  kind,
+  dividersFt,
+  rows,
+  labelBottom,
+}: Pick<VizBandsOverlayProps, "kind" | "dividersFt" | "rows" | "labelBottom">) {
+  const edges = viewerBandEdges(kind, dividersFt);
+  if (rows.length !== edges.length - 1) return null;
+  return rows.map((row, index) =>
+    edges[index + 1] - edges[index] < BAND_MIN_H ? null : (
+      <BandName
+        key={row.key}
+        row={row}
+        top={edges[index]}
+        bottom={edges[index + 1]}
+        labelBottom={labelBottom}
+        cut
+      />
+    ),
+  );
+}
 
 /** The opened court's names, in a card's own units: every card and the
  *  opened court print one size. */
