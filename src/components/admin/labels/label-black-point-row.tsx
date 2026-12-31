@@ -489,6 +489,9 @@ const PointRowBody = memo(function PointRowBody({
             disabled={!operations}
             onClick={(event) => {
               event.stopPropagation();
+              // The first click went on to the next point: a double click's
+              // second must not take the check back unseen.
+              if (event.detail > 1) return;
               // The glyph answers this click (`label-check-in`, globals.css):
               // the mark is set here, on the element, so a row that mounts
               // already checked plays nothing.
