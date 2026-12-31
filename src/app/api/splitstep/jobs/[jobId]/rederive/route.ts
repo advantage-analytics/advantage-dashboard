@@ -106,13 +106,15 @@ export async function POST(
         jobId: id,
         deadline,
         rebuild: from === "completed",
-        // Checked when the results arrived; a request from here must not be
-        // able to fail the job and hand its time back.
-        ignoreCameraCheck: true,
       });
       return outcome.ok
         ? { ok: true }
-        : { ok: false, reason: outcome.reason, kept: outcome.kept };
+        : {
+            ok: false,
+            reason: outcome.reason,
+            kept: outcome.kept,
+            cameraRejected: outcome.cameraRejected,
+          };
     },
   };
 

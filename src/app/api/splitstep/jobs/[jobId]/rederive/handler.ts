@@ -29,6 +29,7 @@
 
 import { NextResponse } from "next/server";
 
+import { CAMERA_ANGLE_COPY } from "@/components/dashboard/matches/analysis-failure-copy";
 import { classifyFailure, jobRecoveryFacts } from "@/lib/data/match-analysis";
 import { isUuid } from "@/lib/services/match-video/access";
 import { pipelineLog } from "@/lib/services/splitstep/pipeline-log";
@@ -60,7 +61,7 @@ export interface RederiveJobRow {
 export type RederiveOutcome =
   | { ok: true }
   /** `kept`: refused before anything was written; the match is as it was. */
-  | { ok: false; reason: string; kept?: boolean };
+  | { ok: false; reason: string; kept?: boolean; cameraRejected?: boolean };
 
 /** The statuses a rebuild may start from. */
 export type RebuildableStatus = "derivation_failed" | "completed";
@@ -206,6 +207,18 @@ export async function handleRederive(
           "The statistics couldn't be rebuilt against this score, so they were kept as they were.",
         status: "completed",
       },
+      { status: 409 },
+    );
+  }
+  if (!outcome.ok && outcome.cameraRejected) {
+    // The job is `failed` now, not `derivation_failed`: nothing to rebuild,
+    // and the page reads the same words once it refreshes.
+    pipelineLog.warn(`${LOG} rebuild rejected for the camera angle`, {
+      jobId,
+      reason: outcome.reason,
+    });
+    return NextResponse.json(
+      { error: CAMERA_ANGLE_COPY.drawerBody, status: "failed" },
       { status: 409 },
     );
   }

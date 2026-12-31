@@ -42,6 +42,10 @@ interface FakeOptions {
   derivationVersion?: string;
   /** Points already on the match, from labels or an earlier job. */
   storedPoints?: number;
+  /** The job's recorded failure, with `status: "failed"`. */
+  errorCode?: string;
+  /** Fail the write that settles a job as `failed`. */
+  settleError?: string;
 }
 
 function fakeSupabase(opts: FakeOptions = {}) {
@@ -94,6 +98,8 @@ function fakeSupabase(opts: FakeOptions = {}) {
           const settle = () => {
             if (opts.qualityWriteError && "derivation_quality" in payload)
               return { data: null, error: { message: opts.qualityWriteError } };
+            if (opts.settleError && payload.status === "failed")
+              return { data: null, error: { message: opts.settleError } };
             const hit = hits();
             if (hit) updates.push(payload);
             return { data: hit ? [{ id: JOB }] : [], error: null };
@@ -123,6 +129,8 @@ function fakeSupabase(opts: FakeOptions = {}) {
                     match_id: MATCH,
                     raw_webhook_payload: opts.rowPayload ?? [],
                     derivation_version: opts.derivationVersion ?? null,
+                    status,
+                    error_code: opts.errorCode ?? null,
                   },
                   error: null,
                 }),
@@ -738,6 +746,56 @@ test.describe("a video filmed from an unusable angle", () => {
     expect(mail).toEqual(["failed"]);
   });
 
+  test("a rejection that fails to save releases nothing and publishes nothing", async () => {
+    const { deriveAndPublish, released } = load(written());
+    const fake = fakeSupabase({
+      deliveries: [completion(0.012)],
+      settleError: "connection reset",
+    });
+    const out = await deriveAndPublish({ supabase: fake.client, jobId: JOB });
+    expect(out.ok).toBe(false);
+    expect(fake.rpcCalls).toEqual([]);
+    expect(released).toEqual([]);
+    expect(fake.updates.at(-1)).toMatchObject({
+      status: "derivation_failed",
+      error_code: "DERIVATION_ERROR",
+    });
+  });
+
+  for (const [name, options, params] of [
+    [
+      "a rebuild of a job that never published",
+      { deliveries: [completion(0.012)] },
+      { rebuild: true },
+    ],
+    [
+      "a repeat of a rejected job, after its new recording published",
+      {
+        deliveries: [completion(0.012)],
+        status: "failed",
+        errorCode: "CAMERA_ANGLE",
+        storedPoints: 120,
+      },
+      {},
+    ],
+  ] as const) {
+    test(`${name} is rejected, not published`, async () => {
+      const { deriveAndPublish } = load(written());
+      const fake = fakeSupabase(options);
+      const out = await deriveAndPublish({
+        supabase: fake.client,
+        jobId: JOB,
+        ...params,
+      });
+      expect(out.ok).toBe(false);
+      expect(fake.rpcCalls).toEqual([]);
+      expect(fake.updates.at(-1)).toMatchObject({
+        status: "failed",
+        error_code: "CAMERA_ANGLE",
+      });
+    });
+  }
+
   test("a cancelled job stays cancelled: nothing released, nobody mailed", async () => {
     const { deriveAndPublish, mail, released } = load(written());
     const fake = fakeSupabase({
@@ -768,7 +826,11 @@ test.describe("a video filmed from an unusable angle", () => {
       { deliveries: [completion(0.9)], rowPayload: [completion(0)] },
       {},
     ],
-    ["a rebuild", { deliveries: [completion(0.012)] }, { rebuild: true }],
+    [
+      "a rebuild of a published match",
+      { deliveries: [completion(0.012)], derivationVersion: "0.8.12" },
+      { rebuild: true },
+    ],
     [
       "a staff override",
       { deliveries: [completion(0.012)] },

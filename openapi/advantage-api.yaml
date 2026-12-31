@@ -1196,6 +1196,11 @@ paths:
                   summary: Another click won the claim
                   value:
                     error: The statistics are already rebuilding.
+                cameraAngle:
+                  summary: The video's camera angle left the players untrackable; the job is now `failed`
+                  value:
+                    error: We couldn't follow the players from where the camera was. Film from behind the back fence with the camera raised, then upload the new recording.
+                    status: failed
         "500":
           description: >-
             The job could not be read, the claim write failed, or the rebuild

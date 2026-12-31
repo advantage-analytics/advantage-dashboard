@@ -71,6 +71,8 @@ export type DeriveOutcome =
        * back at `completed` and the published rows are untouched.
        */
       kept?: boolean;
+      /** Settled as `failed` / `CAMERA_ANGLE`: it needs a new recording. */
+      cameraRejected?: boolean;
     };
 
 /** How long a publish waits on the "N to check" count before going on. */
@@ -115,8 +117,8 @@ export async function deriveAndPublish(params: {
   /**
    * Skip the camera angle check. The CLI's `--ignore-camera-check`, for a
    * match it caught wrongly: the time was already handed back and is not taken
-   * again. And the "Rebuild statistics" route, whose job passed the check on
-   * delivery: a player's own request must never be able to end in a refund.
+   * again. Not for "Rebuild statistics": a job whose rejection failed to save
+   * lands there, and must be rejected again rather than published.
    */
   ignoreCameraCheck?: boolean;
   /**
@@ -151,9 +153,10 @@ export async function deriveAndPublish(params: {
     const rebuild = rebuildRequested || lineage.reprocess;
 
     // Before `deriving` and before any row is written: a video filmed from an
-    // unusable angle has no statistics to publish. Not on a rebuild, whose
-    // match is already published.
-    if (!rebuild && !ignoreCameraCheck) {
+    // unusable angle has no statistics to publish. On a requested rebuild too:
+    // unusableCamera() itself passes a match with something published. Not on
+    // a reprocess, which never fails the match it re-analyses.
+    if (!lineage.reprocess && !ignoreCameraCheck) {
       const badCamera = await unusableCamera(supabase, jobId);
       if (badCamera) return await failForCamera(supabase, jobId, badCamera);
     }
@@ -480,8 +483,10 @@ export async function deriveAndPublish(params: {
  *
  * Null too when there is something published to protect: this job published
  * before (`derivation_version` set), or the match already holds points, which
- * hand labels write without stamping the job. And null for a failed read: this
- * check may only ever stop a match it has evidence against.
+ * hand labels write without stamping the job. Except when this job was already
+ * rejected: those points are then the new recording's, and a repeat of the old
+ * delivery must not publish over them. And null for a failed read: this check
+ * may only ever stop a match it has evidence against.
  *
  * The scores come from the signed deliveries, never the job's own
  * `raw_webhook_payload`: the uploader can write that column, and a forged
@@ -494,11 +499,13 @@ async function unusableCamera(
   try {
     const { data, error } = await supabase
       .from("processing_jobs")
-      .select("match_id, derivation_version")
+      .select("match_id, derivation_version, status, error_code")
       .eq("id", jobId)
       .maybeSingle<{
         match_id: string;
         derivation_version: string | null;
+        status: string;
+        error_code: string | null;
       }>();
     if (error) throw new Error(error.message);
     if (!data || data.derivation_version) return null;
@@ -511,13 +518,17 @@ async function unusableCamera(
     if (deliveriesError) throw new Error(deliveriesError.message);
     const camera = checkCamera((deliveries ?? []).map((d) => d.parsed));
     if (camera.usable) return null;
+    const reason = `players could not be tracked: player score ${camera.playerScore}, court score ${camera.courtScore ?? "none"}`;
+    if (data.status === "failed" && data.error_code === CAMERA_ANGLE_CODE) {
+      return reason;
+    }
     const { count, error: pointsError } = await supabase
       .from("points")
       .select("id", { count: "exact", head: true })
       .eq("match_id", data.match_id);
     if (pointsError) throw new Error(pointsError.message);
     if (count) return null;
-    return `players could not be tracked: player score ${camera.playerScore}, court score ${camera.courtScore ?? "none"}`;
+    return reason;
   } catch (err) {
     console.warn(`${LOG} camera check skipped`, {
       jobId,
@@ -562,7 +573,7 @@ async function failForCamera(
   console.warn(`${LOG} failed: unusable camera angle`, { jobId, reason });
   await releaseQuota(supabase, jobId);
   await notifyAnalysisOutcome({ supabase, jobId, outcome: "failed" });
-  return { ok: false, reason };
+  return { ok: false, reason, cameraRejected: true };
 }
 
 /**
