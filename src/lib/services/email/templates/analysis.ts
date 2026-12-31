@@ -13,11 +13,7 @@ import {
   VERIFICATION_PENDING_UNTIL,
   VERIFIED_BY_ADVANTAGE,
 } from "@/lib/data/match-verification";
-import {
-  byClass,
-  WAIT_OR_ASK_VARIANTS,
-  waitOrAskVariant,
-} from "@/components/dashboard/matches/analysis-failure-copy";
+import { failureCopy } from "@/components/dashboard/matches/analysis-failure-copy";
 
 /**
  * The two emails a match sends about itself.
@@ -251,13 +247,9 @@ export function analysisFailedEmail(input: AnalysisFailedInput): EmailMessage {
     errorMessage,
   } = input;
 
-  // byClass.wait_or_ask is only the allowance default; the row's error code
-  // picks the variant that actually applies (same rule the match page's
-  // AnalysisSteps and the schedule's line drawer use).
-  const copy =
-    failureClass === "wait_or_ask"
-      ? WAIT_OR_ASK_VARIANTS[waitOrAskVariant(errorCode)]
-      : byClass[failureClass];
+  // The row's error code narrows the class's copy, by the same rule the match
+  // page's AnalysisSteps and the schedule's line drawer use.
+  const copy = failureCopy(failureClass, errorCode);
 
   const storedNote =
     showsStoredNote(errorCode) && errorMessage ? errorMessage : null;

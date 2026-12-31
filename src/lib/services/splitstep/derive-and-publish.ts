@@ -16,6 +16,8 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { mergeDerivationQuality, qualityObject } from "./derivation-quality";
 import { readReprocessParent } from "./reprocess";
+import { checkCamera } from "./camera-check";
+import { releaseQuota } from "./quota";
 import { persistTranscript } from "./persist-transcript";
 import {
   insightsWaitMs,
@@ -27,6 +29,10 @@ import {
   autoAddToLabelTodo,
   notifyLabellersOfTodo,
 } from "@/lib/services/labels/auto-todo";
+import {
+  CAMERA_ANGLE_CODE,
+  INPUT_REJECTED_CATEGORY,
+} from "@/lib/data/match-analysis";
 import { trackServer } from "@/lib/analytics-server";
 import type { AskArrivalAnswer } from "@/lib/services/ask/arrival";
 import { stalledScoreStream, type Transcript } from "./derivation";
@@ -107,6 +113,13 @@ export async function deriveAndPublish(params: {
    */
   allowOverwriteLabels?: boolean;
   /**
+   * Skip the camera angle check. The CLI's `--ignore-camera-check`, for a
+   * match it caught wrongly: the time was already handed back and is not taken
+   * again. And the "Rebuild statistics" route, whose job passed the check on
+   * delivery: a player's own request must never be able to end in a refund.
+   */
+  ignoreCameraCheck?: boolean;
+  /**
    * Ask's first question about the match, asked for its uploader while the
    * review is awaited (`src/lib/services/ask/arrival.ts`). Passed by the
    * webhook and the results sweep; omitted by the CLI, and ignored on a
@@ -125,6 +138,7 @@ export async function deriveAndPublish(params: {
     deadline,
     rebuild: rebuildRequested = false,
     allowOverwriteLabels = false,
+    ignoreCameraCheck = false,
     onArrival,
   } = params;
 
@@ -135,6 +149,14 @@ export async function deriveAndPublish(params: {
     // and Ask's first answer is not asked twice.
     const lineage = await readReprocessParent(supabase, jobId);
     const rebuild = rebuildRequested || lineage.reprocess;
+
+    // Before `deriving` and before any row is written: a video filmed from an
+    // unusable angle has no statistics to publish. Not on a rebuild, whose
+    // match is already published.
+    if (!rebuild && !ignoreCameraCheck) {
+      const badCamera = await unusableCamera(supabase, jobId);
+      if (badCamera) return await failForCamera(supabase, jobId, badCamera);
+    }
 
     // Never off `cancelled`. The user withdrew the job while it was queued
     // (POST /api/splitstep/jobs/[jobId]/cancel) and was told nothing would be
@@ -451,6 +473,96 @@ export async function deriveAndPublish(params: {
     await notifyAnalysisOutcome({ supabase, jobId, outcome: "failed" });
     return { ok: false, reason };
   }
+}
+
+/**
+ * Why this job's camera angle makes it unpublishable, or null to carry on.
+ *
+ * Null too when there is something published to protect: this job published
+ * before (`derivation_version` set), or the match already holds points, which
+ * hand labels write without stamping the job. And null for a failed read: this
+ * check may only ever stop a match it has evidence against.
+ *
+ * The scores come from the signed deliveries, never the job's own
+ * `raw_webhook_payload`: the uploader can write that column, and a forged
+ * score would hand back the time for an analysis the vendor has already done.
+ */
+async function unusableCamera(
+  supabase: ReturnType<typeof createAdminClient>,
+  jobId: string,
+): Promise<string | null> {
+  try {
+    const { data, error } = await supabase
+      .from("processing_jobs")
+      .select("match_id, derivation_version")
+      .eq("id", jobId)
+      .maybeSingle<{
+        match_id: string;
+        derivation_version: string | null;
+      }>();
+    if (error) throw new Error(error.message);
+    if (!data || data.derivation_version) return null;
+    const { data: deliveries, error: deliveriesError } = await supabase
+      .from("splitstep_webhook_deliveries")
+      .select("parsed")
+      .eq("job_id", jobId)
+      .eq("signature_verified", true)
+      .order("received_at", { ascending: true });
+    if (deliveriesError) throw new Error(deliveriesError.message);
+    const camera = checkCamera((deliveries ?? []).map((d) => d.parsed));
+    if (camera.usable) return null;
+    const { count, error: pointsError } = await supabase
+      .from("points")
+      .select("id", { count: "exact", head: true })
+      .eq("match_id", data.match_id);
+    if (pointsError) throw new Error(pointsError.message);
+    if (count) return null;
+    return `players could not be tracked: player score ${camera.playerScore}, court score ${camera.courtScore ?? "none"}`;
+  } catch (err) {
+    console.warn(`${LOG} camera check skipped`, {
+      jobId,
+      reason: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
+
+/**
+ * Settle a job as filmed from an unusable angle.
+ *
+ * `failed` with the input-rejection category, not `derivation_failed`: the
+ * recording is the problem, so every surface offers a new recording and none
+ * offers a retry, exactly as for a video the vendor rejects up front. The
+ * reservation goes back for the same reason it does there. `reason` is for
+ * staff (the internal alert, the console); showsStoredNote() keeps it off the
+ * player's screens.
+ */
+async function failForCamera(
+  supabase: ReturnType<typeof createAdminClient>,
+  jobId: string,
+  reason: string,
+): Promise<DeriveOutcome> {
+  const { data: settled, error } = await supabase
+    .from("processing_jobs")
+    .update({
+      status: "failed",
+      error_code: CAMERA_ANGLE_CODE,
+      error_category: INPUT_REJECTED_CATEGORY,
+      error_step: null,
+      error_message: reason,
+    })
+    .eq("id", jobId)
+    .neq("status", "cancelled")
+    .select("id");
+  if (error) throw new Error(error.message);
+  if (!settled || settled.length === 0) {
+    console.warn(`${LOG} skipped — job is cancelled or missing`, { jobId });
+    return { ok: false, reason: "job is cancelled" };
+  }
+  console.warn(`${LOG} failed: unusable camera angle`, { jobId, reason });
+  await releaseQuota(supabase, jobId);
+  await notifyAnalysisOutcome({ supabase, jobId, outcome: "failed" });
+  return { ok: false, reason };
 }
 
 /**

@@ -16,9 +16,11 @@
 import {
   matchListGroup,
   analysisAction,
+  CAMERA_ANGLE_CODE,
   type MatchAnalysis,
 } from "@/lib/data/match-analysis";
 import {
+  CAMERA_ANGLE_TRAY_REASON,
   TRAY_REASON,
   waitOrAskVariant,
 } from "@/components/dashboard/matches/analysis-failure-copy";
@@ -124,8 +126,11 @@ export function trayFailureReason(
     return STEPPER_COPY.titles.stalled;
   }
   switch (analysis.recovery) {
-    case "upload_again":
     case "fix_recording":
+      return analysis.errorCode === CAMERA_ANGLE_CODE
+        ? CAMERA_ANGLE_TRAY_REASON
+        : TRAY_REASON.fix_recording;
+    case "upload_again":
     case "retry":
     case "rederive":
       return TRAY_REASON[analysis.recovery];

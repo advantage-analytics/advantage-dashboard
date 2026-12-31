@@ -659,7 +659,9 @@ ordering, and match-deletion cleanup. What remains is almost entirely vendor-sid
   (`QUOTA_EXCEEDED`, `NOT_ELIGIBLE`, `INVALID_METADATA`, `NOT_CONFIGURED`) from
   the browser when `/api/splitstep/jobs` refuses a submission. `derive-and-
 publish.ts` writes `DERIVATION_REFUSED` / `DERIVATION_ERROR` on the
-  derivation side. `classifyFailure()` (`src/lib/data/match-analysis.ts`) only
+  derivation side, and `CAMERA_ANGLE` (as `failed` / `invalid_input`, allowance
+  released, nothing published) when the vendor's `player_detection_score` is
+  under 0.2: see `camera-check.ts`. `classifyFailure()` (`src/lib/data/match-analysis.ts`) only
   reads all of these — it writes none of them — to decide what a failed job's
   recovery card offers. `video_id` alone is still not promoted; the full error
   object is retained in `raw_body` regardless.
