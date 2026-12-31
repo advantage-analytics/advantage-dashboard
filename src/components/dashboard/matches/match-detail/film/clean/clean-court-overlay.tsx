@@ -59,11 +59,44 @@ const YOU = "#60A5FA";
 const OPP = "#94A3B8";
 const RED = "#FF6478";
 
+/** Four short lines around the shape, leaving its middle clear. */
+const AIM = "M0-13V-9M0 9V13M-13 0H-9M9 0H13";
+
+/**
+ * The console's pointer (`replaces`): the mark a click would place, a ring for
+ * the hit and a dot for the landing, with four short lines to aim by. The
+ * user's pick over the system's plus, which sat on top of the shape
+ * (2026-12-31).
+ */
+function AimPointer({ end, colour }: { end: End; colour: string }) {
+  return (
+    <svg
+      data-clean-court-pointer={end}
+      viewBox="-15 -15 30 30"
+      fill="none"
+      className="absolute -mt-[15px] -ml-[15px] size-[30px] max-w-none"
+    >
+      <path d={AIM} stroke="rgba(0,0,0,0.6)" strokeWidth={3} />
+      <path d={AIM} stroke="#fff" strokeWidth={1.25} />
+      <circle
+        r={5}
+        stroke="rgba(0,0,0,0.6)"
+        strokeWidth={end === "contact" ? 4 : 2}
+      />
+      {end === "contact" ? (
+        <circle r={5} stroke={colour} strokeWidth={2} />
+      ) : (
+        <circle r={5} fill={colour} />
+      )}
+    </svg>
+  );
+}
+
 /** A few words beside a mark or the pointer. */
 const LABEL =
   "pointer-events-none absolute rounded-[3px] bg-black/70 px-1 text-[9px] leading-[13px] whitespace-nowrap text-white";
 /** On the side that has the room for them. */
-const beside = (x: number) => (x > 60 ? { right: 9 } : { left: 9 });
+const beside = (x: number, by = 9) => (x > 60 ? { right: by } : { left: by });
 
 type End = "contact" | "landing";
 type Pct = { x: number; y: number };
@@ -127,9 +160,12 @@ export function CleanCourtOverlay({
   } | null>(null);
   const [near, setNear] = useState<End | null>(null);
   const [hover, setHover] = useState<{
-    end: End;
     at: Pct;
+    /** Shift is held: the other end. */
+    flip?: boolean;
     net?: boolean;
+    /** Just clicked, not moved since: drawn without its word. */
+    still?: boolean;
   } | null>(null);
   // Where the net is drawn, and how near a click counts as on it.
   const netY = toCourtPercent(0, BASELINE_M, true, box).y;
@@ -140,6 +176,11 @@ export function CleanCourtOverlay({
     at: { x: p.x, y: netY },
     net: true,
   });
+  /** What a click at `p` would do: read again for whichever shot is selected. */
+  const hoverAt = (p: Pct, rect: DOMRect, shift: boolean) =>
+    !shift && onNetLine(p, rect)
+      ? { at: { x: p.x, y: netY }, net: true }
+      : { at: p, flip: shift };
   const selected = shots.find((s) => s.id === selectedId) ?? null;
   // The far end is drawn at the top when you are low, else at the bottom.
   const hitterTop =
@@ -192,13 +233,7 @@ export function CleanCourtOverlay({
     const grab = nearOf(p, rect, shift);
     setNear(grab);
     // Over empty court: what a click here would place.
-    setHover(
-      grab !== null || !selected
-        ? null
-        : !shift && onNetLine(p, rect)
-          ? netMark(p)
-          : { end: endAt(p, shift), at: p },
-    );
+    setHover(grab !== null || !selected ? null : hoverAt(p, rect, shift));
   };
   const onShift = (down: boolean) => {
     const p = lastAt.current;
@@ -290,6 +325,11 @@ export function CleanCourtOverlay({
     e.stopPropagation();
     const { at: p, rect } = pointer(e);
     setDrag(null);
+    // The system pointer is hidden, so the shape stays where it was clicked.
+    // A press let go off the court has left it.
+    if (replaces && p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100) {
+      setHover({ ...hoverAt(p, rect, e.shiftKey), still: true });
+    }
     if (drag.mark) {
       if (!drag.mark.moved) return;
       onPlace(selected.id, drag.end, placedAt(drag.at, drag.mark.was));
@@ -336,6 +376,9 @@ export function CleanCourtOverlay({
     const back = behindBaseline(m.y);
     return back !== null && (y < 0 || y > 100) ? `${back.toFixed(1)} m` : null;
   };
+  const hoverEnd: End | null =
+    hover && (hover.net ? "landing" : endAt(hover.at, hover.flip === true));
+  const ink = selected?.isPlayer1 === youIsPlayer1 ? YOU : OPP;
   const selHit = selected ? at(selected, "contact") : null;
   const selLand = selected ? at(selected, "landing") : null;
 
@@ -355,7 +398,16 @@ export function CleanCourtOverlay({
       onPointerCancel={() => setDrag(null)}
       className="absolute inset-0 z-[2] touch-none select-none"
       style={{
-        cursor: drag && !replaces ? "grabbing" : near ? "grab" : "crosshair",
+        cursor: replaces
+          ? // Drawn by `AimPointer`, or by the mark while the button is down.
+            hover || drag
+            ? "none"
+            : "crosshair"
+          : drag
+            ? "grabbing"
+            : near
+              ? "grab"
+              : "crosshair",
       }}
     >
       {selHit && selLand && (
@@ -377,35 +429,6 @@ export function CleanCourtOverlay({
           />
         </svg>
       )}
-      {hover && selected ? (
-        <span
-          aria-hidden="true"
-          data-clean-court-hover={hover.net ? "net" : hover.end}
-          className="pointer-events-none absolute"
-          style={{ left: `${hover.at.x}%`, top: `${hover.at.y}%` }}
-        >
-          <span
-            className="absolute box-border rounded-full"
-            style={{
-              width: hover.end === "contact" ? 12 : 10,
-              height: hover.end === "contact" ? 12 : 10,
-              marginLeft: hover.end === "contact" ? -6 : -5,
-              marginTop: hover.end === "contact" ? -6 : -5,
-              opacity: 0.55,
-              ...(hover.end === "contact"
-                ? {
-                    border: `2px solid ${selected.isPlayer1 === youIsPlayer1 ? YOU : OPP}`,
-                  }
-                : {
-                    background: selected.isPlayer1 === youIsPlayer1 ? YOU : OPP,
-                  }),
-            }}
-          />
-          <span className={cn(LABEL, "top-[-7px]")} style={beside(hover.at.x)}>
-            {hover.net ? "Net" : words(hover.end, placedAt(hover.at, null))}
-          </span>
-        </span>
-      ) : null}
       {shots.map((s) => {
         const o = originals.get(s.id);
         const ghosts: Pct[] = [];
@@ -490,6 +513,40 @@ export function CleanCourtOverlay({
           </span>
         );
       })}
+      {hover && hoverEnd && selected ? (
+        <span
+          aria-hidden="true"
+          data-clean-court-hover={hover.net ? "net" : hoverEnd}
+          className="pointer-events-none absolute"
+          style={{ left: `${hover.at.x}%`, top: `${hover.at.y}%` }}
+        >
+          {replaces ? (
+            <AimPointer end={hoverEnd} colour={ink} />
+          ) : (
+            <span
+              className="absolute box-border rounded-full"
+              style={{
+                width: hoverEnd === "contact" ? 12 : 10,
+                height: hoverEnd === "contact" ? 12 : 10,
+                marginLeft: hoverEnd === "contact" ? -6 : -5,
+                marginTop: hoverEnd === "contact" ? -6 : -5,
+                opacity: 0.55,
+                ...(hoverEnd === "contact"
+                  ? { border: `2px solid ${ink}` }
+                  : { background: ink }),
+              }}
+            />
+          )}
+          {hover.still ? null : (
+            <span
+              className={cn(LABEL, "top-[-7px]")}
+              style={beside(hover.at.x, replaces ? 17 : 9)}
+            >
+              {hover.net ? "Net" : words(hoverEnd, placedAt(hover.at, null))}
+            </span>
+          )}
+        </span>
+      ) : null}
     </div>
   );
 }
