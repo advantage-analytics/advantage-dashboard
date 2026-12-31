@@ -1054,12 +1054,12 @@ export const WALL_KEYS = [
 ];
 export function WallCardPending({
   labels,
-  notes: [countNote, handNote] = [0, 0],
+  foot: { bar, hand } = { bar: true, hand: 0 },
 }: {
   /** The key's words, or how wide each entry was. */
   labels: readonly (string | number)[];
-  /** How tall the lines above the bar and under the key were. */
-  notes?: readonly [number, number];
+  /** Whether it had a split bar, and how tall the line under the key was. */
+  foot?: WallShape["feet"][number];
 }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-hairline)] bg-[var(--surface-card)] shadow-[var(--shadow-card)]">
@@ -1071,15 +1071,7 @@ export function WallCardPending({
           <PendingBar className="h-3.5 w-28" />
           <PendingBar className="h-2.5 w-14" />
         </div>
-        {countNote > 0 && (
-          <div
-            className="flex items-center justify-end"
-            style={{ height: countNote }}
-          >
-            <PendingBar className="h-2 w-40" />
-          </div>
-        )}
-        <PendingBar className="mt-[10px] h-1.5 rounded-[3px]" />
+        {bar && <PendingBar className="mt-[10px] h-1.5 rounded-[3px]" />}
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
           {labels.map((label, i) => (
             <span
@@ -1096,8 +1088,8 @@ export function WallCardPending({
             </span>
           ))}
         </div>
-        {handNote > 0 && (
-          <div className="flex items-center" style={{ height: handNote }}>
+        {hand > 0 && (
+          <div className="flex items-center" style={{ height: hand }}>
             <PendingBar className="h-2 w-48" />
           </div>
         )}
@@ -1107,14 +1099,14 @@ export function WallCardPending({
 }
 
 /** `WallShape`, or a card's own words where no width was ever measured. */
-type WallPendingShape = Omit<WallShape, "cards" | "notes"> & {
-  notes?: WallShape["notes"];
+type WallPendingShape = Omit<WallShape, "cards" | "feet"> & {
+  feet?: WallShape["feet"];
   cards: readonly (readonly (string | number)[])[];
 };
 
 /** A wall at the size it last had: its strip's widths and its cards. */
 export function WallPending({ shape }: { shape: WallPendingShape }) {
-  const { chips, legend, cards, notes } = shape;
+  const { chips, legend, cards, feet } = shape;
   // `Default | Saved` comes before the two players, where the wall has it.
   const views = chips.length > 3 ? 2 : 0;
   const chip = (width: number, i: number) => (
@@ -1158,7 +1150,7 @@ export function WallPending({ shape }: { shape: WallPendingShape }) {
       </div>
       <div className="grid grid-cols-1 items-start gap-4 @min-[640px]:grid-cols-2">
         {cards.map((labels, i) => (
-          <WallCardPending key={i} labels={labels} notes={notes?.[i]} />
+          <WallCardPending key={i} labels={labels} foot={feet?.[i]} />
         ))}
       </div>
     </PendingRegion>

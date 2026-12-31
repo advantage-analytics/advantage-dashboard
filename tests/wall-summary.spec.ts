@@ -14,6 +14,7 @@ import {
 } from "@/components/dashboard/matches/match-detail/shots/viz-model";
 import {
   lightboxCountLine,
+  notDrawnNote,
   wallSegmentReadout,
   wallSummaryFor,
 } from "@/components/dashboard/matches/match-detail/shots/wall-summary";
@@ -502,10 +503,9 @@ test("the approaches card: To backhand / Middle / To forehand, summing to its co
   );
 });
 
-test("the approaches count line names the points not drawn, and only when there are some", () => {
+test("the approaches card counts the points not drawn, in its number and in no segment", () => {
   const allDrawn = approachSummary(APPROACH_MATCH).summary;
   expect(allDrawn.notDrawn).toBe(0);
-  expect(allDrawn.countNote).toBeNull();
 
   const { tile, result, stats, summary } = approachSummary([
     ...APPROACH_MATCH,
@@ -517,7 +517,6 @@ test("the approaches count line names the points not drawn, and only when there 
   expect(summary.total).toBe(result.count);
   expect(summary.count).toBe(tile.dots.length);
   expect(summary.notDrawn).toBe(1);
-  expect(summary.countNote).toBe("1 not drawn: no landing recorded");
   expect(summary.countLabel).toBe(`${result.count} approaches`);
   // The segments still sum to the card's (drawn) count.
   expect(summary.segments.reduce((n, seg) => n + seg.count, 0)).toBe(
@@ -527,13 +526,9 @@ test("the approaches count line names the points not drawn, and only when there 
   expect(summary.keyLead).toBe(`Won ${stats.kpi!.won} of ${stats.kpi!.count}`);
   expect(stats.kpi!.count).toBe(result.count);
 
-  // Two undrawn points: the plural reads the same.
-  const two = approachSummary([
-    ...APPROACH_MATCH,
-    UNPLACED,
-    { ...UNPLACED, id: "unplaced-2" },
-  ]).summary;
-  expect(two.countNote).toBe("2 not drawn: no landing recorded");
+  // The opened court's sentence for them; none when every one is drawn.
+  expect(notDrawnNote(1)).toBe("1 not drawn: no landing recorded");
+  expect(notDrawnNote(0)).toBeNull();
 
   // The lightbox header counts every approach and its wins.
   expect(
@@ -546,7 +541,7 @@ test("the approaches count line names the points not drawn, and only when there 
   ).toBe(`${result.count} approaches, ${stats.kpi!.won} won`);
 });
 
-test("approaches counted but none drawn: no wing segments, just the count, the note and the lead", () => {
+test("approaches counted but none drawn: no wing segments, just the count and the lead", () => {
   // Every point's landings gone (real match 9e4d293e): the approaches still
   // count, but no wing is known, so the card names none — never three 0s.
   const { result, stats, summary } = approachSummary(
@@ -563,12 +558,11 @@ test("approaches counted but none drawn: no wing segments, just the count, the n
     `${n} ${n === 1 ? "approach" : "approaches"}`,
   );
   expect(summary.notDrawn).toBe(n);
-  expect(summary.countNote).toBe(`${n} not drawn: no landing recorded`);
   expect(summary.keyLead).toBe(`Won ${stats.kpi!.won} of ${n}`);
   expect(stats.kpi!.count).toBe(n);
 });
 
-test("approaches partly drawn: all three wings, summing to the drawn ones only, the note naming the rest", () => {
+test("approaches partly drawn: all three wings, summing to the drawn ones only", () => {
   const { tile, result, summary } = approachSummary([
     ...APPROACH_MATCH,
     withoutLanding({ ...UNPLACED, id: "bare-1" }),
@@ -585,7 +579,6 @@ test("approaches partly drawn: all three wings, summing to the drawn ones only, 
   expect(summary.count).toBe(drawn);
   expect(result.count).toBe(drawn + 2);
   expect(summary.notDrawn).toBe(2);
-  expect(summary.countNote).toBe("2 not drawn: no landing recorded");
 });
 
 test("a subject with no net points gets an approaches tile counting 0, so the wall's empty rule holds", () => {
@@ -598,7 +591,6 @@ test("a subject with no net points gets an approaches tile counting 0, so the wa
     expect(tile.summary!.total).toBe(0);
     expect(tile.summary!.countLabel).toBe("0 approaches");
     expect(tile.summary!.keyLead).toBe("Won 0 of 0");
-    expect(tile.summary!.countNote).toBeNull();
   }
   // Points elsewhere but no net points: the approaches tile alone is 0.
   const mixed = buildDefaultTiles(POINTS, SIDES, href, undefined, BANDS);

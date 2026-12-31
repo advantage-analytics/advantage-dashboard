@@ -562,7 +562,7 @@ export function VizLightboxShell({
 
   // Approaches count every approach, drawn or not (`computeApproachViz`):
   // one with no landing counts in the Statistics but draws no mark, so the
-  // court names them — the wall card's own sentence (`notDrawnNote`) —
+  // court names them (`notDrawnNote`; the wall card leaves it to this) —
   // rather than reading as fewer approaches, or as none. Off `result.dots`,
   // not the legend-narrowed `dots`: a pick hides marks, it records nothing.
   const notDrawnLine =

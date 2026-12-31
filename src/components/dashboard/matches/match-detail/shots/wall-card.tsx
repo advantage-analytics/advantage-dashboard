@@ -181,8 +181,8 @@ export function WallCard({
   }
 
   const label = `${name}, ${playerName}: ${summary.countLabel}${
-    summary.countNote ? `, ${summary.countNote}` : ""
-  }${summary.handNote ? `, ${summary.handNote}` : ""}`;
+    summary.handNote ? `, ${summary.handNote}` : ""
+  }`;
   const courtProps = {
     cut,
     chart,
@@ -270,23 +270,11 @@ export function WallCard({
             )}
           </span>
         </div>
-        {summary.countNote !== null && (
-          // The approaches card's points with no landing: counted beside
-          // the name, drawn nowhere — said here so the court can't read as
-          // disagreeing with the count.
-          <p
-            data-wall-count-note=""
-            className="m-0 text-right text-[11px] tabular-nums"
-            style={{ color: "var(--ink-600)" }}
-          >
-            {summary.countNote}
-          </p>
-        )}
         {(summary.segments.length > 0 || summary.notDrawn === 0) && (
           // No segments because nothing counted was drawn (an approaches
           // card with no landings): no bar at all — an empty grey track
-          // beside "7 approaches" reads as "you hit none". The note above
-          // says why.
+          // beside "7 approaches" reads as "you hit none". The opened court
+          // says why (`notDrawnNote`).
           <SplitBar summary={summary} cut={cut} playerLabel={playerLabel} />
         )}
         {/* Left aligned under the bar it keys, wrapping when narrow. The
@@ -315,7 +303,7 @@ export function WallCard({
         {summary.handNote !== null && (
           // The wing keys above rest on the opponent's hand; where the
           // match does not record it they read it as right-handed. Said
-          // under the keys it qualifies, in the count note's quiet voice.
+          // under the keys it qualifies, in the count's quiet voice.
           <p
             data-wall-hand-note=""
             className="m-0 text-[11px]"

@@ -215,15 +215,18 @@ test("a Visualizations wall draws the cards it last had", () => {
       chips: [65, 60, 50, 82],
       legend: [44],
       cards: [[30, 40], [50]],
-      notes: [
-        [0, 0],
-        [16.5, 0],
+      feet: [
+        { bar: true, hand: 0 },
+        { bar: false, hand: 16.5 },
       ],
     },
   };
   const wall = draw(FILE, "VisualizationsPanePending");
   expect(count(wall, card)).toBe(2);
   expect(wall).toContain("width:82px");
+  // Approaches with no landing drew no split bar, so none is held for it.
+  expect(count(wall, "h-1.5 rounded-[3px]")).toBe(1);
+  expect(wall).toContain("height:16.5px");
   // Two chips are the two players: no Default | Saved, so no rule after it.
   recalled = { "viz-wall": { chips: [50, 82], legend: [44], cards: [[30]] } };
   expect(count(draw(FILE, "VisualizationsPanePending"), "h-4 w-px")).toBe(0);
