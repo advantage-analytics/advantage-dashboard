@@ -5483,8 +5483,13 @@ export function LabelConsole({
     return () => window.removeEventListener("keydown", onEscape);
   }, [selectedShotId]);
   useEffect(() => {
+    // Anything between a "Volley?" answer and a V makes that V its own.
+    const dropVolleyAnswer = () => {
+      volleyAnsweredAt.current = null;
+    };
     function onKeyDown(event: KeyboardEvent) {
       const key = event.key;
+      if (!isStrokeKey(key)) dropVolleyAnswer();
       // ⌘ / (or ?) opens the shortcut sheet, from anywhere but a text field;
       // an open menu or dialog keeps the key.
       if (isShortcutSheetKey(event) && !event.defaultPrevented) {
@@ -5634,7 +5639,11 @@ export function LabelConsole({
       }
     }
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", dropVolleyAnswer, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", dropVolleyAnswer, true);
+    };
   }, []);
   // Space always plays or pauses, and ← / → step the film a point, with a
   // cell, a row or a button focused too — the point's tick, clicked to mark it

@@ -185,11 +185,19 @@ export function LabelPointsSkeleton({
             </div>
           ))}
         </div>
-        {/* The way out, then Publish. */}
+        {/* The arrow keys (`MoveKeys`, label-black-rail.tsx), the way out, then
+            Publish. */}
         <div
           data-label-footer-pending=""
-          className="flex h-14 shrink-0 items-center justify-end gap-2 pr-3 pl-[14px] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_10%,transparent)]"
+          className="@container flex h-14 shrink-0 items-center justify-end gap-2 pr-3 pl-[14px] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_10%,transparent)]"
         >
+          <span
+            data-move-keys-pending=""
+            className="mr-2 hidden shrink-0 items-center gap-4 @min-[480px]:inline-flex"
+          >
+            <PendingBar tone="dark" className="h-2.5 w-[62px]" />
+            <PendingBar tone="dark" className="h-2.5 w-[65px]" />
+          </span>
           <span className="px-2.5">
             <PendingBar tone="dark" className="h-2.5 w-16" />
           </span>
