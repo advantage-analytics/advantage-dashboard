@@ -341,6 +341,13 @@ export function withStatsPublished(
 export const INPUT_REJECTED_CATEGORY = "invalid_input";
 
 /**
+ * `error_code` for a video whose camera angle left the players untrackable.
+ * Ours, not the vendor's (`splitstep/camera-check.ts`); written with
+ * INPUT_REJECTED_CATEGORY, so it classifies as `fix_recording`.
+ */
+export const CAMERA_ANGLE_CODE = "CAMERA_ANGLE";
+
+/**
  * Did the vendor reject the video itself, rather than fail while analysing it?
  *
  * Takes the raw `processing_jobs.status`, not the resolved AnalysisStatus, so
@@ -518,10 +525,15 @@ export function classifyFailure(input: RecoveryInput): RecoveryClass | null {
  *
  * `DERIVATION_*` notes are our reconciler talking to itself ("5 point(s)
  * resolved no winner"); every other code carries a message from the vendor or
- * the submit path that explains the state.
+ * the submit path that explains the state. `CAMERA_ANGLE` is ours too: its note
+ * is the raw scores, and its copy (`failureCopy()`) already says what happened.
  */
 export function showsStoredNote(errorCode: string | null | undefined): boolean {
-  return errorCode != null && !errorCode.startsWith("DERIVATION_");
+  return (
+    errorCode != null &&
+    errorCode !== CAMERA_ANGLE_CODE &&
+    !errorCode.startsWith("DERIVATION_")
+  );
 }
 
 /**

@@ -30,12 +30,7 @@ import {
   type RecoveryClass,
 } from "@/lib/data/match-analysis";
 import { UPLOADING_COPY } from "../upload-progress-copy";
-import {
-  DRAWER_NO_ACTION_BODY,
-  WAIT_OR_ASK_VARIANTS,
-  byClass,
-  waitOrAskVariant,
-} from "../analysis-failure-copy";
+import { DRAWER_NO_ACTION_BODY, failureCopy } from "../analysis-failure-copy";
 import type { StepState } from "@/components/dashboard/shared/vertical-steps";
 
 // ── Stage copy ──────────────────────────────────────────────────────────────
@@ -306,19 +301,6 @@ function cancelledMeta(analysis: MatchAnalysis, now: number | null) {
 
 // ── Mapping ─────────────────────────────────────────────────────────────────
 
-/** The card's headline + body for a recovery class. */
-function recoveryCopy(
-  recovery: RecoveryClass,
-  analysis: MatchAnalysis,
-): { title: string; cardBody: string; drawerBody: string } {
-  // byClass.wait_or_ask is only the allowance default; the row's error code
-  // picks the variant that actually applies.
-  if (recovery === "wait_or_ask") {
-    return WAIT_OR_ASK_VARIANTS[waitOrAskVariant(analysis.errorCode)];
-  }
-  return byClass[recovery];
-}
-
 /**
  * The card/drawer copy for a stopped step: the stalled-retry copy when the
  * hand-off itself never happened, otherwise the recovery class's own copy.
@@ -332,7 +314,7 @@ function stoppedCopy(
 ): { title: string; cardBody: string; drawerBody: string } {
   return stalled && recovery === "retry"
     ? STALLED_RETRY_COPY
-    : recoveryCopy(recovery, analysis);
+    : failureCopy(recovery, analysis.errorCode);
 }
 
 function failureBody(

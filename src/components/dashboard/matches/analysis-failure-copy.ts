@@ -1,4 +1,7 @@
-import type { RecoveryClass } from "@/lib/data/match-analysis";
+import {
+  CAMERA_ANGLE_CODE,
+  type RecoveryClass,
+} from "@/lib/data/match-analysis";
 
 /** Shape every `byClass` entry (and each `WAIT_OR_ASK_VARIANTS` entry) follows. */
 interface RecoveryCopy {
@@ -179,3 +182,38 @@ export const byClass: Record<RecoveryClass, RecoveryCopy> = {
   // don't apply.
   wait_or_ask: WAIT_OR_ASK_VARIANTS.allowance,
 } satisfies Record<RecoveryClass, RecoveryCopy>;
+
+/**
+ * `fix_recording` when we know the requirement that was missed: the camera
+ * angle. Same remedy and action as `byClass.fix_recording`; the words are the
+ * upload wizard's own camera guidance (`VideoRequirementsDialog`).
+ */
+export const CAMERA_ANGLE_COPY: RecoveryCopy = {
+  title: "The camera angle didn't show enough of the court",
+  cardBody:
+    "We couldn't follow the players from where the camera was, so there are no statistics for this match. Film from behind the back fence with the camera raised, so the far service line and the space behind the near baseline are both in frame, then upload the new recording.",
+  drawerBody:
+    "We couldn't follow the players from where the camera was. Film from behind the back fence with the camera raised, then upload the new recording.",
+  action: byClass.fix_recording.action,
+};
+
+/** The tray's line for the same failure. */
+export const CAMERA_ANGLE_TRAY_REASON = "Camera angle didn't show the court";
+
+/**
+ * The copy for a stopped row: the class's own, narrowed by the row's error
+ * code where one class covers different causes. The one rule the match page,
+ * the drawers and the failure email share.
+ */
+export function failureCopy(
+  recovery: RecoveryClass,
+  errorCode: string | null | undefined,
+): RecoveryCopy {
+  if (recovery === "wait_or_ask") {
+    return WAIT_OR_ASK_VARIANTS[waitOrAskVariant(errorCode)];
+  }
+  if (recovery === "fix_recording" && errorCode === CAMERA_ANGLE_CODE) {
+    return CAMERA_ANGLE_COPY;
+  }
+  return byClass[recovery];
+}
