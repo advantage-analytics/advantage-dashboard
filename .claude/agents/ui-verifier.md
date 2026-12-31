@@ -49,6 +49,21 @@ prefixing it with `team:` — `team:/dashboard/opponents`, or with clicks
 `team:/dashboard/matches/new::Add their team`; `report.json` records
 `workspace: "team" | "personal"` for each page.
 
+A changed page is opened at several screen sizes, each its own load, its own
+`report.json` entry (`width`) and its own file: 1440, 1024 and 768 wide
+(`<page>.png`, `<page>@1024.png`, `<page>@768.png`), and 390 (`<page>@390.png`)
+when a phone user can read the page: Ask, sign-in, claim, a share link. Every
+other dashboard, admin and label page is behind the "Built for the bigger
+screen" gate on a phone, so the run checks the gate itself once per area
+(`<page>.gate@390.png`). Pass a page the branch did **not** change, such as an
+index page you need only for its links, as `--unchanged <path>`: one size,
+1440, is enough for it. Never narrow a changed page with `--viewports`.
+
+Prefix a page that looks different signed out with `guest:` (`guest:/login`,
+`guest:/sign-up`, `guest:/claim`). `/m/[token]` is filled from
+`EYES_ON_SHARE_TOKEN`; when the `note` says it is unset, the page is
+`[not covered]`.
+
 Paths under `/label`, and any path prefixed `labeller:`
 (`labeller:/label/guide`), are captured signed in as the separate labeller
 account instead, recorded as `workspace: "labeller"`. Pass
@@ -60,12 +75,17 @@ take an id from the `/label` page's `links` like any other detail page.
 attaches to) a local dev server, signs in as the verifier account, and writes
 one full-page PNG per path plus `report.json` — final URL, HTTP status,
 console errors, failed requests, and the same-origin links found on the page.
-Beside each it writes the same page as it loads, `<page>.loading.png`, named
-in `loadingScreenshot` (null: no skeleton was up long enough to be seen).
-Its last stdout line is the report path. Exit 2 means setup is missing, and
+Beside the widest it writes the same page as it loads, `<page>.loading.png`,
+named in `loadingScreenshot` (null: no skeleton was up long enough to be seen;
+the other sizes have no such field).
+Its last stdout line is the report path. Exit 4 means everything was captured
+and at least one page failed a check no judgment is needed for: it scrolls
+sideways, or the phone gate was missing or in the way. `failures` lists each
+one. Exit 2 means setup is missing, and
 stderr has one line starting `BLOCKED-ENV:` that names it; exit 3 means sign-in
 failed. Both make your verdict `unverifiable` — do not try another way in.
-Quote the `BLOCKED-ENV:` line in full under `## Not covered`.
+Quote the `BLOCKED-ENV:` line in full under `## Not covered`. A page that bounced or
+broke at 1440 is not opened at the rest; its `skippedWidths` names them.
 
 `report.json`'s `notConfigured` names services this machine deliberately does
 without (a cloud session has no video storage and no service-role key). A
@@ -110,7 +130,28 @@ The verdict is `unverifiable` only if the range touched one of them.
    (`stackedGreyBars` in the report quotes both). One grey bar per place is a
    design rule, so an entry there on a route the range touched is a
    `[finding]`.
-5. **Hold each loading screenshot against its settled page.** Every card,
+5. **Look at every size, not just 1440.** Open the PNG of each `width`. On a
+   route the range touched, each of these is a `[finding]` that names the size:
+   - **Sideways scrolling.** Every line in `failures`. The run already failed
+     on it, so there is nothing to weigh.
+   - **Clipped text.** Words cut off mid-letter by their box or the screen
+     edge. An ellipsis is a choice, unless it hides the only copy of a name,
+     score or number the page exists to show.
+   - **Overlaps.** Text, controls or cards drawn over one another.
+   - **Unreachable buttons.** A control off screen with nothing to scroll it
+     into view, or under something else.
+   - **The gate.** `gate: "missing"` or `"unexpected"`.
+     `"not checked"` goes under `## Sizes` instead.
+
+   `clippedText` and `unreachableControls` in the report are places to look,
+   and they cover the part of a page below the screenshot too. Confirm each
+   on the PNG; when it is below the edge of the picture, report it as
+   unconfirmed rather than dropping it. They miss overlaps, so look for those
+   yourself. The black "N" badge in the lower left is `next dev`'s own.
+   A layout that only rearranges at a narrower size is not a finding. Report
+   the problem and never propose a new layout: that is the user's call.
+
+6. **Hold each loading screenshot against its settled page.** Every card,
    header strip and bottom bar on the settled page should already have its
    place in the loading one, at the same size and in the same spot. A part
    that was missing, a blank where something later appears, a skeleton for
@@ -118,7 +159,7 @@ The verdict is `unverifiable` only if the range touched one of them.
    the range touched. Row counts and text widths may differ. The skeleton is
    not a finding for being grey, and a null `loadingScreenshot` is a line
    under `## Not covered` only when the range touched that page's loading.
-6. **Do not fix anything.** You report; the orchestrator acts.
+7. **Do not fix anything.** You report; the orchestrator acts.
 
 A hydration-mismatch console error on a page the range did not touch is
 still reported, but under `Noted, out of scope`, not as a finding.
@@ -142,13 +183,19 @@ Followed, in every case, by:
 
     ## Routes
     - [ok] /dashboard — <one line: what was on screen>
-    - [finding] /dashboard/matches — <what is wrong> (matches.png)
+    - [finding] /dashboard/matches at 768 — <what is wrong> (dashboard_matches@768.png)
     - [bounced] /dashboard/team — landed on /login
     - [error] /m/abc — 500, see console
     - [not covered] /dashboard/matches/[matchId] — account has no matches
 
     ## Findings
     - <worst first; the intent line it fails; the screenshot filename>
+
+    ## Sizes
+    - 1440: <clipped text, overlaps, unreachable buttons, sideways scroll; or "clean">
+    - 1024: <same>
+    - 768: <same>
+    - 390: <same for pages phones can read; gate: shown | missing | not checked>
 
     ## Not covered
     - <intent lines no captured route can show — a drag, a hover state, a

@@ -256,7 +256,7 @@ first, since a rule may be printed in more than one place. It never changes a to
 Each branch has its own queue at `.claude/tasks/<branch-slug>.md` (`/` → `-`), so task
 files never conflict. `/task-add` appends; `/task-next` runs one task in a gated subagent
 and commits it. `/pr-check` is the branch gate; its Stage 3b opens every changed page in a
-headless browser as the `EYES_ON_*` verifier account (`.env.example`) and has a fresh
+headless browser at 1440, 1024 and 768 wide (390 too where the phone gate lets a phone in; sideways scrolling fails it) as the `EYES_ON_*` verifier account (`.env.example`) and has a fresh
 `ui-verifier` agent judge the screens — unset credentials make a UI branch `not-ready`. Its Stage 3c measures the
 changed pages against the base in production builds (`scripts/speed/`): a filter click that
 renders the page on the server again, or a rise in database requests, fails the gate. `/pr-ready` wraps it: gate, fix what it flags, re-gate, push, open one PR (a draft when not ready). The staged ICM pipeline in `work/<slug>/` (`/feature-new`,
