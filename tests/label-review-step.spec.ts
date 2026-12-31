@@ -7,6 +7,7 @@
  * no player names.
  */
 
+import { questionsAbout } from "@/lib/services/labels/review-target";
 import { expect, test } from "@playwright/test";
 import {
   deriveEnding,
@@ -55,6 +56,8 @@ const marksOf = (
 ): LabelMarks => ({ points, shots, suggestions, serveSides: {} });
 
 const POINT = "pt";
+
+const unplaced = { landingX: null, landingY: null };
 
 /** A kept stroke, seeded with what it holds. */
 const stroke = (
@@ -211,7 +214,6 @@ test.describe("down the rally", () => {
 test.describe("a grey jump across two gaps", () => {
   const placement = (shotId: string, kind: "serve" | "shot") =>
     mark("placement_missing", { shotId, stroke: kind, missing: "landing" });
-  const unplaced = { landingX: null, landingY: null };
 
   test("placement first lets go once the next gap sits past an amber question", () => {
     // Gaps on strokes 1 and 3; the game and serve order question, amber, on stroke 1.
@@ -246,6 +248,42 @@ test.describe("a grey jump across two gaps", () => {
     expect(reviewStep(placed, next, [placed], NAMES, true)?.target.shotId).toBe(
       "a",
     );
+  });
+});
+
+test.describe("shot order (the user, 2026-12-31)", () => {
+  test("a serve and volley's serve is placed before the shots after it", () => {
+    // The serve is asked by the approach rule, stroke 2 by the first-four one,
+    // which is gathered first.
+    const p = rally(
+      {},
+      ["a", unplaced],
+      ["b", { contactX: null, contactY: null }],
+      ["c", { stroke: "forehand_volley", contactY: 9 }],
+    );
+    const target = reviewStep(p, marksOf(), [p], NAMES, true)?.target;
+    expect(target?.shotId).toBe("a");
+    expect(target?.place).toBe("landing");
+  });
+
+  test("a second serve called out comes before a later shot to place", () => {
+    const p = rally(
+      {},
+      ["a", { stroke: "second_serve", result: "out", resultCalled: true }],
+      ["c", unplaced],
+    );
+    const open = openReviewItems(p, marksOf(), [p]);
+    expect(open.map((item) => item.id)).toEqual([2, 7]);
+    expect(reviewStep(p, marksOf(), [p], NAMES, true)?.target.shotId).toBe("a");
+  });
+
+  test("what is still asked about one shot", () => {
+    const p = rally({}, ["a", unplaced]);
+    const items = openReviewItems(p, marksOf(), [p]);
+    expect(questionsAbout(items, "a", p, marksOf(), true)).toEqual([
+      { item: 7, code: "placement_missing" },
+    ]);
+    expect(questionsAbout(items, "b", p, marksOf(), true)).toEqual([]);
   });
 });
 

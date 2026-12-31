@@ -228,16 +228,6 @@ const openMembers = (item: ReviewItem) =>
 const hasOpen = (item: ReviewItem, code: ReviewMember["mark"]["code"]) =>
   openMembers(item).some((member) => member.mark.code === code);
 
-/** An item 2 that is only "Did the point end here?": the ending's follow-up. */
-function isFollowUp(item: ReviewItem): boolean {
-  const open = openMembers(item);
-  return (
-    item.id === 2 &&
-    open.length > 0 &&
-    open.every((member) => member.mark.code === "shot_after_point_end")
-  );
-}
-
 /**
  * An item 4 open only on "Ending and winner disagree". The strokes already say
  * what the ending says, so a last-ball answer has nothing to change: the step
@@ -298,9 +288,9 @@ function rallyPosition(
  * the same stroke, or with none, keep id order (`reviewFlag`, a demoted
  * flag's too — the open point still asks it). Until 2026-11-05 it was id
  * order alone, and "Shot placement" on an early stroke came after the last
- * ball's questions. An item 2 open only on "Did the point end here?" is asked
- * after item 4 when that is open: the strokes after the point's end are the
- * follow-up to how it ended, not a question before it. `keep` names the items
+ * ball's questions. "Did the point end here?" comes at its own
+ * stroke like the rest: while it is open the last ball is not asked about
+ * (`extraShotFirst`, marks-state.ts). `keep` names the items
  * the console's queue still has to ask, which an edit elsewhere on the point
  * may have settled (`reopenSettled`).
  */
@@ -313,25 +303,18 @@ export function openReviewItems(
   const flag = reviewFlag(point, marks, points);
   if (!flag) return [];
   const at = rallyPosition(point, marks);
-  const open = flag.items
-    .flatMap((item) => {
-      if (item.state === "open") return [item];
-      const reopened = keep?.includes(item.id) ? reopenSettled(item) : null;
-      return reopened ? [reopened] : [];
-    })
-    .map((item) => ({ item, at: at(item) }))
-    // Stable: a tie keeps id order.
-    .sort((a, b) => a.at - b.at)
-    .map(({ item }) => item);
-  const ending = open.find((item) => item.id === 4);
-  const followUp = open.find(isFollowUp);
-  let asked = open;
-  if (ending && followUp) {
-    const rest = open.filter((item) => item !== followUp);
-    const at = rest.indexOf(ending);
-    asked = [...rest.slice(0, at + 1), followUp, ...rest.slice(at + 1)];
-  }
-  return asked;
+  return (
+    flag.items
+      .flatMap((item) => {
+        if (item.state === "open") return [item];
+        const reopened = keep?.includes(item.id) ? reopenSettled(item) : null;
+        return reopened ? [reopened] : [];
+      })
+      .map((item) => ({ item, at: at(item) }))
+      // Stable: a tie keeps id order.
+      .sort((a, b) => a.at - b.at)
+      .map(({ item }) => item)
+  );
 }
 
 // ── The step ────────────────────────────────────────────────────────────────
