@@ -81,6 +81,10 @@ import { gradeResults } from "@/lib/services/splitstep/grade-results";
 import { secureResults } from "@/lib/services/splitstep/secure-results";
 import { deriveAndPublish } from "@/lib/services/splitstep/derive-and-publish";
 import { deriveAndStoreBallPaths } from "@/lib/services/splitstep/ball-paths-store";
+import {
+  clearShotHeights,
+  storeShotHeights,
+} from "@/lib/services/splitstep/shot-heights-store";
 import { archiveVendorJson } from "@/lib/services/splitstep/vendor-archive";
 import {
   notifyAnalysisOutcome,
@@ -500,6 +504,38 @@ export async function POST(request: NextRequest) {
                 jobId,
                 ...ballPaths,
               });
+            }
+
+            // The heights behind the lob and high-ball labels, read off the
+            // file just stored. An analysis with no paths drops the heights an
+            // earlier one left. A miss leaves them unknown, never wrong.
+            const { matchId } =
+              ballPaths.status === "stored" ||
+              (ballPaths.status === "skipped" &&
+                ballPaths.reason === "no_trajectories")
+                ? ballPaths
+                : { matchId: null };
+            if (matchId) {
+              const heights =
+                ballPaths.status === "stored"
+                  ? await storeShotHeights({ supabase, matchId })
+                  : await clearShotHeights({ supabase, matchId, jobId });
+              // `no_file` right after a store means the file could not be read
+              // back, so it is a failure here.
+              if (
+                heights.status === "failed" ||
+                (heights.status === "skipped" && heights.reason === "no_file")
+              ) {
+                pipelineLog.error(
+                  `${LOG} shot heights FAILED — re-run scripts/shot-heights.ts --match ${matchId} --apply`,
+                  { jobId, ...heights },
+                );
+              } else {
+                pipelineLog.info(`${LOG} shot heights ${heights.status}`, {
+                  jobId,
+                  ...heights,
+                });
+              }
             }
           } catch (err) {
             pipelineLog.error(`${LOG} ball paths threw`, {

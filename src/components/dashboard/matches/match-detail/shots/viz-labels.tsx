@@ -7,6 +7,7 @@ import type { PlayerChipLabels } from "./player-chip-labels";
 import { filterKeysFor } from "./viz-model";
 import { sameFilterValue, type VizState } from "./viz-url";
 import { ACE_STAR_FILL } from "./court-art";
+import { MISS_FILL } from "./court-colors";
 import { cn } from "@/lib/utils";
 
 /**
@@ -43,11 +44,11 @@ export const CHART_LABEL: Record<Chart, string> = {
  * `outline: true` marks a shape-only entry (Forehand/Backhand): those encode
  * STROKE, an axis orthogonal to outcome, so they draw as a neutral ink
  * outline rather than a won/lost/miss fill — otherwise a plain circle in
- * `--ink-500` would read as a fourth outcome next to Miss's `--ink-300`.
+ * `--ink-500` would read as a fourth outcome next to Miss's grey.
  *
  * `glyph: "ramp"` is the Heat chart's one entry and `"shade"` the Zones
  * chart's. Neither carries a meaningful `color`/`label`/`outline` (the render
- * site draws `HexLegend` or `ZoneLegend`); they exist so `legendItemsFor`
+ * site draws `HeatLegend` or `ZoneLegend`); they exist so `legendItemsFor`
  * stays the single place that decides what a (cut, chart) legend shows.
  */
 export interface LegendItem {
@@ -62,7 +63,7 @@ const WON_ITEM: LegendItem = {
   key: "won",
   glyph: "circle",
   color: "var(--viz-good)",
-  // Won / Lost / Out — the lightbox legend's own words (its filter keys,
+  // Won / Lost / Out or net — the lightbox legend's own words (its filter keys,
   // `LEGEND_PICKS`), so the wall and every legend in the tab read alike.
   label: "Won",
 };
@@ -75,11 +76,16 @@ const LOST_ITEM: LegendItem = {
 const MISS_ITEM: LegendItem = {
   key: "miss",
   glyph: "circle",
-  color: "var(--ink-300)",
-  label: "Out",
+  color: MISS_FILL,
+  label: "Out or net",
 };
 const OUTCOME_ITEMS: LegendItem[] = [WON_ITEM, LOST_ITEM, MISS_ITEM];
-const ERROR_ITEM: LegendItem = { ...LOST_ITEM, key: "error", label: "Error" };
+/** An error whose landing read in court: a second bounce, a touched net. */
+const LANDED_IN_ITEM: LegendItem = {
+  ...LOST_ITEM,
+  key: "landed-in",
+  label: "Landed in",
+};
 
 // Imports `court-art.tsx`'s own `ACE_STAR_FILL` rather than a second literal
 // — one hex, one allowlist entry, and the legend swatch can never drift from
@@ -132,8 +138,7 @@ const SHADE_ITEM: LegendItem = {
 
 /**
  * Heat and Zones draw no dots, so each is keyed by its own marks whatever the
- * cut: the hexagons' ramp, the zones' shade. Errors and approaches have no
- * zones, so nothing to key there. Otherwise (scatter) each cut
+ * cut: the heat map's shades, the zones' shade. Otherwise (scatter) each cut
  * adds the shape(s) its own dots vary on beyond outcome colour: serve adds
  * Ace (the only shape a serve dot takes), the two return cuts add
  * Forehand/Backhand (every return dot is one or the other). Fix round 4A: a
@@ -142,25 +147,16 @@ const SHADE_ITEM: LegendItem = {
  * fact (`VizDot.atNet`), not a distinct glyph, so it has no legend entry of
  * its own; Miss already covers it.
  *
- * `cut === "rallyPosition"` has no Miss class — a rally shot's own outcome
- * is just the subject's point result (`computeRallyViz` never emits
- * `"miss"`), so drawing a Miss swatch nobody's dot will ever match would be
- * a legend entry with an empty meaning. `cut === "approaches"` likewise: a
- * dot is a net point the subject won or lost, shaped by the approach
- * shot's stroke.
+ * A ball that went out or into the net is Miss's grey on every cut; Errors is
+ * nearly all of them, and the few whose landing read in court are its red.
  */
 export function legendItemsFor(cut: Cut, chart: Chart): LegendItem[] {
   if (chart === "heat") return [RAMP_ITEM];
-  if (chart === "zones")
-    return cut === "errors" || cut === "approaches" ? [] : [SHADE_ITEM];
-  if (cut === "rallyPosition" || cut === "approaches") {
-    return [WON_ITEM, LOST_ITEM, FOREHAND_ITEM, BACKHAND_ITEM];
-  }
-  // Every errors dot is a lost point — one swatch, named for what it is.
+  if (chart === "zones") return [SHADE_ITEM];
   // Only backhands draw as triangles here; double-fault serves, volleys and
   // overheads share the circle, so it is not labelled "Forehand".
   if (cut === "errors") {
-    return [ERROR_ITEM, OTHER_STROKE_ITEM, BACKHAND_ITEM];
+    return [MISS_ITEM, LANDED_IN_ITEM, OTHER_STROKE_ITEM, BACKHAND_ITEM];
   }
   if (cut === "serve") return [...OUTCOME_ITEMS, ACE_ITEM];
   return [...OUTCOME_ITEMS, FOREHAND_ITEM, BACKHAND_ITEM];
@@ -196,16 +192,25 @@ export function withOutcomeNames(
   player: PlayerFilter | undefined,
   labels: PlayerChipLabels | undefined,
 ): LegendItem[] {
-  if (!player || !labels) return items;
-  const subject = player === "you" ? labels.you : labels.opponent;
-  const other = player === "you" ? labels.opponent : labels.you;
+  const names = outcomeNames(player, labels);
+  if (names === null) return items;
   return items.map((item) =>
-    item.key === "won"
-      ? { ...item, label: `${subject} won` }
-      : item.key === "lost"
-        ? { ...item, label: `${other} won` }
-        : item,
+    item.key === "won" || item.key === "lost"
+      ? { ...item, label: names[item.key] }
+      : item,
   );
+}
+
+/** "JR won" and "Shi won": who took a point the charted player won or lost. */
+export function outcomeNames(
+  player: PlayerFilter | undefined,
+  labels: PlayerChipLabels | undefined,
+): { won: string; lost: string } | null {
+  if (!player || !labels) return null;
+  const { you, opponent } = labels;
+  return player === "you"
+    ? { won: `${you} won`, lost: `${opponent} won` }
+    : { won: `${opponent} won`, lost: `${you} won` };
 }
 
 /**

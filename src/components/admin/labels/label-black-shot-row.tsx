@@ -76,6 +76,7 @@ import {
   RAIL_PRESS,
   BlackTextAction,
   BlackUndoButton,
+  KeyCaps,
 } from "./label-black-parts";
 import {
   PencilMark,
@@ -102,14 +103,12 @@ import {
   DELETE_REASON_LABEL,
   RESULT_LABEL,
   STROKE_LABEL,
-  STROKE_OPTIONS,
   formatFileTime,
   isFault,
   parseFileTime,
   sideOptions,
   placementLabel,
   spinLabel,
-  spinOptions,
 } from "./label-format";
 import { railInk, type RailTone } from "./label-rail-tone";
 import {
@@ -120,8 +119,16 @@ import {
   type RailAction,
 } from "./label-row-parts";
 import {
+  missingChoice,
+  serveIsDue,
+  spinChoices,
+  strokeChoices,
+  type MissingChoice,
+} from "./shot-choices";
+import {
   ERROR_KIND_CHOICES,
   errorKindShotId,
+  hasEarlierServe,
   nextErrorKind,
 } from "./stroke-keys";
 
@@ -455,6 +462,8 @@ export function BlackShotsWell({
           placementAsked={placementAsked.has(shot.id)}
           pastEnd={pastEnd.has(shot.id)}
           earlier={earlier.has(shot.id)}
+          serveDue={serveIsDue(point, shot.id, ghosts)}
+          earlierServe={hasEarlierServe(point, shot.id, ghosts)}
           arrive={arrive()}
         />,
       );
@@ -616,6 +625,8 @@ export function BlackShotRow({
   placementAsked = true,
   pastEnd = false,
   earlier = false,
+  serveDue = false,
+  earlierServe = false,
   arrive,
   resultMenuOpen = false,
 }: {
@@ -638,6 +649,10 @@ export function BlackShotRow({
   pastEnd?: boolean;
   /** Before the two strokes the rail asks forced or unforced about. */
   earlier?: boolean;
+  /** No serve has gone in before it (`serveIsDue`): its strip offers serves. */
+  serveDue?: boolean;
+  /** A serve comes before it (`hasEarlierServe`): what S makes it. */
+  earlierServe?: boolean;
   /**
    * The Result menu's state when the row first draws: false but for a
    * spec, which cannot reach a menu's open state any other way.
@@ -737,6 +752,21 @@ export function BlackShotRow({
           pointNumber,
           operations,
         }).filter((action) => allows(edit, TRAY_ACTION_PERMISSION[action.key]))
+      : null;
+  // Its stroke or spin still to give: the strip offers those first.
+  const missing =
+    trayActions && missingChoice(shot, { serveDue, earlierServe });
+  const choice: ShotTrayChoice | null =
+    missing && onPatchShot && allows(edit, missing.field)
+      ? {
+          ...missing,
+          pick: (value) =>
+            patch(
+              missing.field === "stroke"
+                ? strokeChangePatch(shot, value as LabelShotPatch["stroke"])
+                : { spin: value as LabelShotPatch["spin"] },
+            ),
+        }
       : null;
   // Forced or unforced: on the stroke that ended the point in an error alone.
   const onPatchPoint = edit.onPatchPoint;
@@ -858,7 +888,7 @@ export function BlackShotRow({
           label={`Shot ${number} stroke`}
           value={shot.stroke}
           text={shot.stroke ? STROKE_LABEL[shot.stroke] : null}
-          options={STROKE_OPTIONS}
+          options={strokeChoices(shot, earlierServe)}
           className={cn("text-[11px] font-medium", lit && "text-white")}
           style={lit ? undefined : { color: fault ? QUIET_INK : VALUE_INK }}
           onChange={(value) =>
@@ -870,7 +900,7 @@ export function BlackShotRow({
           label={`Shot ${number} spin`}
           value={shot.spin}
           text={spinLabel(shot.stroke, shot.spin)}
-          options={spinOptions(shot.stroke)}
+          options={spinChoices(shot.stroke)}
           className={cn("text-[11px]", words)}
           onChange={(value) => patch({ spin: value as LabelShotPatch["spin"] })}
         />
@@ -967,7 +997,12 @@ export function BlackShotRow({
         </span>
       </div>
       {trayActions && (trayActions.length > 0 || errorKind) ? (
-        <ShotTray number={number} actions={trayActions} errorKind={errorKind} />
+        <ShotTray
+          number={number}
+          actions={trayActions}
+          choice={choice}
+          errorKind={errorKind}
+        />
       ) : null}
     </>
   );
@@ -1607,17 +1642,32 @@ export const SHOT_CALLS = ["in", "out", "net"] as const;
  * one unwrapping flex line, so a narrower rail truncates the first three
  * before anything wraps.
  *
+ * While the stroke has no stroke or no spin (`choice`), the strip is where it
+ * is picked, one click each, with Delete kept at the right, and Add beside the
+ * spins; five strokes leave it no room. The others come back with the last
+ * pick, and their keys work throughout. A rail too narrow for the answers and
+ * their keys draws the answers alone.
+ *
  * No hooks: a spec calls it and reads its buttons off the tree.
  */
 export function ShotTray({
   number,
-  actions,
-  errorKind = null,
+  actions: all,
+  choice = null,
+  errorKind: anyErrorKind = null,
 }: {
   number: number;
   actions: readonly ShotTrayAction[];
+  choice?: ShotTrayChoice | null;
   errorKind?: ShotTrayErrorKind | null;
 }) {
+  const actions = choice
+    ? all.filter(
+        ({ key }) =>
+          key === "delete" || (key === "add" && choice.field === "spin"),
+      )
+    : all;
+  const errorKind = choice ? null : anyErrorKind;
   return (
     <div
       data-shot-tray=""
@@ -1626,14 +1676,20 @@ export function ShotTray({
       onClick={(event) => event.stopPropagation()}
       // 32px tall with 10px type, a step quieter than the 34px row above it,
       // so the actions sit clear of the hairline without crowding the row.
-      className="flex h-[32px] min-w-0 flex-nowrap items-center gap-3 bg-white/[0.12] pr-[14px] pl-[44px] text-[10px] leading-[13px] font-medium shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]"
+      className="@container/tray flex h-[32px] min-w-0 flex-nowrap items-center gap-3 bg-white/[0.12] pr-[14px] pl-[44px] text-[10px] leading-[13px] font-medium shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_6%,transparent)]"
     >
+      {choice ? (
+        <>
+          <ShotChoices number={number} choice={choice} />
+          <span aria-hidden="true" className="min-w-0 flex-1" />
+        </>
+      ) : null}
       {actions.map((action) => (
         <Fragment key={action.key}>
           {action.key === "delete" && errorKind ? (
             <ErrorKindToggle number={number} errorKind={errorKind} />
           ) : null}
-          {action.key === "delete" ? (
+          {action.key === "delete" && !choice ? (
             <span
               data-shot-tray-spacer=""
               aria-hidden="true"
@@ -1657,7 +1713,7 @@ export function ShotTray({
             </ChromeTooltip>
           ) : (
             <BlackTextAction
-              ink={action.key === "delete" ? "muted" : "plain"}
+              ink={action.key === "delete" || choice ? "muted" : "plain"}
               icon={SHOT_TRAY_ICON[action.key]}
               // Delete holds its place; the others give way first.
               shrinks={action.key !== "delete"}
@@ -1667,10 +1723,15 @@ export function ShotTray({
               aria-label={action.ariaLabel}
               onClick={(event) => {
                 event.stopPropagation();
+                // The strip's last answer gives its place to these: a double
+                // click on it must not add, split or delete a stroke.
+                if (event.detail > 1) return;
                 action.run();
               }}
             >
-              {action.shortcut ? (
+              {/* The five strokes and their keys need Delete's own key's room:
+                  "Backspace" on Windows. The key still works. */}
+              {action.shortcut && choice?.field !== "stroke" ? (
                 <>
                   {action.label}
                   <AcceptKeyChip letter={action.shortcut} />
@@ -1690,6 +1751,59 @@ export function ShotTray({
         </>
       ) : null}
     </div>
+  );
+}
+
+/** The strip's pick: what is missing, and the write a click makes. */
+export type ShotTrayChoice = MissingChoice & { pick: (value: string) => void };
+
+/** The missing stroke or spin, an answer each, with the key that says it. */
+function ShotChoices({
+  number,
+  choice,
+}: {
+  number: number;
+  choice: ShotTrayChoice;
+}) {
+  const word = choice.field === "stroke" ? "Stroke" : "Spin";
+  return (
+    <span
+      role="group"
+      aria-label={`Shot ${number} ${choice.field}`}
+      className="inline-flex shrink-0 items-center gap-1.5"
+    >
+      <span aria-hidden="true" className="mr-0.5 shrink-0 text-white/55">
+        {word}
+      </span>
+      {choice.choices.map(
+        ({ value, label, short, shortcut, keys = shortcut }) => (
+          <BlackTextAction
+            key={value}
+            ink="full"
+            small
+            data-shot-choice={value}
+            {...controlName(`label_strip_${choice.field}`)}
+            aria-keyshortcuts={shortcut}
+            aria-label={`Shot ${number} ${choice.field}: ${label}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              // A double click's second click lands on whatever took this
+              // answer's place: the spins, or the next stroke's strip.
+              if (event.detail > 1) return;
+              choice.pick(value);
+            }}
+          >
+            {short}
+            {keys ? (
+              <KeyCaps
+                keys={keys}
+                className="ml-1 hidden @min-[550px]/tray:inline-flex"
+              />
+            ) : null}
+          </BlackTextAction>
+        ),
+      )}
+    </span>
   );
 }
 
@@ -1718,6 +1832,8 @@ function ErrorKindToggle({
       }
       onClick={(event) => {
         event.stopPropagation();
+        // Nor may a double click on the spin that stood here say a kind.
+        if (event.detail > 1) return;
         errorKind.toggle();
       }}
     >

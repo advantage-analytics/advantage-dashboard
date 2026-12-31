@@ -23,7 +23,11 @@
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
 
-import { buildSplitStepJobRequest } from "../src/lib/services/splitstep/job-request";
+import {
+  buildSplitStepJobRequest,
+  splitStepCustomer,
+} from "../src/lib/services/splitstep/job-request";
+import type { ProgramOrgType } from "../src/lib/workspace/types";
 import { videoObjectKey } from "../src/lib/services/splitstep/object-keys";
 import {
   AZURE_STORAGE_ENV_VARS,
@@ -44,6 +48,10 @@ const MATCH = {
   matchId: "",
   /** `users.id` — the owner. Must be a real row. */
   userId: "",
+  /** `matches.program_id`, or null for a personal match. */
+  programId: null as string | null,
+  /** That program's `programs.org_type`, or null for a personal match. */
+  orgType: null as ProgramOrgType | null,
 
   player1Name: "",
   player2Name: "",
@@ -137,6 +145,13 @@ async function main() {
     matchId: MATCH.matchId,
     videoUrl: "",
     webhookUrl,
+    customer: splitStepCustomer(
+      {
+        program_id: MATCH.programId,
+        program: { org_type: MATCH.orgType },
+      },
+      MATCH.userId,
+    ),
     allowEmptyVideoUrl: true,
   });
 

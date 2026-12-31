@@ -190,6 +190,45 @@ test.describe("recipients", () => {
     expect(noEndDate.general.map((g) => g.userId)).toContain("coach");
   });
 
+  test("a pilot team on hold mails its coach neither wording", () => {
+    const r = selectNoticeRecipients({ ...base, holdProgramIds: [PILOT] });
+    expect(r.pilot).toEqual([]);
+    expect(r.pilotHeld).toEqual([]);
+    expect(r.onHold.map((p) => [p.programId, p.userId])).toEqual([
+      [PILOT, "coach"],
+    ]);
+    // Not the general notice either: it says a plan is needed.
+    expect(r.general.map((g) => g.userId)).not.toContain("coach");
+    // The team's players still hear about their own workspace.
+    expect(r.general.map((g) => g.userId)).toContain("player");
+  });
+
+  test("a coach of one held and one live pilot team gets the live one", () => {
+    const OTHER = "other-pilot";
+    const r = selectNoticeRecipients({
+      ...base,
+      pilotProgramIds: [PILOT, OTHER],
+      holdProgramIds: [PILOT],
+      memberships: [
+        ...base.memberships,
+        { programId: OTHER, userId: "coach", role: "coach" },
+      ],
+      programs: [
+        ...base.programs,
+        {
+          id: OTHER,
+          name: "Other U",
+          ownerUserId: null,
+          pilotEndsOn: "2027-05-31",
+          pilotMonthlyHours: 50,
+        },
+      ],
+    });
+    expect(r.pilot.map((p) => p.programId)).toEqual([OTHER]);
+    expect(r.onHold.map((p) => p.programId)).toEqual([PILOT]);
+    expect(r.general.map((g) => g.userId)).not.toContain("coach");
+  });
+
   test("excluded addresses are skipped as test accounts", () => {
     const r = selectNoticeRecipients({
       ...base,

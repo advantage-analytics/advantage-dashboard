@@ -4,12 +4,19 @@
 # Every fixture is a throwaway repo under mktemp with a hermetic git config.
 # The real receipts file at <git-common-dir>/claude/ is never read or written —
 # a test for the thing that records whether the gate ran must not be able to
-# forge a receipt for this repo.
+# forge a receipt for this repo. The helper writes to whichever repo git finds,
+# so what enforces that is below: make_tmproot drops GIT_DIR and refuses a
+# directory inside a checkout, the script leaves the checkout, and the last
+# check stops the run if git can still find any repo from there.
 set -uo pipefail
 BIN=$(cd "$(dirname "$0")" && pwd)/pr-check-receipt.sh
-TMPROOT=$(mktemp -d)
-TMPROOT=$(cd "$TMPROOT" && pwd -P)
-trap 'rm -rf "$TMPROOT"' EXIT
+. "$(dirname "$BIN")/../../scripts/lib/test-tmproot.sh" || exit 1
+make_tmproot
+cd "$TMPROOT" || exit 1
+if git rev-parse --git-common-dir >/dev/null 2>&1; then
+  echo "$0: git finds a repo from $TMPROOT; refusing to risk its receipts" >&2
+  exit 1
+fi
 
 export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_SYSTEM=/dev/null

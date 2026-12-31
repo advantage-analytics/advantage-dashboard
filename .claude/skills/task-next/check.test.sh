@@ -5,9 +5,10 @@
 # checked out on a named branch so slug() has something real to derive from.
 set -uo pipefail
 BIN=$(cd "$(dirname "$0")" && pwd)/check.sh
-TMPROOT=$(mktemp -d)
-TMPROOT=$(cd "$TMPROOT" && pwd -P)
-trap 'rm -rf "$TMPROOT"' EXIT
+. "$(dirname "$BIN")/../../../scripts/lib/test-tmproot.sh" || exit 1
+make_tmproot
+# Out of the checkout: a `cd ""` in a fixture now stays in the throwaway dir.
+cd "$TMPROOT" || exit 1
 
 export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_SYSTEM=/dev/null

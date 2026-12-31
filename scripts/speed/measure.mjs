@@ -95,6 +95,7 @@ const parsed = specs.map((spec) => {
   const p = parsePathSpec(spec);
   if (!p) stopWith(`not a path: ${spec}`);
   if (p.labeller) stopWith("labeller paths are not measured");
+  if (p.guest) stopWith("signed-out paths are not measured");
   const refused = p.clicks.find((c) => ACTS_ON_DATA.test(c));
   if (refused)
     stopWith(`refusing to press "${refused}": clicks may only open or switch`);

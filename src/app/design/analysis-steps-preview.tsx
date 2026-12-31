@@ -170,6 +170,17 @@ const VARIANTS: readonly {
     },
   },
   {
+    id: "failed-camera-angle",
+    label: "Failed — fix_recording (camera angle)",
+    analysis: {
+      ...BASE,
+      status: "failed",
+      recovery: "fix_recording",
+      errorCode: "CAMERA_ANGLE",
+      jobReference: "ss_7f3a92c1",
+    },
+  },
+  {
     id: "failed-ceiling",
     label: "Failed — wait_or_ask, attempt ceiling",
     analysis: {

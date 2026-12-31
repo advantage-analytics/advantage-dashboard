@@ -8,7 +8,7 @@ import {
   FloatMenuNote,
   type FloatMenuTone,
 } from "@/components/ui/float-menu";
-import { chartAllowedOn, type Chart } from "./viz-model";
+import { chartAllowedOn, type Chart, type Cut } from "./viz-model";
 import { useVizState } from "./use-viz-state";
 import { CHART_LABEL, VizMenuTrigger } from "./viz-labels";
 
@@ -33,8 +33,7 @@ export function ChartMenu({
     setOpen(false);
   }
 
-  // One rule for the Zones item and its note, so they never disagree.
-  const zonesAllowed = state.cut === null || chartAllowedOn(state.cut, "zones");
+  const { cut } = state;
 
   const triggerIcon =
     state.chart === "zones"
@@ -73,28 +72,26 @@ export function ChartMenu({
         icon={<ChartRowIcon icon={ScatterChart} />}
         onSelect={() => selectChart("scatter")}
       />
-      <FloatMenuItem
-        label="Heat"
-        description="Where they cluster — the ramp replaces the legend"
-        chosen={state.chart === "heat"}
-        icon={<ChartRowIcon icon={Flame} />}
-        onSelect={() => selectChart("heat")}
-      />
-      {zonesAllowed && (
+      {(cut === null || chartAllowedOn(cut, "heat")) && (
+        <FloatMenuItem
+          label="Heat"
+          description="Where they cluster — the ramp replaces the legend"
+          chosen={state.chart === "heat"}
+          icon={<ChartRowIcon icon={Flame} />}
+          onSelect={() => selectChart("heat")}
+        />
+      )}
+      {(cut === null || chartAllowedOn(cut, "zones")) && (
         <FloatMenuItem
           label="Zones"
-          description={
-            state.cut === "serve"
-              ? "Count and points won per service box"
-              : "Count and points won per depth or contact band"
-          }
+          description={zonesDescription(cut)}
           chosen={state.chart === "zones"}
           icon={<ChartRowIcon icon={Grid3x3} />}
           onSelect={() => selectChart("zones")}
         />
       )}
 
-      {zonesAllowed && (
+      {cut !== "errors" && cut !== "approaches" && (
         <FloatMenuNote>
           Zones follows the service boxes or the current depth and contact
           bands.
@@ -102,6 +99,13 @@ export function ChartMenu({
       )}
     </FloatMenu>
   );
+}
+
+function zonesDescription(cut: Cut | null): string {
+  if (cut === "serve") return "Count and points won per service box";
+  if (cut === "approaches")
+    return "Count and points won per third of the court";
+  return "Count and points won per depth or contact band";
 }
 
 /**

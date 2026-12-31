@@ -4,6 +4,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { KeyLegend } from "@/components/ui/kbd";
+import { useWindowsKeys, windowsKeys } from "@/components/ui/key-names";
 import { SCORE_MISMATCH_ANSWERS } from "@/lib/services/labels/marks-copy";
 import { cn } from "@/lib/utils";
 import { railAmber } from "./label-rail-tone";
@@ -53,12 +54,14 @@ export function KeyCaps({
   tone?: keyof typeof KEY_CAP_TONE;
   className?: string;
 }) {
+  const windows = useWindowsKeys();
+  const caps = NAMED_KEYS[keys] ?? [...keys];
   return (
     <span
       aria-hidden="true"
       className={cn("inline-flex shrink-0 gap-[2px]", className)}
     >
-      {(NAMED_KEYS[keys] ?? [...keys]).map((key, i) => (
+      {(windows ? windowsKeys(caps) : caps).map((key, i) => (
         <kbd
           key={i}
           className={cn(
@@ -101,15 +104,17 @@ export const AMBER_SUGGESTION_INK = railAmber(0.75);
 /**
  * A text action's resting ink: amber for the slot's one answer, quiet for its
  * other answers, plain for Undo / Show / Hide, muted for a stroke's Delete in
- * its tray. Every one goes to full strength on hover.
+ * its tray, full for the strip's stroke and spin. Every one goes to full
+ * strength on hover.
  */
-export type BlackTextActionInk = "amber" | "quiet" | "plain" | "muted";
+export type BlackTextActionInk = "amber" | "quiet" | "plain" | "muted" | "full";
 
 const TEXT_ACTION_INK: Record<BlackTextActionInk, string> = {
   amber: "text-[var(--rail-amber)]",
   quiet: "text-white/50",
   plain: "text-white/70",
   muted: "text-white/55",
+  full: "text-white",
 };
 
 /**

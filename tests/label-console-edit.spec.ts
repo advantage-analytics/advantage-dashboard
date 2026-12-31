@@ -617,6 +617,8 @@ test.describe("forced or unforced, through undo and redo", () => {
         }),
         labelShot("u-last", "u-point", {
           stroke: "forehand",
+          // Without one the strip asks for the spin, and the toggle waits.
+          spin: "topspin",
           result: "out",
           videoTime: 3,
         }),

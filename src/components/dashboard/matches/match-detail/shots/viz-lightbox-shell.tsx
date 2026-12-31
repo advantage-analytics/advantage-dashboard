@@ -39,8 +39,8 @@ import {
   resetBandEditor,
   type BandEditorState,
 } from "./band-editor-state";
-import { APRON_FILL } from "./court-art";
-import { HexLegend, ZoneLegend } from "./chart-legend";
+import { APRON_FILL } from "./court-colors";
+import { HeatLegend, ZoneLegend } from "./chart-legend";
 import {
   viewerArtPoint,
   viewerFullCourtTransform,
@@ -69,6 +69,7 @@ import {
 import {
   COUNT_NOUN,
   LegendFilter,
+  PICK_FOR_ITEM,
   LightboxFilterPanel,
   toolbarChipsFor,
   type LightboxAdvancedFilters,
@@ -314,7 +315,7 @@ const STROKE_WORD: Record<StrokePick, string> = {
 const LEGEND_WORD: Record<LegendPick, string> = {
   won: "Won",
   lost: "Lost",
-  out: "Out",
+  out: "Out or net",
   ace: "Aces",
 };
 
@@ -505,7 +506,7 @@ export function VizLightboxShell({
   );
   // Which ends of each shot the court draws: the chart's Placement ·
   // Contact · Both view, on Scatter — Heat and Zones draw no marks, and read
-  // each shot at its landing as they always have.
+  // each shot at its landing (`null`: the chart's default).
   const storedEnds = courtEndsFor(cut, filters);
   const ends = chart === "scatter" ? storedEnds : null;
   // The cut whose opening frame the court is seen on (`framingCut`). The band
@@ -561,14 +562,13 @@ export function VizLightboxShell({
 
   // Approaches count every approach, drawn or not (`computeApproachViz`):
   // one with no landing counts in the Statistics but draws no mark, so the
-  // court names them — the wall card's own sentence (`notDrawnNote`) —
+  // court names them (`notDrawnNote`; the wall card leaves it to this) —
   // rather than reading as fewer approaches, or as none. Off `result.dots`,
   // not the legend-narrowed `dots`: a pick hides marks, it records nothing.
   const notDrawnLine =
     cut === "approaches"
       ? notDrawnNote(result.count - result.dots.length)
       : null;
-  const showNotDrawn = notDrawnLine !== null && result.dots.length > 0;
 
   const visibleSelectedMarkId =
     selectedMarkId !== null && marks.some((dot) => dot.id === selectedMarkId)
@@ -839,6 +839,8 @@ export function VizLightboxShell({
         editing: true,
       };
     }
+    // Zoned by the third of the court it went to, not by band.
+    if (chart === "zones" && cut === "approaches") return null;
     if (bandCut !== cut) return contactBandZones;
     // A Statistics row or a legend key narrows the court: the bands count
     // the marks still drawn, so "Down the line" reads as where the
@@ -857,6 +859,7 @@ export function VizLightboxShell({
     contactBandZones,
     activeEditor,
     bandCut,
+    chart,
     cut,
     dots,
     pickIds,
@@ -1143,7 +1146,12 @@ export function VizLightboxShell({
       : undefined;
   // Named for who won the point, by the player chips' words ("JR won").
   const legend = withOutcomeNames(
-    legendItemsFor(cut, chart),
+    legendItemsFor(cut, chart).filter(
+      // Few errors read as landing in court, so its key waits for one.
+      (item) =>
+        item.key !== "landed-in" ||
+        resultMarks(result).some((mark) => mark.outcome === "lost"),
+    ),
     player?.value,
     player?.labels,
   );
@@ -1163,7 +1171,7 @@ export function VizLightboxShell({
     // Out and Aces keep the strip's own.
     const named =
       legendPick === "won" || legendPick === "lost"
-        ? legend.find((item) => item.key === legendPick)?.label
+        ? legend.find((item) => PICK_FOR_ITEM[item.key] === legendPick)?.label
         : undefined;
     phrases.push(named ?? LEGEND_WORD[legendPick]);
   }
@@ -1552,22 +1560,7 @@ export function VizLightboxShell({
                           </button>
                         )}
                       </StageCard>
-                    ) : (
-                      // Every approach counted, none with a landing: the
-                      // stage says why the court is bare (the honest zero),
-                      // not "nothing happened".
-                      notDrawnLine !== null &&
-                      result.dots.length === 0 && (
-                        <StageCard>
-                          <p
-                            data-viz-not-drawn=""
-                            className="text-[12px] text-[var(--ink-600)]"
-                          >
-                            {notDrawnLine}
-                          </p>
-                        </StageCard>
-                      )
-                    )}
+                    ) : null}
 
                     {activeEditor !== null && (
                       <VizBandsEditorBanner kind={activeEditor.kind} />
@@ -1663,7 +1656,12 @@ export function VizLightboxShell({
                           >
                             {legend.map((item) =>
                               item.glyph === "ramp" ? (
-                                <HexLegend key={item.key} />
+                                <HeatLegend
+                                  key={item.key}
+                                  player={player?.value}
+                                  labels={player?.labels}
+                                  errors={cut === "errors"}
+                                />
                               ) : item.glyph === "shade" ? (
                                 <ZoneLegend key={item.key} />
                               ) : (
@@ -1674,16 +1672,16 @@ export function VizLightboxShell({
                             )}
                           </div>
                         )}
-                        {(showNotDrawn || sentenceNote || contactLine) && (
+                        {(notDrawnLine || sentenceNote || contactLine) && (
                           <div className="flex shrink-0 items-center gap-3">
-                            {/* Some approaches drawn, some not: the same
-                              sentence as a quiet line at the legend's end, so
-                              the marks on court never read as every approach
-                              counted. */}
-                            {showNotDrawn && (
+                            {/* Approaches counted and not drawn, some or all
+                              of them: a quiet line with the legend, so the
+                              court never reads as every approach counted, nor
+                              a bare one as nothing happened. */}
+                            {notDrawnLine !== null && (
                               <p
                                 data-viz-not-drawn=""
-                                className="text-micro m-0 leading-6 text-[var(--ink-600)] tabular-nums"
+                                className="text-micro m-0 pl-1.5 leading-6 text-[var(--ink-600)] tabular-nums"
                               >
                                 {notDrawnLine}
                               </p>

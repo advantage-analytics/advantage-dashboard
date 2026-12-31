@@ -255,6 +255,8 @@ export function SavedViewsBand({
       playerLabel: mine ? chipLabels.you : chipLabels.opponent,
       cut,
       dots: result.dots,
+      // Whole dots: the court counts its own zones.
+      sections: undefined,
       // The Default wall's own footer (`default-tiles.ts`), over this view's
       // filters — the same stats the open view's Statistics column reads.
       summary: wallSummaryFor(

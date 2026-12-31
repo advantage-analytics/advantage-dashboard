@@ -29,8 +29,18 @@ import { deriveBallPaths } from "./derivation/ball-paths";
 import { parseStrokes } from "./derivation/parse";
 
 export type BallPathsStoreOutcome =
-  | { status: "stored"; objectKey: string; bytes: number; strokes: number }
-  | { status: "skipped"; reason: "no_trajectories" | "no_results" }
+  | {
+      status: "stored";
+      matchId: string;
+      objectKey: string;
+      bytes: number;
+      strokes: number;
+    }
+  | {
+      status: "skipped";
+      reason: "no_trajectories" | "no_results";
+      matchId: string | null;
+    }
   | { status: "failed"; error: string };
 
 type JobRow = {
@@ -62,11 +72,17 @@ export async function deriveAndStoreBallPaths(params: {
         error: `job not found: ${jobError?.message ?? "no row"}`,
       };
     }
-    if (!job.trajectories_object_key) {
-      return { status: "skipped", reason: "no_trajectories" };
-    }
     if (!job.results_object_key) {
-      return { status: "skipped", reason: "no_results" };
+      return { status: "skipped", reason: "no_results", matchId: job.match_id };
+    }
+    // Second, so this answer means "analysed, and it came with no paths", never
+    // a job whose downloads all failed.
+    if (!job.trajectories_object_key) {
+      return {
+        status: "skipped",
+        reason: "no_trajectories",
+        matchId: job.match_id,
+      };
     }
     if (!job.match_id) {
       // The match id is the third key segment and the only thing the sweeper
@@ -130,6 +146,7 @@ export async function deriveAndStoreBallPaths(params: {
 
     return {
       status: "stored",
+      matchId: job.match_id,
       objectKey,
       bytes: Buffer.byteLength(body),
       strokes: file.strokes.length,

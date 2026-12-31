@@ -173,10 +173,13 @@ export function HelpToc() {
 
   return (
     <>
-      {/* Mobile / tablet — sticky pill bar under the dashboard header */}
+      {/* Mobile / tablet — sticky pill bar under the dashboard header.
+          `self-stretch` holds it to the page's width: the parent aligns its
+          items to the start, which would size the bar to all its pills and
+          scroll the page instead of the bar. */}
       <nav
         aria-label="Help topics"
-        className="sticky top-11 z-20 -mx-6 flex gap-2 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-3 whitespace-nowrap sm:-mx-8 sm:px-8 lg:hidden"
+        className="sticky top-11 z-20 -mx-6 flex gap-2 self-stretch overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--surface-card)] px-6 py-3 whitespace-nowrap sm:-mx-8 sm:px-8 lg:hidden"
       >
         {ITEMS.map((item, idx) => {
           const isActive = active === item.id;

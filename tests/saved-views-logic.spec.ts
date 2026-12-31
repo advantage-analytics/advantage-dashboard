@@ -299,18 +299,18 @@ test("a view's ends survives save and load inside the filters JSON", () => {
 });
 
 test("an old saved row without the ends key loads at the cut's default", () => {
-  for (const cut of ["errors", "returnPlacement", "rallyPlacement"]) {
+  for (const cut of [
+    "errors",
+    "returnPlacement",
+    "rallyPlacement",
+    "approaches",
+  ]) {
     const view = rowToSavedView(
       dbRow({ cut, chart: "scatter", filters: { ball: ["first"] } }),
     );
     expect(view?.filters.ends, cut).toBeNull();
     expect(courtEndsFor(view!.cut, view!.filters), cut).toBe("placement");
   }
-  const approaches = rowToSavedView(
-    dbRow({ cut: "approaches", chart: "scatter", filters: {} }),
-  );
-  expect(approaches?.filters.ends).toBeNull();
-  expect(courtEndsFor("approaches", approaches!.filters)).toBe("both");
 });
 
 test("a saved view never stores the cut's default, a Serves value or a garbage value", () => {
@@ -318,7 +318,7 @@ test("a saved view never stores the cut's default, a Serves value or a garbage v
     validateVizInput({
       cut: "approaches",
       chart: "scatter",
-      filters: { ends: "both" },
+      filters: { ends: "placement" },
     })?.filters.ends,
   ).toBeNull();
   expect(

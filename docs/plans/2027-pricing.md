@@ -449,10 +449,11 @@ Figures are the Player example; templates fill them from the plan module.
 ## Out of scope for this build
 
 - **Rush and Priority (stage E).** In no plan, and "coming soon" wherever
-  plan contents are listed. Every job is Standard: no queue field, no speed
-  choice, no charge, `processing_jobs.priority` stays `'standard'`. The
-  vendor's faster queues have small monthly capacity, so the later build needs
-  a monthly limit on Rush. It waits on Christian's request field.
+  plan contents are listed. Every job is Standard: sent as
+  `Queue: "standard"`, no speed choice, no charge, `processing_jobs.priority`
+  stays `'standard'`. The vendor's faster queues have small monthly capacity,
+  so the later build needs a monthly limit on Rush. The request field has
+  existed since December 2026.
 - College sales terms (instalments, PO, price lock, second-team discount)
   stay in Stripe invoices and the plan note.
 - Doubles.

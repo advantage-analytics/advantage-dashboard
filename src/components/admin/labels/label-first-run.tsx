@@ -10,6 +10,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useWindowsKeys } from "@/components/ui/key-names";
 import { TourPopover } from "@/components/ui/tour";
 import {
   LABEL_NEWS,
@@ -41,20 +42,22 @@ export function LabelFirstRun({
   );
 }
 
-const spokenKeys = (keys: string) =>
+const spokenKeys = (keys: string, windows: boolean) =>
   keys
+    .replace("⌘", windows ? "Ctrl " : "Command ")
     .replace("⇧", "Shift")
     .replace("esc", "Escape")
     .replace("↵", "Enter")
-    .replace("⌫", "Delete");
+    .replace("⌫", windows ? "Backspace" : "Delete");
 
 /** "[Y] Yes   [N] No": the key, then what it does. */
 function KeyHint({ hint }: { hint: LabelKeyHint }) {
+  const windows = useWindowsKeys();
   return (
     <span className="inline-flex h-4 items-center gap-1.5 text-[11px] whitespace-nowrap text-[var(--ink-900)]">
       <KeyCaps keys={hint.keys} />
       {hint.label}
-      <span className="sr-only">: {spokenKeys(hint.keys)}</span>
+      <span className="sr-only">: {spokenKeys(hint.keys, windows)}</span>
     </span>
   );
 }
@@ -68,6 +71,7 @@ const findStep = (step: LabelTourStep): HTMLElement | null => {
 };
 
 function LabelTour({ onClose }: { onClose: () => void }) {
+  const windows = useWindowsKeys();
   // The steps this match can show, settled once when the tour opens: a match
   // with nothing left to ask has no question to point at.
   const [steps, setSteps] = useState<readonly LabelTourStep[] | null>(null);
@@ -112,7 +116,9 @@ function LabelTour({ onClose }: { onClose: () => void }) {
                   className="flex h-4 items-center justify-between gap-3 text-[11px]"
                 >
                   {hint.label}
-                  <span className="sr-only">: {spokenKeys(hint.keys)}</span>
+                  <span className="sr-only">
+                    : {spokenKeys(hint.keys, windows)}
+                  </span>
                   <KeyCaps keys={hint.keys} />
                 </li>
               ))}

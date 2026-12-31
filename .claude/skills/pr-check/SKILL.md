@@ -349,7 +349,10 @@ or memory sees what is there. Do not hand it any of those. Hand it exactly:
    prefixed `labeller:` (e.g. `labeller:/label/guide`), filling a
    `[sessionId]` segment from `EYES_ON_LABELLER_SESSION_ID` (the session
    `scripts/eyes-on/seed-labeller-session.ts` seeds), and writes the PNGs and
-   `report.json` the agent reads. Pass a `routes:` line's `team:` or
+   `report.json` the agent reads. It opens each path at 1440, 1024 and 768
+   wide, plus 390 for the pages phone users can read, so hand over only
+   routes the range changed; the agent opens anything else it needs with
+   `--unchanged`, at one size. Pass a `routes:` line's `team:` or
    `labeller:` prefix through unchanged. It never prints the credentials, and
    neither do you.
 
@@ -361,6 +364,12 @@ stage makes the branch **`not-ready`**. Say so plainly; a UI branch nobody has
 looked at is not ready. Do not look for another way in, and never ask for a
 value: name the variable and where it is set. `.env.example` documents the
 account and what a cloud environment needs.
+
+**Exit 4** is not a setup gap: every page was captured, and one scrolls
+sideways or the phone gate failed (`failures` in the report). On a route the
+range touched that is a `needs-work`, whatever the agent thought of the
+screen. Fix the overflow without moving, adding or removing a block; when only
+a layout change would fix it, show the user before and after and ask.
 
 **A cloud session has no service-role key or video storage, on purpose.**
 `report.json` lists those under `notConfigured`, and a page whose server asked

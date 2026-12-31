@@ -50,6 +50,15 @@ We don't call `GET /jobs`.
 | `FixedCamera`           | bool          | yes  | False if the camera pans                                                                      |
 | `Ad`                    | bool          | yes  | Advantage scoring                                                                             |
 | `MatchDate`             | `YYYY-MM-DD`  | no   |                                                                                               |
+| `CustomerID`            | string        | no   | Our id for the video's customer. We send the program's id, or the player's user id            |
+| `CustomerType`          | string        | no   | Free text. We send `programs.org_type`, or `individual` for a personal match                  |
+| `Queue`                 | string        | no   | `standard`, `priority` or `express`. Left out, the account's default. We send `standard`      |
+
+The last three were read from the page on 2026-12-30; the rest of this file is
+still the 2026-10-10 read. `splitStepCustomer()` picks the customer from the
+match, so a retry or an administrator's upload names the same one. No status or
+webhook returns these fields; `processing_jobs.vendor_request` records what we
+sent.
 
 `InitialTopPlayer` and `SetGameScores` are the two inputs that silently swap
 every statistic when wrong (`docs/ui-revamp-guardrails.md`).

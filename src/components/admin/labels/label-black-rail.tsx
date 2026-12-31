@@ -1668,11 +1668,12 @@ export function LabelBlackRail({
             the way out and Publish (the user, 2026-12-26). */}
         <div
           data-label-rail-footer=""
-          className="flex h-14 shrink-0 items-center gap-2 pr-3 pl-[14px] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_10%,transparent)]"
+          className="@container flex h-14 shrink-0 items-center gap-2 pr-3 pl-[14px] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-white)_10%,transparent)]"
         >
           <span className="flex min-w-0 flex-1">
             <LabelSaveStatus status={saveStatus} tone={tone} />
           </span>
+          {editable ? <MoveKeys /> : null}
           {exit ? (
             <IntentLink
               href={exit.href}
@@ -1686,6 +1687,28 @@ export function LabelBlackRail({
         </div>
       </div>
     </TooltipProvider>
+  );
+}
+
+/**
+ * The arrow keys, said where they are always in view: ↑ ↓ a shot, ← → a point.
+ * A rail with no room for them beside the ways out leaves them off.
+ */
+function MoveKeys() {
+  return (
+    <span
+      data-move-keys=""
+      className="mr-2 hidden shrink-0 items-center gap-4 text-[11px] whitespace-nowrap text-white/55 @min-[480px]:inline-flex"
+    >
+      <span className="inline-flex items-center gap-1.5">
+        Shot
+        <KeyCaps keys="↑↓" />
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        Point
+        <KeyCaps keys="←→" />
+      </span>
+    </span>
   );
 }
 

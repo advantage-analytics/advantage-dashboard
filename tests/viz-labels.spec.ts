@@ -34,25 +34,29 @@ test("fitPillCount on an empty list stays empty", () => {
 test.describe("legendItemsFor", () => {
   test("serve scatter: won, lost, miss, ace(star)", () => {
     const items = legendItemsFor("serve", "scatter");
-    expect(items.map((i) => i.label)).toEqual(["Won", "Lost", "Out", "Ace"]);
+    expect(items.map((i) => i.label)).toEqual([
+      "Won",
+      "Lost",
+      "Out or net",
+      "Ace",
+    ]);
     const ace = items.find((i) => i.label === "Ace")!;
     expect(ace.glyph).toBe("star");
   });
 
-  test("zones: the shade alone, on every cut that has zones", () => {
+  test("zones: the shade alone, on every cut", () => {
     for (const cut of [
       "serve",
       "returnPlacement",
       "returnContact",
       "rallyPosition",
       "rallyPlacement",
+      "errors",
+      "approaches",
     ] as const)
       expect(legendItemsFor(cut, "zones").map((i) => i.glyph)).toEqual([
         "shade",
       ]);
-    // Neither draws a zone, so neither explains one.
-    expect(legendItemsFor("errors", "zones")).toEqual([]);
-    expect(legendItemsFor("approaches", "zones")).toEqual([]);
   });
 
   test("returnPlacement scatter: won, lost, miss, forehand(circle), backhand(triangle)", () => {
@@ -60,7 +64,7 @@ test.describe("legendItemsFor", () => {
     expect(items.map((i) => i.label)).toEqual([
       "Won",
       "Lost",
-      "Out",
+      "Out or net",
       "Forehand",
       "Backhand",
     ]);
@@ -79,7 +83,7 @@ test.describe("legendItemsFor", () => {
     expect(items.map((i) => i.label)).toEqual([
       "Won",
       "Lost",
-      "Out",
+      "Out or net",
       "Forehand",
       "Backhand",
     ]);
@@ -113,21 +117,23 @@ test.describe("legendItemsFor", () => {
     }
   });
 
-  test("rallyPosition scatter: won, lost, forehand(circle), backhand(triangle) — no miss", () => {
+  test("rallyPosition scatter: won, lost, miss, forehand(circle), backhand(triangle)", () => {
     const items = legendItemsFor("rallyPosition", "scatter");
     expect(items.map((i) => i.label)).toEqual([
       "Won",
       "Lost",
+      "Out or net",
       "Forehand",
       "Backhand",
     ]);
   });
 
-  test("approaches scatter: won, lost, forehand(circle), backhand(triangle) — no miss", () => {
+  test("approaches scatter: won, lost, miss, forehand(circle), backhand(triangle)", () => {
     const items = legendItemsFor("approaches", "scatter");
     expect(items.map((i) => i.label)).toEqual([
       "Won",
       "Lost",
+      "Out or net",
       "Forehand",
       "Backhand",
     ]);
@@ -152,7 +158,7 @@ test.describe("the outcome legend names who won the point", () => {
           labels,
         ),
       ),
-    ).toEqual(["JR won", "Shi won", "Out"]);
+    ).toEqual(["JR won", "Shi won", "Out or net"]);
   });
 
   test("on your own chart, green is yours", () => {
@@ -160,15 +166,15 @@ test.describe("the outcome legend names who won the point", () => {
       words(
         withOutcomeNames(legendItemsFor("serve", "scatter"), "you", labels),
       ),
-    ).toEqual(["Shi won", "JR won", "Out"]);
+    ).toEqual(["Shi won", "JR won", "Out or net"]);
   });
 
   test("the wall's legend follows its player chip; with no chip it is unchanged", () => {
     expect(words(wallLegendItems("opponent", labels))).toEqual([
       "JR won",
       "Shi won",
-      "Out",
+      "Out or net",
     ]);
-    expect(words(wallLegendItems())).toEqual(["Won", "Lost", "Out"]);
+    expect(words(wallLegendItems())).toEqual(["Won", "Lost", "Out or net"]);
   });
 });

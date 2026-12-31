@@ -15,8 +15,9 @@ export interface WallShape {
   legend: number[];
   /** One list of key widths per card. */
   cards: number[][];
-  /** Per card, how tall its count note and its hand note ran; 0 for neither. */
-  notes: [count: number, hand: number][];
+  /** Per card, whether it drew its split bar, and how tall its hand note ran
+   *  (0 for none). */
+  feet: { bar: boolean; hand: number }[];
 }
 
 const SURFACE = "viz-wall";
@@ -36,12 +37,12 @@ function isWallShape(value: unknown): value is WallShape {
     shape.cards.length > 0 &&
     shape.cards.length <= 12 &&
     shape.cards.every(isWidths) &&
-    Array.isArray(shape.notes) &&
-    shape.notes.every(
-      (note) =>
-        Array.isArray(note) &&
-        note.length === 2 &&
-        note.every((height) => typeof height === "number" && height >= 0),
+    Array.isArray(shape.feet) &&
+    shape.feet.every(
+      (foot) =>
+        typeof foot?.bar === "boolean" &&
+        typeof foot.hand === "number" &&
+        foot.hand >= 0,
     )
   );
 }
@@ -69,8 +70,6 @@ export function useRememberWallShape(
       const root = wall.current;
       if (!live || !root?.getClientRects().length) return;
       const keys = [...root.querySelectorAll("[data-wall-keys]")];
-      const height = (card: Element | null, note: string) =>
-        card?.querySelector(note)?.getBoundingClientRect().height ?? 0;
       rememberShape(SURFACE, page, {
         chips: widths(root.querySelectorAll("[data-wall-strip] button")),
         legend: widths(
@@ -80,10 +79,13 @@ export function useRememberWallShape(
         cards: keys.map((row) =>
           widths(row.querySelectorAll(":scope > :not(.sr-only)")),
         ),
-        notes: keys.map(({ parentElement: card }) => [
-          height(card, "[data-wall-count-note]"),
-          height(card, "[data-wall-hand-note]"),
-        ]),
+        feet: keys.map(({ parentElement: card }) => ({
+          bar: !!card?.querySelector("[data-wall-split-bar]"),
+          hand:
+            card
+              ?.querySelector("[data-wall-hand-note]")
+              ?.getBoundingClientRect().height ?? 0,
+        })),
       } satisfies WallShape);
     });
     return () => {

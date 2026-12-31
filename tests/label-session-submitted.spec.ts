@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -15,9 +16,12 @@ import { ANOTHER_SESSION_OPEN } from "@/lib/services/labels/session-status-sessi
 import {
   CONNECTION_DROPPED,
   labelSessionSubmittedProperties,
+  type LabelSubmitReason,
 } from "@/lib/services/labels/session-submitted";
+import { scoreMismatchSentence } from "@/lib/services/labels/set-scores";
 import {
   isBusinessRefusal,
+  LABELLER_REFUSALS,
   SUBMIT_PRACTICE_FAILED,
   SUBMIT_PUBLISH_FAILED,
 } from "@/lib/services/labels/submit-session";
@@ -26,9 +30,9 @@ import { createLoader } from "./fixtures/vm-modules";
 
 /**
  * `label_session_submitted`: one event per labeller's Publish on
- * `/label/[sessionId]`, once the submit answers, with the session id, `ok`
- * and a fixed code — never the sentence the labeller read. An admin's
- * Publish and Reopen on the same console send nothing.
+ * `/label/[sessionId]`, once the submit answers, with the session id, `ok`,
+ * a fixed code and the finer reason — never the sentence the labeller read.
+ * An admin's Publish and Reopen on the same console send nothing.
  */
 
 type Props = Record<string, unknown>;
@@ -40,55 +44,141 @@ test.describe("labelSessionSubmittedProperties", () => {
     for (const status of ["complete", "submitted"] as const) {
       expect(
         labelSessionSubmittedProperties(SESSION, { ok: true, status }),
-      ).toEqual({ session_id: SESSION, ok: true, code: null });
+      ).toEqual({ session_id: SESSION, ok: true, code: null, reason: null });
     }
   });
 
-  test("the server's failures are `failed`", () => {
-    for (const error of [SUBMIT_PUBLISH_FAILED, SUBMIT_PRACTICE_FAILED]) {
+  test("the server's failures are `failed`, each with its reason", () => {
+    for (const [error, reason] of [
+      [SUBMIT_PUBLISH_FAILED, "publish_failed"],
+      [SUBMIT_PRACTICE_FAILED, "practice_failed"],
+    ] as const) {
       expect(isBusinessRefusal(error)).toBe(false);
       expect(labelSessionSubmittedProperties(SESSION, { error })).toEqual({
         session_id: SESSION,
         ok: false,
         code: "failed",
+        reason,
       });
     }
   });
 
-  test("the publish gate's refusals are `not_published`", () => {
-    const error = "Not published: there are no points to write.";
-    expect(isBusinessRefusal(error)).toBe(true);
-    expect(labelSessionSubmittedProperties(SESSION, { error }).code).toBe(
-      "not_published",
+  /** apply-session.ts's publish-gate refusals, as it writes them. */
+  const GATE: [string, LabelSubmitReason][] = [
+    [
+      `Not published: ${scoreMismatchSentence({
+        setNumber: 2,
+        labelled: "4–5",
+        entered: "4–6",
+        firstPointId: null,
+        reasons: [{ kind: "unfinished", gameInSet: 5, score: "30–40" }],
+      } as Parameters<
+        typeof scoreMismatchSentence
+      >[0])}. Fix the set, mark the video as ending early, or correct the match record.`,
+      "score_mismatch",
+    ],
+    ["Not published: there are no points to write.", "no_points"],
+    [
+      "Not published: the match's video job is gone, so the backup would have nowhere to be recorded.",
+      "video_job_gone",
+    ],
+    [
+      "Not published: the match holds 1 imported point, and providers are never mixed.",
+      "imported_points",
+    ],
+    [
+      "Not published: the match holds 12 imported points, and providers are never mixed.",
+      "imported_points",
+    ],
+    ["Not published: a gate sentence not yet named.", "gate_other"],
+  ];
+
+  test("the gate sentences above are the ones apply-session.ts writes", () => {
+    // Read from the source, since the gate's sentences are not exported: a
+    // reworded one would otherwise read `gate_other` with nothing failing.
+    const source = readFileSync(
+      "src/lib/services/labels/apply-session.ts",
+      "utf8",
     );
+    for (const written of [
+      '"Not published: there are no points to write."',
+      `"Not published: the match's video job is gone, so the backup would have nowhere to be recorded."`,
+      "`Not published: ${scoreMismatchSentence(",
+      ". Fix the set, mark the video as ending early, or correct the match record.`",
+      "`Not published: the match holds ${",
+      ", and providers are never mixed.`",
+    ]) {
+      expect(source, written).toContain(written);
+    }
   });
 
-  test("every other refusal the labeller reads is `refused`", () => {
-    for (const error of [
-      ACTOR_REQUIRED,
-      FROZEN,
-      SUBMITTED,
-      PUBLISHING,
-      PRACTICE_NEVER_PUBLISHED,
-      ANOTHER_SESSION_OPEN,
-      racedMessage("session"),
-      racedMessage("row"),
-      "Invalid session id.",
-      "Session not found.",
-    ]) {
+  test("the publish gate's refusals are `not_published`, each with its reason", () => {
+    for (const [error, reason] of GATE) {
       expect(isBusinessRefusal(error), error).toBe(true);
       expect(
         labelSessionSubmittedProperties(SESSION, { error }),
         error,
-      ).toEqual({ session_id: SESSION, ok: false, code: "refused" });
+      ).toEqual({
+        session_id: SESSION,
+        ok: false,
+        code: "not_published",
+        reason,
+      });
     }
+  });
+
+  /** Every other refusal the labeller's submit reads as written. */
+  const REFUSED: [string, LabelSubmitReason][] = [
+    [ACTOR_REQUIRED, "no_access"],
+    [FROZEN, "published"],
+    [SUBMITTED, "submitted"],
+    [PUBLISHING, "publishing"],
+    [PRACTICE_NEVER_PUBLISHED, "practice"],
+    [ANOTHER_SESSION_OPEN, "another_session_open"],
+    [racedMessage("session"), "raced_session"],
+    [racedMessage("row"), "raced_row"],
+    ["Invalid session id.", "invalid_session"],
+    ["Session not found.", "session_not_found"],
+  ];
+
+  test("every other refusal the labeller reads is `refused`, each with its own reason", () => {
+    for (const [error, reason] of REFUSED) {
+      expect(isBusinessRefusal(error), error).toBe(true);
+      expect(
+        labelSessionSubmittedProperties(SESSION, { error }),
+        error,
+      ).toEqual({ session_id: SESSION, ok: false, code: "refused", reason });
+    }
+    // One reason per sentence, so no two refusals read alike.
+    const reasons = REFUSED.map(([, reason]) => reason);
+    expect(new Set(reasons).size).toBe(reasons.length);
+    // And these are all of them: a refusal added to the submit path's list
+    // fails here until it is given its own reason.
+    expect(REFUSED.map(([error]) => error).sort()).toEqual(
+      [...LABELLER_REFUSALS].sort(),
+    );
+  });
+
+  test("a sentence named nowhere is `refused` with reason `unknown`", () => {
+    expect(
+      labelSessionSubmittedProperties(SESSION, { error: "Something new." }),
+    ).toEqual({
+      session_id: SESSION,
+      ok: false,
+      code: "refused",
+      reason: "unknown",
+    });
   });
 
   test("a call that never answered is `network`", () => {
     expect(
-      labelSessionSubmittedProperties(SESSION, { error: CONNECTION_DROPPED })
-        .code,
-    ).toBe("network");
+      labelSessionSubmittedProperties(SESSION, { error: CONNECTION_DROPPED }),
+    ).toEqual({
+      session_id: SESSION,
+      ok: false,
+      code: "network",
+      reason: "network",
+    });
   });
 });
 
@@ -168,7 +258,12 @@ test.describe("the console", () => {
     expect(events).toEqual([
       {
         event: "label_session_submitted",
-        properties: { session_id: SESSION, ok: true, code: null },
+        properties: {
+          session_id: SESSION,
+          ok: true,
+          code: null,
+          reason: null,
+        },
       },
     ]);
   });
@@ -182,7 +277,12 @@ test.describe("the console", () => {
     expect(events).toEqual([
       {
         event: "label_session_submitted",
-        properties: { session_id: SESSION, ok: false, code: "refused" },
+        properties: {
+          session_id: SESSION,
+          ok: false,
+          code: "refused",
+          reason: "submitted",
+        },
       },
     ]);
     expect(JSON.stringify(events)).not.toContain(SUBMITTED);
@@ -199,7 +299,12 @@ test.describe("the console", () => {
     expect(events).toEqual([
       {
         event: "label_session_submitted",
-        properties: { session_id: SESSION, ok: false, code: "network" },
+        properties: {
+          session_id: SESSION,
+          ok: false,
+          code: "network",
+          reason: "network",
+        },
       },
     ]);
   });
@@ -214,7 +319,12 @@ test.describe("the console", () => {
     expect(events).toEqual([
       {
         event: "label_session_submitted",
-        properties: { session_id: SESSION, ok: true, code: null },
+        properties: {
+          session_id: SESSION,
+          ok: true,
+          code: null,
+          reason: null,
+        },
       },
     ]);
   });

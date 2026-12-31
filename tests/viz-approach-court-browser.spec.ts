@@ -1,12 +1,12 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { chromium, expect, test, webkit, type Page } from "@playwright/test";
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as nextWebpack from "next/dist/compiled/webpack/webpack";
 
-/** `CourtArt` on the Approaches cut — pairs, apron labels and the two
- *  viewBoxes — from hand-built dots. No database edits. */
+/** `CourtArt` on Approaches and Errors — the shared half court and its
+ *  zones — from hand-built dots. No database edits. */
 let server: Server;
 let origin: string;
 let outputPath: string;
@@ -88,177 +88,103 @@ test.afterAll(async () => {
   if (outputPath) rmSync(outputPath, { recursive: true, force: true });
 });
 
-const NET_Y = 104.5;
-
-/** A mark's centre in viewBox units: a circle's cx/cy, or a triangle's
- *  centroid. */
-async function centreOf(mark: Locator): Promise<{ x: number; y: number }> {
-  return mark.evaluate((g) => {
-    const circle = g.querySelector("circle");
-    if (circle)
-      return {
-        x: Number(circle.getAttribute("cx")),
-        y: Number(circle.getAttribute("cy")),
-      };
-    const pts = g
-      .querySelector("polygon")!
-      .getAttribute("points")!
-      .split(" ")
-      .map((p) => p.split(",").map(Number));
+/** A drawn court's lines, relative to its own art. */
+async function courtBox(page: Page, id: string) {
+  return page.getByTestId(id).evaluate((node) => {
+    const art = node.querySelector("svg")!.getBoundingClientRect();
+    const own = [...node.querySelectorAll("line")]
+      .filter((line) => {
+        const at = (name: string) => Number(line.getAttribute(name));
+        // The far half's sidelines and baseline: the net line runs wider.
+        return at("x1") !== at("x2") || at("x1") > 400 || at("x1") < 100;
+      })
+      .map((line) => line.getBoundingClientRect());
     return {
-      x: pts.reduce((s, p) => s + p[0], 0) / pts.length,
-      y: pts.reduce((s, p) => s + p[1], 0) / pts.length,
+      width: Math.round(
+        Math.max(...own.map((b) => b.right)) -
+          Math.min(...own.map((b) => b.left)),
+      ),
+      art: [Math.round(art.width), Math.round(art.height)],
     };
   });
 }
 
-async function viewBoxOf(svg: Locator) {
-  const [minX, minY, w, h] = (await svg.getAttribute("viewBox"))!
-    .split(" ")
-    .map(Number);
-  return { minX, minY, w, h };
-}
-
-test("Approaches court draws each pair as two unjoined marks, and a dot without a pair as its placement alone", async ({
+test("the Approaches card draws the same court as the other cards: one half, each approach where it landed", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
-  for (const id of ["opened", "card"]) {
-    const court = page.getByTestId(id);
-    await expect(court.getByRole("img")).toHaveAttribute(
-      "aria-label",
-      "approaches court, 4 points shown",
-    );
-
-    for (const pairId of ["pair-fh", "pair-bh"]) {
-      const pair = court.locator(`[data-approach-pair="${pairId}"]`);
-      const marks = pair.locator(`[data-approach-mark="${pairId}"]`);
-      await expect(marks).toHaveCount(2);
-      await expect(marks.nth(0)).toHaveAttribute(
-        "data-approach-part",
-        "contact",
-      );
-      await expect(marks.nth(1)).toHaveAttribute(
-        "data-approach-part",
-        "placement",
-      );
-      // Nothing joins the two: no line, path or polyline inside the pair.
-      await expect(pair.locator("line, path, polyline")).toHaveCount(0);
-      // Contact in the subject's (near, lower) half; placement in the far.
-      const contact = await centreOf(marks.nth(0));
-      const placement = await centreOf(marks.nth(1));
-      expect(contact.y).toBeGreaterThan(NET_Y);
-      expect(placement.y).toBeLessThan(NET_Y);
-    }
-
-    const solo = court.locator('[data-approach-pair="solo"]');
-    await expect(solo.locator("[data-approach-mark]")).toHaveCount(1);
-    await expect(solo.locator("[data-approach-mark]")).toHaveAttribute(
-      "data-approach-part",
-      "placement",
-    );
-    await expect(solo.locator("[data-approach-mark]")).toHaveAttribute(
-      "data-approach-mark",
-      "solo",
-    );
-
-    // A backhand triangle is drawn apex-up in screen space.
-    const tri = await court
-      .locator('[data-approach-pair="pair-bh"] polygon')
-      .first()
-      .getAttribute("points");
-    const ys = tri!.split(" ").map((p) => Number(p.split(",")[1]));
-    expect(ys[0]).toBeLessThan(Math.min(ys[1], ys[2]));
-
-    // Every mark stays inside the viewBox that is drawn, the wild one too.
-    const vb = await viewBoxOf(court.locator("svg"));
-    for (const mark of await court.locator("[data-approach-mark]").all()) {
-      const c = await centreOf(mark);
-      expect(c.x).toBeGreaterThanOrEqual(vb.minX);
-      expect(c.x).toBeLessThanOrEqual(vb.minX + vb.w);
-      expect(c.y).toBeGreaterThanOrEqual(vb.minY);
-      expect(c.y).toBeLessThanOrEqual(vb.minY + vb.h);
-    }
-  }
+  await expect(page.getByTestId("card").getByRole("img")).toHaveAttribute(
+    "aria-label",
+    "approaches court, 4 points shown",
+  );
+  const viewBox = (id: string) =>
+    page.getByTestId(id).locator("svg").getAttribute("viewBox");
+  expect(await viewBox("card")).toBe(await viewBox("rally"));
+  expect(await courtBox(page, "card")).toEqual(await courtBox(page, "rally"));
+  // One mark an approach: where it was hit from is not on this half.
+  await expect(page.locator("[data-approach-mark]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test("labels name Contact, Placement and the three wings on the opened view only", async ({
+test("on Zones the card shades the thirds, named for the opponent's wings when one hand is known", async ({
   page,
 }) => {
   await page.goto(origin);
-  const opened = page.getByTestId("opened");
-  const card = page.getByTestId("card");
-  const texts = (court: Locator) =>
-    court
-      .locator("svg text")
-      .evaluateAll((nodes) => nodes.map((n) => n.textContent));
-
-  // Hand unknown (every dot `handAssumed`): no one known hand sides the
-  // apron, so the thirds are named from the hitter's side.
-  expect(await texts(opened)).toEqual([
-    "Placement",
-    "Contact",
-    "Left",
-    "Middle",
-    "Right",
+  const read = (id: string) =>
+    page
+      .getByTestId(id)
+      .locator("[data-viz-section]")
+      .evaluateAll((nodes) =>
+        nodes.map((n) => [
+          n.getAttribute("data-viz-section"),
+          n.getAttribute("data-count"),
+        ]),
+      );
+  const names = (id: string) =>
+    page
+      .getByTestId(id)
+      .locator("[data-viz-section-names] text")
+      .allTextContents();
+  expect(await read("zones")).toEqual([
+    ["left", "1"],
+    ["middle", "1"],
+    ["right", "2"],
   ]);
-  for (const name of ["Placement", "Contact", "Left", "Middle", "Right"])
-    await expect(opened.getByText(name, { exact: true })).toBeVisible();
-  // Lane names left to right across the far baseline, above the court.
-  const laneX = await opened
-    .locator("[data-approach-lane]")
-    .evaluateAll((nodes) => nodes.map((n) => Number(n.getAttribute("x"))));
-  expect(laneX).toEqual([...laneX].sort((a, b) => a - b));
-  // The court's white, Roboto Mono.
-  const group = opened.locator("[data-approach-labels]");
-  await expect(group).toHaveAttribute("fill", "#FFFFFF");
-  await expect(group).toHaveAttribute("font-family", "var(--font-mono)");
-
-  // The wall card carries no text at all.
-  expect(await texts(card)).toEqual([]);
-  for (const name of [
-    "Placement",
-    "Contact",
-    "Their FH",
-    "Their BH",
-    "Left",
-    "Middle",
-    "Right",
-  ])
-    await expect(card.getByText(name, { exact: true })).toHaveCount(0);
-
-  // A known left-hander names their wings, backhand on the hitter's left.
-  const lefty = page.getByTestId("lefty");
-  await expect(lefty.locator('[data-approach-lane="left"]')).toHaveText(
-    "Their BH",
-  );
-  await expect(lefty.locator('[data-approach-lane="right"]')).toHaveText(
-    "Their FH",
-  );
+  expect(await names("zones")).toEqual(["LEFT", "MIDDLE", "RIGHT"]);
+  expect(await names("lefty")).toEqual(["THEIR BH", "MIDDLE", "THEIR FH"]);
 });
 
-test("the wall card art uses a tighter viewBox than the labelled opened view", async ({
-  page,
-}) => {
-  await page.goto(origin);
-  const openedSvg = page.getByTestId("opened").locator("svg");
-  const cardSvg = page.getByTestId("card").locator("svg");
-  await expect(openedSvg).toHaveAttribute("data-approach-frame", "opened");
-  await expect(cardSvg).toHaveAttribute("data-approach-frame", "card");
-  const opened = await viewBoxOf(openedSvg);
-  const card = await viewBoxOf(cardSvg);
-  expect(opened).toEqual({ minX: 118, minY: -142, w: 244, h: 482 });
-  expect(card).toEqual({ minX: 130, minY: -104, w: 220, h: 418 });
-  // Strictly inside the opened window on every side.
-  expect(card.minX).toBeGreaterThan(opened.minX);
-  expect(card.minY).toBeGreaterThan(opened.minY);
-  expect(card.minX + card.w).toBeLessThan(opened.minX + opened.w);
-  expect(card.minY + card.h).toBeLessThan(opened.minY + opened.h);
-  await page.screenshot({
-    path: test.info().outputPath("approach-court.png"),
-    fullPage: true,
+// Safari leaves a turned `<svg>`'s CSS rotation out of `getScreenCTM()`, so a
+// landing card's hover is checked in its engine too. CI installs Chromium
+// alone, and skips the WebKit one.
+for (const engine of [chromium, webkit])
+  test(`${engine.name()}: a turned card's heat map reads the spot under the pointer`, async () => {
+    test.skip(
+      engine === webkit && !existsSync(webkit.executablePath()),
+      "WebKit is not installed",
+    );
+    const browser = await engine.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(origin);
+      const card = page.getByTestId("heat");
+      const centre = (selector: string) =>
+        card
+          .locator(selector)
+          .last()
+          .evaluate((node) => {
+            const b = node.getBoundingClientRect();
+            return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+          });
+      const busiest = await centre("[data-viz-heat-tone]");
+      await page.mouse.move(busiest.x, busiest.y);
+      await expect(card).toHaveAttribute("data-spot-count", "12");
+      const circle = await centre("[data-viz-heat-spot] path");
+      expect(Math.abs(circle.x - busiest.x)).toBeLessThan(1.5);
+      expect(Math.abs(circle.y - busiest.y)).toBeLessThan(1.5);
+    } finally {
+      await browser.close();
+    }
   });
-});

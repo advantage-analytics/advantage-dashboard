@@ -93,7 +93,7 @@ test.afterAll(async () => {
 const shade = async (cell: Locator) =>
   Number(await cell.getAttribute("fill-opacity"));
 /** `zoneShade` of a zone with no serves. */
-const UNPLAYED = 0.08;
+const UNPLAYED = 0.35;
 
 test("Serve placement → Zones renders six cells and agrees with scatter, player and filtered populations", async ({
   page,
@@ -121,10 +121,11 @@ test("Serve placement → Zones renders six cells and agrees with scatter, playe
   await expect(focused.locator("circle")).toHaveCount(0);
   await expect(fullscreen.locator("[data-viz-mark]")).toHaveCount(0);
   const deuce = '[data-serve-zone="deuce-wide"]';
-  // Plan §5: the lightbox court prints names only — the zone's rate and
-  // count live in the Statistics panel. Its zone still answers the pointer,
+  // The lightbox court prints names only: the figures live in the
+  // Statistics panel. Its zone still answers the pointer,
   // and its sentence still carries the figures for a screen reader.
   await expectNamesOnly(fullscreen);
+  // A card's zone prints its name and no figure.
   await expect(focused.locator(`${deuce} text`)).toHaveText(["WIDE"]);
   expect(await shade(focused.locator(`${deuce} rect`))).toBeGreaterThan(
     UNPLAYED,
@@ -134,6 +135,7 @@ test("Serve placement → Zones renders six cells and agrees with scatter, playe
     /100% of 2 points won/,
   );
   await page.getByRole("button", { name: "Switch player" }).click();
+  await expect(focused.locator(`${deuce} text`)).toHaveText(["WIDE"]);
   expect(await shade(focused.locator(`${deuce} rect`))).toBeGreaterThan(
     UNPLAYED,
   );
@@ -245,7 +247,7 @@ test("Zones with only faults keeps the six empty cells instead of falling back t
     expect(await shade(cell)).toBeCloseTo(UNPLAYED, 6);
 });
 
-test("a tap on a hexagon shows its label in the viewer's unit until the next press", async ({
+test("a tap on the heat map shows its label in the viewer's unit until the next press", async ({
   browser,
 }) => {
   const context = await browser.newContext({ hasTouch: true });
@@ -253,11 +255,12 @@ test("a tap on a hexagon shows its label in the viewer's unit until the next pre
   await page.goto(`${origin}/?view=shots&cut=serve&chart=heat&metres=1`);
   const fullscreen = page.getByTestId("fullscreen");
   const readout = fullscreen.locator("[data-viz-readout]");
-  const hexagon = fullscreen.locator('[data-viz-hexagon="3"]').first();
-  await hexagon.scrollIntoViewIfNeeded();
-  const box = (await hexagon.boundingBox())!;
+  const strongest = fullscreen.locator('[data-viz-heat-step="4"]').first();
+  await strongest.scrollIntoViewIfNeeded();
+  const box = (await strongest.boundingBox())!;
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   await expect(readout).toContainText("Within 0.9 m");
+  await expect(fullscreen.locator("[data-viz-heat-spot]")).toHaveCount(1);
   await page.getByRole("heading", { name: "Serve placement" }).tap();
   await expect(readout).toHaveCount(0);
   await context.close();

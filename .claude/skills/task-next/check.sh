@@ -142,7 +142,12 @@ preflight() {
 # caller can grep it without parsing the whole log.
 gate() {
   local g
-  g=$(mktemp -d)
+  # Without this, a failed mktemp sends the logs to /, every check reads as
+  # failed, and the empty typecheck log looks like stale route types.
+  if ! g=$(mktemp -d "${TMPDIR:-/tmp}/task-next-gate.XXXXXX") || [ ! -d "$g" ]; then
+    printf 'mktemp failed, so no check was run\nGATE FAIL\n'
+    return 1
+  fi
   local lint_ok=1 tsc_ok=1 test_ok=1
 
   npm run lint >"$g/lint.log" 2>&1 && lint_ok=0

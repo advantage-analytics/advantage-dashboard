@@ -17,6 +17,7 @@ import { WallCard } from "./wall-card";
 import type { DistanceUnit } from "@/lib/format/distance";
 import type { Chart, Cut, VizBandZones, VizDot, VizResult } from "./viz-model";
 import type { VizState } from "./viz-url";
+import type { CourtSection } from "./court-sections";
 import type { WallSummary } from "./wall-summary";
 
 /** What a saved view's wall card is drawn from (`saved-views-band.tsx`). */
@@ -30,6 +31,9 @@ export interface SavedViewCardData {
   chart?: Chart;
   zones?: VizResult["zoneStats"];
   bandZones?: VizBandZones | null;
+  /** Named even when `undefined` (counted off the dots, `CourtArt`): dots that
+   *  travel bare cannot name the zones, and a card that forgot looked right. */
+  sections: CourtSection[] | null | undefined;
   unit?: DistanceUnit;
   summary: WallSummary;
   href: string;
@@ -149,6 +153,7 @@ export function ManageableSavedViewTile({
           chart={data.chart}
           zones={data.zones}
           bandZones={data.bandZones}
+          sections={data.sections}
           unit={data.unit}
           summary={data.summary}
           href={data.href}
@@ -174,6 +179,7 @@ export function ManageableSavedViewTile({
         chart={data.chart}
         zones={data.zones}
         bandZones={data.bandZones}
+        sections={data.sections}
         unit={data.unit}
         summary={data.summary}
         href={data.href}

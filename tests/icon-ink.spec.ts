@@ -21,7 +21,6 @@ const BEFORE: Record<string, number> = {
   "components/admin/labels/label-court-panel.tsx": 2,
   "components/admin/labels/label-game-band.tsx": 2,
   "components/admin/labels/label-menu-unseen.tsx": 1,
-  "components/admin/labels/label-place-court.tsx": 1,
   "components/admin/labels/label-point-menu.tsx": 1,
   "components/admin/labels/label-review-inline.tsx": 1,
   "components/admin/labels/label-start-score.tsx": 1,

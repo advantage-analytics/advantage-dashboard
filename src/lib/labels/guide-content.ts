@@ -14,7 +14,7 @@
  * labeller can tell the guide they read from the one in front of them.
  */
 
-export const GUIDE_VERSION = "2026-12-27";
+export const GUIDE_VERSION = "2026-12-30";
 
 /** The page's sections in order: each its anchor, heading and first line. */
 export const GUIDE_SECTIONS = {
@@ -41,13 +41,12 @@ export const GUIDE_SECTIONS = {
     id: "court",
     heading: "Place a shot",
     intro:
-      "The court under the video shows where the highlighted shot was hit and where it landed. Click the court to change it, even while the point plays. After you add a shot, click where it was hit, then where it landed. Hold {Shift} while you click to place the other one instead.",
+      "The court under the video shows where the highlighted shot was hit and where it landed. Click the court to change it, even while the point plays. After you add a shot, click where it was hit, then where it landed. Hold {Shift} while you click to place the other one instead. Zoom, above the court, shows one half at a time, bigger.",
   },
   shortcuts: {
     id: "shortcuts",
     heading: "Shortcuts",
-    intro:
-      "Press ? in the console for the same list. On Windows and Linux, use Ctrl for ⌘.",
+    intro: "Press ? in the console for the same list.",
   },
 } as const;
 
@@ -58,7 +57,7 @@ export const GUIDE_STEPS: readonly { title: string; body: string }[] = [
   },
   {
     title: "Check every point, in order",
-    body: "Watch the point, fix what’s wrong, then press {⌘ enter}. It is checked and the next one plays. Any grey flag you didn’t answer stays open. Points with no flag count too: two players swapped on a shot raises none.",
+    body: "Watch the point, fix what’s wrong, then click its check mark or press {⌘ enter}. It is checked and the next one plays. Any grey flag you didn’t answer stays open. Points with no flag count too: two players swapped on a shot raises none.",
   },
   {
     title: "Answer its flags as you go",

@@ -125,7 +125,11 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildSplitStepJobRequest, vendorRequestRecord } from "./job-request";
+import {
+  buildSplitStepJobRequest,
+  splitStepCustomer,
+  vendorRequestRecord,
+} from "./job-request";
 import type { SplitStepJobRequest } from "./job-request";
 import { parseVendorJson, parseWebhookPayload } from "./webhook-payload";
 import { resolveSplitstepDeploymentConfig } from "./deployment-config";
@@ -140,7 +144,7 @@ import { athleteOnRow } from "./match-athlete";
 import { loadEligibleRoster } from "./eligible-roster";
 import { uploadEligibility } from "@/lib/workspace/upload-eligibility";
 import type { RosterIdentity } from "@/lib/workspace/upload-eligibility";
-import type { Workspace } from "@/lib/workspace/types";
+import type { ProgramOrgType, Workspace } from "@/lib/workspace/types";
 import {
   pilotHoursOf,
   readPlanWindow,
@@ -662,7 +666,7 @@ export async function resubmitJob(params: {
       supabase
         .from("matches")
         .select(
-          "id, player1_name, player2_name, score, match_type, program_id, player1_id, event_entry_id, scouting, format, fixed_camera, initial_top_player_is_player1",
+          "id, player1_name, player2_name, score, match_type, program_id, player1_id, event_entry_id, scouting, format, fixed_camera, initial_top_player_is_player1, created_by, program:programs!matches_program_id_fkey(org_type)",
         )
         .eq("id", parent.match_id)
         .maybeSingle(),
@@ -725,7 +729,9 @@ export async function resubmitJob(params: {
     };
   }
 
-  const match = matchRow as {
+  // Through `unknown`: the untyped client reads the to-one `program` embed as an
+  // array, and PostgREST answers it with an object.
+  const match = matchRow as unknown as {
     player1_name: string;
     player2_name: string;
     score: {
@@ -736,6 +742,8 @@ export async function resubmitJob(params: {
     } | null;
     match_type: string | null;
     program_id: string | null;
+    created_by?: string | null;
+    program?: { org_type: ProgramOrgType | null } | null;
     player1_id: string | null;
     event_entry_id: string | null;
     scouting?: boolean | null;
@@ -815,6 +823,7 @@ export async function resubmitJob(params: {
     videoUrl: "",
     allowEmptyVideoUrl: true,
     webhookUrl: config.webhookUrl,
+    customer: splitStepCustomer(match, parent.created_by),
     player1Name: match.player1_name,
     player2Name: match.player2_name,
     initialTopPlayerIsPlayer1: effectiveTopPlayer,

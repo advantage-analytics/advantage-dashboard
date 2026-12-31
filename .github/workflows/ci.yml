@@ -42,8 +42,9 @@ jobs:
     # Passing runs take ~20 min (tests alone 16–18 as of 2026-10-23), so 25
     # left a slow apt mirror no room: on 2026-10-23 `install-deps` took 5 min
     # instead of seconds and a fully green run was cancelled at the limit.
-    # 40 still catches a genuinely hung job.
-    timeout-minutes: 40
+    # Then 45 (2026-12-28): the tests alone take up to 29 min on a slow
+    # runner. It still catches a genuinely hung job.
+    timeout-minutes: 45
     steps:
       # Two commits deep: a PR is checked out as its merge into the base, so
       # HEAD^1 is the base and the diff against it is the whole PR.
@@ -166,6 +167,27 @@ jobs:
       # uncapped ones could together outgrow the 16 GB runner.
       - name: Test
         if: ${{ !cancelled() }}
+        id: test
         env:
           NODE_OPTIONS: --max-old-space-size=2560
         run: npm test
+
+      # What each failed browser test did: its clicks, page and network calls.
+      # Download it from the run's page, then `npx playwright show-trace <zip>`.
+      #
+      # The repo is public, so anyone signed in to GitHub can download this too.
+      # It is safe because this workflow holds no secrets: a trace can only show
+      # what is already in the repo. `tests/failure-trace.spec.ts` keeps it so.
+      # Only the traces, and never `always()` (see the note above Format).
+      - name: Upload failure traces
+        if: ${{ failure() && steps.test.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: failure-traces
+          path: test-results/**/trace.zip
+          retention-days: 3
+          # Traces are zips already.
+          compression-level: 0
+          if-no-files-found: ignore
+          # A re-run of the failed job replaces the first attempt's.
+          overwrite: true

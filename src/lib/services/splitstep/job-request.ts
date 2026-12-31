@@ -25,6 +25,8 @@
  * deliberately isolated and directly testable.
  */
 
+import type { ProgramOrgType } from "@/lib/workspace/types";
+
 /**
  * The vendor's job submission body. Field casing is theirs, not ours.
  *
@@ -46,6 +48,51 @@ export interface SplitStepJobRequest {
   SetGameScores: [number, number][];
   FixedCamera: boolean;
   Ad: boolean;
+  /**
+   * Whose video this is: the program's id for a team match, the player's user
+   * id for a personal one. An id only, never a name. See `splitStepCustomer()`.
+   */
+  CustomerID: string;
+  /** What kind of customer that is. Left out when we could not tell. */
+  CustomerType?: SplitStepCustomerType;
+  /**
+   * The processing speed. Always sent: a job without it takes the account's
+   * default queue, which is a setting on the vendor's side, not ours.
+   */
+  Queue: "standard";
+}
+
+/** `programs.org_type` for a team; `individual` for a player's own matches. */
+export type SplitStepCustomerType = ProgramOrgType | "individual";
+
+export interface SplitStepCustomer {
+  id: string;
+  type?: SplitStepCustomerType;
+}
+
+/**
+ * The customer a match belongs to, read off the match and not off whoever
+ * presses submit: an administrator or an automatic retry must name the same
+ * customer the first attempt did.
+ *
+ * A personal match is its creator's. `jobCreatedBy` answers only for a row
+ * whose creator has since been cleared.
+ */
+export function splitStepCustomer(
+  match: {
+    program_id: string | null;
+    created_by?: string | null;
+    program?: { org_type: ProgramOrgType | null } | null;
+  },
+  jobCreatedBy: string,
+): SplitStepCustomer {
+  if (match.program_id) {
+    return {
+      id: match.program_id,
+      type: match.program?.org_type ?? undefined,
+    };
+  }
+  return { id: match.created_by ?? jobCreatedBy, type: "individual" };
 }
 
 export interface JobRequestInput {
@@ -59,6 +106,7 @@ export interface JobRequestInput {
    */
   videoUrl: string;
   webhookUrl: string;
+  customer: SplitStepCustomer;
 
   player1Name: string;
   player2Name: string;
@@ -204,6 +252,10 @@ export function buildSplitStepJobRequest(
     errors.push("Missing webhook URL.");
   }
 
+  if (!input.customer.id) {
+    errors.push("Missing customer id.");
+  }
+
   const player1Name = input.player1Name?.trim() ?? "";
   const player2Name = input.player2Name?.trim() ?? "";
   if (!player1Name || !player2Name) {
@@ -300,6 +352,9 @@ export function buildSplitStepJobRequest(
         : player1First.map(([p1, p2]): [number, number] => [p2, p1]),
       FixedCamera: fixedCamera,
       Ad: adScoring,
+      CustomerID: input.customer.id,
+      ...(input.customer.type ? { CustomerType: input.customer.type } : {}),
+      Queue: "standard",
     },
   };
 }

@@ -7,6 +7,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
+. scripts/lib/test-tmproot.sh || exit 1
+make_tmproot
 pass=0; fail=0
 ok()   { pass=$((pass+1)); printf '  \033[32mok\033[0m   %s\n' "$1"; }
 bad()  { fail=$((fail+1)); printf '  \033[31mFAIL\033[0m %s\n' "$1"; }
@@ -14,7 +16,7 @@ check(){ [ "$2" = "$3" ] && ok "$1" || bad "$1 (expected exit $3, got $2)"; }
 
 # ---------------------------------------------------------------- commit-msg
 printf '\ncommit-msg\n'
-msg() { f=$(mktemp); printf '%s\n' "$1" > "$f"; .githooks/commit-msg "$f" >/dev/null 2>&1; e=$?; rm -f "$f"; return $e; }
+msg() { f=$TMPROOT/msg; printf '%s\n' "$1" > "$f"; .githooks/commit-msg "$f" >/dev/null 2>&1; e=$?; rm -f "$f"; return $e; }
 
 msg "fix(date-field): line the Date rule up with the cells";      check "conventional prefix accepted"        $? 0
 msg "T34: Write the design system's date-field rule";             check "T<n> task prefix accepted"           $? 0
@@ -30,7 +32,7 @@ msg "";                                                           check "empty s
 # ---------------------------------------------------------------- pre-commit
 # A throwaway repo so nothing here can touch the real index.
 printf '\npre-commit\n'
-TMP=$(mktemp -d)
+TMP=$TMPROOT/repo
 setup() {
   rm -rf "$TMP"; mkdir -p "$TMP"; cd "$TMP" || exit 1
   git init -q .; git config user.email t@t; git config user.name t
@@ -127,8 +129,6 @@ if [ "$(git show :f.json)" = '{ "a": 1 }' ] && git diff --quiet -- f.json; then
 else
   bad "fully staged file is formatted and re-staged"
 fi
-
-cd "$ROOT" || exit 1; rm -rf "$TMP"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

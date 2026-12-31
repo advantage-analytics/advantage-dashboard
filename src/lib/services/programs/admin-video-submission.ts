@@ -237,6 +237,8 @@ export async function submitAdminMatchVideo(
     videoUrl: "",
     allowEmptyVideoUrl: true,
     webhookUrl: "https://example.invalid/webhook",
+    // Validation only: this body is never sent, the submit route builds its own.
+    customer: { id: "unsent" },
     player1Name,
     player2Name,
     player1Scores: score.player1,

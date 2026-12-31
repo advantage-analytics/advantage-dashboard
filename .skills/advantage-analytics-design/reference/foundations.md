@@ -173,7 +173,17 @@ the auth mesh and the sparkline's area fill (stroke colour 18%→0, chart-only).
 
 ### Court Visualization Colors
 
-- Court fill: `#D6E4F9`
+- Every colour on a shot chart comes from
+  `src/components/dashboard/matches/match-detail/shots/court-colors.ts`.
+- Court: blue `#6092CE` on green `#86AC91`, white lines, words and markers,
+  whichever chart is drawn on it. No white or grey court.
+- Zones: navy `#1F4688`, stronger where more shots went. No number is
+  printed in one: pointing at it says its count and points won. Zones are
+  parted by dashed white lines; a solid line is always the court's own.
+- Unforced errors has no zones: always dots, or the heat map.
+- Heat map: green where the player won more, red where they lost more, grey
+  where it was even, in five clear steps. No hexagons, no soft gradient.
+- Dots: green won, red lost, grey `#C9CBCE` for any ball out or in the net.
 - First serve dot: `rgba(59,130,246,0.5)`
 - Second serve dot: `rgba(129,140,248,0.5)` — **retired (v3).** Second
   serves wear `--viz-you-mid` (`#60A5FA`) everywhere, matching the you/opp

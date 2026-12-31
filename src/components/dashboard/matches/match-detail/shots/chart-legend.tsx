@@ -1,77 +1,103 @@
-import { COURT_FILL, HEX_COLORS, ZONE_WASH } from "./court-art";
+import { cn } from "@/lib/utils";
+import { COURT_FILL, HEAT_COLORS, heatFill, ZONE_WASH } from "./court-colors";
 import { zoneShade } from "./court-geometry";
-import { HEX_SIZES, hexPoints } from "./hexagons";
+import { HEAT_STEPS, type HeatTone } from "./heat-field";
+import type { PlayerChipLabels } from "./player-chip-labels";
+import { outcomeNames } from "./viz-labels";
+import type { PlayerFilter } from "./viz-model";
 
-const WORD_CLASS = "text-micro whitespace-nowrap text-[var(--ink-600)]";
-
-function Hexagon({
-  radius,
-  fill,
-  edge = fill,
-}: {
-  radius: number;
-  fill: string;
-  edge?: string;
-}) {
+function Word({ children }: { children: string }) {
   return (
-    <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden="true">
-      <polygon
-        points={hexPoints(6, 6, radius)}
-        fill={fill}
-        stroke={edge}
-        strokeWidth={0.8}
-        strokeLinejoin="round"
-      />
-    </svg>
+    <span className="text-micro whitespace-nowrap text-[var(--ink-600)]">
+      {children}
+    </span>
   );
 }
 
-/** The Heat chart's key, in the court's own marks: lost, even, won, then
- *  small to large. The tints between read by themselves, and a hexagon's
- *  label has the figures. */
-export function HexLegend() {
+/** A run of shades, faintest first. */
+function Ramp({ rows, step }: { rows: string[][]; step: string }) {
   return (
-    <span className="inline-flex items-center gap-5">
-      <span className="inline-flex items-center gap-1.5">
-        <span className={WORD_CLASS}>Lost</span>
-        <span className="inline-flex gap-px">
-          <Hexagon radius={5} fill={HEX_COLORS[0]} />
-          <Hexagon radius={5} fill={HEX_COLORS[2]} edge="var(--ink-300)" />
-          <Hexagon radius={5} fill={HEX_COLORS[4]} />
-        </span>
-        <span className={WORD_CLASS}>Won</span>
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="inline-flex gap-px">
-          {[HEX_SIZES[0], HEX_SIZES[1], HEX_SIZES[3]].map((size) => (
-            <Hexagon key={size} radius={5 * size} fill="var(--ink-400)" />
+    <span
+      className="inline-flex flex-col overflow-hidden rounded-[2px]"
+      aria-hidden="true"
+    >
+      {rows.map((shades) => (
+        <span key={shades[0]} className="flex">
+          {shades.map((background) => (
+            <span
+              key={background}
+              className={cn(step, rows.length > 1 ? "h-[5px]" : "h-2.5")}
+              style={{ background }}
+            />
           ))}
         </span>
-        <span className={WORD_CLASS}>More shots</span>
+      ))}
+    </span>
+  );
+}
+
+const STEPS = Array.from({ length: HEAT_STEPS }, (_, step) => step);
+const shadesOf = (tone: HeatTone) => STEPS.map((step) => heatFill(tone, step));
+
+/** The Heat chart's key: what each colour says about who won there, named as
+ *  the marks' key names them, then that darker is more shots. `errors`: every
+ *  error is a point lost, so there is only the one colour and nothing to say
+ *  of it. */
+export function HeatLegend({
+  player,
+  labels,
+  errors = false,
+}: {
+  player?: PlayerFilter;
+  labels?: PlayerChipLabels;
+  errors?: boolean;
+}) {
+  const names = outcomeNames(player, labels);
+  const tones: [HeatTone, string][] = [
+    ["won", names ? `${names.won} more` : "Won more"],
+    ["even", "Even"],
+    ["lost", names ? `${names.lost} more` : "Lost more"],
+  ];
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-[14px] gap-y-1">
+      {!errors &&
+        tones.map(([tone, word]) => (
+          <span key={tone} className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="size-2 rounded-[2px]"
+              style={{ background: HEAT_COLORS[tone] }}
+            />
+            <Word>{word}</Word>
+          </span>
+        ))}
+      <span className="inline-flex items-center gap-1.5">
+        <Ramp
+          rows={
+            errors ? [shadesOf("lost")] : [shadesOf("won"), shadesOf("lost")]
+          }
+          step="w-2"
+        />
+        <Word>{errors ? "Darker = more errors" : "Darker = more shots"}</Word>
       </span>
     </span>
   );
 }
 
-/** The Zones key: the names are on the court, so only the shade needs one. */
+/** The Zones key: what the shade says. */
 export function ZoneLegend() {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span
-        className="inline-flex overflow-hidden rounded-[2px]"
-        aria-hidden="true"
-      >
-        {[0.1, 0.55, 1].map((share) => (
-          <span
-            key={share}
-            className="h-2.5 w-3.5"
-            style={{
-              background: `color-mix(in srgb, ${ZONE_WASH} ${zoneShade(share, 1) * 100}%, ${COURT_FILL})`,
-            }}
-          />
-        ))}
-      </span>
-      <span className={WORD_CLASS}>More shots</span>
+      <Ramp
+        rows={[
+          [0.1, 0.55, 1].map(
+            (share) =>
+              `color-mix(in srgb, ${ZONE_WASH} ${zoneShade(share, 1) * 100}%, ${COURT_FILL})`,
+          ),
+        ]}
+        step="w-3.5"
+      />
+      <Word>Darker = more shots</Word>
     </span>
   );
 }

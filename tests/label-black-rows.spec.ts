@@ -1480,6 +1480,85 @@ test.describe("the black shots well", () => {
     expect(trayButtons(rest)).toEqual([]);
   });
 
+  test("the tray's actions run on a click, never on a double click's second", () => {
+    const { ShotTray } = createLoader().load(WELL) as {
+      ShotTray: (props: Record<string, unknown>) => React.ReactElement;
+    };
+    let ran = 0;
+    const tray = ShotTray({
+      number: 3,
+      actions: [
+        { key: "add", label: "Add shot", ariaLabel: "Add", run: () => ran++ },
+      ],
+    });
+    const add = elements(tray).find(
+      (element) => element.props["data-shot-action"] === "add",
+    )!;
+    const click = (detail: number) =>
+      (add.props.onClick as (e: unknown) => void)({
+        detail,
+        stopPropagation: () => {},
+      });
+    click(2);
+    expect(ran).toBe(0);
+    click(1);
+    // The keyboard's own click counts none.
+    click(0);
+    expect(ran).toBe(2);
+  });
+
+  test("a missing spin or stroke is picked in the tray: one click writes it, and never selects the row", () => {
+    const { BlackShotRow } = createLoader().load(WELL) as {
+      BlackShotRow: (props: Record<string, unknown>) => React.ReactElement;
+    };
+    const point = rally();
+    const selected: string[] = [];
+    const press = (
+      over: Record<string, unknown>,
+      value: string,
+      detail = 1,
+    ) => {
+      const patched: unknown[][] = [];
+      const row = BlackShotRow({
+        shot: { ...point.shots.find((s) => s.id === "w-return"), ...over },
+        number: 3,
+        point,
+        pointNumber: 7,
+        edit: wellEdit({
+          selectedShotId: "w-return",
+          onSelectShot: (id: string) => selected.push(id),
+          onPatchShot: (...args: unknown[]) => patched.push(args),
+          operations: OPERATIONS,
+        }),
+      });
+      const button = elements(row).find(
+        (element) =>
+          typeof element.type === "function" &&
+          element.props["data-shot-choice"] === value,
+      );
+      let stopped = 0;
+      (button!.props.onClick as (e: unknown) => void)({
+        detail,
+        stopPropagation: () => (stopped += 1),
+      });
+      expect(stopped).toBe(1);
+      return { patched, tray: trayButtons(row).map((b) => b.key) };
+    };
+    // Add stays beside four spins; five strokes leave room for Delete alone.
+    expect(press({ stroke: "forehand", spin: null }, "topspin")).toEqual({
+      patched: [["w-return", { spin: "topspin" }]],
+      tray: ["add", "delete"],
+    });
+    const stroke = press({ stroke: null, spin: null }, "backhand_volley");
+    expect(stroke.tray).toEqual(["delete"]);
+    expect(stroke.patched[0][0]).toBe("w-return");
+    expect(stroke.patched[0][1]).toMatchObject({ stroke: "backhand_volley" });
+    // A double click's second click: by then the spins stand where it was.
+    const double = press({ stroke: "forehand", spin: null }, "topspin", 2);
+    expect(double.patched).toEqual([]);
+    expect(selected).toEqual([]);
+  });
+
   test("an override from the Result menu writes the call alone: the landing stays", () => {
     const { shotResultPatch } = createLoader().load(WELL) as {
       shotResultPatch: (
@@ -1739,12 +1818,18 @@ test.describe("the black shots well", () => {
       );
       expect(buttons).toHaveLength(1);
       let stopped = 0;
-      (
-        buttons[0].props.onClick as (e: { stopPropagation: () => void }) => void
-      )({ stopPropagation: () => (stopped += 1) });
+      const click = (detail: number) =>
+        (buttons[0].props.onClick as (e: unknown) => void)({
+          detail,
+          stopPropagation: () => (stopped += 1),
+        });
+      // A double click on the spin that stood here marks nothing.
+      click(2);
+      expect(patched).toEqual([]);
+      click(1);
       expect(patched).toEqual([["p-well", { error_kind: next }]]);
-      // The click never reaches the row under it.
-      expect(stopped).toBe(1);
+      // Neither click reaches the row under it.
+      expect(stopped).toBe(2);
     }
   });
 

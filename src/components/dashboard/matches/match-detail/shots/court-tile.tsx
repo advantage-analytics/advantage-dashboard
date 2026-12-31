@@ -3,7 +3,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import Link from "next/link";
-import { APRON_FILL, CourtArt } from "./court-art";
+import { CourtArt } from "./court-art";
+import { APRON_FILL } from "./court-colors";
 import { fitPillCount, VIZ_PILL_RADIUS } from "./viz-labels";
 import type { Chart, Cut, VizDot, VizBandZones, VizResult } from "./viz-model";
 import type { VizState } from "./viz-url";

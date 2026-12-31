@@ -193,11 +193,11 @@ test("a selected stroke is on the court alone, at full strength (T22)", () => {
   expect(placing.match(/text-\[9px\] leading-none/g)).toHaveLength(1);
   expect(html).toContain('data-court-view="whole"');
   expect(html).toMatch(/data-court-title=""[^>]*>Shot 2 · Backhand · /);
-  // The pointer says hit or landing: no sentence, no key, no zoom buttons,
-  // and no estimate box until there is something to call one.
+  // The pointer says hit or landing: no sentence, no key, no half to pick
+  // with Zoom off, and no estimate box until there is something to call one.
   expect(html).not.toContain("Shift swaps them");
   expect(html).not.toContain("data-court-legend");
-  expect(html).not.toContain("data-court-zoom");
+  expect(html).not.toContain("data-court-sides");
   expect(html).not.toContain("data-court-estimate-box");
   expect(html).not.toContain("data-court-steps");
 
@@ -1540,8 +1540,12 @@ test.describe("Enter and ⌘ Enter", () => {
     expect(consoleSource).toContain(
       "return asOneStep(() => check(pointId, value));",
     );
-    // The tick and "Looks right" reach the same path.
-    expect(consoleSource).toContain("onSetChecked: setChecked,");
+    // The open point's tick goes on as ⌘ Enter does; any other row's, and
+    // taking one back, only sets the tick.
+    expect(consoleSource).toContain("onSetChecked: tickPoint,");
+    expect(consoleSource).toMatch(
+      /if \(value && !confirm && pointId === expanded\?\.id\) \{\s*toggleOpenPointCheck\.current\(\);\s*\} else void setChecked\(pointId, value\);/,
+    );
     // Ticking another row never opens the point its own tick folded.
     expect(consoleSource).toContain(
       "if (pointId === currentPointId) setFoldedPointId(value ? pointId : null);",

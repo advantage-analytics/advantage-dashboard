@@ -12,6 +12,7 @@ const base: JobRequestInput = {
   matchId: "m1",
   videoUrl: "https://example.invalid/v.mp4",
   webhookUrl: "https://example.invalid/hook",
+  customer: { id: "u1", type: "individual" },
   player1Name: "Ava",
   player2Name: "Riley",
   initialTopPlayerIsPlayer1: true,

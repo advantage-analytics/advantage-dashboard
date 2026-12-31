@@ -51,6 +51,7 @@ import { NextResponse } from "next/server";
 
 import {
   buildSplitStepJobRequest,
+  splitStepCustomer,
   vendorRequestRecord,
 } from "@/lib/services/splitstep/job-request";
 import type {
@@ -71,6 +72,7 @@ import {
   WORKSPACE_UNRESOLVED_REFUSAL,
   workspacesUnresolved,
   type Workspace,
+  type ProgramOrgType,
 } from "@/lib/workspace/types";
 
 import type { AdminVideoAuthorization } from "@/lib/services/programs/admin-video-access";
@@ -113,6 +115,9 @@ export interface SubmitJobMatch {
   match_type: string | null;
   /** The workspace this match belongs to. NULL = personal. */
   program_id: string | null;
+  /** Its owner on a personal match, and what kind of program on a team one. */
+  created_by?: string | null;
+  program?: { org_type: ProgramOrgType | null } | null;
   /**
    * The athlete on the row — a `program_players.id`, or on an older row a
    * login id; the uploader's own login on a personal match. NULL is nobody.
@@ -484,6 +489,7 @@ export async function handleSubmitJob(
     videoUrl: "",
     allowEmptyVideoUrl: true,
     webhookUrl: config.webhookUrl,
+    customer: splitStepCustomer(match, job.created_by),
     player1Name: match.player1_name,
     player2Name: match.player2_name,
     initialTopPlayerIsPlayer1: effectiveTopPlayer,

@@ -1,3 +1,7 @@
+import {
+  courtSectionsFor,
+  type CourtSection,
+} from "@/components/dashboard/matches/match-detail/shots/court-sections";
 import { bandKindFor } from "@/components/dashboard/matches/match-detail/shots/cut-kinds";
 import type { MatchPoint } from "@/lib/data/match-points-server";
 import { seasonErrorSplitJudged } from "@/lib/data/player-season";
@@ -21,6 +25,7 @@ import {
 import {
   EMPTY_VIZ_FILTERS,
   bandZonesFor,
+  chartAllowedOn,
   collapseErrorFilter,
   computeViz,
   approachNoun,
@@ -553,7 +558,9 @@ export interface SeasonCard {
    *  bands of a court that has them. Only on a card that draws Zones. */
   zones?: VizResult["zoneStats"];
   bandZones?: VizBandZones | null;
-  /** The viewer's unit, for a hexagon's label. Only on a card drawn as Heat. */
+  /** The zones of an Approaches card (`court-sections.ts`). */
+  sections?: CourtSection[] | null;
+  /** The viewer's unit, for the heat map's label. Only on a card drawn as Heat. */
   unit?: DistanceUnit;
   /** The footer (`wallSummaryFor` over the summed rows). */
   summary: WallSummary;
@@ -570,8 +577,8 @@ export const CROWDED_FROM_MATCHES = 5;
 /**
  * How a card draws its court. Over a few matches every mark can be read, so
  * the card shows them. Over more it shows where they gather: the zones, or
- * the hexagons for a saved view kept as Heat. Errors and Approaches have no
- * zones and keep their marks.
+ * the heat map for a saved view kept as Heat. One rule for every card but
+ * Errors, which has no zones and keeps its marks.
  */
 export function seasonCardChart(
   cut: Cut,
@@ -579,9 +586,8 @@ export function seasonCardChart(
   matches: number,
 ): Chart {
   if (matches < CROWDED_FROM_MATCHES) return "scatter";
-  if (cut === "approaches") return "scatter";
-  if (asked === "heat") return "heat";
-  return cut === "errors" ? "scatter" : "zones";
+  if (asked === "heat" && chartAllowedOn(cut, "heat")) return "heat";
+  return chartAllowedOn(cut, "zones") ? "zones" : "scatter";
 }
 
 function wallDot({
@@ -647,6 +653,8 @@ function seasonCard(
       ? {
           zones: result.zoneStats,
           bandZones: bandZonesFor(cut, bands.bands, bands.unit, stats),
+          // Counted here, off the whole marks: a card's travel bare.
+          sections: courtSectionsFor(cut, result.dots),
         }
       : {}),
     ...(drawn === "heat" ? { unit: bands.unit } : {}),

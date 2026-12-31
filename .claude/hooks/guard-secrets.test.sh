@@ -7,6 +7,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 GUARD=.claude/hooks/guard-secrets.sh
+. scripts/lib/test-tmproot.sh || exit 1
+make_tmproot
 
 pass=0; fail=0
 
@@ -62,7 +64,7 @@ check allow 'Read .env.example'         "$(file_payload Read  "$PWD/.env.example
 check allow 'Edit src/proxy.ts'         "$(file_payload Edit  "$PWD/src/proxy.ts")"
 
 echo "-- .mcp.json: depends on whether it holds a credential --"
-tmp=$(mktemp -d)
+tmp=$TMPROOT
 printf '{"mcpServers":{"a":{"type":"http","url":"https://example.com/mcp"}}}\n' > "$tmp/clean.json"
 printf '{"mcpServers":{"a":{"args":["--figma-api-key=figd_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]}}}\n' > "$tmp/dirty.json"
 cp "$tmp/clean.json" "$tmp/.mcp.json"
@@ -73,7 +75,6 @@ check ask   'cat a .mcp.json with key'  "$(bash_payload 'cat .mcp.json' "$tmp")"
 check allow 'jq keys, even when dirty'  "$(bash_payload "jq -r '.mcpServers | keys[]' .mcp.json" "$tmp")"
 cp "$tmp/clean.json" "$tmp/.mcp.json"
 check allow 'cat a CLEAN .mcp.json'     "$(bash_payload 'cat .mcp.json' "$tmp")"
-rm -rf "$tmp"
 
 echo
 echo "passed: $pass   failed: $fail"

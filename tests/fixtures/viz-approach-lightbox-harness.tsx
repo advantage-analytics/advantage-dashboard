@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { VizLightboxShell } from "@/components/dashboard/matches/match-detail/shots/viz-lightbox-shell";
 import type { Hand } from "@/components/dashboard/matches/match-detail/match-filters/shot-geometry";
+import type { Chart } from "@/components/dashboard/matches/match-detail/shots/viz-model";
 import {
   bandZonesFor,
   EMPTY_VIZ_FILTERS,
@@ -147,7 +148,9 @@ const DOTS: VizDot[] = [
 function Approaches() {
   // `?cut=` first, then whatever the test switches to: the chart menu's part.
   const [cut, setCut] = useState(CUT);
-  const [chart, setChart] = useState<"scatter" | "heat">("scatter");
+  const [chart, setChart] = useState<Chart>(
+    (params.get("chart") ?? "scatter") as Chart,
+  );
   useEffect(() => {
     Object.assign(window, { setCut, setChart });
   }, []);
