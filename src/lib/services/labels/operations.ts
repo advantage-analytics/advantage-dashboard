@@ -521,7 +521,14 @@ export interface AddedShotPlan {
 
 type PlanShot = Pick<
   LabelShot,
-  "id" | "eventId" | "afterEventId" | "status" | "hitter" | "videoTime"
+  | "id"
+  | "eventId"
+  | "afterEventId"
+  | "status"
+  | "hitter"
+  | "videoTime"
+  | "stroke"
+  | "result"
 >;
 
 /**
@@ -530,16 +537,23 @@ type PlanShot = Pick<
  */
 export const ADD_SHOT_AT_START = "start";
 
+/** What `hitterAfter` reads of the stroke before. */
+type StrokeBefore = Pick<LabelShot, "hitter" | "stroke" | "result">;
+
 /**
- * Who hits a stroke from the stroke before it: that stroke's opponent; the
- * point's server when there is none; null when it has no hitter. An added
- * stroke is seeded with it, and H gives it to a stroke that has no hitter.
+ * Who hits a stroke from the stroke before it: that stroke's opponent, or the
+ * same player again when it is a serve to be hit again (a missed first serve,
+ * a let); the point's server when there is none; null when it has no hitter.
+ * An added stroke is seeded with it, and H gives it to a stroke that has no
+ * hitter. The court reads the hitter's end to tell a hit from a landing, so
+ * the wrong player here swaps the two.
  */
 export function hitterAfter(
-  before: Pick<LabelShot, "hitter"> | null,
+  before: StrokeBefore | null,
   server: LabelSide | null,
 ): LabelSide | null {
   if (!before) return server;
+  if (isReplayedServe(before)) return before.hitter ?? server;
   return before.hitter === null ? null : opponent(before.hitter);
 }
 
@@ -550,7 +564,7 @@ export function hitterAfter(
  */
 export function switchedHitter(
   shot: Pick<LabelShot, "hitter">,
-  before: Pick<LabelShot, "hitter"> | null,
+  before: StrokeBefore | null,
   server: LabelSide | null,
 ): LabelSide | null {
   return shot.hitter ? opponent(shot.hitter) : hitterAfter(before, server);
@@ -566,8 +580,8 @@ export function switchedHitter(
  * `after_event_id`, so two strokes the vendor missed in a row both point at the
  * last stroke it did see. Null means no vendor stroke precedes it.
  *
- * `hitter` is the opponent of the stroke it follows; the point's server when it
- * is the rally's first; null when the stroke it follows has no hitter.
+ * `hitter` is `hitterAfter`'s: the opponent of the stroke it follows, or the
+ * server again after a missed first serve or a let.
  *
  * `filmTime` is where the film stands, read only for `ADD_SHOT_AT_START` in a
  * rally with no timed stroke (a point the labeller inserted): any time sorts
