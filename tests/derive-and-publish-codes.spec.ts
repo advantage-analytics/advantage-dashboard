@@ -35,8 +35,12 @@ interface FakeOptions {
   qualityWriteError?: string;
   /** The row's status — `cancelled` makes the guarded `deriving` write miss. */
   status?: string;
-  /** What `raw_webhook_payload` holds; default is no completion to judge. */
-  deliveries?: unknown;
+  /** The job's verified deliveries; default is no completion to judge. */
+  deliveries?: readonly unknown[];
+  /** What the job's own, user-writable, `raw_webhook_payload` claims. */
+  claimed?: readonly unknown[];
+  /** Fail the write that settles a job as `failed`. */
+  settleError?: string;
   derivationVersion?: string;
   /** Points already on the match, from labels or an earlier job. */
   storedPoints?: number;
@@ -51,6 +55,25 @@ function fakeSupabase(opts: FakeOptions = {}) {
 
   const client = {
     from(table: string) {
+      if (table === "splitstep_webhook_deliveries") {
+        const filters: string[] = [];
+        const b = {
+          select: () => b,
+          eq(col: string) {
+            filters.push(col);
+            return b;
+          },
+          order: async () => {
+            if (!filters.includes("signature_verified"))
+              throw new Error("read an unverified delivery");
+            return {
+              data: (opts.deliveries ?? []).map((parsed) => ({ parsed })),
+              error: null,
+            };
+          },
+        };
+        return b;
+      }
       if (table === "points")
         return {
           select: () => ({
@@ -69,6 +92,8 @@ function fakeSupabase(opts: FakeOptions = {}) {
           const settle = () => {
             if (opts.qualityWriteError && "derivation_quality" in payload)
               return { data: null, error: { message: opts.qualityWriteError } };
+            if (opts.settleError && payload.status === "failed")
+              return { data: null, error: { message: opts.settleError } };
             const hit = hits();
             if (hit) updates.push(payload);
             return { data: hit ? [{ id: JOB }] : [], error: null };
@@ -90,13 +115,13 @@ function fakeSupabase(opts: FakeOptions = {}) {
           return b;
         },
         select(cols: string) {
-          if (cols === "match_id, raw_webhook_payload, derivation_version")
+          if (cols === "match_id, derivation_version")
             return {
               eq: () => ({
                 maybeSingle: async () => ({
                   data: {
                     match_id: MATCH,
-                    raw_webhook_payload: opts.deliveries ?? [],
+                    raw_webhook_payload: opts.claimed ?? [],
                     derivation_version: opts.derivationVersion ?? null,
                   },
                   error: null,
@@ -713,6 +738,26 @@ test.describe("a video filmed from an unusable angle", () => {
     expect(mail).toEqual(["failed"]);
   });
 
+  test("a rejection that fails to save releases nothing and publishes nothing", async () => {
+    let persisted = 0;
+    const { deriveAndPublish, released } = load(async () => {
+      persisted += 1;
+      return written()();
+    });
+    const fake = fakeSupabase({
+      deliveries: [completion(0.012)],
+      settleError: "connection reset",
+    });
+    const out = await deriveAndPublish({ supabase: fake.client, jobId: JOB });
+    expect(out.ok).toBe(false);
+    expect(persisted).toBe(0);
+    expect(released).toEqual([]);
+    expect(fake.updates.at(-1)).toMatchObject({
+      status: "derivation_failed",
+      error_code: "DERIVATION_ERROR",
+    });
+  });
+
   test("a cancelled job stays cancelled: nothing released, nobody mailed", async () => {
     const { deriveAndPublish, mail, released } = load(written());
     const fake = fakeSupabase({
@@ -736,6 +781,11 @@ test.describe("a video filmed from an unusable angle", () => {
     [
       "a match that already holds points, hand labels above all",
       { deliveries: [completion(0.012)], storedPoints: 60 },
+      {},
+    ],
+    [
+      "a low score only the job row claims",
+      { deliveries: [completion(0.9)], claimed: [completion(0)] },
       {},
     ],
     ["a rebuild", { deliveries: [completion(0.012)] }, { rebuild: true }],

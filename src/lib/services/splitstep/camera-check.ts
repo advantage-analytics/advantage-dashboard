@@ -33,7 +33,8 @@ export interface CameraCheck {
 }
 
 /**
- * Judge a job by its stored deliveries (`processing_jobs.raw_webhook_payload`).
+ * Judge a job by its stored deliveries, oldest first
+ * (`splitstep_webhook_deliveries.parsed`).
  *
  * Only a `job_completed` entry is read, the latest one: the `queued` delivery
  * carries the same keys, all null. A missing or unreadable score is usable,

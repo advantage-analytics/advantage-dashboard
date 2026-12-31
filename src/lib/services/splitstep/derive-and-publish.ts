@@ -115,8 +115,8 @@ export async function deriveAndPublish(params: {
   /**
    * Skip the camera angle check. The CLI's `--ignore-camera-check`, for a
    * match it caught wrongly: the time was already handed back and is not taken
-   * again. And the "Rebuild statistics" route, whose job passed the check on
-   * delivery: a player's own request must never be able to end in a refund.
+   * again. Not for "Rebuild statistics": a job whose rejection failed to save
+   * lands there, and must be rejected again rather than published.
    */
   ignoreCameraCheck?: boolean;
   /**
@@ -478,6 +478,10 @@ export async function deriveAndPublish(params: {
 /**
  * Why this job's camera angle makes it unpublishable, or null to carry on.
  *
+ * The scores come from `splitstep_webhook_deliveries`, never from the job's own
+ * `raw_webhook_payload`: a signed-in user can write that column on their own
+ * job, and a rejection hands their time back.
+ *
  * Null too when there is something published to protect: this job published
  * before (`derivation_version` set), or the match already holds points, which
  * hand labels write without stamping the job. And null for a failed read: this
@@ -490,16 +494,22 @@ async function unusableCamera(
   try {
     const { data, error } = await supabase
       .from("processing_jobs")
-      .select("match_id, raw_webhook_payload, derivation_version")
+      .select("match_id, derivation_version")
       .eq("id", jobId)
       .maybeSingle<{
         match_id: string;
-        raw_webhook_payload: unknown;
         derivation_version: string | null;
       }>();
     if (error) throw new Error(error.message);
     if (!data || data.derivation_version) return null;
-    const camera = checkCamera(data.raw_webhook_payload);
+    const { data: deliveries, error: deliveriesError } = await supabase
+      .from("splitstep_webhook_deliveries")
+      .select("parsed")
+      .eq("job_id", jobId)
+      .eq("signature_verified", true)
+      .order("received_at", { ascending: true });
+    if (deliveriesError) throw new Error(deliveriesError.message);
+    const camera = checkCamera((deliveries ?? []).map((d) => d.parsed));
     if (camera.usable) return null;
     const { count, error: pointsError } = await supabase
       .from("points")
