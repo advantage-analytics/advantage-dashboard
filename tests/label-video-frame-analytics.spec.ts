@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { capturedEvents } from "./fixtures/admin-team-harness-server";
 import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
 
 /**
@@ -43,15 +44,16 @@ test.afterAll(async () => {
   await close?.();
 });
 
-async function frameClicks(page: Page) {
-  return page.evaluate(() =>
-    (window.capturedEvents ?? []).filter(
-      (e) => e.event === "label_video_frame_clicked",
-    ),
+const frameClicks = async (page: Page) =>
+  (await capturedEvents(page)).filter(
+    (e) => e.event === "label_video_frame_clicked",
   );
-}
 
 const hit = (page: Page) => page.locator("[data-label-video-hit]");
+const paused = (page: Page) =>
+  page
+    .getByTestId("label-video")
+    .evaluate((v) => (v as HTMLVideoElement).paused);
 
 test("a click on the playing film sends one pause event", async ({ page }) => {
   await page.route("**/film.mp4**", (route) =>
@@ -67,23 +69,11 @@ test("a click on the playing film sends one pause event", async ({ page }) => {
   await page
     .locator('[data-ph-capture-attribute-control="label_video_play_overlay"]')
     .click();
-  await expect
-    .poll(() =>
-      page
-        .getByTestId("label-video")
-        .evaluate((v) => (v as HTMLVideoElement).paused),
-    )
-    .toBe(false);
+  await expect.poll(() => paused(page)).toBe(false);
   expect(await frameClicks(page)).toHaveLength(0);
 
   await hit(page).click({ force: true });
-  await expect
-    .poll(() =>
-      page
-        .getByTestId("label-video")
-        .evaluate((v) => (v as HTMLVideoElement).paused),
-    )
-    .toBe(true);
+  await expect.poll(() => paused(page)).toBe(true);
 
   const sent = await frameClicks(page);
   expect(sent).toHaveLength(1);
