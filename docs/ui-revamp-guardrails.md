@@ -1637,7 +1637,8 @@ that school's roster is never written and no longer refuses anything.
 - **Promote the five quality scores to columns.** `homography`, `ball_detection`,
   `bounce_detection`, `player_detection`, `stroke_detection` arrive on every
   completion and sit unqueryable in `raw_webhook_payload`. `camera-check.ts` reads
-  `player_detection` from the stored delivery to fail a match filmed from an unusable angle.
+  `player_detection` off the signed delivery instead, because the uploader can
+  write this column, to fail a match filmed from an unusable angle.
 - **Wire `GET {BASE_URL}/jobs/{job_id}`.** Three separate moments have wanted it:
   recovering a lost delivery, replacing the `vendor_first_downloaded_at` signal
   the Azure move killed, and answering "has it started yet".

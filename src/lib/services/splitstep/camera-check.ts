@@ -19,7 +19,7 @@
  *  - our own `unusable_player_position` check: a match whose players scored
  *    0.936 failed it on 90% of its strokes.
  *
- * Pure: no I/O. `deriveAndPublish()` reads the row and acts on the answer.
+ * Pure: no I/O. `deriveAndPublish()` reads the rows and acts on the answer.
  */
 
 /** Below this, the players were not followed well enough to count anything. */
@@ -33,8 +33,8 @@ export interface CameraCheck {
 }
 
 /**
- * Judge a job by its stored deliveries, oldest first
- * (`splitstep_webhook_deliveries.parsed`).
+ * Judge a job by its signed deliveries, oldest first
+ * (`splitstep_webhook_deliveries.parsed`, which no client can write).
  *
  * Only a `job_completed` entry is read, the latest one: the `queued` delivery
  * carries the same keys, all null. A missing or unreadable score is usable,

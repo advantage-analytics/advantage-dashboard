@@ -9,7 +9,7 @@
  * per-frame datasets beside it (`players_url`, `trajectories_url`). Real
  * deliveries also carry undocumented detection scores (`homography_score`,
  * `ball_detection_score`, …). Not parsed here: `camera-check.ts` reads the
- * player and court ones off the stored delivery.
+ * player and court ones off the stored signed delivery.
  *
  * So this module never assumes a path. It walks the payload looking for a field
  * whose NAME matches, comparing names with punctuation and case stripped, which

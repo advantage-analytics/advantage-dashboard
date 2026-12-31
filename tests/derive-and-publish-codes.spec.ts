@@ -35,15 +35,17 @@ interface FakeOptions {
   qualityWriteError?: string;
   /** The row's status — `cancelled` makes the guarded `deriving` write miss. */
   status?: string;
-  /** The job's verified deliveries; default is no completion to judge. */
+  /** The signed deliveries' bodies; default is no completion to judge. */
   deliveries?: readonly unknown[];
-  /** What the job's own, user-writable, `raw_webhook_payload` claims. */
-  claimed?: readonly unknown[];
-  /** Fail the write that settles a job as `failed`. */
-  settleError?: string;
+  /** What the job's own, uploader-writable `raw_webhook_payload` holds. */
+  rowPayload?: readonly unknown[];
   derivationVersion?: string;
   /** Points already on the match, from labels or an earlier job. */
   storedPoints?: number;
+  /** The job's recorded failure, with `status: "failed"`. */
+  errorCode?: string;
+  /** Fail the write that settles a job as `failed`. */
+  settleError?: string;
 }
 
 function fakeSupabase(opts: FakeOptions = {}) {
@@ -55,30 +57,34 @@ function fakeSupabase(opts: FakeOptions = {}) {
 
   const client = {
     from(table: string) {
-      if (table === "splitstep_webhook_deliveries") {
-        const filters: string[] = [];
-        const b = {
-          select: () => b,
-          eq(col: string) {
-            filters.push(col);
-            return b;
-          },
-          order: async () => {
-            if (!filters.includes("signature_verified"))
-              throw new Error("read an unverified delivery");
-            return {
-              data: (opts.deliveries ?? []).map((parsed) => ({ parsed })),
-              error: null,
-            };
-          },
-        };
-        return b;
-      }
       if (table === "points")
         return {
           select: () => ({
             eq: async () => ({ count: opts.storedPoints ?? 0, error: null }),
           }),
+        };
+      if (table === "splitstep_webhook_deliveries")
+        return {
+          select: () => {
+            const filters: [string, unknown][] = [];
+            const b = {
+              eq(col: string, v: unknown) {
+                filters.push([col, v]);
+                return b;
+              },
+              order: async () => {
+                expect(filters).toEqual([
+                  ["job_id", JOB],
+                  ["signature_verified", true],
+                ]);
+                return {
+                  data: (opts.deliveries ?? []).map((parsed) => ({ parsed })),
+                  error: null,
+                };
+              },
+            };
+            return b;
+          },
         };
       if (table !== "processing_jobs")
         throw new Error(`unexpected table ${table}`);
@@ -115,14 +121,16 @@ function fakeSupabase(opts: FakeOptions = {}) {
           return b;
         },
         select(cols: string) {
-          if (cols === "match_id, derivation_version")
+          if (cols.startsWith("match_id"))
             return {
               eq: () => ({
                 maybeSingle: async () => ({
                   data: {
                     match_id: MATCH,
-                    raw_webhook_payload: opts.claimed ?? [],
+                    raw_webhook_payload: opts.rowPayload ?? [],
                     derivation_version: opts.derivationVersion ?? null,
+                    status,
+                    error_code: opts.errorCode ?? null,
                   },
                   error: null,
                 }),
@@ -739,24 +747,54 @@ test.describe("a video filmed from an unusable angle", () => {
   });
 
   test("a rejection that fails to save releases nothing and publishes nothing", async () => {
-    let persisted = 0;
-    const { deriveAndPublish, released } = load(async () => {
-      persisted += 1;
-      return written()();
-    });
+    const { deriveAndPublish, released } = load(written());
     const fake = fakeSupabase({
       deliveries: [completion(0.012)],
       settleError: "connection reset",
     });
     const out = await deriveAndPublish({ supabase: fake.client, jobId: JOB });
     expect(out.ok).toBe(false);
-    expect(persisted).toBe(0);
+    expect(fake.rpcCalls).toEqual([]);
     expect(released).toEqual([]);
     expect(fake.updates.at(-1)).toMatchObject({
       status: "derivation_failed",
       error_code: "DERIVATION_ERROR",
     });
   });
+
+  for (const [name, options, params] of [
+    [
+      "a rebuild of a job that never published",
+      { deliveries: [completion(0.012)] },
+      { rebuild: true },
+    ],
+    [
+      "a repeat of a rejected job, after its new recording published",
+      {
+        deliveries: [completion(0.012)],
+        status: "failed",
+        errorCode: "CAMERA_ANGLE",
+        storedPoints: 120,
+      },
+      {},
+    ],
+  ] as const) {
+    test(`${name} is rejected, not published`, async () => {
+      const { deriveAndPublish } = load(written());
+      const fake = fakeSupabase(options);
+      const out = await deriveAndPublish({
+        supabase: fake.client,
+        jobId: JOB,
+        ...params,
+      });
+      expect(out.ok).toBe(false);
+      expect(fake.rpcCalls).toEqual([]);
+      expect(fake.updates.at(-1)).toMatchObject({
+        status: "failed",
+        error_code: "CAMERA_ANGLE",
+      });
+    });
+  }
 
   test("a cancelled job stays cancelled: nothing released, nobody mailed", async () => {
     const { deriveAndPublish, mail, released } = load(written());
@@ -784,11 +822,15 @@ test.describe("a video filmed from an unusable angle", () => {
       {},
     ],
     [
-      "a low score only the job row claims",
-      { deliveries: [completion(0.9)], claimed: [completion(0)] },
+      "a score the uploader wrote on the job",
+      { deliveries: [completion(0.9)], rowPayload: [completion(0)] },
       {},
     ],
-    ["a rebuild", { deliveries: [completion(0.012)] }, { rebuild: true }],
+    [
+      "a rebuild of a published match",
+      { deliveries: [completion(0.012)], derivationVersion: "0.8.12" },
+      { rebuild: true },
+    ],
     [
       "a staff override",
       { deliveries: [completion(0.012)] },
