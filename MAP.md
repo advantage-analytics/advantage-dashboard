@@ -130,6 +130,7 @@ markers is hand-written — edit it as things move.
 | `/design/plans-2027` | [`src/app/design/plans-2027/page.tsx`](src/app/design/plans-2027/page.tsx) |
 | `/design/request-create-team/full` | [`src/app/design/request-create-team/full/page.tsx`](src/app/design/request-create-team/full/page.tsx) |
 | `/design/request-create-team` | [`src/app/design/request-create-team/page.tsx`](src/app/design/request-create-team/page.tsx) |
+| `/design/scouting-verify` | [`src/app/design/scouting-verify/page.tsx`](src/app/design/scouting-verify/page.tsx) |
 | `/design/signed-in-auth` | [`src/app/design/signed-in-auth/page.tsx`](src/app/design/signed-in-auth/page.tsx) |
 | `/design/upload-progress` | [`src/app/design/upload-progress/page.tsx`](src/app/design/upload-progress/page.tsx) |
 | `/design/video-cut` | [`src/app/design/video-cut/page.tsx`](src/app/design/video-cut/page.tsx) |

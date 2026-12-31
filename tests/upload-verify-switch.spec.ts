@@ -6,6 +6,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  VERIFY_LOCKED_TITLE,
   verifyOffer,
   verifySendLabel,
   type VerifyOfferInput,
@@ -122,16 +123,48 @@ test.describe("verifyOffer", () => {
     ).toEqual({ kind: "none" });
   });
 
-  test("no card on scouting film, which nobody has queued for a check", () => {
-    expect(
+  test("scouting film on a season or pilot: the team's locked card", () => {
+    const played = verifyOffer(
+      input({ workspaceKind: "team", allowanceKind: "season" }),
+    );
+    for (const allowanceKind of ["season", "pilot"] as const) {
+      const offer = verifyOffer(
+        input({ workspaceKind: "team", allowanceKind, scouting: true }),
+      );
+      // Analysts verify a team's film like its other matches: the same card.
+      expect(offer).toEqual(played);
+      expect(offer).toEqual({
+        kind: "locked",
+        title: VERIFY_LOCKED_TITLE,
+        line: "Every team match is Verified by Advantage · Uses 1h 52m of season hours",
+        send: null,
+      });
+    }
+  });
+
+  test("no card on scouting film anywhere else", () => {
+    const film = (over: Partial<VerifyOfferInput> = {}) =>
       verifyOffer(
         input({
           workspaceKind: "team",
           allowanceKind: "season",
           scouting: true,
+          ...over,
         }),
-      ),
-    ).toEqual({ kind: "none" });
+      );
+    // A personal workspace, whatever the plan or the answer.
+    for (const over of [
+      { workspaceKind: "personal", allowanceKind: "plan" },
+      { workspaceKind: "personal", allowanceKind: "none", plan: "free" },
+      { workspaceKind: "personal", allowanceKind: "plan", plan: "player-pro" },
+      { workspaceKind: "personal", allowanceKind: "plan", chosen: true },
+      // A team on any other allowance, before plans, or an admin's upload.
+      { allowanceKind: "unlimited" },
+      { windowed: false },
+      { admin: true },
+    ] as Partial<VerifyOfferInput>[]) {
+      expect(film(over), JSON.stringify(over)).toEqual({ kind: "none" });
+    }
   });
 
   test("no card before plans, in the admin console, or on an admin's hours", () => {
