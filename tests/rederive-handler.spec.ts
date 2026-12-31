@@ -274,4 +274,19 @@ test.describe("rederive handler", () => {
     expect(JSON.stringify(body)).not.toContain("boom");
     expect(h.calls.filter((c) => c === "derive")).toHaveLength(1);
   });
+
+  test("a camera rejection asks for a new recording and says the job failed", async () => {
+    const h = harness({
+      outcome: {
+        ok: false,
+        reason: "players could not be tracked: player score 0.012",
+        cameraRejected: true,
+      },
+    });
+    const { status, body } = await run(h);
+    expect(status).toBe(409);
+    expect(body.status).toBe("failed");
+    expect(body.error).toContain("upload the new recording");
+    expect(JSON.stringify(body)).not.toContain("0.012");
+  });
 });

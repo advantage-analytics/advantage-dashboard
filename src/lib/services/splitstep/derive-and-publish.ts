@@ -71,6 +71,8 @@ export type DeriveOutcome =
        * back at `completed` and the published rows are untouched.
        */
       kept?: boolean;
+      /** Settled as `failed` / `CAMERA_ANGLE`: it needs a new recording. */
+      cameraRejected?: boolean;
     };
 
 /** How long a publish waits on the "N to check" count before going on. */
@@ -571,7 +573,7 @@ async function failForCamera(
   console.warn(`${LOG} failed: unusable camera angle`, { jobId, reason });
   await releaseQuota(supabase, jobId);
   await notifyAnalysisOutcome({ supabase, jobId, outcome: "failed" });
-  return { ok: false, reason };
+  return { ok: false, reason, cameraRejected: true };
 }
 
 /**

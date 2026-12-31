@@ -109,7 +109,12 @@ export async function POST(
       });
       return outcome.ok
         ? { ok: true }
-        : { ok: false, reason: outcome.reason, kept: outcome.kept };
+        : {
+            ok: false,
+            reason: outcome.reason,
+            kept: outcome.kept,
+            cameraRejected: outcome.cameraRejected,
+          };
     },
   };
 
