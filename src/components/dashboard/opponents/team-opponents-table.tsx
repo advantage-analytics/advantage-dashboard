@@ -68,9 +68,11 @@ export function TeamOpponentsTable({
   empty?: React.ReactNode;
 }) {
   return (
+    // `relative` keeps the cells' screen-reader labels inside this scroll box.
+    // They are absolutely positioned, so without it they widen the page.
     <section
       aria-label="Opponents"
-      className="surface-card overflow-x-auto"
+      className="surface-card relative overflow-x-auto"
       style={{ padding: OPPONENTS_CARD_PADDING }}
     >
       <div className={TEAM_OPPONENTS_MIN_WIDTH}>
