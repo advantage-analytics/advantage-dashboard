@@ -35,8 +35,10 @@ interface FakeOptions {
   qualityWriteError?: string;
   /** The row's status — `cancelled` makes the guarded `deriving` write miss. */
   status?: string;
-  /** What `raw_webhook_payload` holds; default is no completion to judge. */
-  deliveries?: unknown;
+  /** The signed deliveries' bodies; default is no completion to judge. */
+  deliveries?: readonly unknown[];
+  /** What the job's own, uploader-writable `raw_webhook_payload` holds. */
+  rowPayload?: readonly unknown[];
   derivationVersion?: string;
   /** Points already on the match, from labels or an earlier job. */
   storedPoints?: number;
@@ -56,6 +58,29 @@ function fakeSupabase(opts: FakeOptions = {}) {
           select: () => ({
             eq: async () => ({ count: opts.storedPoints ?? 0, error: null }),
           }),
+        };
+      if (table === "splitstep_webhook_deliveries")
+        return {
+          select: () => {
+            const filters: [string, unknown][] = [];
+            const b = {
+              eq(col: string, v: unknown) {
+                filters.push([col, v]);
+                return b;
+              },
+              order: async () => {
+                expect(filters).toEqual([
+                  ["job_id", JOB],
+                  ["signature_verified", true],
+                ]);
+                return {
+                  data: (opts.deliveries ?? []).map((parsed) => ({ parsed })),
+                  error: null,
+                };
+              },
+            };
+            return b;
+          },
         };
       if (table !== "processing_jobs")
         throw new Error(`unexpected table ${table}`);
@@ -90,13 +115,13 @@ function fakeSupabase(opts: FakeOptions = {}) {
           return b;
         },
         select(cols: string) {
-          if (cols === "match_id, raw_webhook_payload, derivation_version")
+          if (cols.startsWith("match_id"))
             return {
               eq: () => ({
                 maybeSingle: async () => ({
                   data: {
                     match_id: MATCH,
-                    raw_webhook_payload: opts.deliveries ?? [],
+                    raw_webhook_payload: opts.rowPayload ?? [],
                     derivation_version: opts.derivationVersion ?? null,
                   },
                   error: null,
@@ -736,6 +761,11 @@ test.describe("a video filmed from an unusable angle", () => {
     [
       "a match that already holds points, hand labels above all",
       { deliveries: [completion(0.012)], storedPoints: 60 },
+      {},
+    ],
+    [
+      "a score the uploader wrote on the job",
+      { deliveries: [completion(0.9)], rowPayload: [completion(0)] },
       {},
     ],
     ["a rebuild", { deliveries: [completion(0.012)] }, { rebuild: true }],

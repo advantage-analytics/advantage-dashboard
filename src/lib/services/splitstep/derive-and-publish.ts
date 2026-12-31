@@ -482,6 +482,10 @@ export async function deriveAndPublish(params: {
  * before (`derivation_version` set), or the match already holds points, which
  * hand labels write without stamping the job. And null for a failed read: this
  * check may only ever stop a match it has evidence against.
+ *
+ * The scores come from the signed deliveries, never the job's own
+ * `raw_webhook_payload`: the uploader can write that column, and a forged
+ * score would hand back the time for an analysis the vendor has already done.
  */
 async function unusableCamera(
   supabase: ReturnType<typeof createAdminClient>,
@@ -490,16 +494,22 @@ async function unusableCamera(
   try {
     const { data, error } = await supabase
       .from("processing_jobs")
-      .select("match_id, raw_webhook_payload, derivation_version")
+      .select("match_id, derivation_version")
       .eq("id", jobId)
       .maybeSingle<{
         match_id: string;
-        raw_webhook_payload: unknown;
         derivation_version: string | null;
       }>();
     if (error) throw new Error(error.message);
     if (!data || data.derivation_version) return null;
-    const camera = checkCamera(data.raw_webhook_payload);
+    const { data: deliveries, error: deliveriesError } = await supabase
+      .from("splitstep_webhook_deliveries")
+      .select("parsed")
+      .eq("job_id", jobId)
+      .eq("signature_verified", true)
+      .order("received_at", { ascending: true });
+    if (deliveriesError) throw new Error(deliveriesError.message);
+    const camera = checkCamera((deliveries ?? []).map((d) => d.parsed));
     if (camera.usable) return null;
     const { count, error: pointsError } = await supabase
       .from("points")
