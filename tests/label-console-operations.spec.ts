@@ -622,10 +622,11 @@ test.describe("mark as a let / not a point", () => {
 
 test.describe("mark point checked", () => {
   test("the tick marks and unmarks through the console", () => {
-    const pressTick = (pointId: string) => {
+    const pressTick = (pointId: string, detail = 1) => {
       const { tree, asked } = pointRowTree(pointId);
       const tick = findByProp(tree, "data-check-row", ["PointRowBody"])!;
       (tick.props.onClick as (event: unknown) => void)({
+        detail,
         stopPropagation() {},
         // The tick marks its own element for the check's answer.
         currentTarget: { dataset: {} },
@@ -634,6 +635,12 @@ test.describe("mark point checked", () => {
     };
     expect(pressTick(P1)).toEqual({ onSetChecked: [[P1, true]] });
     expect(pressTick(P2)).toEqual({ onSetChecked: [[P2, false]] });
+    // The keyboard's press counts no clicks.
+    expect(pressTick(P1, 0)).toEqual({ onSetChecked: [[P1, true]] });
+    // A double click's second one would take the check back, with the rail
+    // already on the next point.
+    expect(pressTick(P1, 2)).toEqual({});
+    expect(pressTick(P2, 2)).toEqual({});
   });
 
   test("without operations the tick cannot be pressed, and there is no Add shot or menu", () => {
