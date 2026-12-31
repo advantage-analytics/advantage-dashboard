@@ -335,8 +335,9 @@ export interface AnalyticsEvents {
   // and a fixed code (`job-claimed.ts`). Never the refusal's sentence.
   label_job_claimed: LabelJobClaimedProperties;
   // Each labeller's Publish (a practice copy's Submit) on `/label/[sessionId]`,
-  // once it answers: the session id, `ok` and a fixed code
-  // (`session-submitted.ts`). Never the refusal's sentence or any label.
+  // once it answers: the session id, `ok`, a fixed `code` and the finer
+  // `reason` naming which refusal (`session-submitted.ts`). Never the
+  // refusal's sentence or any label.
   label_session_submitted: LabelSessionSubmittedProperties;
   // The labelling console's film never became playable, or failed
   // (`use-label-video-problem-report.ts`): at most once per source per

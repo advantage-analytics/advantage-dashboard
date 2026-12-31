@@ -72,9 +72,11 @@ export const SUBMIT_PRACTICE_FAILED =
  *
  * Matched by sentence, so `tests/label-submit-refusals.spec.ts` reads every
  * refusal the submit path's modules can return and fails until a new or
- * reworded one is placed on one side of this line or the other.
+ * reworded one is placed on one side of this line or the other, and
+ * `tests/label-session-submitted.spec.ts` fails until each of these has its
+ * own `reason` (session-submitted.ts).
  */
-const BUSINESS = new Set<string>([
+export const LABELLER_REFUSALS: ReadonlySet<string> = new Set([
   ACTOR_REQUIRED,
   FROZEN,
   SUBMITTED,
@@ -88,7 +90,9 @@ const BUSINESS = new Set<string>([
 ]);
 
 export function isBusinessRefusal(sentence: string): boolean {
-  return BUSINESS.has(sentence) || sentence.startsWith("Not published: ");
+  return (
+    LABELLER_REFUSALS.has(sentence) || sentence.startsWith("Not published: ")
+  );
 }
 
 export type LabelSubmitResult = LabelOpResult<{
