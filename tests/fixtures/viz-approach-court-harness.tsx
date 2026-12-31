@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CourtArt } from "@/components/dashboard/matches/match-detail/shots/court-art";
 import type {
@@ -7,7 +8,8 @@ import type {
 
 /** The wall cards' `CourtArt`, from hand-built dots: Approaches as marks
  *  beside Rally shots, then Approaches on Zones (hand unknown, and a KNOWN
- *  left-handed opponent) and Errors on Zones. No database, no model. */
+ *  left-handed opponent), Errors on Zones, and Returns as Heat. No database,
+ *  no model. */
 
 function meta(extra: Partial<VizDotMeta>): VizDotMeta {
   return {
@@ -88,6 +90,36 @@ const CARDS = [
   { id: "lefty", cut: "approaches", dots: LEFTY_DOTS, chart: "zones" },
 ] as const;
 
+// One tight cluster, off the centre line and deep.
+const HEAT_DOTS: VizDot[] = Array.from({ length: 12 }, (_, i) => ({
+  id: `heat-${i}`,
+  outcome: "won",
+  shape: "circle",
+  lateralM: 2 + (i % 4) * 0.1,
+  depthM: 8 + (i % 3) * 0.1,
+  atNet: false,
+  meta: meta({}),
+}));
+
+function HeatCard() {
+  const [count, setCount] = useState<number | null>(null);
+  return (
+    <section
+      data-testid="heat"
+      data-spot-count={count ?? "none"}
+      style={{ width: 388, height: 270 }}
+    >
+      <CourtArt
+        cut="returnPlacement"
+        dots={HEAT_DOTS}
+        chart="heat"
+        card
+        onHeatSpot={(placed) => setCount(placed?.spot.count ?? null)}
+      />
+    </section>
+  );
+}
+
 function Harness() {
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 24, padding: 16 }}>
@@ -102,6 +134,7 @@ function Harness() {
           />
         </section>
       ))}
+      <HeatCard />
     </div>
   );
 }

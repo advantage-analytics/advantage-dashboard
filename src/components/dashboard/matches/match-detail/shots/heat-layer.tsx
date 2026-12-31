@@ -105,6 +105,28 @@ export function HeatLayer({
   );
 }
 
+/** The pointer, where `matrix` puts it. Safari leaves the CSS half turn of a
+ *  landing card's `<svg>` out of `getScreenCTM()`, so the court's own centre
+ *  comes out opposite where it is drawn; the pointer is then turned with it. */
+function pointerFor(
+  matrix: DOMMatrix,
+  event: PointerEvent<SVGGElement>,
+  { xMin, xMax, yMin, yMax }: HeatField["bounds"],
+): DOMPoint {
+  const { clientX, clientY } = event;
+  // The transparent rect, which is exactly `bounds`.
+  const box = event.currentTarget.lastElementChild?.getBoundingClientRect();
+  if (box === undefined) return new DOMPoint(clientX, clientY);
+  const drawn = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const read = new DOMPoint(
+    (xMin + xMax) / 2,
+    (yMin + yMax) / 2,
+  ).matrixTransform(matrix);
+  return Math.hypot(read.x - drawn.x, read.y - drawn.y) > 1
+    ? new DOMPoint(read.x + drawn.x - clientX, read.y + drawn.y - clientY)
+    : new DOMPoint(clientX, clientY);
+}
+
 /** The same on a wall card, which finds its own spot and hands it up for the
  *  card to label. A card is a link, so a touch opens it instead. */
 export function CardHeatLayer({
@@ -123,7 +145,7 @@ export function CardHeatLayer({
     // court's own transform.
     const matrix = event.currentTarget.getScreenCTM();
     if (matrix === null) return;
-    const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(
+    const at = pointerFor(matrix, event, bounds).matrixTransform(
       matrix.inverse(),
     );
     const found = spotAt(field, at.x, at.y);
