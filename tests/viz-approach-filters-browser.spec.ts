@@ -345,7 +345,7 @@ const notDrawn = (dialog: Locator) => dialog.locator("[data-viz-not-drawn]");
 const courtMarks = (dialog: Locator) =>
   dialog.locator("[data-court-stage] [data-viz-mark]");
 
-test("approaches with no landing anywhere: the stage says how many are not drawn — the Statistics count — never that none are recorded or filtered", async ({
+test("approaches with no landing anywhere: the line with the legend, not the court, says how many are not drawn — the Statistics count — never that none are recorded or filtered", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -361,8 +361,21 @@ test("approaches with no landing anywhere: the stage says how many are not drawn
   await expect(notDrawn(dialog)).toHaveText(
     `${n} not drawn: no landing recorded`,
   );
+  await expect(
+    dialog.locator("[data-lightbox-legend-row] [data-viz-not-drawn]"),
+  ).toBeVisible();
   await expect(dialog).not.toContainText("No approaches recorded for");
   await expect(dialog).not.toContainText("match these filters");
+
+  // On Zones no part is shaded: the palest shade would say "a few".
+  await page.goto(
+    `${origin}/?tab=shots&cut=approaches&landing=none&chart=zones`,
+  );
+  const parts = dialog.locator("[data-viz-section] rect");
+  await expect(parts).toHaveCount(6);
+  for (const part of await parts.all())
+    await expect(part).toHaveAttribute("fill", "transparent");
+  await expect(notDrawn(dialog)).toBeVisible();
   expect(errors).toEqual([]);
 });
 

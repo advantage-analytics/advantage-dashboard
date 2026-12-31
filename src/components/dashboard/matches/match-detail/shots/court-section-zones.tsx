@@ -79,7 +79,12 @@ export function SectionZoneLayer({
                   })
                 : {})}
               {...box(sectionRect(key, deep))}
-              fill={zoneFill(zoneShade(count, busiest))}
+              // The palest shade means a few: with none, the court shows.
+              fill={
+                count === 0
+                  ? "transparent"
+                  : zoneFill(zoneShade(count, busiest))
+              }
               style={BAND_WASH_TRANSITION}
             />
           ))}

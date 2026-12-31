@@ -569,7 +569,6 @@ export function VizLightboxShell({
     cut === "approaches"
       ? notDrawnNote(result.count - result.dots.length)
       : null;
-  const showNotDrawn = notDrawnLine !== null && result.dots.length > 0;
 
   const visibleSelectedMarkId =
     selectedMarkId !== null && marks.some((dot) => dot.id === selectedMarkId)
@@ -1561,22 +1560,7 @@ export function VizLightboxShell({
                           </button>
                         )}
                       </StageCard>
-                    ) : (
-                      // Every approach counted, none with a landing: the
-                      // stage says why the court is bare (the honest zero),
-                      // not "nothing happened".
-                      notDrawnLine !== null &&
-                      result.dots.length === 0 && (
-                        <StageCard>
-                          <p
-                            data-viz-not-drawn=""
-                            className="text-[12px] text-[var(--ink-600)]"
-                          >
-                            {notDrawnLine}
-                          </p>
-                        </StageCard>
-                      )
-                    )}
+                    ) : null}
 
                     {activeEditor !== null && (
                       <VizBandsEditorBanner kind={activeEditor.kind} />
@@ -1688,16 +1672,16 @@ export function VizLightboxShell({
                             )}
                           </div>
                         )}
-                        {(showNotDrawn || sentenceNote || contactLine) && (
+                        {(notDrawnLine || sentenceNote || contactLine) && (
                           <div className="flex shrink-0 items-center gap-3">
-                            {/* Some approaches drawn, some not: the same
-                              sentence as a quiet line at the legend's end, so
-                              the marks on court never read as every approach
-                              counted. */}
-                            {showNotDrawn && (
+                            {/* Approaches counted and not drawn, some or all
+                              of them: a quiet line with the legend, so the
+                              court never reads as every approach counted, nor
+                              a bare one as nothing happened. */}
+                            {notDrawnLine !== null && (
                               <p
                                 data-viz-not-drawn=""
-                                className="text-micro m-0 leading-6 text-[var(--ink-600)] tabular-nums"
+                                className="text-micro m-0 pl-1.5 leading-6 text-[var(--ink-600)] tabular-nums"
                               >
                                 {notDrawnLine}
                               </p>
