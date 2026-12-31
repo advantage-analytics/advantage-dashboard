@@ -105,6 +105,8 @@ import {
   flaggedPlace,
   missingShotAt,
   openMissingShot,
+  questionsAbout,
+  type ShotQuestion,
 } from "@/lib/services/labels/review-target";
 import { withLiveScoreMarks } from "@/lib/services/labels/score-marks";
 import {
@@ -1046,6 +1048,16 @@ export function LabelConsole({
     /** Placed on this stroke: it waits until the stroke has everything. */
     shotId?: string;
   } | null>(null);
+  // A stroke the labeller chose themself and is putting right: what was asked
+  // about it when they started. Once none of that is, the point's next
+  // question lands (`goOnFromFix`).
+  const pendingFix = useRef<{
+    pointId: string;
+    shotId: string;
+    asked: ShotQuestion[];
+    /** The spin that finished the stroke: where nothing is left, it goes on. */
+    spin?: LabelShot["spin"];
+  } | null>(null);
   const [saveStatus, dispatchSave] = useReducer(
     saveStatusReducer,
     INITIAL_SAVE_STATUS,
@@ -1209,6 +1221,7 @@ export function LabelConsole({
   // the rail, or re-follows when the point is the one already playing.
   function togglePoint(pointId: string) {
     leaveFlagWalk();
+    pendingFix.current = null;
     cancelReplay();
     setReviewMode(false);
     setArmedSlot(null);
@@ -1242,6 +1255,7 @@ export function LabelConsole({
     { seek = true, review = false }: { seek?: boolean; review?: boolean } = {},
   ) {
     if (!review) setReviewMode(false);
+    if (pendingFix.current?.shotId !== shotId) pendingFix.current = null;
     // A stroke the labeller chose themself: the estimate box is that one's.
     // A review step's own landing keeps it on the end just placed.
     if (!review) setPlacedEnd(null);
@@ -3425,6 +3439,7 @@ export function LabelConsole({
     holdPoint(target);
     if (arm) setFoldedPointId(null);
     pendingAdvance.current = null;
+    pendingFix.current = null;
     // A flag jump enters review mode; any other way here leaves it.
     setReviewMode(Boolean(arm && editable && point && liveMarks));
     // Read as the panel will read it: an open point's queue still applies.
@@ -4267,8 +4282,11 @@ export function LabelConsole({
     holdOnEditorFocus,
     patchPoint,
     patchShot: (shotId: string, patch: LabelShotPatch) => {
-      requestPatchShot(shotId, patch);
       const spin = Object.keys(patch).length === 1 ? patch.spin : null;
+      // A pick from the row's menus. Not the keys: C, H, S and V pressed again
+      // change the same shot again, so they stay on it.
+      if (!spin) noteFix(shotId);
+      requestPatchShot(shotId, patch);
       // Once the menu has closed and given its cell the focus back.
       if (spin) setTimeout(() => spinSet.current(shotId, spin));
     },
@@ -4671,6 +4689,10 @@ export function LabelConsole({
    */
   function goOnFromSpin(shotId: string, spin: LabelShot["spin"]) {
     if (!expanded || confirm) return;
+    if (pendingFix.current?.shotId === shotId) {
+      pendingFix.current.spin = spin;
+      return;
+    }
     if (step && (reviewMode || step.target.shotId === shotId)) return;
     const next = nextShotToFill(
       {
@@ -5408,8 +5430,14 @@ export function LabelConsole({
       }
       return true;
     };
-    undoLastRef.current = (held) => pressHistory("undo", held);
-    redoNextRef.current = (held) => pressHistory("redo", held);
+    undoLastRef.current = (held) => {
+      pendingFix.current = null;
+      pressHistory("undo", held);
+    };
+    redoNextRef.current = (held) => {
+      pendingFix.current = null;
+      pressHistory("redo", held);
+    };
     cancelReplayRef.current = cancelReplay;
     // Esc on a selected stroke: back to watching. The stroke goes, and the
     // film plays on from where it is, never back to that stroke (the user,
@@ -5771,6 +5799,7 @@ export function LabelConsole({
         following,
         landingOnly,
       );
+    if (!watched) noteFix(shot.id);
     // A placement answers the step only once its stroke has both ends: a
     // missing contact is placed first and its landing still to come must not
     // be skipped. On the step's own stroke the item is answered — in review
@@ -5869,6 +5898,7 @@ export function LabelConsole({
     const watched = placement.shotId === null;
     if (watched) holdPoint(expanded?.id ?? null);
     if (step?.item.tone !== "data" && !watched) stopReplay();
+    if (!watched) noteFix(shot.id);
     if (reviewMode && step?.target.shotId === shot.id) noteAnswered(shot.id);
     else if (step?.target.shotId === shot.id) closeQueuedItem();
     if (!reviewMode) resumeQuestions(shot.id);
@@ -6013,6 +6043,79 @@ export function LabelConsole({
     setReviewMode(true);
     notePlaced(shotId, true);
   }
+  /**
+   * The labeller is changing a stroke they chose themself: what is asked about
+   * it now. Nothing asked moves nothing, but a stroke already being put right
+   * stays so.
+   */
+  function noteFix(shotId: string) {
+    if (reviewMode || !greyHeld || !expanded || !liveMarks) return;
+    if (placement.shotId !== shotId) return;
+    const asked = questionsAbout(
+      openReviewItems(expanded, liveMarks, points),
+      shotId,
+      expanded,
+      liveMarks,
+      drawsGhosts(liveMarks),
+    );
+    if (asked.length === 0) return;
+    pendingFix.current = { pointId: expanded.id, shotId, asked };
+  }
+  /**
+   * That stroke put right: the point's next question lands, the earliest shot
+   * first (the user, 2026-12-31). It waits for the stroke's other details, the
+   * spin above all, and never leaves the point.
+   */
+  function goOnFromFix() {
+    const fix = pendingFix.current;
+    if (!fix) return;
+    if (reviewMode || confirm || !liveMarks || fix.pointId !== expanded?.id) {
+      pendingFix.current = null;
+      return;
+    }
+    const ghosts = drawsGhosts(liveMarks);
+    if (!shotProgress(expanded, fix.shotId, ghosts).filled) return;
+    const still = questionsAbout(
+      openReviewItems(expanded, liveMarks, points),
+      fix.shotId,
+      expanded,
+      liveMarks,
+      ghosts,
+    );
+    const asks = ({ item, code }: ShotQuestion) =>
+      fix.asked.some((q) => q.item === item && q.code === code);
+    if (still.some(asks)) return;
+    pendingFix.current = null;
+    const left = keep?.filter((id) => !fix.asked.some((q) => q.item === id));
+    if (left) setReviewQueue({ pointId: expanded.id, keep: left });
+    if (openReviewItems(expanded, liveMarks, points, left).length === 0) {
+      if (fix.spin) goOnFromSpin(fix.shotId, fix.spin);
+      return;
+    }
+    setReviewMode(true);
+    notePlaced(fix.shotId, false);
+  }
+  const goOnFromFixRef = useRef(goOnFromFix);
+  goOnFromFixRef.current = goOnFromFix;
+  // After the commit that drew the change, once a menu it was picked from has
+  // closed and given its cell the focus back: a landing under an open menu is
+  // dropped.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let covered = false;
+    const goOn = () => {
+      if (!pendingFix.current) return;
+      const open = document.querySelector(OPEN_LAYER_SELECTOR) !== null;
+      // Once more after it has gone: its focus comes back a moment later, and
+      // that ends review mode (`holdOnEditorFocus`).
+      if (open || covered) {
+        covered = open;
+        timer = setTimeout(goOn, 50);
+      } else goOnFromFixRef.current();
+    };
+    timer = setTimeout(goOn);
+    return () => clearTimeout(timer);
+  }, [points]);
   /** A write made here that may close the step: remember what it was about. */
   function noteAnswered(shotId?: string) {
     if (!expanded || !step) return;
