@@ -4,6 +4,7 @@
  *   npx tsx scripts/splitstep-derive.ts --job <uuid>            # dry run, writes nothing
  *   npx tsx scripts/splitstep-derive.ts --job <uuid> --write    # persist
  *   ... --write --force-over-labels   # replace rows applied from hand labels
+ *   ... --write --ignore-camera-check # publish a match failed as CAMERA_ANGLE
  *
  * A match whose rows came from `scripts/label-apply.ts` (points flagged
  * `hand_labelled`) refuses --write unless --force-over-labels is passed: a
@@ -39,12 +40,13 @@ async function main() {
   const argv = process.argv;
   const write = argv.includes("--write");
   const allowOverwriteLabels = argv.includes("--force-over-labels");
+  const ignoreCameraCheck = argv.includes("--ignore-camera-check");
   const at = argv.indexOf("--job");
   const jobId = at === -1 ? null : argv[at + 1];
 
   if (!jobId || !UUID.test(jobId)) {
     console.error(
-      "usage: splitstep-derive.ts --job <uuid> [--write [--force-over-labels]]",
+      "usage: splitstep-derive.ts --job <uuid> [--write [--force-over-labels] [--ignore-camera-check]]",
     );
     process.exit(1);
   }
@@ -60,6 +62,7 @@ async function main() {
       supabase: supabaseClient,
       jobId,
       allowOverwriteLabels,
+      ignoreCameraCheck,
     });
     if (!published.ok) {
       console.error(`REFUSED: ${published.reason}`);

@@ -35,6 +35,9 @@ interface FakeOptions {
   qualityWriteError?: string;
   /** The row's status — `cancelled` makes the guarded `deriving` write miss. */
   status?: string;
+  /** What `raw_webhook_payload` holds; default is no completion to judge. */
+  deliveries?: unknown;
+  derivationVersion?: string;
 }
 
 function fakeSupabase(opts: FakeOptions = {}) {
@@ -79,6 +82,18 @@ function fakeSupabase(opts: FakeOptions = {}) {
           return b;
         },
         select(cols: string) {
+          if (cols === "raw_webhook_payload, derivation_version")
+            return {
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    raw_webhook_payload: opts.deliveries ?? [],
+                    derivation_version: opts.derivationVersion ?? null,
+                  },
+                  error: null,
+                }),
+              }),
+            };
           if (cols !== "derivation_quality")
             throw new Error(`unexpected select ${cols}`);
           return {
@@ -128,11 +143,18 @@ function load(persist: () => Promise<unknown>) {
   const mail: string[] = [];
   /** The `ask` each mail was sent with, in order (undefined when the call carried none). */
   const asks: unknown[] = [];
+  /** Jobs whose reservation was handed back. */
+  const released: string[] = [];
   const loader = createLoader({
     // The module's `err instanceof Error` must see the realm the stubs throw in.
     globals: { Error },
     stubs: {
       "./persist-transcript": { persistTranscript: persist },
+      "./quota": {
+        releaseQuota: async (_: unknown, jobId: string) => {
+          released.push(jobId);
+        },
+      },
       "./request-insights": {
         insightsWaitMs: () => 0,
         requestMatchInsights: async () => undefined,
@@ -159,6 +181,7 @@ function load(persist: () => Promise<unknown>) {
       jobId: string;
       deadline?: number;
       rebuild?: boolean;
+      ignoreCameraCheck?: boolean;
       onArrival?: (ctx: {
         matchId: string;
         deadline?: number;
@@ -166,6 +189,7 @@ function load(persist: () => Promise<unknown>) {
     }) => Promise<{ ok: boolean; reason?: string }>,
     mail,
     asks,
+    released,
   };
 }
 
@@ -642,4 +666,81 @@ test.describe("deriveAndPublish and Ask's first question", () => {
     expect(mail).toEqual(["ready"]);
     expect(asks).toEqual([null]);
   });
+});
+
+test.describe("a video filmed from an unusable angle", () => {
+  quietConsole();
+
+  const completion = (player: number | null) => ({
+    status: "job_completed",
+    player_detection_score: player,
+    homography_score: null,
+  });
+
+  test("fails as a rejected recording, releases the time and writes no rows", async () => {
+    let persisted = 0;
+    const { deriveAndPublish, mail, released } = load(async () => {
+      persisted += 1;
+      return written()();
+    });
+    const fake = fakeSupabase({ deliveries: [completion(0.012)] });
+
+    const out = await deriveAndPublish({ supabase: fake.client, jobId: JOB });
+
+    expect(out.ok).toBe(false);
+    expect(persisted).toBe(0);
+    expect(fake.rpcCalls).toEqual([]);
+    expect(fake.updates).toEqual([
+      {
+        status: "failed",
+        error_code: "CAMERA_ANGLE",
+        error_category: "invalid_input",
+        error_step: null,
+        error_message:
+          "players could not be tracked: player score 0.012, court score none",
+      },
+    ]);
+    expect(released).toEqual([JOB]);
+    expect(mail).toEqual(["failed"]);
+  });
+
+  test("a cancelled job stays cancelled: nothing released, nobody mailed", async () => {
+    const { deriveAndPublish, mail, released } = load(written());
+    const fake = fakeSupabase({
+      deliveries: [completion(0.012)],
+      status: "cancelled",
+    });
+    await deriveAndPublish({ supabase: fake.client, jobId: JOB });
+    expect(fake.updates).toEqual([]);
+    expect(released).toEqual([]);
+    expect(mail).toEqual([]);
+  });
+
+  for (const [name, options, params] of [
+    ["a tracked match", { deliveries: [completion(0.437)] }, {}],
+    ["a completion with no score", { deliveries: [completion(null)] }, {}],
+    [
+      "a match already published",
+      { deliveries: [completion(0.012)], derivationVersion: "0.8.12" },
+      {},
+    ],
+    ["a rebuild", { deliveries: [completion(0.012)] }, { rebuild: true }],
+    [
+      "a staff override",
+      { deliveries: [completion(0.012)] },
+      { ignoreCameraCheck: true },
+    ],
+  ] as const) {
+    test(`${name} publishes`, async () => {
+      const { deriveAndPublish, released } = load(written());
+      const fake = fakeSupabase(options);
+      const out = await deriveAndPublish({
+        supabase: fake.client,
+        jobId: JOB,
+        ...params,
+      });
+      expect(out.ok).toBe(true);
+      expect(released).toEqual([]);
+    });
+  }
 });

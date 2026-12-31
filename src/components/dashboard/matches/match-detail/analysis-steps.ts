@@ -30,12 +30,7 @@ import {
   type RecoveryClass,
 } from "@/lib/data/match-analysis";
 import { UPLOADING_COPY } from "../upload-progress-copy";
-import {
-  DRAWER_NO_ACTION_BODY,
-  WAIT_OR_ASK_VARIANTS,
-  byClass,
-  waitOrAskVariant,
-} from "../analysis-failure-copy";
+import { DRAWER_NO_ACTION_BODY, failureCopy } from "../analysis-failure-copy";
 import type { StepState } from "@/components/dashboard/shared/vertical-steps";
 
 // ── Stage copy ──────────────────────────────────────────────────────────────
@@ -311,12 +306,7 @@ function recoveryCopy(
   recovery: RecoveryClass,
   analysis: MatchAnalysis,
 ): { title: string; cardBody: string; drawerBody: string } {
-  // byClass.wait_or_ask is only the allowance default; the row's error code
-  // picks the variant that actually applies.
-  if (recovery === "wait_or_ask") {
-    return WAIT_OR_ASK_VARIANTS[waitOrAskVariant(analysis.errorCode)];
-  }
-  return byClass[recovery];
+  return failureCopy(recovery, analysis.errorCode);
 }
 
 /**
