@@ -1,6 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { chromium, expect, test, webkit, type Page } from "@playwright/test";
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as nextWebpack from "next/dist/compiled/webpack/webpack";
@@ -155,3 +155,36 @@ test("on Zones the card shades the thirds, named for the opponent's wings when o
   expect(await names("zones")).toEqual(["LEFT", "MIDDLE", "RIGHT"]);
   expect(await names("lefty")).toEqual(["THEIR BH", "MIDDLE", "THEIR FH"]);
 });
+
+// Safari leaves a turned `<svg>`'s CSS rotation out of `getScreenCTM()`, so a
+// landing card's hover is checked in its engine too. CI installs Chromium
+// alone, and skips the WebKit one.
+for (const engine of [chromium, webkit])
+  test(`${engine.name()}: a turned card's heat map reads the spot under the pointer`, async () => {
+    test.skip(
+      engine === webkit && !existsSync(webkit.executablePath()),
+      "WebKit is not installed",
+    );
+    const browser = await engine.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(origin);
+      const card = page.getByTestId("heat");
+      const centre = (selector: string) =>
+        card
+          .locator(selector)
+          .last()
+          .evaluate((node) => {
+            const b = node.getBoundingClientRect();
+            return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+          });
+      const busiest = await centre("[data-viz-heat-tone]");
+      await page.mouse.move(busiest.x, busiest.y);
+      await expect(card).toHaveAttribute("data-spot-count", "12");
+      const circle = await centre("[data-viz-heat-spot] path");
+      expect(Math.abs(circle.x - busiest.x)).toBeLessThan(1.5);
+      expect(Math.abs(circle.y - busiest.y)).toBeLessThan(1.5);
+    } finally {
+      await browser.close();
+    }
+  });
