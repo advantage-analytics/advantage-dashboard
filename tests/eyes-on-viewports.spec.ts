@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 
 import {
   gateArea,
+  gateVerdict,
   INTERNAL_AREAS,
   OPEN_ON_PHONES,
   openOnPhones,
@@ -33,6 +34,25 @@ test.describe("eyes-on screen sizes", () => {
     expect(gateArea("/labels")).toBeNull();
     expect(gateArea("/label/guide")).toBe("/label");
     expect(gateArea("/dashboard/asking")).toBe("/dashboard");
+  });
+
+  test("the gate is judged on the page asked for", () => {
+    expect(gateVerdict("/dashboard", "/dashboard", true)).toBe("shown");
+    expect(gateVerdict("/dashboard", "/dashboard", false)).toBe("missing");
+    expect(gateVerdict("/dashboard/ask", "/dashboard/ask", false)).toBe("none");
+    expect(gateVerdict("/login", "/login", true)).toBe("unexpected");
+    expect(gateVerdict("/design", "/design", false)).toBeNull();
+  });
+
+  test("a page that redirects across the gate's line is not judged", () => {
+    // An onboarded reader is sent on to the dashboard, where the gate belongs.
+    expect(gateVerdict("/onboarding", "/dashboard", true)).toBe("not checked");
+    expect(gateVerdict("/dashboard", "/terms-update", false)).toBe(
+      "not checked",
+    );
+    expect(gateVerdict("/request-access", "https://example.com/", false)).toBe(
+      "not checked",
+    );
   });
 
   test("--viewports takes widths, widest first", () => {

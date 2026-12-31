@@ -28,9 +28,10 @@
 // looked at. Name only controls that OPEN or SWITCH something — never one that
 // sends, saves, deletes or confirms; the account is real and so is its data.
 //
-// Every address is also opened once more to screenshot it WHILE it loads
-// at the widest size ("<page>.loading.png", `loadingScreenshot` in the report): the skeleton, to
-// hold against the settled page. Null means none was on screen long enough.
+// Every address is also opened once more to screenshot it WHILE it loads, at
+// the widest size only ("<page>.loading.png", `loadingScreenshot` in the
+// report): the skeleton, to hold against the settled page. Null means none was
+// on screen long enough.
 //
 // A path under /dashboard/team runs in the team workspace automatically; prefix
 // any other path with "team:" to run it there too: "team:/dashboard/opponents".
@@ -93,14 +94,16 @@ import {
   ACTS_ON_DATA,
   fillSessionId,
   fillShareToken,
+  hideShareToken,
   parsePathSpec,
+  pathsToOpen,
 } from "./path-spec.mjs";
 import { stackedGreyBars } from "./grey-bars.mjs";
 import { loadingFrame } from "./loading-frame.mjs";
 import { sizeProblems } from "./size-checks.mjs";
 import {
   gateArea,
-  openOnPhones,
+  gateVerdict,
   parseWidths,
   PHONE_WIDTH,
   REFERENCE_WIDTH,
@@ -130,9 +133,8 @@ function usage(msg) {
 // ── args ───────────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2);
 let out = "";
-const paths = [];
-/** Paths the branch did not change: one size is enough. */
-const unchanged = new Set();
+/** Every path as it was given; `pathsToOpen` settles the repeats. */
+const named = [];
 /** Sizes named on the command line, for every path. */
 let namedWidths = null;
 for (let i = 0; i < argv.length; i++) {
@@ -148,17 +150,18 @@ for (let i = 0; i < argv.length; i++) {
   } else if (a === "--unchanged") {
     const path = argv[++i] ?? "";
     if (!parsePathSpec(path)) usage("--unchanged takes a path");
-    paths.push(path);
-    unchanged.add(path);
+    named.push({ spec: path, unchanged: true });
   } else if (parsePathSpec(a)) {
     // "[team:|labeller:|guest:]<path>::<click>::<click>" — see the header.
-    paths.push(a);
+    named.push({ spec: a, unchanged: false });
   } else {
     usage(
       `unknown argument: ${a} (paths start with "/", "team:/", "labeller:/" or "guest:/")`,
     );
   }
 }
+/** `unchanged`: paths the branch did not change, so one size is enough. */
+const { paths, unchanged } = pathsToOpen(named);
 // The header's rule, enforced where it can be: a click whose name reads as an
 // action on real data is refused before a browser starts. It cannot catch
 // every such control (a dialog's own "Add player" shares the opener's name),
@@ -194,6 +197,9 @@ function loadEnv() {
 }
 
 const env = loadEnv();
+/** The share link opens a real match, and what this run writes and prints is
+ * quoted in public pull requests: the token never goes out with it. */
+const hideToken = (text) => hideShareToken(text, env.shareToken);
 // Each account is required only for the paths that use it. A run with no
 // labeller path checks the verifier exactly as it always has.
 const pathSpecs = paths.map((spec) => parsePathSpec(spec));
@@ -489,7 +495,7 @@ async function main() {
 
   const reportPath = join(out, "report.json");
   const writeReport = () =>
-    writeFileSync(reportPath, JSON.stringify(report, null, 2));
+    writeFileSync(reportPath, hideToken(JSON.stringify(report, null, 2)));
 
   /**
    * A browser context at one size. The phone one is a touch device, because
@@ -713,6 +719,8 @@ async function main() {
       unreachableControls: [],
       clippedText: [],
       note: "",
+      // Until it is: a page that bounced or was not found has no gate to see.
+      ...(gateOnly ? { gate: "not checked" } : {}),
     };
     const shotPath = join(out, entry.screenshot);
     // The active workspace is a cookie the server re-validates against
@@ -773,11 +781,8 @@ async function main() {
       const opened = !/^bounced/.test(entry.note);
       // A "not found" page is outside the area's layout, so it has no gate.
       if (width === PHONE_WIDTH && opened && (entry.status ?? 0) < 400) {
-        // `openOnPhones` is false for our own tools too, which have no gate.
-        const covered = await gateShown(p);
-        if (gateArea(path)) entry.gate = covered ? "shown" : "missing";
-        else if (openOnPhones(path))
-          entry.gate = covered ? "unexpected" : "none";
+        const verdict = gateVerdict(path, entry.finalUrl, await gateShown(p));
+        if (verdict) entry.gate = verdict;
       }
       for (const label of clicks) {
         const control = p
@@ -833,20 +838,28 @@ async function main() {
   stopServer();
   writeReport();
   for (const e of report.pages) {
+    /** What the page-side checks found, printed only when they found any. */
+    const found = [
+      ["stackedGreyBars", e.stackedGreyBars],
+      ["unreachable", e.unreachableControls],
+      ["clipped", e.clippedText],
+    ].filter(([, list]) => list.length > 0);
     const flag = e.note
       ? "!!"
-      : e.consoleErrors.length ||
-          e.failedRequests.length ||
-          e.stackedGreyBars.length ||
-          e.unreachableControls.length ||
-          e.clippedText.length
+      : e.consoleErrors.length || e.failedRequests.length || found.length
         ? "?"
         : "ok";
+    const counts = found
+      .map(([name, list]) => ` ${name}=${list.length}`)
+      .join("");
     console.log(
-      `${flag.padEnd(2)} ${e.path} @${e.width} → ${e.finalUrl || "-"} (${e.status ?? "-"}) errors=${e.consoleErrors.length} failed=${e.failedRequests.length}${e.stackedGreyBars.length ? ` stackedGreyBars=${e.stackedGreyBars.length}` : ""}${e.unreachableControls.length ? ` unreachable=${e.unreachableControls.length}` : ""}${e.clippedText.length ? ` clipped=${e.clippedText.length}` : ""}${e.gate ? ` gate=${e.gate}` : ""}${e.note ? ` ${e.note}` : ""}`,
+      hideToken(
+        `${flag.padEnd(2)} ${e.path} @${e.width} → ${e.finalUrl || "-"} (${e.status ?? "-"}) errors=${e.consoleErrors.length} failed=${e.failedRequests.length}${counts}${e.gate ? ` gate=${e.gate}` : ""}${e.note ? ` ${e.note}` : ""}`,
+      ),
     );
   }
-  for (const failure of report.failures) console.error(`FAIL ${failure}`);
+  for (const failure of report.failures)
+    console.error(hideToken(`FAIL ${failure}`));
   console.log(reportPath);
   if (report.failures.length > 0) process.exitCode = 4;
 }
@@ -857,6 +870,6 @@ main().catch((e) => {
     console.error(message);
     process.exit(2);
   }
-  console.error(`capture: ${message}`);
+  console.error(hideToken(`capture: ${message}`));
   process.exit(1);
 });

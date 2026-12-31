@@ -42,6 +42,24 @@ export function openOnPhones(path) {
   );
 }
 
+/**
+ * What the gate did on a phone: "shown" or "missing" where it belongs, "none"
+ * or "unexpected" where it does not, and null for our own tools. It is judged
+ * on the page asked for only. One that sent the reader across the gate's line
+ * (/onboarding to /dashboard, once onboarded) is "not checked".
+ */
+export function gateVerdict(path, finalUrl, covered) {
+  const gated = gateArea(path) !== null;
+  if (!gated && !openOnPhones(path)) return null;
+  // `finalUrl` keeps its origin when the page left this site.
+  const landedAlike =
+    finalUrl.startsWith("/") &&
+    (gated ? gateArea(finalUrl) !== null : openOnPhones(finalUrl));
+  if (!landedAlike) return "not checked";
+  if (gated) return covered ? "shown" : "missing";
+  return covered ? "unexpected" : "none";
+}
+
 /** The sizes a path is opened at when nobody names any. */
 export function widthsFor(path, { unchanged = false } = {}) {
   if (unchanged) return [REFERENCE_WIDTH];

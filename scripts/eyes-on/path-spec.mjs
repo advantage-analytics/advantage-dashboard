@@ -36,10 +36,10 @@ function isLabellerArea(path) {
  * once one prefix is removed — prefixes do not combine).
  */
 export function parsePathSpec(arg) {
-  let prefix = "";
-  if (arg.startsWith(TEAM_PREFIX)) prefix = TEAM_PREFIX;
-  else if (arg.startsWith(LABELLER_PREFIX)) prefix = LABELLER_PREFIX;
-  else if (arg.startsWith(GUEST_PREFIX)) prefix = GUEST_PREFIX;
+  const prefix =
+    [TEAM_PREFIX, LABELLER_PREFIX, GUEST_PREFIX].find((p) =>
+      arg.startsWith(p),
+    ) ?? "";
   const rest = arg.slice(prefix.length);
   if (!rest.startsWith("/")) return null;
   const [path, ...clicks] = rest.split("::");
@@ -74,6 +74,27 @@ export function fillSessionId(path, sessionId) {
  * match has (`EYES_ON_SHARE_TOKEN`), as `fillSessionId` does for a session. */
 export function fillShareToken(path, token) {
   return token ? path.replace(/^\/m\/\[token\]/, `/m/${token}`) : path;
+}
+
+/** Put `[token]` back wherever the share token would be written or printed. */
+export function hideShareToken(text, token) {
+  return token ? text.split(token).join("[token]") : text;
+}
+
+/**
+ * The paths to open, each once, and those of them the branch did not change.
+ * A path given both ways was changed: `--unchanged` says one size is enough,
+ * and it must never take the other sizes away from a page that needs them.
+ */
+export function pathsToOpen(named) {
+  const changed = new Set(
+    named.filter((path) => !path.unchanged).map((path) => path.spec),
+  );
+  const paths = [...new Set(named.map((path) => path.spec))];
+  return {
+    paths,
+    unchanged: new Set(paths.filter((spec) => !changed.has(spec))),
+  };
 }
 
 /**

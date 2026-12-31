@@ -3,7 +3,9 @@ import { expect, test } from "@playwright/test";
 import {
   fillSessionId,
   fillShareToken,
+  hideShareToken,
   parsePathSpec,
+  pathsToOpen,
 } from "../scripts/eyes-on/path-spec.mjs";
 
 test.describe("eyes-on path spec", () => {
@@ -162,11 +164,33 @@ test.describe("eyes-on path spec", () => {
     expect(fillSessionId("/label/[sessionId]", "")).toBe("/label/[sessionId]");
     expect(fillSessionId("/label/guide", "abc")).toBe("/label/guide");
   });
+
   test("fillShareToken resolves only the share page's own segment", () => {
     expect(fillShareToken("/m/[token]?view=video", "abc")).toBe(
       "/m/abc?view=video",
     );
     expect(fillShareToken("/m/[token]", "")).toBe("/m/[token]");
     expect(fillShareToken("/join/[token]", "abc")).toBe("/join/[token]");
+  });
+
+  test("a share token is taken out of everything written down", () => {
+    expect(hideShareToken("GET /m/abc?x=1 and /m/abc", "abc")).toBe(
+      "GET /m/[token]?x=1 and /m/[token]",
+    );
+    expect(hideShareToken("/m/abc", "")).toBe("/m/abc");
+  });
+
+  test("a path named as changed keeps every size, given as unchanged too", () => {
+    const changed = { spec: "/dashboard/matches", unchanged: false };
+    const again = { spec: "/dashboard/matches", unchanged: true };
+    const other = { spec: "/dashboard", unchanged: true };
+    for (const named of [
+      [changed, again, other],
+      [again, changed, other],
+    ])
+      expect(pathsToOpen(named)).toEqual({
+        paths: ["/dashboard/matches", "/dashboard"],
+        unchanged: new Set(["/dashboard"]),
+      });
   });
 });

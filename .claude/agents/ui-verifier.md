@@ -141,13 +141,16 @@ The verdict is `unverifiable` only if the range touched one of them.
    - **Unreachable buttons.** A control off screen with nothing to scroll it
      into view, or under something else.
    - **The gate.** `gate: "missing"` or `"unexpected"`.
-     `clippedText` and `unreachableControls` in the report are places to look,
-     and they cover the part of a page below the screenshot too. Confirm each
-     on the PNG; when it is below the edge of the picture, report it as
-     unconfirmed rather than dropping it. They miss overlaps, so look for those
-     yourself. The black "N" badge in the lower left is `next dev`'s own.
-     A layout that only rearranges at a narrower size is not a finding. Report
-     the problem and never propose a new layout: that is the user's call.
+     `"not checked"` goes under `## Sizes` instead.
+
+   `clippedText` and `unreachableControls` in the report are places to look,
+   and they cover the part of a page below the screenshot too. Confirm each
+   on the PNG; when it is below the edge of the picture, report it as
+   unconfirmed rather than dropping it. They miss overlaps, so look for those
+   yourself. The black "N" badge in the lower left is `next dev`'s own.
+   A layout that only rearranges at a narrower size is not a finding. Report
+   the problem and never propose a new layout: that is the user's call.
+
 6. **Hold each loading screenshot against its settled page.** Every card,
    header strip and bottom bar on the settled page should already have its
    place in the loading one, at the same size and in the same spot. A part
