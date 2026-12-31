@@ -37,7 +37,7 @@ ids.
 | Q2 — how are lets handled?                                         | ❌ still open                                                                                                           |
 | Q4 — webhook authentication                                        | ✅ **answered by email: `x-hmac-signature`**                                                                            |
 | Q5 — status endpoint                                               | ✅ **answered: `GET /jobs/{job_id}`**                                                                                   |
-| Q6 — queue priority                                                | ❌ not confirmed                                                                                                        |
+| Q6 — queue priority                                                | ✅ `Queue` field, December 2026                                                                                         |
 | Q7 — stable error codes                                            | ✅ **answered by the September 2026 API**                                                                               |
 | Q8–Q12                                                             | ❌ open (Q11 partly covered by detection scores)                                                                        |
 | Q14 — frame-rate floor                                             | 🟡 **partly answered 2026-09-28: gate is 25 fps; our floor 29.5 since 2026-09-29, steady 25 accepted since 2026-12-21** |
@@ -101,10 +101,11 @@ webhook as a `job_failed`. Whether results can be re-requested after the 7-day
 SAS expiry is still unconfirmed — which is why every file is archived on arrival
 (`vendor-archive.ts`).
 
-### Q6 — Queue-priority parameter
+### Q6 — Queue-priority parameter **Answered December 2026.**
 
-Not confirmed. `processing_jobs.priority` exists (`standard`), but nothing shows
-the vendor honours a priority field.
+The job request takes `Queue`: `standard`, `priority` or `express`. We send
+`standard` on every job (`job-request.ts`); `processing_jobs.priority` is not
+read for it.
 
 ### Q7 — Stable error codes instead of free-text `job_failed.message` **Answered by the September 2026 API.**
 

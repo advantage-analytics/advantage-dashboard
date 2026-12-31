@@ -450,6 +450,40 @@ test("player1 at the bottom: names swap and every set is reordered top-first", a
   ]);
 });
 
+test("a team match names its program as the customer, on the standard queue", async () => {
+  const h = harness({
+    match: match({ created_by: "u-other", program: { org_type: "club" } }),
+  });
+  expect((await call(h)).status).toBe(200);
+  expect(h.sent[0]).toMatchObject({
+    CustomerID: PROGRAM,
+    CustomerType: "club",
+    Queue: "standard",
+  });
+  expect(h.claims[0].patch.vendor_request).toMatchObject({
+    CustomerID: PROGRAM,
+    CustomerType: "club",
+    Queue: "standard",
+  });
+});
+
+test("a personal match names its player as the customer", async () => {
+  const h = harness({
+    match: match({
+      program_id: null,
+      player1_id: VIEWER,
+      created_by: VIEWER,
+      program: null,
+    }),
+  });
+  expect((await call(h)).status).toBe(200);
+  expect(h.sent[0]).toMatchObject({
+    CustomerID: VIEWER,
+    CustomerType: "individual",
+    Queue: "standard",
+  });
+});
+
 test("a match tiebreak stored as 1-0 is sent as its points, top player first", async () => {
   const h = harness({
     match: match({
