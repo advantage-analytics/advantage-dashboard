@@ -521,19 +521,23 @@ function useOncePerKey(
   run: () => Promise<boolean> | boolean,
 ): boolean {
   const name = `label-auto-fix:${storageKey}`;
-  const [tried, setTried] = useState<ReadonlySet<string>>(() =>
-    readKeptSet(name),
-  );
+  const stored = useStoredKeys(name);
+  const [triedHere, setTriedHere] = useState<ReadonlySet<string>>(NO_KEYS);
+  const tried = useMemo(() => withKeys(stored, triedHere), [stored, triedHere]);
   const pending = key !== null && !tried.has(key);
   // React's development mode runs a first effect twice, before `tried` is
   // read again: the second pass would send the same write, and Undo would
   // take back that one alone.
   const sent = useRef<string | null>(null);
+  // Nothing runs off the hydrating render: it has not read what this browser
+  // already tried, nor which servers the labeller picked.
+  const read = stored !== null;
   useEffect(() => {
-    if (!pending || !ready || key === null || sent.current === key) return;
+    if (!read || !pending || !ready || key === null || sent.current === key)
+      return;
     sent.current = key;
     // The key is marked in the same pass that runs it: that is the "once".
-    setTried(new Set(tried).add(key));
+    setTriedHere((here) => new Set(here).add(key));
     const keepKey = (settled: boolean) => {
       try {
         keepAutoFixKey(window.localStorage, name, key, settled);
@@ -544,31 +548,76 @@ function useOncePerKey(
     void Promise.resolve(run()).then(keepKey, () => keepKey(false));
     // `run` reads the rows `key` was found on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending, ready, key, name]);
+  }, [read, pending, ready, key, name]);
   return pending;
 }
 
+const NO_KEYS: ReadonlySet<string> = new Set();
+/** The last read of each name, so one stored string is one set. */
+const KEPT_READS = new Map<
+  string,
+  { raw: string | null; keys: ReadonlySet<string> }
+>();
+const storageNeverSays = () => () => {};
+
 /** The keys kept in this browser under `name`. */
-function readKeptSet(name: string): Set<string> {
+function readKeptSet(name: string): ReadonlySet<string> {
+  let raw: string | null;
   try {
-    return new Set(readTriedKeys(window.localStorage, name));
+    raw = window.localStorage.getItem(name);
   } catch {
-    // No storage (private window, server render): the visit's own set.
-    return new Set<string>();
+    // No storage (private window): the visit's own set.
+    return NO_KEYS;
   }
+  const last = KEPT_READS.get(name);
+  if (last && last.raw === raw) return last.keys;
+  let keys: ReadonlySet<string>;
+  try {
+    keys = new Set(readTriedKeys(window.localStorage, name));
+  } catch {
+    keys = NO_KEYS;
+  }
+  KEPT_READS.set(name, { raw, keys });
+  return keys;
+}
+
+/**
+ * The keys kept in this browser under `name`; null on the server and while
+ * the page hydrates. The server has no storage, so the page's HTML is drawn
+ * with none kept, and the browser's first render must draw the same: read in
+ * a `useState` initialiser, a kept key changed the rail's flag count between
+ * the two (React #418 on /label/[sessionId], PostHog issue 01a2c856). React
+ * draws again with the stored keys straight after hydrating.
+ */
+function useStoredKeys(name: string): ReadonlySet<string> | null {
+  return useSyncExternalStore(
+    storageNeverSays,
+    () => readKeptSet(name),
+    () => null,
+  );
+}
+
+/** `stored` and `added` as one set; `added` alone before storage is read. */
+function withKeys(
+  stored: ReadonlySet<string> | null,
+  added: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (!stored || stored.size === 0) return added;
+  if (added.size === 0) return stored;
+  return new Set([...stored, ...added]);
 }
 
 /** Keys kept in this browser under `name`, and the way to add to them. */
 function useKeptKeys(
   name: string,
 ): [ReadonlySet<string>, (keys: readonly string[]) => void] {
-  const [kept, setKept] = useState<ReadonlySet<string>>(() =>
-    readKeptSet(name),
-  );
+  const stored = useStoredKeys(name);
+  const [added, setAdded] = useState<ReadonlySet<string>>(NO_KEYS);
+  const kept = useMemo(() => withKeys(stored, added), [stored, added]);
   return [
     kept,
     (keys) => {
-      setKept((current) => new Set([...current, ...keys]));
+      setAdded((current) => new Set([...current, ...keys]));
       try {
         for (const key of keys) {
           keepAutoFixKey(window.localStorage, name, key, true);
