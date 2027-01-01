@@ -209,6 +209,8 @@ export function uploadWizardHarness(
   const draftSaves: { id: string }[] = [];
   /** Every `trackUploadChoiceChanged()` the hook made, as the event's props. */
   const choiceEvents: Record<string, unknown>[] = [];
+  /** Every `trackContinueRefused()` the hook made, as the event's props. */
+  const continueRefusals: Record<string, unknown>[] = [];
   /** Every `contribute_opponent_player` call's arguments, in order. */
   const contributions: Record<string, unknown>[] = [];
   /** Every `record_scouted_player` call's arguments, in order. */
@@ -403,6 +405,11 @@ export function uploadWizardHarness(
         choice: Record<string, unknown>,
         provider: string | null,
       ) => choiceEvents.push({ ...choice, provider }),
+      trackContinueRefused: (
+        step: string,
+        reason: string,
+        provider: string | null,
+      ) => continueRefusals.push({ step, reason, provider }),
     },
     "@/lib/utils": { capitalize: (value: string) => value },
     "next/navigation": { useRouter: () => ({ refresh() {} }) },
@@ -741,6 +748,7 @@ export function uploadWizardHarness(
     },
     contributions,
     choiceEvents,
+    continueRefusals,
     scoutedRecords,
     draftDeletes,
     draftDeletesForMatch,

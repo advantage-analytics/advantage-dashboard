@@ -20,6 +20,7 @@ import type { LabelBoardViewedProperties } from "@/lib/services/labels/board-vie
 import type { LabelJobClaimedProperties } from "@/lib/services/labels/job-claimed";
 import type { LabelSessionSubmittedProperties } from "@/lib/services/labels/session-submitted";
 import type { TrimSkipReason } from "@/lib/video/trim-plan";
+import type { UploadIneligibilityReason } from "@/lib/workspace/upload-eligibility";
 import type {
   TrimDiscardedTrack,
   TrimFailureCause,
@@ -175,6 +176,17 @@ export interface AnalyticsEvents {
   upload_continue_blocked: {
     step: string;
     reason: ContinueBlockedReason;
+    provider: string | null;
+  };
+  // Continue was pressed while AWAKE and the handler returned without a word:
+  // the eligibility reading it needs is not yet in (`retryable` — the
+  // program's status or the roster could not be read), so nothing advanced
+  // and nothing was shown. The button looked live, so this is the dead click
+  // `upload_continue_blocked` never sees. The contract's reason slug only.
+  upload_continue_refused: {
+    step: string;
+    reason: UploadIneligibilityReason;
+    retryable: true;
     provider: string | null;
   };
   video_selected: {

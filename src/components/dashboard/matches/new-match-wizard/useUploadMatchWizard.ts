@@ -11,6 +11,7 @@
  */
 
 import {
+  trackContinueRefused,
   trackFormatSelected,
   trackUploadChoiceChanged,
   trackVideoRejected,
@@ -3267,8 +3268,12 @@ export function useUploadMatchWizard({
     // decision's own sentence. A reading not yet obtained (roster
     // still loading, status unknown) stops too, silently: nothing has been
     // decided, and the page offers Retry for those rather than an error.
+    // The silent stop is recorded (`upload_continue_refused`): the button was
+    // awake, so the press otherwise reads as a dead click with no reason.
     if (!eligibility.ok) {
       if (!eligibility.retryable) setError(eligibility.message);
+      else if (!admin)
+        trackContinueRefused(step, eligibility.reason, selectedProvider);
       return;
     }
     // Nothing left in the month at all: a video job cannot be placed whatever
@@ -3289,6 +3294,7 @@ export function useUploadMatchWizard({
     selectedProvider,
     discipline,
     admin,
+    step,
     stepOrder,
     providerKind,
     eligibility,
@@ -3309,9 +3315,12 @@ export function useUploadMatchWizard({
     )
       return;
     // Asked again here, not only on step 1: a preset opens on this step, and
-    // the roster can have changed under a subject chosen a step ago.
+    // the roster can have changed under a subject chosen a step ago. A
+    // reading not yet obtained stops silently, and is recorded as on step 1.
     if (!eligibility.ok) {
       if (!eligibility.retryable) setError(eligibility.message);
+      else if (!admin)
+        trackContinueRefused(step, eligibility.reason, selectedProvider);
       return;
     }
     if (
@@ -3356,6 +3365,8 @@ export function useUploadMatchWizard({
     parsingState.isParsing,
     uploadError,
     eligibility,
+    admin,
+    step,
     importIdentityBlocked,
     isProcessingProvider,
     parsedImport,
