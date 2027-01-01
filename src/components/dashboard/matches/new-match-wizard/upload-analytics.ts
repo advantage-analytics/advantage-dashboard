@@ -8,6 +8,7 @@ import {
   type UploadChoice,
   type VideoFacts,
 } from "@/lib/analytics";
+import type { UploadIneligibilityReason } from "@/lib/workspace/upload-eligibility";
 import type { Discipline } from "@/lib/schedule/types";
 import type { VideoRejectionReason } from "@/lib/services/upload/types";
 import type { VideoProbe } from "@/lib/video/probe";
@@ -118,6 +119,27 @@ export function trackContinueBlocked(
   provider: string | null,
 ): void {
   track("upload_continue_blocked", { step, reason, provider });
+}
+
+/**
+ * Continue was pressed while awake and its handler stopped silently on an
+ * eligibility reading not yet obtained (`retryable: true` — the program's
+ * status or the roster). Nothing advances and nothing is shown, so the press
+ * reads as a dead click; this names which reading held it. The step, the
+ * contract's reason slug and the source — never who was picked or any value.
+ * A decided refusal (`retryable: false`) shows its sentence and is not sent.
+ */
+export function trackContinueRefused(
+  step: string,
+  reason: UploadIneligibilityReason,
+  provider: string | null,
+): void {
+  track("upload_continue_refused", {
+    step,
+    reason,
+    retryable: true,
+    provider,
+  });
 }
 
 /** A finite number to two decimals, or null. */
