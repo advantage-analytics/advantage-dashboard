@@ -128,6 +128,15 @@ export const BALL_BEFORE_WINNER: ReadonlySet<LabelMarkCode> = new Set([
 ]);
 
 /**
+ * The items whose members are each about a stroke of their own, the serves and
+ * the placements: asked in shot order, whichever rule raised them. A serve and
+ * volley's serve comes from the approach rule and used to wait for the shots
+ * after it (the user, 2026-12-31). Item 4 keeps its own order: its answers are
+ * the last ball's.
+ */
+const ASKED_BY_SHOT: ReadonlySet<ReviewItem["id"]> = new Set([3, 7]);
+
+/**
  * Where a jump to `item` lands: the stroke it is about and the end of the
  * court to open on it.
  *
@@ -150,7 +159,8 @@ export const BALL_BEFORE_WINNER: ReadonlySet<LabelMarkCode> = new Set([
  * - 7 at the stroke to place, on the landing.
  * - 8 at the groundstroke asked about, no end.
  *
- * The first open member, in the item's order, that names a live stroke wins.
+ * The first open member, in the item's order, that names a live stroke wins;
+ * on 3 and 7 the one earliest in the rally (`ASKED_BY_SHOT`).
  * A stroke with no contact yet opens on the contact whatever the end: a
  * missing contact is filled first, and the court's click cycle then moves on
  * to the landing. No stroke: no target, and the jump selects nothing.
@@ -168,17 +178,49 @@ export function reviewItemTarget(
     ...open.filter((member) => !ENDING_ONLY.has(member.mark.code)),
     ...open.filter((member) => ENDING_ONLY.has(member.mark.code)),
   ];
-  for (const member of ordered) {
+  const asked = ordered.flatMap((member) => {
     const [shot, place] = memberTarget(member, point, marks, ghosts, live);
-    const stroke =
-      shot === null ? null : (live.find((s) => s.id === shot) ?? null);
-    if (!stroke) continue;
-    return {
-      shotId: stroke.id,
-      place: place !== null && contactMissingOn(stroke) ? "contact" : place,
-    };
+    const at = live.findIndex((s) => s.id === shot);
+    return at === -1 ? [] : [{ at, place }];
+  });
+  // Stable: two on one stroke keep the item's order. "How did the serve end?"
+  // is asked of the lone serve whatever else is open beside it.
+  const loneServe = open.some((m) => m.mark.code === "first_serve_fault_alone");
+  if (ASKED_BY_SHOT.has(item.id) && !loneServe) {
+    asked.sort((a, b) => a.at - b.at);
   }
-  return NO_TARGET;
+  if (asked.length === 0) return NO_TARGET;
+  const { at, place } = asked[0];
+  return {
+    shotId: live[at].id,
+    place: place !== null && contactMissingOn(live[at]) ? "contact" : place,
+  };
+}
+
+/** One open question about a stroke: its item, and the mark that asks it. */
+export interface ShotQuestion {
+  item: ReviewItem["id"];
+  code: LabelMarkCode;
+}
+
+/** What `items` still ask about `shotId`. */
+export function questionsAbout(
+  items: readonly ReviewItem[],
+  shotId: string,
+  point: LabelPoint,
+  marks: LabelMarks,
+  ghosts: boolean,
+): ShotQuestion[] {
+  const live = liveShotsInOrder(point, ghosts);
+  return items.flatMap((item) =>
+    item.members
+      .filter(
+        (member) =>
+          member.state === "open" &&
+          memberTarget(member, point, marks, ghosts, live)[0] === shotId,
+      )
+      .map((member) => ({ item: item.id, code: member.mark.code })),
+  );
 }
 
 /**

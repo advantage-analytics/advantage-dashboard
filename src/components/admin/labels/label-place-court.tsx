@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from "react";
 import { Link2, ZoomIn } from "lucide-react";
 import { CleanCourtOverlay } from "@/components/dashboard/matches/match-detail/film/clean/clean-court-overlay";
@@ -129,8 +130,9 @@ const rowIcon = (on: boolean) =>
  * pointer says hit or landing, so nothing else explains the court.
  *
  * Zoom (court-zoom.ts) shows one half bigger: the hitter's for the hit, then
- * the other for the landing. Hit side and Landing side turn it by hand. Only
- * with a stroke selected.
+ * the other for the landing. Hit side and Landing side turn it by hand, and so
+ * does Z, which turns Zoom on first; ⇧Z turns it off. Only with a stroke
+ * selected.
  */
 export function LabelPlaceCourt({
   points,
@@ -144,6 +146,7 @@ export function LabelPlaceCourt({
   notice = null,
   landingOnly = false,
   hovered = false,
+  zoomKeyRef,
   onLandingLink,
   onEstimate,
   onPlace,
@@ -169,6 +172,8 @@ export function LabelPlaceCourt({
    * It stays whole then, or it would resize and turn under the pointer.
    */
   hovered?: boolean;
+  /** Filled with what Z (`off` for ⇧Z) does here; true once it did. */
+  zoomKeyRef?: RefObject<(off: boolean) => boolean>;
   onLandingLink?: () => void;
   onEstimate?: (estimate: boolean) => void;
   onPlace: (end: PlacementTarget, at: CourtPoint) => void;
@@ -208,6 +213,18 @@ export function LabelPlaceCourt({
     target: placement.target,
     contactX: shot?.contactX ?? null,
     landingX: shot?.landingX ?? null,
+  });
+  useEffect(() => {
+    if (!zoomKeyRef || hovered) return;
+    zoomKeyRef.current = (off) => {
+      if (off) setCourtZoomed(false);
+      else if (!zoomOn) setCourtZoomed(true);
+      else setSide(side === "contact" ? "landing" : "contact");
+      return true;
+    };
+    return () => {
+      zoomKeyRef.current = () => false;
+    };
   });
   const hitterTop = far ?? hitterHalfIn(placement) === "far";
   const { scroller, zoom } = useCourtScroll(
@@ -292,6 +309,12 @@ export function LabelPlaceCourt({
             />
             {`${linkOn ? "Linked" : "Link"} to shot ${nextNumber}`}
           </button>
+        ) : null}
+        {/* Its key, while the row has the room. */}
+        {zoomed && !estimateShown && link === null ? (
+          <span data-court-zoom-key="" className="flex shrink-0">
+            <AcceptKeyChip letter="Z" />
+          </span>
         ) : null}
         {zoomed ? (
           <span

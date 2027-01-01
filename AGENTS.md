@@ -193,7 +193,10 @@ it into the nearest game (rallies before the first set score join the opening ga
 `leadingUnscoredRallies`), or flag it for review, and leave `Reconciliation.ok` false so
 nothing reads the result as verified. Never drop a rally: assume it was a point. When an
 existing refusal fires on a real job, replace it the same way. Job c349e3d4 was refused
-over its first point, which the score stream had not read yet.
+over its first point, which the score stream had not read yet. **One exception
+(2026-12-31):** a video whose camera angle left the players untrackable
+(`camera-check.ts`: the vendor's player score under 0.2) publishes nothing and asks for a
+new recording. It judges the recording, not the derivation; add no other.
 
 **Match thumbnails.** A list row shows a match's video as a stored still, never by
 opening the video. `matches.video_thumbnail_key` holds an object key

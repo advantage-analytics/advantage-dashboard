@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { dateAt } from "./fixtures/fixed-clock";
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
@@ -13,12 +14,15 @@ let pathname = "/dashboard/ask";
 let active: Record<string, unknown> = {};
 let viewer: Record<string, unknown> = {};
 let recalled: Record<string, unknown> = {};
+/** Plans begin January 1, 2027, and Settings draws differently from then. */
+let today = "2027-01-15T12:00:00Z";
 
 const PERSONAL = { kind: "personal", id: "p", name: "Ana", role: "owner" };
 const COACH = { kind: "team", id: "t", name: "Team", role: "coach" };
 const PLAYER = { ...COACH, role: "player", myPlayerId: "me" };
 
 const loader = createLoader({
+  globals: { Date: dateAt(() => today) },
   stubs: {
     "@/components/dashboard/workspace-provider": {
       useWorkspace: () => ({ active, available: [active], viewer }),
@@ -61,6 +65,7 @@ test.beforeEach(() => {
   recalled = {};
   viewer = { id: "u", plan: "free" };
   active = PERSONAL;
+  today = "2027-01-15T12:00:00Z";
 });
 
 test("a loading list holds its heading's link, unless it had none", () => {
@@ -180,14 +185,25 @@ test("Settings › Plan and Usage draw only what the account will get", () => {
   viewer = { id: "u", plan: "free" };
   active = PERSONAL;
   const free = draw(FILE, "SettingsPlanPending");
-  if (free.includes("Copy your link")) {
-    expect(free).toContain("Upload a match");
-    expect(free).not.toContain("Extra hours");
-  }
+  expect(free).toContain("Copy your link");
+  expect(free).toContain("Upload a match");
+  // Free buys hours too, and has no subscription to manage.
+  expect(free).toContain("Extra hours");
+  expect(free).not.toContain("Manage billing");
+  // Before plans began, Free had the beta's hours card and none of these.
+  today = "2026-12-15T12:00:00Z";
+  const beta = draw(FILE, "SettingsPlanPending");
+  expect(beta).toContain("Credit history");
+  expect(beta).not.toContain("Copy your link");
+  expect(beta).not.toContain("Extra hours");
+  // And Usage had a card for each team, with the lines it last drew.
   active = COACH;
   expect(draw(FILE, "SettingsUsagePending")).not.toContain("No analysis hours");
   recalled = { "settings:program-usage": { lines: 0, scouting: false } };
   expect(draw(FILE, "SettingsUsagePending")).toContain("No analysis hours");
+  // From January a team's hours are on its own page instead.
+  today = "2027-01-15T12:00:00Z";
+  expect(draw(FILE, "SettingsUsagePending")).not.toContain("Shared hours");
 });
 
 test("the header names the list and holds the name while a player loads", () => {

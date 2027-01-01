@@ -137,6 +137,8 @@ export function uploadWizardHarness(
     quotaCapSeconds?: number;
     /** A personal player's credits, from `readCreditBalance`. Defaults to 0. */
     creditSeconds?: number;
+    /** The day `plansOnSale()` is asked on. Defaults to the real one. */
+    plansNow?: Date;
     /**
      * Successive answers of `/api/splitstep/hours-left`, the past-due
      * re-read, consumed in call order with the last one held. `"error"` is a
@@ -506,7 +508,10 @@ export function uploadWizardHarness(
     "@/lib/data/usage-format": { formatResetDate: () => "Oct 1", secondsLeft },
     // Pure, so the real ones: the plan a workspace is on, and whether plans
     // are on sale (which decides the paywall the wizard opens).
-    "@/lib/billing/plans": billingPlans,
+    "@/lib/billing/plans": {
+      ...billingPlans,
+      plansOnSale: () => billingPlans.plansOnSale(options.plansNow),
+    },
     // Pure too: the words a team's footer meter closes with from January 1.
     "@/lib/billing/plan-copy": planCopy,
     "@/lib/user/plan": userPlan,
