@@ -12,6 +12,10 @@ import { startStyledHarness } from "./fixtures/viz-styled-harness-server";
  * onboarding field's props (`dob-date-field-harness.tsx`) in a real browser.
  */
 
+// The calendar opens on the browser's day and stops at the UTC one, which are
+// two different years for part of New Year's Eve west of Greenwich.
+test.use({ timezoneId: "UTC" });
+
 let origin: string;
 let close: () => Promise<void>;
 

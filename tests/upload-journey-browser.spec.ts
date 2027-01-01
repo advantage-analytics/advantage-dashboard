@@ -127,6 +127,17 @@ async function answerNetwork(page: Page) {
         /\/rest\/v1\/(processing_usage|video_credits)$/.test(path)
       )
         return json(route, []);
+      // Whether the free match is used, asked once plans have begun: a count
+      // with no rows, which is the new account's none.
+      if (method === "HEAD" && path.endsWith("/rest/v1/processing_usage"))
+        return route.fulfill({
+          status: 200,
+          headers: {
+            "access-control-allow-origin": "*",
+            "access-control-expose-headers": "content-range",
+            "content-range": "*/0",
+          },
+        });
       if (path.endsWith("/rest/v1/matches") && method === "POST") {
         record();
         const body = request.postDataJSON() as { id?: string };

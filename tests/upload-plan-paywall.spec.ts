@@ -9,7 +9,8 @@ import { uploadWizardHarness } from "./fixtures/upload-wizard-hook";
  * hours, a new plan, an upgrade — is counted and carries the trim step on,
  * without a reload (the picked video is an in-memory `File`).
  *
- * `plansOnSale()` is the real one, switched by its own environment variable.
+ * `plansOnSale()` is the real one, asked on a day before January 1, 2027, when
+ * only its own environment variable switches it.
  */
 
 const ON_SALE = "NEXT_PUBLIC_PLANS_ON_SALE";
@@ -26,6 +27,7 @@ async function atPaywall(options: { onSale: boolean; plan?: string }) {
   if (options.onSale) process.env[ON_SALE] = "1";
   else delete process.env[ON_SALE];
   const h = uploadWizardHarness({
+    plansNow: new Date("2026-12-15T12:00:00Z"),
     quotaCapSeconds: 600,
     props: { initialProvider: "splitstep" },
     workspace: options.plan ? { plan: options.plan } : undefined,

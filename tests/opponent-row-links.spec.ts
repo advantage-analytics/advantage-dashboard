@@ -12,6 +12,7 @@ import type {
   PersonalOpponentRecentMatch,
 } from "@/lib/data/personal-opponents";
 
+import { dateAt } from "./fixtures/fixed-clock";
 import { createLoader } from "./fixtures/vm-modules";
 
 /**
@@ -43,7 +44,11 @@ function LinkStub({
   );
 }
 
+/** The fixtures' matches are this year's, so their days print without one. */
+const globals = { Date: dateAt("2026-11-15T12:00:00Z") };
+
 const cells = createLoader({
+  globals,
   stubs: {
     "next/link": { __esModule: true, default: LinkStub },
     "@/components/ui/tooltip": {
@@ -245,6 +250,7 @@ test.describe("playerFormBar", () => {
 
 test.describe("FormStrip beyond Opponents", () => {
   const strip = createLoader({
+    globals,
     stubs: {
       "next/link": { __esModule: true, default: LinkStub },
       "@/components/ui/tooltip": {

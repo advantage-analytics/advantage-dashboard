@@ -27,39 +27,39 @@ const HOUR = 3600;
 const PERSONAL = { kind: "personal" } as const;
 const TEAM = { kind: "team" } as const;
 
+/** The beta's figures, which ended when plans began on January 1, 2027. */
+const betaCapFor = (workspace: Parameters<typeof monthlyCapSecondsFor>[0]) =>
+  monthlyCapSecondsFor(workspace, new Date("2026-12-15T12:00:00Z"));
+
 test("a pilot's personal workspace gets 10 hours; nothing else changes", () => {
   expect(
-    monthlyCapSecondsFor({
+    betaCapFor({
       kind: "personal",
       orgType: null,
       individualPilot: true,
     }),
   ).toBe(10 * HOUR);
   expect(
-    monthlyCapSecondsFor({
+    betaCapFor({
       kind: "personal",
       orgType: null,
       individualPilot: false,
     }),
   ).toBe(2 * HOUR);
-  expect(monthlyCapSecondsFor({ kind: "personal", orgType: null })).toBe(
-    2 * HOUR,
-  );
+  expect(betaCapFor({ kind: "personal", orgType: null })).toBe(2 * HOUR);
   // A team never takes the pilot figure, even if the flag were set on it.
   expect(
-    monthlyCapSecondsFor({
+    betaCapFor({
       kind: "team",
       orgType: "club",
       individualPilot: true,
     }),
   ).toBe(2 * HOUR);
-  expect(monthlyCapSecondsFor({ kind: "team", orgType: "college" })).toBe(
-    75 * HOUR,
-  );
+  expect(betaCapFor({ kind: "team", orgType: "college" })).toBe(75 * HOUR);
 });
 
 test("an admin's personal workspace is uncapped; a team they upload into is not", () => {
-  const cap = monthlyCapSecondsFor({
+  const cap = betaCapFor({
     kind: "personal",
     orgType: null,
     individualPilot: true,
@@ -77,7 +77,7 @@ test("an admin's personal workspace is uncapped; a team they upload into is not"
     fits: true,
   });
   expect(
-    monthlyCapSecondsFor({
+    betaCapFor({
       kind: "team",
       orgType: "college",
       unlimitedVideo: true,
@@ -98,7 +98,7 @@ test("an admin-granted pilot_eligible custom org takes the program figure; nothi
     quotaTierFor({ kind: "team", orgType: "club", pilotEligible: true }),
   ).toBe("program");
   expect(
-    monthlyCapSecondsFor({
+    betaCapFor({
       kind: "team",
       orgType: "high_school",
       pilotEligible: true,
@@ -115,7 +115,7 @@ test("an admin-granted pilot_eligible custom org takes the program figure; nothi
     quotaTierFor({ kind: "personal", orgType: null, pilotEligible: true }),
   ).toBe("individual");
   expect(
-    monthlyCapSecondsFor({
+    betaCapFor({
       kind: "personal",
       orgType: null,
       pilotEligible: true,
