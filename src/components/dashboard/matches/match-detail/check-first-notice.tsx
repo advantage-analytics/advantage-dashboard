@@ -17,6 +17,7 @@ import {
   CHECK_INTRO_ACTION,
   CHECK_INTRO_REST,
   checkIntroLead,
+  checkIntroShort,
   showsCheckIntro,
 } from "@/lib/data/check-intro";
 import {
@@ -80,12 +81,19 @@ export function CheckFirstNotice() {
     >
       <Flag className={noteIconCls} strokeWidth={1.5} aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">
-        <span className="font-medium text-[var(--ink-900)]">
-          {checkIntroLead(toCheck)}
-        </span>{" "}
-        {/* This bar stands in for Statistics' own notes, so it carries the
-            one that must never go unsaid. */}
-        {meta.foldUnreconciled ? WRONG_GAME_NOTE : CHECK_INTRO_REST}
+        {/* The pane's column is under 384px in a 768px window: the count
+            alone fits there, still on one line. */}
+        <span className="hidden font-medium text-[var(--ink-900)] @max-sm:inline">
+          {checkIntroShort(toCheck)}
+        </span>
+        <span className="@max-sm:hidden">
+          <span className="font-medium text-[var(--ink-900)]">
+            {checkIntroLead(toCheck)}
+          </span>{" "}
+          {/* This bar stands in for Statistics' own notes, so it carries the
+              one that must never go unsaid. */}
+          {meta.foldUnreconciled ? WRONG_GAME_NOTE : CHECK_INTRO_REST}
+        </span>
       </span>
       <button
         type="button"

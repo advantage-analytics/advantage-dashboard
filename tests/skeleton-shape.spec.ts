@@ -535,3 +535,43 @@ test("Check match and Play are there from the first frame, as the page has them"
     expect(done, state).toContain("Edit points");
   }
 });
+
+// The dashboard's own rail (64px, or 232px open) is not in the harness, so its
+// width is left empty beside the report.
+for (const [width, rail, words] of [
+  [768, 64, "12 points to check"],
+  [1024, 64, "Advantage wasn’t sure about 12 points."],
+  [1440, 232, "Advantage wasn’t sure about 12 points."],
+] as const)
+  for (const tab of ["statistics", "shots"])
+    test(`the points-to-check bar says how many at ${width}, on ${tab}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const query = "check=1&notice=1&left=12";
+      const besideRail = () =>
+        page.addStyleTag({ content: `#root { margin-left: ${rail}px }` });
+      const view = { tab, query, pending: [], rowPx: 0 };
+      await open(page, view, "loaded");
+      await besideRail();
+      const bar = page.getByTestId("check-first-notice");
+      await expect(bar).toBeVisible();
+      const said = bar.locator(":scope > span");
+      expect(await said.innerText()).toContain(words);
+      // Nothing is cut off, and the page does not scroll sideways.
+      expect(
+        await said.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(0);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+      const height = (await bar.boundingBox())!.height;
+
+      await page.evaluate(() => localStorage.clear());
+      await open(page, view, "route");
+      await besideRail();
+      const place = page.locator("[data-check-first-pending]");
+      expect((await place.boundingBox())!.height).toBe(height);
+    });

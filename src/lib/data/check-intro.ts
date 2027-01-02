@@ -37,5 +37,10 @@ export function checkIntroLead(toCheck: number): string {
   return `Advantage wasn’t sure about ${toCheck} ${toCheck === 1 ? "point" : "points"}.`;
 }
 
+/** The lead where the report's column is too narrow for it: "3 points to check". */
+export function checkIntroShort(toCheck: number): string {
+  return `${toCheck} ${toCheck === 1 ? "point" : "points"} to check`;
+}
+
 export const CHECK_INTRO_REST = "Your stats are ready either way.";
 export const CHECK_INTRO_ACTION = "Check match";
