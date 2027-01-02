@@ -12,6 +12,7 @@ import type {
   StepViewedProps,
 } from "@/app/onboarding/steps";
 import type { LoginDestination } from "@/lib/auth/next-area";
+import type { Workspace, WorkspaceKind } from "@/lib/workspace/types";
 import type { LoginFailureReason, LoginMethod } from "@/lib/auth/login-failure";
 import type { AuthErrorField, PasswordPart } from "@/lib/auth/error-messages";
 import type { AuthErrorPageReason } from "@/lib/auth/auth-error-reason";
@@ -453,6 +454,38 @@ export interface AnalyticsEvents {
     /** The path with every id and token collapsed (`mobileGateRoute`). */
     route: string;
   };
+
+  // A click that asks to move into another workspace
+  // (`trackWorkspaceSwitch`), sent just before the switch action runs. The
+  // action redirects to the new workspace's home, so `from_path` is the page
+  // the person left, which the next `$pageview` cannot say. Kinds, never the
+  // workspace's name: the super properties already carry who is switching.
+  // The wizard's in-place switch is `upload_choice_changed`, not this.
+  workspace_switched: {
+    from_kind: WorkspaceKind;
+    to_kind: WorkspaceKind;
+    /** The page it was made on, ids collapsed (`mobileGateRoute`). */
+    from_path: string;
+    surface: WorkspaceSwitchSurface;
+  };
+}
+
+/** Which control asked for a workspace switch. */
+export type WorkspaceSwitchSurface =
+  "sidebar" | "profile_menu" | "activity_tray" | "team_settings";
+
+/** `workspace_switched`, from the page the browser is on now. */
+export function trackWorkspaceSwitch(
+  surface: WorkspaceSwitchSurface,
+  from: Pick<Workspace, "kind">,
+  to: Pick<Workspace, "kind">,
+): void {
+  track("workspace_switched", {
+    from_kind: from.kind,
+    to_kind: to.kind,
+    from_path: mobileGateRoute(window.location.pathname),
+    surface,
+  });
 }
 
 /** The panel's reason: the player's own guess, or the renewal hook's. */

@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { ChromeTooltip } from "@/components/dashboard/shared/chrome-tooltip";
 import { setActiveWorkspace } from "@/lib/workspace/actions";
+import { trackWorkspaceSwitch } from "@/lib/analytics";
 import {
   squadDisambiguator,
   teamLabel,
@@ -98,6 +99,7 @@ export function WorkspaceRow({ expanded }: { expanded: boolean }) {
       return;
     }
     setPendingId(workspace.id);
+    trackWorkspaceSwitch("sidebar", active, workspace);
     startTransition(async () => {
       try {
         // The action redirects into the new workspace, so on success this
