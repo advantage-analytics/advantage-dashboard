@@ -30,6 +30,7 @@ import type {
 import type { SeatUsage } from "@/lib/data/teams-server";
 import { SeatBoxes } from "@/components/dashboard/team/dialog-shell";
 import { setActiveWorkspaceThen } from "@/lib/workspace/actions";
+import { trackWorkspaceSwitch } from "@/lib/analytics";
 import type { RolePolicies } from "@/lib/workspace/role-note";
 import { PROGRAM_ROLE_LABEL } from "@/lib/workspace/types";
 import { cn } from "@/lib/utils";
@@ -177,6 +178,7 @@ function PlayersCard(props: TeamMembersProps) {
     seats,
     viewerRole,
   } = props;
+  const { active } = useWorkspace();
   const isStaff = viewerRole !== "player";
   const players = members.filter((member) => member.role === "player");
   const invited = invites.filter((invite) => invite.role === "player");
@@ -195,7 +197,13 @@ function PlayersCard(props: TeamMembersProps) {
       {rosterArrow}
     </Link>
   ) : (
-    <form action={goToRoster} className="inline">
+    <form
+      action={goToRoster}
+      onSubmit={() =>
+        trackWorkspaceSwitch("team_settings", active, { kind: "team" })
+      }
+      className="inline"
+    >
       <button type="submit" className={ROSTER_LINK_CLASS}>
         {rosterArrow}
       </button>

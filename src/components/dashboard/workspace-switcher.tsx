@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { MENU_MARK_CLASS, MENU_ROW_CLASS } from "@/lib/ui/menu";
 import { useWorkspace } from "@/components/dashboard/workspace-provider";
 import { setActiveWorkspace } from "@/lib/workspace/actions";
+import { trackWorkspaceSwitch } from "@/lib/analytics";
 import { WorkspaceMark } from "@/components/dashboard/workspace-mark";
 import { squadDisambiguator, type Workspace } from "@/lib/workspace/types";
 
@@ -39,6 +40,7 @@ export function WorkspaceOptionList({
       return;
     }
     setPendingId(workspace.id);
+    trackWorkspaceSwitch("profile_menu", active, workspace);
     startTransition(async () => {
       try {
         // Redirects on success, so this rejects with Next's internal redirect

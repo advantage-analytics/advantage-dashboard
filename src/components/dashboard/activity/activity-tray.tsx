@@ -40,6 +40,7 @@ import { invitationHref } from "@/lib/services/programs/join-links";
 import { acceptPendingInvite } from "@/lib/services/programs/join-actions";
 import { inviteSubtitle } from "@/lib/services/programs/join-role";
 import { setActiveWorkspace } from "@/lib/workspace/actions";
+import { trackWorkspaceSwitch } from "@/lib/analytics";
 import { showMessages } from "@/components/dashboard/support/support-dialog-mount";
 import { STAFF_NAME_FALLBACK } from "@/lib/data/support-view";
 import { trayDetail } from "./tray-detail";
@@ -713,19 +714,24 @@ function ReferralRow({
  */
 function ElsewhereRow({ work }: { work: ElsewhereWork }) {
   const [isPending, startTransition] = useTransition();
+  const { active, available } = useWorkspace();
 
   return (
     <button
       type="button"
       disabled={isPending}
-      onClick={() =>
+      onClick={() => {
+        const target = available.find(
+          (workspace) => workspace.id === work.workspaceId,
+        );
+        if (target) trackWorkspaceSwitch("activity_tray", active, target);
         startTransition(async () => {
           // Redirects on success — rejects with Next's redirect signal rather
           // than resolving. A refused id resolves, and `isPending` clears on
           // its own; nothing here to unwind.
           await setActiveWorkspace(work.workspaceId);
-        })
-      }
+        });
+      }}
       className={cn(
         ROW_CLASS,
         ROW_INTERACTIVE_CLASS,
