@@ -91,9 +91,13 @@ export const EASE =
  */
 const FIGURE = `tabular -mr-1.5 rounded-[var(--radius-cell)] px-1.5 py-0.5 text-[13px] transition-colors ${EASE}`;
 
-/** The label slot's box: the row's left, stretching to the first column. */
+/**
+ * The label slot's box: the row's left, stretching to the first column. In a
+ * narrow pane it runs 12px into that column, which is empty left of its
+ * figure: Linux and Windows draw "Second serve returns won" wider than a Mac.
+ */
 export const LABEL_SLOT =
-  "flex min-w-0 flex-1 items-center self-stretch pr-3 text-[12px] text-[var(--ink-600)] @max-[520px]:pr-1.5";
+  "flex min-w-0 flex-1 items-center self-stretch pr-3 text-[12px] text-[var(--ink-600)] @max-[520px]:-mr-3 @max-[520px]:pr-0";
 
 /**
  * The label's text, with room beside it for what a caller adds — the report's

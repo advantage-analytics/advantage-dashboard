@@ -591,7 +591,7 @@ export function HeadToHeadCard() {
             actions.watchCut(row.cut!, rowCutLabel(row), "head_to_head"),
           )}
           className={cn(
-            "flex min-w-0 flex-1 cursor-pointer items-center self-stretch border-0 bg-transparent p-0 pr-3 text-left text-[12px] transition-colors @max-[520px]:pr-1.5",
+            "flex min-w-0 flex-1 cursor-pointer items-center self-stretch border-0 bg-transparent p-0 pr-3 text-left text-[12px] transition-colors @max-[520px]:-mr-3 @max-[520px]:pr-0",
             EASE,
             STRETCHED,
             rowLit ? "text-[var(--ink-900)]" : "text-[var(--ink-600)]",

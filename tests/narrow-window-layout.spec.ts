@@ -97,6 +97,9 @@ function readRows(page: Page) {
             name: name.textContent,
             cut: name.scrollWidth > name.clientWidth,
             clear: text.getBoundingClientRect().right <= Math.min(...figures),
+            spare:
+              name.parentElement!.parentElement!.getBoundingClientRect().right -
+              text.getBoundingClientRect().right,
             height: Math.round(row.getBoundingClientRect().height),
           };
         },
@@ -117,6 +120,9 @@ test.describe("head to head", () => {
       const rows = await readRows(page);
       expect(rows.length).toBeGreaterThan(15);
       expect(rows.filter((row) => row.cut || !row.clear)).toEqual([]);
+      // Room to spare: text is drawn a few pixels wider on some systems.
+      if (width === 768)
+        expect(Math.min(...rows.map((row) => row.spare))).toBeGreaterThan(4);
       // On one line, at every size.
       expect(rows.filter((row) => row.height > 30)).toEqual([]);
       await noSidewaysScroll(page);
