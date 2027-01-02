@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-import { checkIntroLead, showsCheckIntro } from "../src/lib/data/check-intro";
+import {
+  checkIntroLead,
+  checkIntroShort,
+  showsCheckIntro,
+} from "../src/lib/data/check-intro";
 
 /**
  * The report's first-check notice: who sees it, and what it says.
@@ -37,4 +41,9 @@ test.describe("checkIntroLead", () => {
     expect(checkIntroLead(1)).toBe("Advantage wasn’t sure about 1 point.");
     expect(checkIntroLead(3)).toBe("Advantage wasn’t sure about 3 points.");
   });
+});
+
+test("the narrow column's line keeps the count, and its singular", () => {
+  expect(checkIntroShort(1)).toBe("1 point to check");
+  expect(checkIntroShort(3)).toBe("3 points to check");
 });

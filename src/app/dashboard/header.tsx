@@ -401,7 +401,7 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
            The bottom edge is the hairline the frames draw, and it stays that
            hairline on scroll — firming it up to a darker rule once the column
            moved read as the bar changing colour under the reader. */
-        className="sticky top-0 z-30 flex h-[var(--header-h)] shrink-0 items-center justify-between border-b border-[var(--border-hairline)] bg-white px-6 max-md:gap-2 max-md:px-4"
+        className="sticky top-0 z-30 flex h-[var(--header-h)] shrink-0 items-center justify-between gap-4 border-b border-[var(--border-hairline)] bg-white px-6 max-md:gap-2 max-md:px-4"
       >
         {/* Left: the workspace title, or breadcrumbs — one or the other, never
             both. The collapse toggle moved into the sidebar's bottom group,
@@ -480,7 +480,20 @@ export function Header({ activitySlot }: { activitySlot: React.ReactNode }) {
                 className="flex min-w-0 items-center gap-0.5 text-[11px] font-normal"
               >
                 {breadcrumbs.map((crumb, i) => (
-                  <span key={i} className="flex min-w-0 items-center gap-0.5">
+                  <span
+                    key={i}
+                    className={cn(
+                      "flex items-center gap-0.5",
+                      // A link's word never truncates, so its box must not
+                      // shrink either, or the next crumb prints over it. An
+                      // event's name gives way before the page's own.
+                      crumb.href
+                        ? "shrink-0"
+                        : i < breadcrumbs.length - 1
+                          ? "min-w-0 shrink-[3]"
+                          : "min-w-0",
+                    )}
+                  >
                     {i > 0 && (
                       <ChevronRight
                         className="h-3 w-3 shrink-0 text-[#CCCCCC]"
