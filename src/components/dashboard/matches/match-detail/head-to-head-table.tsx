@@ -45,9 +45,14 @@ import { cn } from "@/lib/utils";
  * Both value columns and both name cells; the artboard's 64 px, right-aligned.
  * The width is `--h2h-col`, set on the section by `columnWidth()` so a long
  * surname widens the columns together and every row stays aligned under it.
+ *
+ * In a narrow pane (768px window: a 364px card) each column stops at 82px, so
+ * the longest statistic's name fits on its one line. The pane's own
+ * `@container` is asked, not the card: a container here would trap the
+ * readouts under the next card.
  */
 const COLUMN =
-  "flex w-[var(--h2h-col,64px)] shrink-0 items-center justify-end gap-1.5";
+  "flex w-[var(--h2h-col,64px)] shrink-0 items-center justify-end gap-1.5 @max-[520px]:w-[min(var(--h2h-col,64px),82px)]";
 
 /**
  * The header's name cells sit right-aligned side by side, so a short surname
@@ -55,6 +60,9 @@ const COLUMN =
  * ("Quan■ Goodm…"). Each name cell keeps this much clear space on its left.
  */
 const NAME_GUTTER = 10;
+/** `NAME_GUTTER` as a class. A narrow pane trims it, and the marker's gap, so
+ *  "Opponents" fits whole. */
+const NAME_GUTTER_CLASS = "pl-[10px] @max-[520px]:gap-1 @max-[520px]:pl-1.5";
 
 /**
  * 64 px fits a surname of about five characters at 12px beside the legend
@@ -85,7 +93,7 @@ const FIGURE = `tabular -mr-1.5 rounded-[var(--radius-cell)] px-1.5 py-0.5 text-
 
 /** The label slot's box: the row's left, stretching to the first column. */
 export const LABEL_SLOT =
-  "flex min-w-0 flex-1 items-center self-stretch pr-3 text-[12px] text-[var(--ink-600)]";
+  "flex min-w-0 flex-1 items-center self-stretch pr-3 text-[12px] text-[var(--ink-600)] @max-[520px]:pr-1.5";
 
 /**
  * The label's text, with room beside it for what a caller adds — the report's
@@ -387,7 +395,7 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
           surname. */}
       <div className="flex items-center border-b border-[var(--border-hairline)] pb-[11px]">
         <span aria-hidden="true" className="min-w-0 flex-1" />
-        <span className={COLUMN} style={{ paddingLeft: NAME_GUTTER }}>
+        <span className={cn(COLUMN, NAME_GUTTER_CLASS)}>
           {/* The player's chart colour on the report's one legend marker,
               so a column reads with every chart key on the page. */}
           <LegendMark color="var(--viz-you)" />
@@ -395,7 +403,7 @@ export function HeadToHeadTable<Row extends HeadToHeadTableRow>({
             {youName}
           </span>
         </span>
-        <span className={COLUMN} style={{ paddingLeft: NAME_GUTTER }}>
+        <span className={cn(COLUMN, NAME_GUTTER_CLASS)}>
           <LegendMark color="var(--viz-opp)" />
           <span className="min-w-0 truncate text-[12px] font-medium text-[var(--ink-600)]">
             {oppName}
