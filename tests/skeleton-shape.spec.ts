@@ -422,7 +422,7 @@ test("in the narrowest window the cards keep the room their keys wrap into", asy
 }) => {
   // Under the 768px the page is drawn for: the harness's font is narrower than
   // Inter, and it takes this much for the same keys to wrap.
-  await page.setViewportSize({ width: 640, height: 800 });
+  await page.setViewportSize({ width: 568, height: 800 });
   // Not the cards the match itself decides: its rows, summary and net points.
   const decided =
     /^(Head to head|Advantage Intell|Net game|Point list)|errors/i;

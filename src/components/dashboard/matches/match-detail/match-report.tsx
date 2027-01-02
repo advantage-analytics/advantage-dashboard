@@ -93,6 +93,9 @@ export function MatchReportRailFooter({ children }: { children: ReactNode }) {
  * not to the window. It is the only unnamed container inside the pane; name it
  * (`@container/report`) if a nested one ever appears.
  *
+ * Under 1024px the sides go from 56px to 20px: beside the 300px rail, a 768px
+ * window has no width to spare, and the head to head cut its row names.
+ *
  * `relative` (here and on the rail): a scroller that is not a containing block
  * lets an unanchored `sr-only` label escape it and add blank scroll to whatever
  * positioned box is next up, or to the document on a share link.
@@ -110,13 +113,12 @@ export function MatchReportPane({ children }: { children: ReactNode }) {
   return (
     <div
       id="match-report-pane"
-      className="@container relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto"
+      className="@container relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-14 pt-5 pb-6 max-lg:px-5"
       // White, per design-system principle 6 ("the dashboard is white" — the
       // report and its rail are `--surface-card`, and the cards separate by
       // their hairline and shadow). F1 draws this pane on the grey page
       // ground; that was overruled after the build (spec › Decisions 1).
       style={{
-        padding: "20px 56px 24px",
         background: "var(--surface-card)",
       }}
     >

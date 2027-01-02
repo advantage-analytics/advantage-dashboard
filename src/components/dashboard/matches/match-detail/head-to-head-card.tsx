@@ -560,7 +560,9 @@ export function HeadToHeadCard() {
             aria-hidden="true"
             strokeWidth={1.5}
             className={cn(
-              "h-3 w-3 shrink-0 text-[var(--ink-900)] transition-[opacity,transform] motion-reduce:transform-none",
+              // In a narrow pane it sits in the gap before the figures, so the
+              // name keeps the width the glyph would hold while invisible.
+              "h-3 w-3 shrink-0 text-[var(--ink-900)] transition-[opacity,transform] motion-reduce:transform-none @max-[520px]:absolute @max-[520px]:left-full @max-[520px]:ml-1",
               EASE,
               rowLit ? "translate-x-0 opacity-100" : "-translate-x-1 opacity-0",
             )}
@@ -589,7 +591,7 @@ export function HeadToHeadCard() {
             actions.watchCut(row.cut!, rowCutLabel(row), "head_to_head"),
           )}
           className={cn(
-            "flex min-w-0 flex-1 cursor-pointer items-center self-stretch border-0 bg-transparent p-0 pr-3 text-left text-[12px] transition-colors",
+            "flex min-w-0 flex-1 cursor-pointer items-center self-stretch border-0 bg-transparent p-0 pr-3 text-left text-[12px] transition-colors @max-[520px]:-mr-3 @max-[520px]:pr-0",
             EASE,
             STRETCHED,
             rowLit ? "text-[var(--ink-900)]" : "text-[var(--ink-600)]",

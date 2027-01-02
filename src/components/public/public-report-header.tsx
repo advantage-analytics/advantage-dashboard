@@ -19,13 +19,21 @@ import { ArrowRight, ChevronRight } from "lucide-react";
  * the only object on the page. (Design canvas "Shared Match Report
  * Variations", board A7.)
  *
+ * A phone has no room for both doors beside the name of the page, so under
+ * 640px the sign-up link goes and "Sign in" stays, as on the phone report's
+ * own bar (`shared-phone-report.tsx`). Only the crumb ever gives up width.
+ *
  * A server component: nothing here changes after render. `crumb` is null on
  * the not-found pane, where there is no match to name.
  */
 export function PublicReportHeader({ crumb }: { crumb: string | null }) {
   return (
     <header className="flex h-[var(--header-h)] shrink-0 items-center gap-3 border-b border-[var(--border-hairline)] bg-[var(--surface-card)] px-5">
-      <Link href="/login" aria-label="Advantage" className="flex items-center">
+      <Link
+        href="/login"
+        aria-label="Advantage"
+        className="flex shrink-0 items-center"
+      >
         <Image
           src="/logos/logo4.svg"
           alt="Advantage"
@@ -37,13 +45,13 @@ export function PublicReportHeader({ crumb }: { crumb: string | null }) {
       </Link>
       <span
         aria-hidden="true"
-        className="h-3.5 w-px bg-[var(--border-medium)]"
+        className="h-3.5 w-px shrink-0 bg-[var(--border-medium)]"
       />
       <nav
         aria-label="Where you are"
         className="flex min-w-0 items-center gap-3"
       >
-        <span className="text-micro whitespace-nowrap text-[var(--ink-500)]">
+        <span className="text-micro shrink-0 whitespace-nowrap text-[var(--ink-500)]">
           Match report
         </span>
         {crumb && (
@@ -62,13 +70,13 @@ export function PublicReportHeader({ crumb }: { crumb: string | null }) {
       <div className="flex-1" />
       <Link
         href="/login"
-        className="mr-1.5 text-[12px] whitespace-nowrap text-[var(--ink-600)] transition-colors duration-200 hover:text-[var(--ink-900)]"
+        className="shrink-0 text-[12px] whitespace-nowrap text-[var(--ink-600)] transition-colors duration-200 hover:text-[var(--ink-900)] sm:mr-1.5"
       >
         Sign in
       </Link>
       <Link
         href="/sign-up"
-        className="inline-flex items-center gap-1 text-[12px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-200 hover:text-[var(--blue-hover)]"
+        className="hidden shrink-0 items-center gap-1 text-[12px] font-medium whitespace-nowrap text-[var(--blue)] transition-colors duration-200 hover:text-[var(--blue-hover)] sm:inline-flex"
       >
         Advantage for your matches
         <ArrowRight className="size-3" strokeWidth={1.7} aria-hidden="true" />
